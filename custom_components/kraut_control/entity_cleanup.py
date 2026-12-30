@@ -19,7 +19,9 @@ from .bindings import get_role_control
 from .coercion import opt_str
 from .const import (
     CONF_EC_SENSOR,
+    CONF_FIRE_DETECTORS,
     CONF_PH_SENSOR,
+    CONF_ROOM_FIRE_DETECTORS,
     CONF_WATER_TEMP_SENSOR,
     DOMAIN,
 )
@@ -27,6 +29,7 @@ from .coordinator import KrautControlCoordinator
 from .engine.models import ActuatorRole
 from .identifiers import entity_unique_id
 from .models import KrautControlConfigEntry
+from .telemetry import _iter_entity_ids
 
 __all__ = (
     "cleanup_orphaned_capability_entities",
@@ -151,7 +154,10 @@ def _cleanup_subentry_orphans(
     coordinator: KrautControlCoordinator,
 ) -> int:
     """Remove stale capability-gated entities belonging to attached subentries."""
-    from .binary_sensor import IRRIGATION_NUTRIENT_DRIFT_DESCRIPTION
+    from .binary_sensor import (
+        IRRIGATION_NUTRIENT_DRIFT_DESCRIPTION,
+        LUNG_ROOM_FIRE_SHUTDOWN_DESCRIPTION,
+    )
     from .number import LUNG_ROOM_NUMBER_DESCRIPTIONS
     from .sensor import CURING_SENSOR_DESCRIPTIONS, IRRIGATION_SENSOR_DESCRIPTIONS
     from .switch import LUNG_ROOM_SWITCH_DESCRIPTIONS
@@ -168,6 +174,18 @@ def _cleanup_subentry_orphans(
             ),
             subentry_id=lung_sub.subentry_id,
         )
+        has_fire_detectors = bool(
+            _iter_entity_ids(coordinator.entry.options.get(CONF_FIRE_DETECTORS))
+            or _iter_entity_ids(lung_sub.data.get(CONF_ROOM_FIRE_DETECTORS))
+        )
+        if not has_fire_detectors:
+            removed += _remove_registered_entity(
+                ent_reg,
+                entry_id,
+                Platform.BINARY_SENSOR,
+                LUNG_ROOM_FIRE_SHUTDOWN_DESCRIPTION.key,
+                subentry_id=lung_sub.subentry_id,
+            )
 
     irr_subentries = tuple(coordinator.irrigation_zone_subentries)
     removed += _remove_unsupported_subentry_descriptions(

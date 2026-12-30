@@ -17,6 +17,7 @@ from homeassistant.core import (
 
 from ..const import (
     DOMAIN,
+    SERVICE_ACKNOWLEDGE_FIRE_SHUTDOWN,
     SERVICE_ADD_JOURNAL_ENTRY,
     SERVICE_ANALYZE_GROWBOX,
     SERVICE_CAPTURE_SNAPSHOT,
@@ -36,8 +37,10 @@ from ..const import (
 )
 from .ai import ANALYZE_GROWBOX_SCHEMA, _handle_analyze_growbox
 from .climate import (
+    ACKNOWLEDGE_FIRE_SHUTDOWN_SCHEMA,
     SET_ACTUATOR_EXCLUSION_SCHEMA,
     SHIFT_LIGHTS_ON_TIME_SCHEMA,
+    _handle_acknowledge_fire_shutdown,
     _handle_set_actuator_exclusion,
     _handle_shift_lights_on_time,
 )
@@ -193,6 +196,13 @@ _SERVICE_REGISTRATIONS: Final[tuple[_ServiceRegistration, ...]] = (
         handler=_handle_set_phase_plan,
         schema=SET_PHASE_PLAN_SCHEMA,
         supports_response=SupportsResponse.OPTIONAL,
+        require_admin=True,
+    ),
+    _ServiceRegistration(
+        service=SERVICE_ACKNOWLEDGE_FIRE_SHUTDOWN,
+        handler=_handle_acknowledge_fire_shutdown,
+        schema=ACKNOWLEDGE_FIRE_SHUTDOWN_SCHEMA,
+        supports_response=SupportsResponse.NONE,
         require_admin=True,
     ),
 )

@@ -12,6 +12,7 @@ from types import MappingProxyType
 from typing import TYPE_CHECKING, Final, Never
 
 from homeassistant.config_entries import ConfigSubentry
+from homeassistant.const import STATE_ON
 from homeassistant.core import CALLBACK_TYPE, Event, HomeAssistant, callback
 from homeassistant.helpers.event import (
     EventStateChangedData,
@@ -30,10 +31,12 @@ from ..adapters import (
 from ..coercion import ensure_utc, is_finite_number
 from ..coercion import opt_str as _opt_str
 from ..const import (
+    CONF_FIRE_DETECTORS,
     CONF_GENETICS_TYPE,
     CONF_LEAK_SENSOR,
     CONF_LIGHTS_ON_TIME,
     CONF_RESERVOIR_EMPTY_SENSOR,
+    CONF_ROOM_FIRE_DETECTORS,
     CONF_TENT_DOOR_SENSOR,
     CONF_WINDOW_SENSORS,
     DEFAULT_TICK_INTERVAL_SECONDS,
@@ -49,6 +52,7 @@ from ..engine import (
     ControllerConfig,
     ControllerStatus,
     EffectivePhaseTargets,
+    FireShutdownLatch,
     GrowthPhase,
     LightsOnShiftState,
     LungRoomArbitrationResult,
@@ -64,7 +68,7 @@ from ..engine import (
 )
 from ..frontend import async_notify_frontend_update, async_sync_sidebar_dashboard
 from ..identifiers import entry_display_name
-from ..lung_room import LungRoomDomainCoordinator
+from ..lung_room import LungRoomDomainCoordinator, merge_fire_shutdown_latches
 from ..persistence import (
     KrautControlStore,
     LastRunSummary,
@@ -87,7 +91,7 @@ from ..runs.snapshot_service import (
     async_maybe_capture_scheduled_snapshot as _async_maybe_capture_scheduled_snapshot_impl,
 )
 from ..settings_catalog import SETTING_DEFINITIONS_BY_OPTION_KEY
-from ..telemetry import read_binary
+from ..telemetry import read_binary, read_fire_detectors
 from . import run_actions as _run_actions
 from .activity import emit_lifecycle_activity as _emit_lifecycle_activity_impl
 from .config import (
@@ -117,18 +121,26 @@ from .irrigation import (
     async_water_zone_now as _async_water_zone_now_impl,
 )
 from .read_models import ReadModelCache
-from .run_actions import CUSTOM_PHASE_PREFIX as _CUSTOM_PHASE_PREFIX
+from .run_actions import (
+    CUSTOM_PHASE_PREFIX as _CUSTOM_PHASE_PREFIX,
+)
+from .run_actions import (
+    FireShutdownInspection,
+    inspect_fire_shutdown_state,
+)
 from .tick import ScheduledSnapshotRequest, async_execute_tick
 
 if TYPE_CHECKING:
     from ..models import KrautControlConfigEntry
 
 __all__ = [
+    "FireShutdownInspection",
     "GrowboxCoordinatorData",
     "IrrigationZoneRuntime",
     "KrautControlCoordinator",
     "LungRoomDomainCoordinator",
     "ResolvedPhotoperiod",
+    "inspect_fire_shutdown_state",
 ]
 
 _LOGGER: Final = logging.getLogger(__name__)
@@ -219,6 +231,7 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
         self._room_key: str | None = None
         self._unsub_critical: CALLBACK_TYPE | None = None
         self._unsub_pulse_timer: CALLBACK_TYPE | None = None
+        self._fire_detector_ids_lower: frozenset[str] = frozenset()
         # Non-reentrant: mutating helpers must release _tick_lock before awaiting async_refresh().
         self._tick_lock = asyncio.Lock()
         self._suppress_reload_count = 0
@@ -242,6 +255,8 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
             for raw_code, _since in state.counters.action_hints.active_since
             if (code := _opt_str(raw_code)) is not None
         )
+        if state.fire_shutdown is not None and state.fire_shutdown.active:
+            self.activity.logged_safety_codes.add("emergency_fire_shutdown")
         self.read_model_cache = ReadModelCache()
         self.store.set_on_save(self._on_store_saved)
         self._register_initial_lung_room()
@@ -283,6 +298,38 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
                 self.stored_state.excluded_actuators,
                 now_utc=now_init,
             )
+        # Reconcile persisted P0 fire shutdown latches across sharing growboxes (fail-safe union)
+        # so HA restarts or disabling one tent never drop an active shared-room fire latch.
+        room_fire_latch = self._domain_arbiter.restore_room_fire_latch(
+            self._room_key,
+            self.stored_state.fire_shutdown,
+        )
+        if room_fire_latch is not None and room_fire_latch.active:
+            prev_local = self.stored_state.fire_shutdown
+            adopted_origin = (
+                prev_local.origin_zone
+                if (prev_local is not None and prev_local.active and prev_local.origin_zone)
+                else (
+                    "sibling_growbox"
+                    if (
+                        room_fire_latch.origin_zone == "growbox"
+                        and room_fire_latch.source_growbox_id != self.entry.entry_id
+                    )
+                    else room_fire_latch.origin_zone
+                )
+            )
+            merged_local = merge_fire_shutdown_latches(
+                prev_local, room_fire_latch, room_key=self._room_key
+            )
+            if merged_local is not None:
+                self.stored_state.fire_shutdown = FireShutdownLatch(
+                    active=True,
+                    triggered_at_utc=merged_local.triggered_at_utc,
+                    triggered_by_entities=merged_local.triggered_by_entities,
+                    origin_zone=adopted_origin,
+                    source_growbox_id=merged_local.source_growbox_id,
+                    room_key=self._room_key,
+                )
 
     @property
     def is_primary_room_entry(self) -> bool:
@@ -411,8 +458,36 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
             return f"{_CUSTOM_PHASE_PREFIX}{recipe_id}"
         return self.stored_state.active_phase.value
 
+    def fire_detector_entity_ids(self) -> tuple[str, ...]:
+        """Return deduplicated fire/smoke/heat detector entity IDs for this tent and Lung Room."""
+        ids: list[str] = list(_iter_entity_ids(self.entry.options.get(CONF_FIRE_DETECTORS)))
+        if (lung_sub := self.lung_room_subentry) is not None:
+            ids.extend(_iter_entity_ids(lung_sub.data.get(CONF_ROOM_FIRE_DETECTORS)))
+        return _iter_entity_ids(ids)
+
+    def is_fire_shutdown_active(self) -> bool:
+        """Return True when P0 fire shutdown is latched or a bound fire detector is active."""
+        if self.stored_state.fire_shutdown is not None and self.stored_state.fire_shutdown.active:
+            return True
+        if self.data is not None and (
+            self.data.result.status is ControllerStatus.EMERGENCY_FIRE_SHUTDOWN
+            or (
+                self.data.result.fire_shutdown_latch is not None
+                and self.data.result.fire_shutdown_latch.active
+            )
+        ):
+            return True
+        if self._domain_arbiter.room_fire_latch(self._room_key) is not None:
+            return True
+        fire_ids = self.fire_detector_entity_ids()
+        if fire_ids:
+            alarm_on, _, _ = read_fire_detectors(self.hass, fire_ids)
+            if alarm_on:
+                return True
+        return False
+
     def async_start_listeners(self) -> None:
-        """Subscribe to immediate critical binary sensors (door, leak, reservoir, windows)."""
+        """Subscribe to immediate critical binary sensors (door, leak, fire, reservoir, windows)."""
         self.async_stop_listeners()
         if self._unloading:
             return
@@ -420,6 +495,9 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
         for key in (CONF_TENT_DOOR_SENSOR, CONF_LEAK_SENSOR):
             if (eid := _opt_str(self.entry.options.get(key))) is not None:
                 watched.append(eid)
+        fire_ids = self.fire_detector_entity_ids()
+        self._fire_detector_ids_lower = frozenset(eid.lower() for eid in fire_ids)
+        watched.extend(fire_ids)
         for irr_sub in self.irrigation_zone_subentries:
             if (res_id := _opt_str(irr_sub.data.get(CONF_RESERVOIR_EMPTY_SENSOR))) is not None:
                 watched.append(res_id)
@@ -526,9 +604,40 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
         self._immediate_refresh_task = None if task.done() else task
 
     @callback
-    def _async_on_critical_sensor_event(self, _event: Event[EventStateChangedData]) -> None:
-        """Trigger an immediate evaluation tick when door, window, or leak state flips."""
+    def _async_on_critical_sensor_event(self, event: Event[EventStateChangedData]) -> None:
+        """Trigger an immediate evaluation tick when door, window, leak, or fire state flips."""
         self._request_immediate_refresh()
+        data = event.data
+        entity_id = data.get("entity_id")
+        new_state = data.get("new_state")
+        if (
+            self._room_key is not None
+            and isinstance(entity_id, str)
+            and entity_id.strip().lower() in self._fire_detector_ids_lower
+            and new_state is not None
+            and new_state.state == STATE_ON
+        ):
+            self._domain_arbiter.notify_room_members(
+                self._room_key,
+                exclude_entry_id=self.entry.entry_id,
+            )
+
+    @callback
+    def handle_external_actuator_change(self, entity_id: str) -> None:
+        """Immediately re-assert P0 OFF if a tent actuator flips ON externally during fire."""
+        if self._unloading or not self.is_fire_shutdown_active():
+            return
+        norm_eid = entity_id.strip().lower()
+        now_utc = ensure_utc(dt_util.utcnow())
+        for adapter in self.adapters.values():
+            if not any(w.strip().lower() == norm_eid for w in adapter.watched_entity_ids):
+                continue
+            # Avoid tight retry loops when the last dispatch failed; the 30 s tick retries P0.
+            if adapter.last_dispatch_failed:
+                continue
+            if adapter.read_snapshot(now_utc=now_utc).is_on:
+                self._request_immediate_refresh()
+                return
 
     def is_live_leak_detected(self) -> bool:
         """Return True if a configured growbox leak sensor is currently active."""
@@ -536,7 +645,9 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
         return leak_eid is not None and read_binary(self.hass, leak_eid)
 
     def active_p0_emergency_reason(self) -> str | None:
-        """Return the active P0 safety lockout code if flood or thermal shutoff is engaged."""
+        """Return the active P0 safety lockout code (fire > flood > thermal)."""
+        if self.is_fire_shutdown_active():
+            return ControllerStatus.EMERGENCY_FIRE_SHUTDOWN.value
         if self.is_live_leak_detected():
             return ControllerStatus.EMERGENCY_LEAK_LOCKOUT.value
         if self.stored_state.counters.thermal_shutoff_latched or (
@@ -666,9 +777,11 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
         """Return the translation key blocking camera capture now, or ``None`` when allowed.
 
         Single source of truth for every camera trigger (manual, scheduled-style, journal
-        attachment, AI check, UI hint). Standby, a latched thermal shutoff, live leaks, and P0
-        emergencies count as dark because the grow light is parked, so cameras must stay off.
+        attachment, AI check, UI hint). P0 fire shutdown unconditionally blocks snapshots;
+        standby, latched thermal shutoff, live leaks, and P0 emergencies count as dark.
         """
+        if self.is_fire_shutdown_active():
+            return "emergency_fire_shutdown_snapshot_blocked"
         status = self.data.result.status if self.data is not None else None
         effectively_lit = (
             self.stored_state.operating_mode is not OperatingMode.STANDBY
@@ -676,6 +789,7 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
             and not self.is_live_leak_detected()
             and status
             not in (
+                ControllerStatus.EMERGENCY_FIRE_SHUTDOWN,
                 ControllerStatus.EMERGENCY_LEAK_LOCKOUT,
                 ControllerStatus.EMERGENCY_THERMAL_CUTOFF,
             )
@@ -786,6 +900,8 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
     async_select_phase_option = _run_actions.async_select_phase_option
     async_start_maintenance_pause = _run_actions.async_start_maintenance_pause
     async_resume_autopilot = _run_actions.async_resume_autopilot
+    inspect_fire_shutdown_state = _run_actions.inspect_fire_shutdown_state
+    async_acknowledge_fire_shutdown = _run_actions.async_acknowledge_fire_shutdown
     async_snooze_action_hint = _run_actions.async_snooze_action_hint
     async_trigger_inspection_light = _run_actions.async_trigger_inspection_light
     async_shift_lights_on_time = _run_actions.async_shift_lights_on_time

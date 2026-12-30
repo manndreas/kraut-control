@@ -27,6 +27,7 @@ from custom_components.kraut_control.engine import (
     ControllerConfig,
     ControllerStatus,
     EffectivePhaseTargets,
+    FireShutdownLatch,
     GeneticsType,
     GrowthPhase,
     LungRoomArbitrationResult,
@@ -65,6 +66,7 @@ __all__ = (
     "ActuatorFault",
     "ActuatorFaultKind",
     "DoorOpenWindow",
+    "FireAlarmWindow",
     "HaOutageWindow",
     "LungRoomEvent",
     "LungRoomProfile",
@@ -98,6 +100,7 @@ _VALID_SENSOR_FAULT_KINDS: Final[frozenset[str]] = frozenset(
     {"saturated_rh", "flatline", "implausible_jump"}
 )
 _VALID_SENSOR_METRICS: Final[frozenset[str]] = frozenset({"temp", "rh"})
+_VALID_FIRE_ZONES: Final[frozenset[str]] = frozenset({"growbox", "lung_room"})
 _PRIMARY_TEMP_SENSOR_ID: Final[str] = "sensor.tent_temp"
 _PRIMARY_RH_SENSOR_ID: Final[str] = "sensor.tent_rh"
 _VARIABLE_SIM_ROLES: Final[frozenset[ActuatorRole]] = frozenset(
@@ -365,6 +368,34 @@ class DoorOpenWindow:
 
 
 @dataclass(frozen=True, slots=True)
+class FireAlarmWindow:
+    """Simulated smoke/heat detector alarm window with optional post-clear manual ack."""
+
+    zone: Literal["growbox", "lung_room"]
+    start_hour: float
+    end_hour: float
+    ack_hour: float | None = None
+    entity_id: str = "binary_sensor.smoke_detector"
+
+    def __post_init__(self) -> None:
+        if self.zone not in _VALID_FIRE_ZONES:
+            msg = f"zone must be one of {sorted(_VALID_FIRE_ZONES)} (got {self.zone!r})"
+            raise ValueError(msg)
+        start_val = _validate_finite_float("start_hour", self.start_hour, minimum=0.0)
+        end_val = _validate_finite_float("end_hour", self.end_hour, minimum=0.0)
+        if start_val >= end_val:
+            msg = f"FireAlarmWindow start_hour ({start_val}) must be < end_hour ({end_val})"
+            raise ValueError(msg)
+        if self.ack_hour is not None:
+            _validate_finite_float("ack_hour", self.ack_hour, minimum=start_val)
+        cleaned = self.entity_id.strip()
+        if not cleaned:
+            msg = "entity_id must be a non-empty string"
+            raise ValueError(msg)
+        object.__setattr__(self, "entity_id", cleaned)
+
+
+@dataclass(frozen=True, slots=True)
 class HaOutageWindow:
     """Simulated Home Assistant downtime window freezing relays while thermodynamics advance."""
 
@@ -415,6 +446,7 @@ class SimulationConfig:
     extra_rh_probes: tuple[str, ...] = ()
     sensor_faults: tuple[SensorFault, ...] = ()
     door_open_windows: tuple[DoorOpenWindow, ...] = ()
+    fire_alarm_windows: tuple[FireAlarmWindow, ...] = ()
     force_tent_rh_pct: float | None = None
 
     def __post_init__(self) -> None:
@@ -475,6 +507,8 @@ class SimulationConfig:
         object.__setattr__(self, "ha_outage_windows", sorted_outages)
         sorted_doors = tuple(sorted(self.door_open_windows, key=lambda w: w.start_hour))
         object.__setattr__(self, "door_open_windows", sorted_doors)
+        sorted_fires = tuple(sorted(self.fire_alarm_windows, key=lambda w: w.start_hour))
+        object.__setattr__(self, "fire_alarm_windows", sorted_fires)
         if self.force_tent_rh_pct is not None:
             _validate_finite_float(
                 "force_tent_rh_pct",
@@ -539,6 +573,8 @@ class SimulationSummary:
     rh_implausible_ticks: int = 0
     dehum_on_ticks: int = 0
     dehum_paused_implausible_ticks: int = 0
+    fire_shutdown_ticks: int = 0
+    fire_shutdown_active_load_violations: int = 0
 
     def __post_init__(self) -> None:
         # Copy into MappingProxyType so callers cannot mutate summary mappings.
@@ -576,6 +612,7 @@ def _is_in_target_band(res: TickResult, targets: EffectivePhaseTargets) -> bool:
     """Return True when the evaluated growbox state sits inside the active target corridor."""
     metrics = res.growbox_metrics
     if metrics is None or res.status in (
+        ControllerStatus.EMERGENCY_FIRE_SHUTDOWN,
         ControllerStatus.EMERGENCY_THERMAL_CUTOFF,
         ControllerStatus.EMERGENCY_LEAK_LOCKOUT,
         ControllerStatus.FAULT_EMPTY_TANK,
@@ -646,6 +683,8 @@ class _TickMetrics:
     rh_implausible_ticks: int = 0
     dehum_on_ticks: int = 0
     dehum_paused_implausible_ticks: int = 0
+    fire_shutdown_ticks: int = 0
+    fire_shutdown_active_load_violations: int = 0
 
     def record_environment(self, tent_temp_c: float, tent_rh_pct: float) -> None:
         """Record observed growbox temperature and humidity extrema for the current tick."""
@@ -687,6 +726,11 @@ class _TickMetrics:
         self.action_hint_ticks += int(bool(res.action_hints))
         status_key = res.status.value
         self.status_counts[status_key] = self.status_counts.get(status_key, 0) + 1
+        if res.status is ControllerStatus.EMERGENCY_FIRE_SHUTDOWN:
+            self.fire_shutdown_ticks += 1
+            self.fire_shutdown_active_load_violations += int(
+                any(cmd.turn_on for cmd in res.commands)
+            )
         for ev in res.safety_events:
             self.safety_event_counts[ev.code] = self.safety_event_counts.get(ev.code, 0) + 1
 
@@ -847,6 +891,8 @@ class _TickMetrics:
             rh_implausible_ticks=self.rh_implausible_ticks,
             dehum_on_ticks=self.dehum_on_ticks,
             dehum_paused_implausible_ticks=self.dehum_paused_implausible_ticks,
+            fire_shutdown_ticks=self.fire_shutdown_ticks,
+            fire_shutdown_active_load_violations=self.fire_shutdown_active_load_violations,
         )
 
 
@@ -1238,6 +1284,38 @@ def _active_door_window(
     return None
 
 
+def _resolve_sim_fire_inputs(
+    windows: Sequence[FireAlarmWindow],
+    *,
+    elapsed_h: float,
+    prev_latch: FireShutdownLatch | None,
+    acked_windows: set[int],
+) -> tuple[bool, tuple[str, ...], bool, tuple[str, ...], FireShutdownLatch | None]:
+    """Evaluate active fire alarm windows and manual post-clear acknowledgement timing."""
+    grow_ids: list[str] = []
+    lung_ids: list[str] = []
+    for window in windows:
+        if window.start_hour <= elapsed_h < window.end_hour:
+            if window.zone == "growbox":
+                grow_ids.append(window.entity_id)
+            else:
+                lung_ids.append(window.entity_id)
+
+    any_live = bool(grow_ids or lung_ids)
+    latch = prev_latch
+    if latch is not None and latch.active and not any_live:
+        for idx, window in enumerate(windows):
+            if (
+                idx not in acked_windows
+                and window.ack_hour is not None
+                and elapsed_h >= window.ack_hour
+            ):
+                acked_windows.add(idx)
+                latch = None
+                break
+    return bool(grow_ids), tuple(grow_ids), bool(lung_ids), tuple(lung_ids), latch
+
+
 def _sim_climate_activity(act_state: Mapping[str, ActuatorStateSnapshot]) -> tuple[bool, bool]:
     """Return ``(dehumidification_active, climate_activity_active)`` from simulated actuators."""
     dehum_active = False
@@ -1506,6 +1584,8 @@ def run_simulation_config(config: SimulationConfig) -> SimulationSummary:
     plausibility_state = SensorPlausibilityState()
     flatline_latched: dict[int, float] = {}
     fired_single_ticks: set[int] = set()
+    fire_shutdown_latch: FireShutdownLatch | None = None
+    acked_fire_windows: set[int] = set()
 
     for step_idx in range(total_steps):
         tent_rh = _rh_from_ah(tent_temp, tent_ah)
@@ -1635,6 +1715,28 @@ def run_simulation_config(config: SimulationConfig) -> SimulationSummary:
                     ZoneKind.GROWBOX, observed_tent_temp, round(tent_rh, 2)
                 )
 
+            (
+                grow_fire_on,
+                grow_fire_ids,
+                lung_fire_on,
+                lung_fire_ids,
+                fire_shutdown_latch,
+            ) = _resolve_sim_fire_inputs(
+                config.fire_alarm_windows,
+                elapsed_h=elapsed_h,
+                prev_latch=fire_shutdown_latch,
+                acked_windows=acked_fire_windows,
+            )
+            if config.fire_alarm_windows:
+                growbox_env = replace(
+                    growbox_env,
+                    fire_alarm_active=grow_fire_on,
+                    fire_alarm_entity_ids=grow_fire_ids,
+                    fire_detectors_configured=any(
+                        w.zone == "growbox" for w in config.fire_alarm_windows
+                    ),
+                )
+
             snap = TickSnapshot(
                 now_utc=now,
                 local_time=now.time(),
@@ -1643,17 +1745,26 @@ def run_simulation_config(config: SimulationConfig) -> SimulationSummary:
                 targets=targets,
                 growbox=growbox_env,
                 lung_room=ZoneEnvironment(
-                    ZoneKind.LUNG_ROOM, round(cur_lung_temp, 2), observed_lung_rh
+                    ZoneKind.LUNG_ROOM,
+                    round(cur_lung_temp, 2),
+                    observed_lung_rh,
+                    fire_alarm_active=lung_fire_on,
+                    fire_alarm_entity_ids=lung_fire_ids,
+                    fire_detectors_configured=any(
+                        w.zone == "lung_room" for w in config.fire_alarm_windows
+                    ),
                 ),
                 actuators=tuple(act_state.values()),
                 counters=counters,
                 config=cfg,
+                fire_shutdown_latch=fire_shutdown_latch,
             )
             res = (
                 evaluate_tick(snap, rh_sensor_implausible=True)
                 if rh_sensor_implausible
                 else evaluate_tick(snap)
             )
+            fire_shutdown_latch = res.fire_shutdown_latch
             reconciled_res, room_ac_state, next_lung_temp, next_lung_ah = _advance_lung_environment(
                 config,
                 res=res,
@@ -1692,6 +1803,11 @@ def run_simulation_config(config: SimulationConfig) -> SimulationSummary:
                 now=now,
                 blocked_actuator_ids=frozenset(active_faults),
                 on_cycles=metrics.appliance_on_cycles,
+            )
+            metrics.fire_shutdown_active_load_violations += int(
+                res.status is ControllerStatus.EMERGENCY_FIRE_SHUTDOWN
+                and room_ac_state is not None
+                and room_ac_state.is_on
             )
             light_fault = active_faults.get("light.led")
             metrics.record_dark_guard_check(
@@ -2135,6 +2251,67 @@ def _build_scenario_registry() -> Mapping[str, ScenarioSpec]:
                 force_tent_rh_pct=99.5,
             ),
         ),
+        ScenarioSpec(
+            name="growbox_fire_shutdown_hot_flower",
+            description=(
+                "6h Early Flower with heat spike and Growbox smoke alarm overriding thermal "
+                "cutoff, cutting all tent and Lung-Room loads OFF until manual acknowledgement."
+            ),
+            config=SimulationConfig(
+                phase=GrowthPhase.EARLY_FLOWER,
+                hours=6,
+                step_seconds=60,
+                lung_temp_c=23.0,
+                lung_rh_pct=46.0,
+                include_tent_cooler=False,
+                include_lung_room_ac=True,
+                led_heat_c_min=0.95,
+                lung_room_profile=LungRoomProfile(
+                    events=(
+                        LungRoomEvent(
+                            start_hour=1.0,
+                            end_hour=2.5,
+                            temp_delta_c=10.0,
+                        ),
+                    ),
+                ),
+                fire_alarm_windows=(
+                    FireAlarmWindow(
+                        zone="growbox",
+                        start_hour=1.5,
+                        end_hour=2.0,
+                        ack_hour=3.0,
+                        entity_id="binary_sensor.tent_smoke",
+                    ),
+                ),
+            ),
+        ),
+        ScenarioSpec(
+            name="lung_room_fire_shutdown_recovery",
+            description=(
+                "6h Late Flower where a Lung-Room smoke alarm latches P0 fire shutdown across "
+                "tent and room AC, stays latched after clear, and recovers cleanly after ack."
+            ),
+            config=SimulationConfig(
+                phase=GrowthPhase.LATE_FLOWER,
+                hours=6,
+                step_seconds=60,
+                lung_temp_c=22.0,
+                lung_rh_pct=48.0,
+                include_tent_cooler=False,
+                include_lung_room_ac=True,
+                led_heat_c_min=0.75,
+                fire_alarm_windows=(
+                    FireAlarmWindow(
+                        zone="lung_room",
+                        start_hour=1.0,
+                        end_hour=1.5,
+                        ack_hour=2.5,
+                        entity_id="binary_sensor.room_smoke",
+                    ),
+                ),
+            ),
+        ),
     )
     return MappingProxyType({spec.name: spec for spec in specs})
 
@@ -2232,6 +2409,12 @@ def _print_summary_and_check(label: str, summary: SimulationSummary) -> int:
         print(
             f"ERROR: flowering dark-period light violation detected "
             f"(ticks={summary.dark_period_light_violations})"
+        )
+        rc = 1
+    if summary.fire_shutdown_active_load_violations > 0:
+        print(
+            f"ERROR: active load commanded during P0 fire shutdown "
+            f"(ticks={summary.fire_shutdown_active_load_violations})"
         )
         rc = 1
     return rc

@@ -24,7 +24,7 @@ from ..bindings import (
     iter_stored_device_bindings,
     normalize_stored_device_bindings,
 )
-from ..coercion import opt_str
+from ..coercion import dt_to_iso, opt_str
 from ..const import (
     CONF_BINDING_CONTROL_ENTITY,
     CONF_BINDING_MODE_SELECT,
@@ -51,13 +51,19 @@ from ..const import (
     SUBENTRY_TYPE_LUNG_ROOM,
 )
 from ..engine import ActuatorRole
-from ..identifiers import entry_display_name
+from ..i18n import normalize_language, t
+from ..identifiers import entry_display_name, friendly_entity_name
 from ..lung_room_siblings import iter_lung_room_siblings, lung_room_key
-from ..models import KrautControlConfigEntry, KrautControlRuntimeData
-from ..runs.entry_runs import async_clear_irrigation_lockout
+from ..models import KrautControlConfigEntry, KrautControlRuntimeData, async_get_domain_data
+from ..runs.entry_runs import (
+    async_acknowledge_fire_shutdown_for_entry,
+    async_clear_irrigation_lockout,
+    async_load_live_entry_state,
+)
 from .issues import (
     CONF_REMOVE_ENTITY,
     CONF_REPLACEMENT_ENTITY,
+    ISSUE_FIRE_SHUTDOWN_PREFIX,
     ISSUE_IRRIGATION_LOCKOUT_PREFIX,
     ISSUE_MISSING_ENTITY_PREFIX,
     ISSUE_UIS_CONFLICT_PREFIX,
@@ -65,6 +71,7 @@ from .issues import (
 
 __all__ = (
     "AcInfinityConflictRepairFlow",
+    "FireShutdownRepairFlow",
     "IrrigationLockoutRepairFlow",
     "RebindMissingEntityRepairFlow",
     "async_create_fix_flow",
@@ -914,6 +921,104 @@ class IrrigationLockoutRepairFlow(_KrautRepairsFlow):
         )
 
 
+class FireShutdownRepairFlow(_KrautRepairsFlow):
+    """Inspect live fire detectors and manually acknowledge a latched P0 fire shutdown."""
+
+    async def _async_build_placeholders(
+        self,
+        entry: KrautControlConfigEntry,
+    ) -> dict[str, str]:
+        from ..coordinator.run_actions import (
+            inspect_entry_fire_shutdown_state,
+            inspect_fire_shutdown_state,
+        )
+
+        runtime = _loaded_runtime(entry)
+        if runtime is not None:
+            inspection = inspect_fire_shutdown_state(runtime.coordinator)
+        else:
+            state = await async_load_live_entry_state(self.hass, entry)
+            room_key: str | None = None
+            for sub in entry.subentries.values():
+                if sub.subentry_type == SUBENTRY_TYPE_LUNG_ROOM:
+                    room_key = lung_room_key(sub)
+                    break
+            room_latch = async_get_domain_data(self.hass).lung_room.room_fire_latch(room_key)
+            inspection = inspect_entry_fire_shutdown_state(
+                self.hass,
+                entry,
+                stored_latch=state.fire_shutdown,
+                room_latch=room_latch,
+                room_key=room_key,
+            )
+
+        lang = normalize_language(
+            opt_str(getattr(getattr(self.hass, "config", None), "language", None))
+        )
+        detectors = (
+            ", ".join(
+                friendly_entity_name(self.hass, eid) for eid in inspection.triggered_by_entities
+            )
+            if inspection.triggered_by_entities
+            else (opt_str(self._data.get("detectors")) or "—")
+        )
+        triggered_at = (
+            dt_to_iso(inspection.triggered_at_utc) or opt_str(self._data.get("triggered_at")) or "—"
+        )
+        if inspection.active_alarm_entities:
+            active_names = ", ".join(
+                friendly_entity_name(self.hass, eid) for eid in inspection.active_alarm_entities
+            )
+            status_note = t(lang, "repairs.fire_status_active_alarm", detectors=active_names)
+        elif inspection.unavailable_trigger_entities:
+            unavail_names = ", ".join(
+                friendly_entity_name(self.hass, eid)
+                for eid in inspection.unavailable_trigger_entities
+            )
+            status_note = t(
+                lang, "repairs.fire_status_unavailable_warning", detectors=unavail_names
+            )
+        else:
+            status_note = t(lang, "repairs.fire_status_ready")
+
+        return {
+            "growbox": entry_display_name(entry),
+            "detectors": detectors,
+            "triggered_at": triggered_at,
+            "status_note": status_note,
+        }
+
+    async def async_step_init(
+        self,
+        user_input: Mapping[str, object] | None = None,
+    ) -> RepairsFlowResult:
+        """Confirm physical inspection of growbox and room and acknowledge fire shutdown."""
+        entry = _resolve_entry(self.hass, self._data.get("entry_id"))
+        if entry is None:
+            return self.async_abort(reason="entry_not_found")
+
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            try:
+                await async_acknowledge_fire_shutdown_for_entry(
+                    self.hass,
+                    entry,
+                    allow_unavailable=True,
+                )
+            except ServiceValidationError:
+                errors["base"] = "fire_detector_still_active"
+            else:
+                return self.async_create_entry(data={})
+
+        placeholders = await self._async_build_placeholders(entry)
+        return self.async_show_form(
+            step_id="init",
+            data_schema=vol.Schema({}),
+            errors=errors,
+            description_placeholders=placeholders,
+        )
+
+
 async def async_create_fix_flow(
     hass: HomeAssistant,
     issue_id: str,
@@ -927,4 +1032,6 @@ async def async_create_fix_flow(
         return AcInfinityConflictRepairFlow(data)
     if issue_id.startswith(ISSUE_IRRIGATION_LOCKOUT_PREFIX):
         return IrrigationLockoutRepairFlow(data)
+    if issue_id.startswith(ISSUE_FIRE_SHUTDOWN_PREFIX):
+        return FireShutdownRepairFlow(data)
     return ConfirmRepairFlow()

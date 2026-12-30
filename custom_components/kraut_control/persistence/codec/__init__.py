@@ -4,12 +4,17 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from datetime import date, datetime
-from typing import TYPE_CHECKING, Any, Final
+from typing import TYPE_CHECKING, Any, Final, cast
 
 from ...coercion import is_strict_int, opt_str, safe_enum
 from ...const import MAX_RUN_HISTORY
 from ...engine.irrigation import IrrigationZonePersistentState, IrrigationZoneStatus
-from ...engine.models import GrowthPhase, OperatingMode
+from ...engine.models import (
+    FireShutdownLatch,
+    FireShutdownOriginZone,
+    GrowthPhase,
+    OperatingMode,
+)
 from ...engine.profiles import PLAN_PHASES
 from ..store import sort_dedup_journal
 from .counters import parse_persistent_counters, persistent_counters_to_dict
@@ -58,6 +63,55 @@ _LOCKED_ZONE_STATUSES: Final[frozenset[IrrigationZoneStatus]] = frozenset(
         IrrigationZoneStatus.LOCKED_NO_MOISTURE_RESPONSE,
     }
 )
+_VALID_FIRE_ORIGIN_ZONES: Final[frozenset[str]] = frozenset(
+    {"growbox", "lung_room", "sibling_growbox"}
+)
+
+
+def _clean_entity_tuple(raw: object) -> tuple[str, ...]:
+    """Extract ordered, case-insensitively deduplicated non-empty entity IDs."""
+    if not isinstance(raw, (list, tuple)):
+        return ()
+    out: list[str] = []
+    seen_lower: set[str] = set()
+    for item in raw:
+        if (cleaned := opt_str(item)) is not None and (key := cleaned.lower()) not in seen_lower:
+            seen_lower.add(key)
+            out.append(cleaned)
+    return tuple(out)
+
+
+def _fire_shutdown_to_dict(latch: FireShutdownLatch | None) -> dict[str, Any] | None:
+    """Serialize an active ``FireShutdownLatch`` or return ``None`` when inactive."""
+    if latch is None or not latch.active:
+        return None
+    origin = latch.origin_zone if latch.origin_zone in _VALID_FIRE_ORIGIN_ZONES else None
+    return {
+        "active": True,
+        "triggered_at_utc": dt_to_iso(latch.triggered_at_utc),
+        "triggered_by_entities": list(_clean_entity_tuple(latch.triggered_by_entities)),
+        "origin_zone": origin,
+        "source_growbox_id": opt_str(latch.source_growbox_id),
+        "room_key": opt_str(latch.room_key),
+    }
+
+
+def _parse_fire_shutdown(raw: object) -> FireShutdownLatch | None:
+    """Parse a persisted ``FireShutdownLatch``, safely returning ``None`` when absent/malformed."""
+    if not isinstance(raw, dict) or raw.get("active") is not True:
+        return None
+    raw_origin = opt_str(raw.get("origin_zone"))
+    origin: FireShutdownOriginZone | None = (
+        cast(FireShutdownOriginZone, raw_origin) if raw_origin in _VALID_FIRE_ORIGIN_ZONES else None
+    )
+    return FireShutdownLatch(
+        active=True,
+        triggered_at_utc=iso_to_dt(raw.get("triggered_at_utc")),
+        triggered_by_entities=_clean_entity_tuple(raw.get("triggered_by_entities")),
+        origin_zone=origin,
+        source_growbox_id=opt_str(raw.get("source_growbox_id")),
+        room_key=opt_str(raw.get("room_key")),
+    )
 
 
 def _parse_iso_date(raw: object) -> str | None:
@@ -128,6 +182,7 @@ def serialize_stored_state(state: StoredGrowboxState) -> dict[str, Any]:
             journal_entry_to_dict(item) for item in sort_dedup_journal(state.current_run_journal)
         ],
         "run_history": [run_summary_to_dict(item) for item in state.run_history[-MAX_RUN_HISTORY:]],
+        "fire_shutdown": _fire_shutdown_to_dict(state.fire_shutdown),
     }
 
 
@@ -175,6 +230,7 @@ def deserialize_stored_state(
         harvest_slot_active_window_end=iso_to_dt(raw.get("harvest_slot_active_window_end")),
         current_run_journal=current_journal,
         run_history=run_history,
+        fire_shutdown=_parse_fire_shutdown(raw.get("fire_shutdown")),
     )
 
 

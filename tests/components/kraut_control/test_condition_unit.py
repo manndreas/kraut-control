@@ -47,6 +47,7 @@ from custom_components.kraut_control.condition import (
     DeviceFaultCondition,
     DryingEquilibriumCondition,
     DryingEquilibriumReadyCondition,
+    FireShutdownCondition,
     HarvestSlotOpenCondition,
     IrrigationLockoutCondition,
     PhasePlanDueCondition,
@@ -69,6 +70,7 @@ def test_exports_aliases_and_class_metadata() -> None:
         "DeviceFaultCondition",
         "DryingEquilibriumCondition",
         "DryingEquilibriumReadyCondition",
+        "FireShutdownCondition",
         "HarvestSlotOpenCondition",
         "IrrigationLockoutCondition",
         "PhasePlanDueCondition",
@@ -89,6 +91,7 @@ def test_exports_aliases_and_class_metadata() -> None:
         "action_hint_active": ActionHintActiveCondition,
         "phase_plan_due": PhasePlanDueCondition,
         "harvest_slot_open": HarvestSlotOpenCondition,
+        "fire_shutdown": FireShutdownCondition,
     }
     assert list(CONDITIONS) == [spec.key for spec in AUTOMATION_SPECS]
     assert set(expected_aliases) == set(CONDITIONS)

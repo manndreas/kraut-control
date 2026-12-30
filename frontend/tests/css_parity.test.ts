@@ -29,6 +29,7 @@ import { BULLET_GAUGE_STYLES } from "../src/components/bullet_gauge.ts";
 import { KC_MEDIA_LIGHTBOX_STYLES } from "../src/components/media_lightbox.ts";
 import { KC_STATUS_CHIPS_STYLES } from "../src/components/status_chips.ts";
 import { X_AXIS_STYLES } from "../src/components/x_axis.ts";
+import { KC_FIRE_BANNER_STYLES } from "../src/shared/fire_shutdown_banner.ts";
 import { KC_TRICHOME_STYLES } from "../src/shared/trichome.ts";
 import * as tokenStyles from "../src/styles/tokens.ts";
 
@@ -1631,6 +1632,7 @@ describe("Static CSS-class parity across cards and components", () => {
       ...listTsFiles(COMPONENTS_DIR),
       path.join(CARDS_DIR, "shared.ts"),
       path.join(CARDS_DIR, "chrome.ts"),
+      path.join(SRC_ROOT, "shared/fire_shutdown_banner.ts"),
       path.join(SRC_ROOT, "shared/trichome.ts"),
     ];
     const allTokenCss = extractCssClasses(
@@ -1798,6 +1800,7 @@ describe("Static CSS-class parity across cards and components", () => {
       ...listTsFiles(COMPONENTS_DIR),
       path.join(CARDS_DIR, "shared.ts"),
       path.join(CARDS_DIR, "chrome.ts"),
+      path.join(SRC_ROOT, "shared/fire_shutdown_banner.ts"),
       path.join(SRC_ROOT, "shared/trichome.ts"),
     ]) {
       const loaded = await resolveElementLoadedCss(compFile);
@@ -1850,6 +1853,15 @@ describe("Static CSS-class parity across cards and components", () => {
         helper: "renderBulletGauge",
         requiredStyles: [
           { name: "KC_BULLET_GAUGE_STYLES", styles: tokenStyles.KC_BULLET_GAUGE_STYLES },
+        ],
+      },
+      {
+        helper: "renderFireShutdownBanner",
+        requiredStyles: [
+          { name: "KC_FIRE_BANNER_STYLES", styles: KC_FIRE_BANNER_STYLES },
+          { name: "KC_CONFIRM_BAR_STYLES", styles: tokenStyles.KC_CONFIRM_BAR_STYLES },
+          { name: "KC_BUTTON_STYLES", styles: tokenStyles.KC_BUTTON_STYLES },
+          { name: "KC_CHIP_STYLES", styles: tokenStyles.KC_CHIP_STYLES },
         ],
       },
       {
@@ -2004,6 +2016,7 @@ describe("Static CSS-class parity across cards and components", () => {
       ["media_lightbox.ts:KC_MEDIA_LIGHTBOX_STYLES", KC_MEDIA_LIGHTBOX_STYLES],
       ["status_chips.ts:KC_STATUS_CHIPS_STYLES", KC_STATUS_CHIPS_STYLES],
       ["x_axis.ts:X_AXIS_STYLES", X_AXIS_STYLES],
+      ["fire_shutdown_banner.ts:KC_FIRE_BANNER_STYLES", KC_FIRE_BANNER_STYLES],
       ["trichome.ts:KC_TRICHOME_STYLES", KC_TRICHOME_STYLES],
     ] as const) {
       checkedSheets.set(sheet, label);
@@ -2097,6 +2110,7 @@ describe("Static CSS-class parity across cards and components", () => {
       "media_lightbox.ts:KC_MEDIA_LIGHTBOX_STYLES",
       "status_chips.ts:KC_STATUS_CHIPS_STYLES",
       "x_axis.ts:X_AXIS_STYLES",
+      "fire_shutdown_banner.ts:KC_FIRE_BANNER_STYLES",
       "trichome.ts:KC_TRICHOME_STYLES",
     ]);
     for (const [sheet, owner] of checkedSheets) {

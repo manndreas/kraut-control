@@ -389,6 +389,9 @@ def fuse_zone_environment(
     contact_open_since_utc: datetime | None = None,
     contact_configured: bool = False,
     leak_detected: bool = False,
+    fire_alarm_active: bool = False,
+    fire_alarm_entity_ids: tuple[str, ...] = (),
+    fire_detectors_configured: bool = False,
 ) -> tuple[ZoneEnvironment, FusedChannelResult, FusedChannelResult]:
     """Fuse raw temperature, humidity, and optional IR leaf probes into a ``ZoneEnvironment``."""
     # WORST_CASE takes upper extremes because high temp (heat stress) and high RH (mold) dominate;
@@ -453,6 +456,9 @@ def fuse_zone_environment(
         contact_open_since_utc=contact_open_since_utc if contact_open else None,
         contact_configured=contact_configured,
         leak_detected=leak_detected,
+        fire_alarm_active=fire_alarm_active,
+        fire_alarm_entity_ids=fire_alarm_entity_ids,
+        fire_detectors_configured=fire_detectors_configured,
         thermal_temperature_c=temp_result.thermal_value,
         mold_relative_humidity_pct=rh_result.mold_value,
         mold_temperature_c=temp_result.mold_value,

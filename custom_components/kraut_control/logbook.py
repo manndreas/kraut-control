@@ -245,8 +245,20 @@ def _format_safety_message(data: Mapping[str, object], *, lang: str, reason_key:
         )
     else:
         base = _safe_t(lang, "logbook.templates.safety", "Safety alert", reason="").rstrip(": ")
+    if (detail := _opt_scalar_text(data.get("detail"))) is not None:
+        base = f"{base} — {detail}"
     priority = opt_str(data.get("priority"))
     return f"{base} ({priority})" if priority else base
+
+
+def _format_fire_shutdown_acknowledged_message(
+    data: Mapping[str, object], *, lang: str, reason_key: str
+) -> str:
+    return _safe_t(
+        lang,
+        "logbook.templates.fire_shutdown_acknowledged",
+        "Fire shutdown manually acknowledged",
+    )
 
 
 def _format_action_hint_message(data: Mapping[str, object], *, lang: str, reason_key: str) -> str:
@@ -470,6 +482,7 @@ _ACTIVITY_FORMATTERS: Final[Mapping[str, _ActivityFormatter]] = MappingProxyType
         "manual_hold": _format_manual_hold_message,
         "actuator_exclusion": _format_actuator_exclusion_message,
         "safety": _format_safety_message,
+        "fire_shutdown_acknowledged": _format_fire_shutdown_acknowledged_message,
         "phase_change": _format_phase_change_message,
         "maintenance": _format_maintenance_message,
         "resume_autopilot": _format_resume_autopilot_message,
@@ -534,8 +547,10 @@ def _event_payload(event: LazyEventPartialState) -> Mapping[str, object]:
     return raw if isinstance(raw, Mapping) else {}
 
 
-def _activity_icon(kind: str, role: str | None) -> str:
+def _activity_icon(kind: str, role: str | None, *, reason_key: str | None = None) -> str:
     """Resolve the MDI icon for an activity event."""
+    if kind == "safety" and reason_key == "emergency_fire_shutdown":
+        return "mdi:fire-alert"
     if kind == _DEFAULT_ACTIVITY_KIND and role is not None:
         return ROLE_ICONS.get(role, _DEFAULT_ICON)
     return KIND_ICONS.get(kind, _DEFAULT_ICON)
@@ -557,6 +572,7 @@ def async_describe_events(
         lang = _resolve_language(getattr(hass.config, "language", None))
         kind = _resolve_activity_kind(data)
         role = opt_str(data.get("role"))
+        reason_key = opt_str(data.get("reason_key"))
         described: dict[str, object] = {
             LOGBOOK_ENTRY_NAME: format_attribution_name(
                 opt_str(data.get(ATTR_NAME)),
@@ -567,7 +583,7 @@ def async_describe_events(
                 data,
                 language=lang,
             ),
-            LOGBOOK_ENTRY_ICON: _activity_icon(kind, role),
+            LOGBOOK_ENTRY_ICON: _activity_icon(kind, role, reason_key=reason_key),
             LOGBOOK_ENTRY_CONTEXT_ID: event.context_id,
         }
         if (entity_id := opt_str(data.get(ATTR_ENTITY_ID))) is not None:

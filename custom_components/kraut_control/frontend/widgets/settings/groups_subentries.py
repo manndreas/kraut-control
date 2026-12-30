@@ -36,6 +36,7 @@ from ....const import (
     CONF_PULSE_SECONDS,
     CONF_PUMP_POWER_SENSOR,
     CONF_RESERVOIR_EMPTY_SENSOR,
+    CONF_ROOM_FIRE_DETECTORS,
     CONF_ROOM_NAME,
     CONF_ROOM_VENTILATION_ENTITY,
     CONF_SOIL_MOISTURE_SENSOR,
@@ -376,6 +377,26 @@ def _build_lung_room_windows_row(
     )
 
 
+def _build_lung_room_fire_detectors_row(
+    ctx: EntryHubCtx,
+    data: Mapping[str, object],
+    *,
+    sid: str,
+    room_name: str,
+) -> SettingsRowItem | None:
+    """Build the Lung-Room smoke/heat detectors row when detectors are configured."""
+    fire_ids = read_entity_id_list(data.get(CONF_ROOM_FIRE_DETECTORS))
+    if not fire_ids:
+        return None
+    return build_entity_ref_row(
+        ctx,
+        "lung_room_fire_detectors",
+        fire_ids,
+        sub_block_id=sid,
+        sub_block_label=room_name,
+    )
+
+
 def build_lung_room_group(ctx: EntryHubCtx) -> SettingsGroupPayload:
     """Build the Lung Room subentry Settings Hub group."""
     coord = ctx.entry.runtime_data.coordinator
@@ -480,6 +501,11 @@ def build_lung_room_group(ctx: EntryHubCtx) -> SettingsGroupPayload:
 
     if (win_row := _build_lung_room_windows_row(ctx, d, sid=sid, room_name=room_name)) is not None:
         rows.append(win_row)
+
+    if (
+        fire_row := _build_lung_room_fire_detectors_row(ctx, d, sid=sid, room_name=room_name)
+    ) is not None:
+        rows.append(fire_row)
 
     return finalize_group(
         GROUP_SPEC_BY_KEY["lung_room"],

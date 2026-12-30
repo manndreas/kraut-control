@@ -15,6 +15,7 @@
 
 import { html, nothing, type TemplateResult } from "lit";
 
+import { ConfirmActionController } from "../../controllers/confirm_action.ts";
 import { IntervalController } from "../../controllers/interval.ts";
 import type { WidgetDataController } from "../../controllers/widget_data.ts";
 
@@ -26,6 +27,11 @@ import { NAV_CARD_I18N } from "../../generated/i18n/nav_card.ts";
 import { OVERVIEW_CARD_I18N } from "../../generated/i18n/overview_card.ts";
 import { STATUS_CARD_I18N } from "../../generated/i18n/status_card.ts";
 import { defineElementOnce, registerCustomCard } from "../../registry.ts";
+import {
+  acknowledgeFireShutdown,
+  KC_FIRE_BANNER_STYLES,
+  renderFireShutdownBanner,
+} from "../../shared/fire_shutdown_banner.ts";
 import {
   formatDashSep,
   formatInteger,
@@ -59,6 +65,7 @@ import {
   KC_BUTTON_STYLES,
   KC_CARD_CHROME_STYLES,
   KC_CHIP_STYLES,
+  KC_CONFIRM_BAR_STYLES,
   KC_TOKENS,
 } from "../../styles/tokens.ts";
 import { showToast } from "../../toast.ts";
@@ -339,7 +346,9 @@ export class KrautControlStatusCard extends KrautWidgetCard<
     KC_ALERT_ROW_STYLES,
     KC_BUTTON_STYLES,
     KC_CHIP_STYLES,
+    KC_CONFIRM_BAR_STYLES,
     KC_STATUS_CHIPS_STYLES,
+    KC_FIRE_BANNER_STYLES,
     STATUS_CARD_STYLES,
   ];
 
@@ -351,6 +360,8 @@ export class KrautControlStatusCard extends KrautWidgetCard<
     _notFound: { state: true },
     _busy: { state: true },
     _hintBusy: { state: true },
+    _fireAckBusy: { state: true },
+    _fireAckError: { state: true },
     _error: { state: true },
     _stateSig: { state: true },
     _nowMs: { state: true },
@@ -359,6 +370,7 @@ export class KrautControlStatusCard extends KrautWidgetCard<
   private _hydrateSeq = 0;
   private _resumeSeq = 0;
   private _hintSeq = 0;
+  private _fireAckSeq = 0;
   private _hydrateAttemptedKey = "";
   private _hydrateRetryAfterMs = 0;
   private _hydratedResumeEntity: string | null = null;
@@ -372,6 +384,9 @@ export class KrautControlStatusCard extends KrautWidgetCard<
   private _restoreFocusAfterHydrateRetry = false;
   private _restoreFocusAfterTelemetryRetry = false;
   private readonly _countdown = new IntervalController(this);
+  private readonly _fireConfirm = new ConfirmActionController<"fire_ack">(this, {
+    isBusy: () => this._fireAckBusy,
+  });
   private get _telemetry(): WidgetDataController<StatusTelemetryPayload> {
     return this._widget;
   }
@@ -400,6 +415,8 @@ export class KrautControlStatusCard extends KrautWidgetCard<
   declare private _notFound: boolean;
   declare private _busy: boolean;
   declare private _hintBusy: boolean;
+  declare private _fireAckBusy: boolean;
+  declare private _fireAckError: string | null;
   declare private _error: string | null;
   declare private _stateSig: string;
   declare private _nowMs: number;
@@ -419,6 +436,8 @@ export class KrautControlStatusCard extends KrautWidgetCard<
     this._notFound = false;
     this._busy = false;
     this._hintBusy = false;
+    this._fireAckBusy = false;
+    this._fireAckError = null;
     this._error = null;
     this._stateSig = "";
     this._nowMs = Date.now();
@@ -443,6 +462,11 @@ export class KrautControlStatusCard extends KrautWidgetCard<
     const entryId = payload.found ? _trimmedNonEmpty(payload.entry_id) : null;
     if (entryId) {
       rememberActiveGrowbox(entryId, payload.growbox);
+    }
+    const fire = payload.found ? payload.fire_shutdown : null;
+    this._fireConfirm.reconcile(() => Boolean(fire?.active && fire.can_acknowledge));
+    if (!fire?.active) {
+      this._fireAckError = null;
     }
   }
 
@@ -469,9 +493,12 @@ export class KrautControlStatusCard extends KrautWidgetCard<
     this._hydrateSeq += 1;
     this._resumeSeq += 1;
     this._hintSeq += 1;
+    this._fireAckSeq += 1;
     this._hydrating = false;
     this._busy = false;
     this._hintBusy = false;
+    this._fireAckBusy = false;
+    this._fireConfirm.reset();
     this._restoreFocusAfterHydrateRetry = false;
     this._restoreFocusAfterTelemetryRetry = false;
   }
@@ -548,6 +575,10 @@ export class KrautControlStatusCard extends KrautWidgetCard<
     if (targetChanged) {
       this._hintSeq += 1;
       this._hintBusy = false;
+      this._fireAckSeq += 1;
+      this._fireAckBusy = false;
+      this._fireAckError = null;
+      this._fireConfirm.reset();
       this._error = null;
       this._restoreFocusAfterTelemetryRetry = false;
     }
@@ -576,9 +607,13 @@ export class KrautControlStatusCard extends KrautWidgetCard<
       this._hydrateSeq += 1;
       this._resumeSeq += 1;
       this._hintSeq += 1;
+      this._fireAckSeq += 1;
       this._hydrating = false;
       this._busy = false;
       this._hintBusy = false;
+      this._fireAckBusy = false;
+      this._fireAckError = null;
+      this._fireConfirm.reset();
       this._restoreFocusAfterHydrateRetry = false;
       this._restoreFocusAfterTelemetryRetry = false;
       this._countdown.stop();
@@ -711,6 +746,10 @@ export class KrautControlStatusCard extends KrautWidgetCard<
         telemetryRows += 1;
       }
     }
+    const fireBannerActive =
+      this._config.show_telemetry === true &&
+      this._telemetry.data?.found === true &&
+      this._telemetry.data.fire_shutdown?.active === true;
     const contextLinksRow = this._contextLinksCache.length > 0 ? 1 : 0;
     return Math.min(
       8,
@@ -718,7 +757,8 @@ export class KrautControlStatusCard extends KrautWidgetCard<
         view.activeAlerts.length +
         (view.showFooter ? 1 : 0) +
         contextLinksRow +
-        telemetryRows,
+        telemetryRows +
+        (fireBannerActive ? 2 : 0),
     );
   }
 
@@ -744,6 +784,7 @@ export class KrautControlStatusCard extends KrautWidgetCard<
       tel?.door_entity_id,
       tel?.lung_room?.status_entity_id,
       tel?.carbon_filter_replace?.entity_id,
+      tel?.fire_shutdown?.entity_id,
     ];
     const sigs = watched.map((eid) => _lookupOwnState(states, eid)?.state ?? "");
     sigs.push(quantizePowerState(_lookupOwnState(states, tel?.live_power_entity_id)?.state));
@@ -1952,6 +1993,59 @@ export class KrautControlStatusCard extends KrautWidgetCard<
     `;
   }
 
+  private readonly _onOpenFireAckConfirm = (): void => {
+    this._fireAckError = null;
+    this._fireConfirm.open("fire_ack", {
+      open: '[data-action="fire-ack-cancel"]',
+      returnPrimary: '[data-action="fire-ack-open"]',
+      returnFallback: ".st-primary-btn",
+    });
+  };
+
+  private readonly _onCancelFireAckConfirm = (): void => {
+    this._fireConfirm.cancel();
+  };
+
+  private readonly _onConfirmFireAck = (): void => {
+    void this._executeFireAck();
+  };
+
+  private async _executeFireAck(): Promise<void> {
+    const hass = this._hass;
+    const fire =
+      this._config.show_telemetry === true && this._telemetry.data?.found
+        ? this._telemetry.data.fire_shutdown
+        : null;
+    if (!hass || this._fireAckBusy || !fire?.active || !fire.can_acknowledge) return;
+    const lang = this._resolvedLang();
+    const t = resolveCardLabels(STATUS_CARD_I18N, lang);
+    const seq = ++this._fireAckSeq;
+    this._fireAckBusy = true;
+    this._fireAckError = null;
+    try {
+      await acknowledgeFireShutdown(hass, {
+        entryId: this._resolvedEntryId(),
+        growbox: this._config.growbox,
+        entityId: this._entityId(),
+        allowUnavailable: fire.requires_unavailable_confirm === true,
+        lang,
+      });
+      if (seq !== this._fireAckSeq || !this.isConnected) return;
+      this._fireConfirm.close(false);
+      showToast(t.fire_banner_ack_done_toast, { host: this, kind: "success", lang });
+      void this._telemetry.refresh();
+    } catch (err) {
+      if (seq !== this._fireAckSeq || !this.isConnected) return;
+      const msg = extractHaErrorMessage(err, t.fire_banner_ack_error, lang);
+      this._fireAckError = `${t.fire_banner_ack_error} ${msg}`;
+      showToast(this._fireAckError, { host: this, kind: "error", lang });
+    } finally {
+      if (seq === this._fireAckSeq) {
+        this._fireAckBusy = false;
+      }
+    }
+  }
+
   protected override render(): TemplateResult {
     const t = resolveCardLabels(STATUS_CARD_I18N, this._resolvedLang());
     const states = this._hass?.states;
@@ -1975,13 +2069,38 @@ export class KrautControlStatusCard extends KrautWidgetCard<
     const primaryLabel = `${this._config.name || t.heading_fallback}: ${titleText}`;
     const contextLinks = this._contextLinksCache;
     const lang = this._resolvedLang();
+    const fireBanner =
+      this._config.show_telemetry === true &&
+      this._telemetry.data?.found &&
+      this._telemetry.data.fire_shutdown?.active === true
+        ? this._telemetry.data.fire_shutdown
+        : null;
+    const visibleAlerts = fireBanner
+      ? activeAlerts.filter((alert) => alert.kind !== "fire_shutdown")
+      : activeAlerts;
     const cardCls = `tone-${effectiveTone} state-tone-${pres.tone}${
       this._config.show_telemetry === true ? " has-telemetry" : ""
     }`;
 
     return html`
-      <ha-card class=${cardCls}>
-        ${this._renderAlerts(activeAlerts, t)}
+      <ha-card class=${cardCls} @keydown=${this._fireConfirm.handleKeydown}>
+        ${
+          fireBanner
+            ? renderFireShutdownBanner({
+                fire: fireBanner,
+                hass: this._hass,
+                lang,
+                labels: t,
+                confirmOpen: this._fireConfirm.is("fire_ack"),
+                busy: this._fireAckBusy,
+                error: this._fireAckError,
+                onOpenConfirm: this._onOpenFireAckConfirm,
+                onCancelConfirm: this._onCancelFireAckConfirm,
+                onConfirmAck: this._onConfirmFireAck,
+              })
+            : nothing
+        }
+        ${this._renderAlerts(visibleAlerts, t)}
 
         <div class="st-main">
           <button

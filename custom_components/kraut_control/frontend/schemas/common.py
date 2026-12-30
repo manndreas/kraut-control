@@ -122,6 +122,7 @@ type OverviewMetricStatus = Literal[
 ]
 type OverviewAlertSeverity = Literal["error", "warning", "info"]
 type OverviewAlertKind = Literal[
+    "fire_shutdown",
     "dark_period_light_leak",
     "device_fault",
     "condensation_risk",
@@ -133,6 +134,30 @@ type OverviewAlertKind = Literal[
     "curing_burp_needed",
     "carbon_filter_replace",
 ]
+type FireShutdownOriginZoneKind = Literal["growbox", "lung_room", "sibling_growbox"]
+
+
+class FireShutdownBannerPayload(TypedDict):
+    """Active P0 fire shutdown banner payload for Status and Overview cards."""
+
+    active: bool
+    triggered_at_utc: str | None
+    origin_zone: FireShutdownOriginZoneKind
+    triggered_by_names: list[str]
+    active_alarm_names: list[str]
+    unavailable_detector_names: list[str]
+    can_acknowledge: bool
+    requires_unavailable_confirm: bool
+    is_admin: bool
+    entity_id: NotRequired[str | None]
+
+
+class AcknowledgeFireShutdownPayload(TypedDict):
+    """Response payload for ``kraut_control/acknowledge_fire_shutdown``."""
+
+    acknowledged: bool
+
+
 type OverviewTimerKind = Literal["maintenance_pause", "manual_hold", "inspection_light"]
 type CameraCaptureBlockReason = Literal["dark_period_flowering", "dark_period"]
 type CameraViewMode = Literal["auto", "live"]

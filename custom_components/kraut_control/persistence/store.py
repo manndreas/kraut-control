@@ -35,6 +35,7 @@ from ..const import (
 )
 from ..engine.irrigation import IrrigationZonePersistentState
 from ..engine.models import (
+    FireShutdownLatch,
     GrowthPhase,
     OperatingMode,
     PersistentCounters,
@@ -433,6 +434,7 @@ class StoredGrowboxState:
     harvest_slot_active_window_end: datetime | None = None
     current_run_journal: list[RunJournalEntry] = field(default_factory=list)
     run_history: list[LastRunSummary] = field(default_factory=list)
+    fire_shutdown: FireShutdownLatch | None = None
 
     @property
     def last_run_summary(self) -> LastRunSummary | None:

@@ -1113,3 +1113,27 @@ def standby_lung_demand(
         max_room_rh_pct=_finite_or(max_room_rh_pct, DEFAULT_LUNG_ROOM_MAX_RH_PCT),
         reason_key="standby",
     )
+
+
+def fire_shutdown_lung_demand(
+    growbox_id: str,
+    operating_mode: OperatingMode,
+    phase: GrowthPhase,
+    max_room_rh_pct: float,
+    *,
+    window_open: bool = False,
+) -> LungRoomDemand:
+    """Return a P0 emergency fire-shutdown Lung-Room demand overriding all modes."""
+    return LungRoomDemand(
+        growbox_id=growbox_id,
+        operating_mode=operating_mode,
+        phase=phase,
+        priority=PriorityTier.P0_LIFE_AND_FLOOD_SAFETY,
+        moisture_priority=PriorityTier.P0_LIFE_AND_FLOOD_SAFETY,
+        thermal_priority=PriorityTier.P0_LIFE_AND_FLOOD_SAFETY,
+        ventilation_priority=PriorityTier.P0_LIFE_AND_FLOOD_SAFETY,
+        window_open=window_open,
+        max_room_rh_pct=_finite_or(max_room_rh_pct, DEFAULT_LUNG_ROOM_MAX_RH_PCT),
+        fire_shutdown_active=True,
+        reason_key="emergency_fire_shutdown",
+    )

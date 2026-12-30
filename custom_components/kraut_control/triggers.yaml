@@ -191,3 +191,21 @@ harvest_slot_open:
       default: 00:00:00
       selector:
         duration:
+
+fire_shutdown:
+  target:
+    entity:
+      - integration: kraut_control
+        domain: binary_sensor
+  fields:
+    behavior:
+      required: true
+      default: each
+      selector:
+        automation_behavior:
+          mode: trigger
+    for:
+      required: true
+      default: 00:00:00
+      selector:
+        duration:

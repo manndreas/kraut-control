@@ -25,11 +25,15 @@ from ..const import (
     CONF_PHASE_DAY,
     CONF_RESERVOIR_EMPTY_SENSOR,
     DEFAULT_PHASE_DAY,
+    DOMAIN,
+    SUBENTRY_TYPE_LUNG_ROOM,
 )
 from ..engine import ClimateLoopState, IrrigationZonePersistentState, IrrigationZoneStatus
 from ..engine.models import GrowthPhase, OperatingMode
 from ..entity_state import is_missing_or_unavailable
-from ..models import KrautControlRuntimeData
+from ..identifiers import entry_display_name, friendly_entity_name
+from ..lung_room_siblings import iter_lung_room_siblings, lung_room_key
+from ..models import KrautControlRuntimeData, async_get_domain_data
 from ..persistence import KrautControlStore, RunJournalEntry, StoredGrowboxState
 from ..telemetry import read_binary
 from .lifecycle import apply_reconfigured_state
@@ -133,6 +137,86 @@ async def async_clear_irrigation_lockout(
     state.irrigation_zones[zone_id] = cleared_irrigation_zone_state(prev)
     await store.async_save(state)
     return True
+
+
+async def async_acknowledge_fire_shutdown_for_entry(
+    hass: HomeAssistant,
+    entry: ConfigEntry[Any],
+    *,
+    allow_unavailable: bool = False,
+) -> None:
+    """Acknowledge a latched P0 fire shutdown for either a loaded or unloaded config entry."""
+    runtime = _loaded_runtime(entry)
+    if runtime is not None:
+        await runtime.coordinator.async_acknowledge_fire_shutdown(
+            allow_unavailable=allow_unavailable
+        )
+        return
+
+    from ..coordinator.run_actions import inspect_entry_fire_shutdown_state
+
+    store = KrautControlStore(hass, entry.entry_id)
+    state = await async_load_entry_state(entry, hass, store=store, persist_migration=False)
+    room_key: str | None = None
+    for sub in entry.subentries.values():
+        if sub.subentry_type == SUBENTRY_TYPE_LUNG_ROOM:
+            room_key = lung_room_key(sub)
+            break
+    domain_arbiter = async_get_domain_data(hass).lung_room
+    room_latch = domain_arbiter.room_fire_latch(room_key)
+    inspection = inspect_entry_fire_shutdown_state(
+        hass,
+        entry,
+        stored_latch=state.fire_shutdown,
+        room_latch=room_latch,
+        room_key=room_key,
+    )
+    growbox_name = entry_display_name(entry)
+    if inspection.active_alarm_entities:
+        raise ServiceValidationError(
+            translation_domain=DOMAIN,
+            translation_key="fire_detector_still_active",
+            translation_placeholders={
+                "growbox": growbox_name,
+                "detectors": ", ".join(
+                    friendly_entity_name(hass, eid) for eid in inspection.active_alarm_entities
+                ),
+            },
+        )
+    if not inspection.active:
+        return
+    if not allow_unavailable and inspection.unavailable_trigger_entities:
+        raise ServiceValidationError(
+            translation_domain=DOMAIN,
+            translation_key="fire_detector_unavailable_ack_blocked",
+            translation_placeholders={
+                "growbox": growbox_name,
+                "detectors": ", ".join(
+                    friendly_entity_name(hass, eid)
+                    for eid in inspection.unavailable_trigger_entities
+                ),
+            },
+        )
+    state.fire_shutdown = None
+    await store.async_save(state)
+    domain_arbiter.clear_room_fire_latch(room_key)
+    if room_key is not None:
+        for other_entry, _other_sub in iter_lung_room_siblings(
+            hass, exclude_entry_id=entry.entry_id, room_keys={room_key}
+        ):
+            other_rt = _loaded_runtime(other_entry)
+            if other_rt is not None:
+                await other_rt.coordinator.async_acknowledge_fire_shutdown(
+                    allow_unavailable=allow_unavailable
+                )
+            else:
+                other_store = KrautControlStore(hass, other_entry.entry_id)
+                other_state = await async_load_entry_state(
+                    other_entry, hass, store=other_store, persist_migration=False
+                )
+                if other_state.fire_shutdown is not None:
+                    other_state.fire_shutdown = None
+                    await other_store.async_save(other_state)
 
 
 async def async_load_live_entry_state(

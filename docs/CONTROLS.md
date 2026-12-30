@@ -45,11 +45,11 @@ immediate while structural wiring stays safe:
 | **Climate targets, Manual setpoints, Leaf VPD & custom recipes** (`day_temp_offset`, `night_temp_offset`, `vpd_offset`; `manual_target_mode`, `manual_target_temp`, `manual_target_rh`, `manual_target_vpd`, `manual_night_temp_drop`; `day_leaf_temp_offset`, `night_leaf_temp_offset`; `propagation_dome_used`; custom phase recipes) | Live day/night temp & VPD offsets and direct Manual targets inline in **Settings** tab (or **Cockpit** when in `manual` mode / **Climate** entity / Growbox device / opt-in `section: offsets`); stomatal leaf offsets & optional manual night drop as disabled-by-default `CONFIG` entities (leaf offsets also in Options); `propagation_dome_used` inline in **Settings** tab or Options; custom phase bands via **Custom phase recipe** sub-entry | Growbox / Sub-entry | Live entities & `propagation_dome_used` (Settings Hub): immediate; Options flow / Sub-entry: reloads entry |
 | **Tent climate appliances** (`humidifier`, `dehumidifier`, `heater`, `cooler`; per-appliance wattage plugs) | Appliances in **Reconfigure (3/3)**; same-device power sensors auto-discover automatically, and separate smart-plug power sensors for empty-tank / no-power checks and per-role energy tracking are linked via **Device wiring** sub-entries | Growbox / Sub-entry | Reloads entry |
 | **Quiet hours (tent & room)** (Tent `quiet_hours_enabled` switch, start/end window & fan caps; Lung-Room quiet switch, schedule, max quiet ventilation & appliance/cover pause) | Tent arm switch, start/end window & fan caps inline in **Settings** tab or **Configure → Control, quiet hours, expert offsets & dashboard → Bedroom quiet hours**; room schedule in **Lung Room** sub-entry + live switch & ceiling inline in **Settings** tab or on Lung Room device | Growbox / Lung Room | Live arm switches, room quiet ceiling & tent window/caps (Settings Hub): immediate; Options flow / Lung Room sub-entry: reloads entry |
-| **Coupled Lung Room** (room sensors, HRV/ERV ventilation, extract fan, odor negative pressure, window contacts, room appliances/covers, standby policy; live mold ceiling, min/max comfort temp, min/max HRV speeds) | Add or edit via **Lung Room** sub-entry *(1-click sharing across tents)*; live limits & quiet ceiling inline in **Settings** tab (or on Lung Room device) | Shared across tents in room | Live entities: immediate *(synced across sharing tents)*; Sub-entry: reloads entry |
+| **Coupled Lung Room** (room sensors, optional `room_fire_detectors`, HRV/ERV ventilation, extract fan, odor negative pressure, window contacts, room appliances/covers, standby policy; live mold ceiling, min/max comfort temp, min/max HRV speeds) | Add or edit via **Lung Room** sub-entry *(1-click sharing across tents)*; live limits & quiet ceiling inline in **Settings** tab (or on Lung Room device); configured room fire detectors shown read-only under **Settings → Lung Room** | Shared across tents in room | Live entities: immediate *(synced across sharing tents)*; Sub-entry: reloads entry |
 | **Irrigation zones & custom VWC bands** (valve/pump, substrate preset, interval vs. moisture autopilot, soil probe, custom VWC band, pulse/soak/daily watchdogs, reservoir/pump sensors; Water now & Reset lockout) | Add or edit via **Irrigation zone** sub-entry; manual pulse & lockout reset on Zone device and **Irrigation** card | Sub-entry | Buttons: immediate; Sub-entry: reloads entry |
 | **Drying & curing containers** (`drying` / `curing` phase; jar/bag hygrometers, optional jar temp, burp alert RH threshold) | Switch phase via **Growth phase** `select` or **Run & Maintenance** card; add or edit containers via **Curing container** sub-entry | Growbox / Sub-entry | Phase switch: immediate; Sub-entry: reloads entry |
 | **Cross-device actuator wiring** (`device_binding`: cross-device `mode_select`, `power_switch`, `power_sensor`, display name) | Same-device entities auto-group automatically; link separate HA devices via **Device wiring** sub-entry | Growbox *(internal sub-entry)* | Reloads entry |
-| **Auxiliary sensors, energy & AI Grow Check** (IR leaf temp, door contact + debounce, floor leak, PPFD/Lux + factor + `nominal_ppfd_umol`, CO₂, outdoor weather/RH, `ai_task.*`, grow-light/tent `power_sensor`; `electricity_price_per_kwh`, `manual_hold_minutes`; `auto_tending_enabled`) | Sensors & grow-light/tent power sensor in **Configure → Auxiliary sensors, power monitoring & AI check**; electricity price & manual hold in **Configure → Control, quiet hours, expert offsets & dashboard**; scalar debounce, Lux factor, nominal PPFD, electricity price & manual hold inline in **Settings** tab; door auto-tending as live `CONFIG` switch | Growbox | Live switch & scalar options (Settings Hub): immediate; `manual_hold_minutes` & Options flow: reloads entry |
+| **Auxiliary sensors, fire detectors, energy & AI Grow Check** (IR leaf temp, door contact + debounce, floor leak, optional tent `fire_detectors`, PPFD/Lux + factor + `nominal_ppfd_umol`, CO₂, outdoor weather/RH, `ai_task.*`, grow-light/tent `power_sensor`; `electricity_price_per_kwh`, `manual_hold_minutes`; `auto_tending_enabled`) | Sensors, tent fire detectors & grow-light/tent power sensor in **Configure → Auxiliary sensors, power monitoring & AI check** *(configured fire detectors also shown read-only under **Settings → Sensors & placement**)*; electricity price & manual hold in **Configure → Control, quiet hours, expert offsets & dashboard**; scalar debounce, Lux factor, nominal PPFD, electricity price & manual hold inline in **Settings** tab; door auto-tending as live `CONFIG` switch | Growbox | Live switch & scalar options (Settings Hub): immediate; `manual_hold_minutes` & Options flow: reloads entry |
 | **Camera, timelapse & grow run lifecycle** (`tent_camera` / `tent_cameras` up to 4 cameras, `camera_view`, daily snapshots, per-camera timelapse GIFs; start/finish run, metadata, dry yield, export, actuator pause/exclude) | Up to 4 labeled cameras (`camera.*` / `image.*`) in **Configure → Camera & timelapse**; `camera_view`, snapshots/day & timelapse GIF inline in **Settings** tab; guided run transitions on **Run & Maintenance** / **Grow Journal** cards or via `start_new_run` / `finish_run`; live pause/exclude on **Regulated Devices** card | Growbox | Dashboard actions, exclusions & scalar camera options (Settings Hub): immediate; Camera entities / Options flow: reloads entry |
 
 ## Sensor Calibration Offsets & Guided Salt Test
@@ -130,7 +130,8 @@ clock-free plausibility checks on control-active temperature and humidity probes
 | `select` | **Operating mode** | Switch between `autopilot` (phase automation), `manual` (direct custom VPD, temperature, and/or RH targets with full coupled psychrometrics & `P0`–`P1` safety), `advisor` (shadow dry-run), and `standby`. |
 | `select` | **Growth phase** | Select any built-in lifecycle phase or custom phase recipe (`recipe:<id>`). |
 | `climate` | **Climate** | Shows active temperature corridor and current canopy temp/RH; adjusting setpoints updates **Manual target temperature** while in `manual` mode (when temperature control is enabled) or **Day/Night temperature offset** in phase modes, and toggling `HVACMode.OFF` / `HVACMode.AUTO` switches between `standby` and `autopilot`. |
-| `sensor` | **Controller status** (`ENUM`) | Localized discrete controller state (`optimal`, `out_of_range`, `cooling_passive`, `dehumidifying`, `paused_maintenance`, `inspection_light`, `manual_override`, etc.) with `reason_key`, localized `status_reason`, `active_priority`, `climate_conflict`, `climate_conflict_label`, `climate_conflict_detail`, `limited_actuators`, `capacity_diagnostics`, `action_hints`, `lights_on_shift`, `phase_plan_due`, `phase_plan_target_days`, `phase_plan_days`, `operating_mode`, `is_lights_on`, `advisor_recommendation`, `maintenance_pause_active`, `inspection_light_active`, `inspection_light_ends_at`, `manual_override_active`, `manual_override_actuators`, human-readable `manual_override_names`, `excluded_actuators_count`, `excluded_actuators`, `excluded_actuator_names`, and `safety_events` attributes. |
+| `sensor` | **Controller status** (`ENUM`) | Localized discrete controller state (`emergency_fire_shutdown`, `optimal`, `out_of_range`, `cooling_passive`, `dehumidifying`, `paused_maintenance`, `inspection_light`, `manual_override`, etc.) with `reason_key`, localized `status_reason`, `active_priority`, `climate_conflict`, `climate_conflict_label`, `climate_conflict_detail`, `limited_actuators`, `capacity_diagnostics`, `action_hints`, `lights_on_shift`, `phase_plan_due`, `phase_plan_target_days`, `phase_plan_days`, `operating_mode`, `is_lights_on`, `advisor_recommendation`, `maintenance_pause_active`, `inspection_light_active`, `inspection_light_ends_at`, `manual_override_active`, `manual_override_actuators`, human-readable `manual_override_names`, `excluded_actuators_count`, `excluded_actuators`, `excluded_actuator_names`, and `safety_events` attributes. |
+| `binary_sensor` | **Emergency fire shutdown** | `SAFETY` sensor *(created when `fire_detectors` or coupled `room_fire_detectors` are configured)*; turns `on` when a latched `P0` fire shutdown cuts all tent and coupled Lung-Room loads. Attributes expose `origin_zone`, `triggered_at_utc`, `triggered_by_entities`, `active_alarm_entities`, `unavailable_detector_entities`, `can_acknowledge`, and `requires_unavailable_confirm`; enables the `kraut_control.fire_shutdown` trigger and condition. |
 | `sensor` | **Leaf VPD** (`kPa`) | Live canopy leaf-to-air vapor-pressure deficit. |
 | `sensor` | **Canopy temperature / humidity** | Fused, outlier-filtered tent environment. |
 | `sensor` | **Canopy CO₂** (`ppm`) | Live canopy CO₂ concentration *(created when `co2_sensor` is linked in Options)*; drives gentle `P3` Lung-Room fresh-air HRV/ERV boosts on lights-on depletion (`< 400 ppm`) or high canopy CO₂ (`> 1200 ppm`, 24/7). |
@@ -166,6 +167,7 @@ are persisted in `entry.options`):
 | `switch` | **Quiet-hours schedule** | Exhaust or circulation fan | Arms the scheduled quiet-hours fan caps configured in the **Settings** tab or **Configure → Control, quiet hours, expert offsets & dashboard → Bedroom quiet hours** (caps apply only inside the configured start–end window; `P0`/`P1` thermal & mold limits still override). State attributes expose `quiet_hours_start`, `quiet_hours_end`, and `quiet_hours_active_now`. |
 | `switch` | **Door-triggered auto-tending** | Tent door sensor linked | When `on` (default `off`), opening the tent door during lights-on (after the configured debounce delay) automatically enters tending mode (pauses tent climate appliances, holds minimum exhaust, and lingers `2 min` after closing). |
 | `switch` | **Tending light dimming** | Dimmable/stepped grow light | Controls whether tending mode dims a dimmable grow light (`on` by default): when `on`, pressing **Maintenance pause (30 min)** or triggering **Door-triggered auto-tending** during lights-on automatically dims the grow light to `15%` so bright LEDs do not blind you while working in the tent. When `off`, the grow light stays at its normal scheduled intensity during maintenance. *(Note: the standalone **Inspection light (10 min)** button ignores this switch and turns the light to `15%` for 10 minutes — including during dark Drying, Curing, Standby, Veg, or Autoflower periods — except in read-only **Advisor** mode, during active `P0` lockouts, or during a photoperiod flowering dark period, where it is refused to protect the uninterrupted night.)* |
+| `button` | **Acknowledge fire shutdown** | `fire_detectors` or coupled `room_fire_detectors` configured | Administrator-only button (`EntityCategory.CONFIG`) that clears a latched `P0` fire shutdown after physical inspection once all bound detectors have cleared. Refuses while any detector is still alarming (`on`) or while a triggering detector is unavailable (use `kraut_control.acknowledge_fire_shutdown` with `allow_unavailable: true` or the dashboard confirmation prompt if a triggering detector is offline). |
 
 ## Coupled Lung Room Entities (`lung_room` Subentry Device)
 
@@ -175,7 +177,8 @@ sharing the same Lung Room without reloading):
 
 | Platform | Entity | Category | Source & Calculation |
 | --- | --- | --- | --- |
-| `sensor` | **Status** (`ENUM`) | Primary | Output of the domain-level `LungRoomArbiter` (`idle`, `dehumidifying`, `humidifying`, `cooling`, `heating`, `ventilation_boost`, `ventilation_throttled`, `mold_guard`, `paused_window_open`, `standby`) with attributes `winning_growbox_id`, `active_priority`, `effective_max_room_rh_pct`, `window_open_paused`, `ventilation_throttled`, `quiet_hours_active`, `cooling_feasible`, `drying_feasible`, `pre_cooling_active`, `pre_cooling_offset_c`, `pre_cooling_target_temp_c`, `pre_cooling_detail`, `room_to_tent_gain`, and localized `status_reason` while dynamic pre-cooling is active. |
+| `sensor` | **Status** (`ENUM`) | Primary | Output of the domain-level `LungRoomArbiter` (`emergency_fire_shutdown`, `idle`, `dehumidifying`, `humidifying`, `cooling`, `heating`, `ventilation_boost`, `ventilation_throttled`, `mold_guard`, `paused_window_open`, `standby`) with attributes `winning_growbox_id`, `active_priority`, `effective_max_room_rh_pct`, `window_open_paused`, `ventilation_throttled`, `quiet_hours_active`, `cooling_feasible`, `drying_feasible`, `pre_cooling_active`, `pre_cooling_offset_c`, `pre_cooling_target_temp_c`, `pre_cooling_detail`, `room_to_tent_gain`, and localized `status_reason` while dynamic pre-cooling is active. |
+| `binary_sensor` | **Emergency fire shutdown** | Primary *(when `room_fire_detectors` or linked growbox `fire_detectors` configured)* | `SAFETY` sensor (`lung_room_fire_shutdown`); turns `on` while a latched `P0` fire shutdown cuts all room ventilation and climate loads (holding shading covers in place). Enables the `kraut_control.fire_shutdown` trigger and condition. |
 | `sensor` | **Temperature** (`°C`) | Primary | Fused, outlier-filtered ambient temperature from the configured `room_temp_sensors`. |
 | `sensor` | **Humidity** (`%`) | Primary | Fused, outlier-filtered relative humidity from the configured `room_humidity_sensors`. |
 | `binary_sensor` | **Condensation / mold risk** | Primary | Turns `on` (enabling the `kraut_control.condensation_risk` trigger and condition) when fused room **Humidity** exceeds `max_room_rh_pct` (default `62%`) or room dew-point condensation risk triggers. |
@@ -191,6 +194,17 @@ sharing the same Lung Room without reloading):
 | `switch` | **Quiet-hours schedule** | `CONFIG` *(when any room actuator configured)* | Arms the scheduled Lung-Room quiet window configured on the Lung Room subentry (caps `P3` room ventilation, optionally pauses noisy room appliances, and suppresses automated shading cover moves only inside the start–end window; `P1` mold safety always overrides). State attributes expose `quiet_hours_start`, `quiet_hours_end`, and `quiet_hours_active_now`. Synced across sharing tents. |
 | `number` | **Maximum room ventilation (quiet hours)** (`%`) | `CONFIG` *(when room ventilation configured)* | Quiet-hours upper HRV/ERV ventilation speed (`0–100%`, default `25%`, mapping cleanly to `low` on 4-step HRV units) for normal `P3` demand during Lung-Room quiet hours (`P1` mold alerts still override up to `100%`). Synced across sharing tents. |
 
+> [!NOTE]
+> **Room ventilation (`select.*` vs. `fan.*` / `number.*`) during `P0` fire shutdown:**
+> When shutting down Lung-Room ventilation on a fire alarm, KrautControl
+> selects a true-off option (`off`, `aus`, `stop`, `0`, `0%`) on `select.*`
+> preset entities whenever exposed. On units whose `select.*` entity offers
+> only `"inactive"` (such as Meltem mode-select entities without a dedicated
+> off preset), `"inactive"` returns control to the unit's local controller
+> rather than guaranteeing `0 m³/h` airflow stop — bind a `fan.*` or `number.*`
+> speed entity (or a hardware cutoff relay) if a guaranteed airflow stop is
+> required.
+
 ## Irrigation Zone Entities (`irrigation_zone` Subentry Device)
 
 Each configured Irrigation Zone creates a child device (see [Irrigation
@@ -198,7 +212,7 @@ Guide](./IRRIGATION.md) for substrate presets and 5-layer watchdogs):
 
 | Platform | Entity | Category | Source & Behavior |
 | --- | --- | --- | --- |
-| `sensor` | **Irrigation status** (`ENUM`) | Primary | State of the zone state machine (`idle`, `pulsing`, `soaking`, `manual_pulse`, `dark_window_blocked`, `leak_sensor_unavailable`, `sensor_unavailable`, `locked_*`, `standby`). |
+| `sensor` | **Irrigation status** (`ENUM`) | Primary | State of the zone state machine (`idle`, `pulsing`, `soaking`, `manual_pulse`, `dark_window_blocked`, `leak_sensor_unavailable`, `sensor_unavailable`, `locked_fire`, `locked_*`, `standby`). |
 | `binary_sensor` | **Irrigation safety lockout** | Primary | `PROBLEM` sensor; turns `on` (enabling the `kraut_control.irrigation_lockout` trigger and condition) whenever any of the 5 flood, dry-run, watchdog, daily-cap, or `ΔVWC` interlocks latches. |
 | `button` | **Water now (bounded pulse)** | Primary | Triggers a single manual watering shot bounded by `max_pulse_watchdog_seconds` and remaining `daily_max_seconds` (refused in read-only **Advisor** mode, during active lockouts/leaks, empty reservoir, exhausted daily cap, unavailable leak sensor, or while the pump/valve is offline or paused). |
 | `sensor` | **Soil moisture** (`%`) | Primary | Live volumetric water content (`VWC %`) read from `soil_moisture_sensor` *(created only when linked)*. |
@@ -292,10 +306,11 @@ context and places **only that actuator** into a timed **Manual Hold** (default
   explicitly paused/excluded actuators appear in `excluded_actuators`,
   `excluded_actuator_names`, and `excluded_actuators_count` (and in the
   **Regulated Devices** card).
-- Critical `P0` / `P1` safety interlocks (water leak, thermal shutoff, late-flower
-  mold ceiling) always override a manual hold; for explicitly excluded devices,
-  `P1`–`P4` routine actions are paused while **`P0` emergency cutoffs** (water
-  leak, `>= 43 °C` thermal shutoff, irrigation flood/pulse watchdogs) stay armed.
+- Critical `P0` / `P1` safety interlocks (fire shutdown, water leak, thermal
+  shutoff, late-flower mold ceiling) always override a manual hold; for
+  explicitly excluded devices, `P1`–`P4` routine actions are paused while
+  **`P0` emergency cutoffs** (fire shutdown, water leak, `>= 43 °C` thermal
+  shutoff, irrigation flood/pulse watchdogs) stay armed.
 - Press **Resume Autopilot** at any time to clear maintenance pauses, manual
   holds, and explicit exclusions in one click.
 
@@ -591,14 +606,36 @@ truth.
   `ai_check` journal entries from the `journal` context section by default so
   the model never re-ingests its own past outputs as observed facts.
 
+### `kraut_control.acknowledge_fire_shutdown`
+
+Administrator-only action that clears a latched `P0` fire shutdown on the
+targeted growbox (and any sibling growboxes sharing the same triggered Lung
+Room) after you have physically inspected the growbox and room and resolved
+the cause. Refuses unconditionally while any bound detector is still reporting
+an active alarm (`on`).
+
+- **Target:** Growbox entity, device, area, floor, or label
+- **`allow_unavailable`** *(optional boolean, default `false`)*: Set to `true`
+  to confirm clearing the latch when a triggering detector is currently
+  `unavailable` or `unknown` (for example after battery depletion or radio
+  loss). Without `allow_unavailable: true`, acknowledgement is refused while a
+  triggering detector is offline.
+
+> [!IMPORTANT]
+> **Safety boundary:** KrautControl's `P0` smoke/heat detector coupling runs
+> inside Home Assistant and is an **additional risk-mitigation layer only** —
+> never a substitute for certified standalone smoke/heat detectors
+> (EN 14604 / UL 217), RCD/GFCI and circuit-breaker electrical protection, or
+> hardware-level cutoffs.
+
 ### `kraut_control.set_actuator_exclusion`
 
 Temporarily or indefinitely excludes one managed growbox, irrigation, or shared
 Lung-Room actuator from routine automation (`P1`–`P4`), or resumes automatic
 control immediately (persisted across Home Assistant restarts in the versioned
 `Store` and synced across tents sharing the same Lung Room). `P0` emergency
-shutoffs (water leak, `>= 43 °C` thermal cutoff, irrigation flood/pulse
-watchdogs) always remain active.
+shutoffs (fire shutdown, water leak, `>= 43 °C` thermal cutoff, irrigation
+flood/pulse watchdogs) always remain active.
 
 - **Target:** Growbox entity, device, area, floor, or label
 - **`actuator_entity_id`** *(required entity ID)*: Managed growbox, irrigation,

@@ -174,10 +174,12 @@ def test_module_exports_and_description_metadata(hass: HomeAssistant) -> None:
         "maintenance_pause",
         "resume_autopilot",
         "inspection_light",
+        "acknowledge_fire_shutdown",
     ]
     for desc in BUTTON_DESCRIPTIONS:
         assert desc.translation_key == desc.key
-        assert desc.entity_category is None
+        expected_cat = EntityCategory.CONFIG if desc.key == "acknowledge_fire_shutdown" else None
+        assert desc.entity_category is expected_cat
 
     assert [d.key for d in IRRIGATION_BUTTON_DESCRIPTIONS] == [
         "water_now",

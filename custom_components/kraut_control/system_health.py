@@ -23,6 +23,7 @@ __all__ = [
 
 _EMERGENCY_LOCKOUT_STATUSES: Final[frozenset[ControllerStatus]] = frozenset(
     {
+        ControllerStatus.EMERGENCY_FIRE_SHUTDOWN,
         ControllerStatus.EMERGENCY_LEAK_LOCKOUT,
         ControllerStatus.EMERGENCY_THERMAL_CUTOFF,
     }

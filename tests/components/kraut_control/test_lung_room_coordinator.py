@@ -142,6 +142,7 @@ def test_module_exports_and_pure_helpers() -> None:
     """Verify explicit ``__all__``, strict bool helper, mode extraction, and role mapping."""
     assert set(lung_room.__all__) == {
         "LungRoomDomainCoordinator",
+        "merge_fire_shutdown_latches",
         "resolve_climate_capabilities",
     }
 

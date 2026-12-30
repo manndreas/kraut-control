@@ -17,7 +17,14 @@ from ...coordinator.read_models import (
     evaluate_growbox_alerts,
 )
 from ...i18n import format_int, format_number, format_percent, normalize_language, t_or, t_section
-from ..schemas import OverviewAlertItem, OverviewAlertKind, OverviewAlertSeverity
+from ...identifiers import friendly_entity_name
+from ..schemas import (
+    FireShutdownBannerPayload,
+    FireShutdownOriginZoneKind,
+    OverviewAlertItem,
+    OverviewAlertKind,
+    OverviewAlertSeverity,
+)
 from .common import WidgetContext
 
 if TYPE_CHECKING:
@@ -32,7 +39,7 @@ if TYPE_CHECKING:
         def subentry_id(self) -> str: ...
 
 
-__all__ = ["build_active_growbox_alerts"]
+__all__ = ["build_active_growbox_alerts", "build_fire_shutdown_banner"]
 
 _DETAIL_SEPARATOR: Final = " · "
 _MAX_NAMED_FAULT_DEVICES: Final = 3
@@ -121,6 +128,79 @@ def _make_alert(
     if (nav_path := opt_str(navigation_path)) is not None:
         item["navigation_path"] = nav_path
     return item
+
+
+def _build_fire_shutdown_alert(
+    ctx: WidgetContext,
+    *,
+    lang: str,
+    status_labels: Mapping[str, str],
+    snapshot: GrowboxAlertSnapshot,
+) -> OverviewAlertItem | None:
+    """Format the P0 fire shutdown alert pinned at #1 above all other alerts."""
+    if not snapshot.fire_shutdown_active:
+        return None
+    detail = ", ".join(snapshot.fire_shutdown_detector_names)
+    return _make_alert(
+        kind="fire_shutdown",
+        severity="error",
+        title=_label(
+            status_labels,
+            "alert_fire_shutdown",
+            lang=lang,
+            section="status_card",
+        ),
+        detail=detail,
+        entity_id=ctx.entity_id("fire_shutdown"),
+    )
+
+
+def build_fire_shutdown_banner(
+    ctx: WidgetContext,
+    *,
+    is_admin: bool,
+) -> FireShutdownBannerPayload | None:
+    """Build active P0 fire shutdown banner payload, or ``None`` when inactive."""
+    inspect_fn = getattr(ctx.coordinator, "inspect_fire_shutdown_state", None)
+    if not callable(inspect_fn):
+        return None
+    inspection = inspect_fn()
+    if not getattr(inspection, "active", False):
+        return None
+    hass = ctx.hass
+    raw_origin = getattr(inspection, "origin_zone", None)
+    origin_zone: FireShutdownOriginZoneKind = (
+        raw_origin if raw_origin in ("growbox", "lung_room", "sibling_growbox") else "growbox"
+    )
+    triggered_at = getattr(inspection, "triggered_at_utc", None)
+    payload: FireShutdownBannerPayload = {
+        "active": True,
+        "triggered_at_utc": triggered_at.isoformat() if triggered_at is not None else None,
+        "origin_zone": origin_zone,
+        "triggered_by_names": [
+            friendly_entity_name(hass, eid)
+            for raw in (getattr(inspection, "triggered_by_entities", ()) or ())
+            if (eid := opt_str(raw)) is not None
+        ],
+        "active_alarm_names": [
+            friendly_entity_name(hass, eid)
+            for raw in (getattr(inspection, "active_alarm_entities", ()) or ())
+            if (eid := opt_str(raw)) is not None
+        ],
+        "unavailable_detector_names": [
+            friendly_entity_name(hass, eid)
+            for raw in (getattr(inspection, "unavailable_detector_entities", ()) or ())
+            if (eid := opt_str(raw)) is not None
+        ],
+        "can_acknowledge": bool(getattr(inspection, "can_acknowledge", False)),
+        "requires_unavailable_confirm": bool(
+            getattr(inspection, "requires_unavailable_confirm", False)
+        ),
+        "is_admin": is_admin is True,
+    }
+    if (fire_eid := opt_str(ctx.entity_id("fire_shutdown"))) is not None:
+        payload["entity_id"] = fire_eid
+    return payload
 
 
 def _build_light_leak_alert(
@@ -557,6 +637,12 @@ def build_active_growbox_alerts(
     snapshot = evaluate_growbox_alerts(ctx.coordinator, data)
 
     candidates: list[OverviewAlertItem | None] = [
+        _build_fire_shutdown_alert(
+            ctx,
+            lang=resolved_lang,
+            status_labels=resolved_status,
+            snapshot=snapshot,
+        ),
         _build_light_leak_alert(
             ctx,
             lang=resolved_lang,

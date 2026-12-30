@@ -34,6 +34,7 @@ from .const import (
     CONF_CONTAINER_NAME,
     CONF_CONTAINER_TEMP_SENSOR,
     CONF_DAY_LEAF_TEMP_OFFSET_C,
+    CONF_FIRE_DETECTORS,
     CONF_FUSION_STRATEGY,
     CONF_HUMIDITY_SENSORS,
     CONF_IR_LEAF_TEMP_SENSOR,
@@ -44,6 +45,7 @@ from .const import (
     CONF_OUTDOOR_WEATHER_ENTITY,
     CONF_POWER_SENSOR,
     CONF_PPFD_SENSOR,
+    CONF_ROOM_FIRE_DETECTORS,
     CONF_ROOM_HUMIDITY_SENSORS,
     CONF_ROOM_TEMP_SENSORS,
     CONF_SENSOR_CALIBRATIONS,
@@ -73,7 +75,7 @@ from .engine import (
     ZoneKind,
     fuse_zone_environment,
 )
-from .entity_state import live_state, power_watts_from_state
+from .entity_state import is_missing_or_unavailable, live_state, power_watts_from_state
 
 __all__ = [
     "GrowboxZoneRawInputs",
@@ -85,6 +87,7 @@ __all__ = [
     "read_binary",
     "read_binary_with_since",
     "read_curing_containers",
+    "read_fire_detectors",
     "read_growbox_raw_inputs",
     "read_growbox_zone",
     "read_lung_room_raw_inputs",
@@ -327,6 +330,25 @@ def read_binary_with_since(
     return True, _safe_ensure_utc(getattr(state, "last_changed", None))
 
 
+def read_fire_detectors(
+    hass: HomeAssistant,
+    entity_ids: object,
+) -> tuple[bool, tuple[str, ...], tuple[str, ...]]:
+    """Read bound smoke/heat detectors as ``(any_alarm_on, active_alarm_ids, unavailable_ids)``.
+
+    Missing, ``unavailable``, and ``unknown`` sensors never report an active alarm.
+    """
+    active_ids: list[str] = []
+    unavailable_ids: list[str] = []
+    for eid in _iter_entity_ids(entity_ids):
+        state = hass.states.get(eid)
+        if state is not None and state.state == STATE_ON:
+            active_ids.append(eid)
+        elif is_missing_or_unavailable(hass, eid):
+            unavailable_ids.append(eid)
+    return bool(active_ids), tuple(active_ids), tuple(unavailable_ids)
+
+
 def is_state_stale(
     state: State | None,
     *,
@@ -485,6 +507,10 @@ class GrowboxZoneRawInputs:
     door_since: datetime | None
     door_configured: bool
     leak_detected: bool
+    fire_alarm_active: bool = False
+    fire_alarm_entity_ids: tuple[str, ...] = ()
+    fire_detectors_configured: bool = False
+    fire_unavailable_entity_ids: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -496,6 +522,10 @@ class LungRoomZoneRawInputs:
     win_open: bool
     win_since: datetime | None
     win_configured: bool
+    fire_alarm_active: bool = False
+    fire_alarm_entity_ids: tuple[str, ...] = ()
+    fire_detectors_configured: bool = False
+    fire_unavailable_entity_ids: tuple[str, ...] = ()
 
 
 def read_growbox_raw_inputs(
@@ -544,6 +574,8 @@ def read_growbox_raw_inputs(
     )
     door_eid = opt_str(options.get(CONF_TENT_DOOR_SENSOR))
     door_open, door_since = read_binary_with_since(hass, door_eid)
+    fire_ids = _iter_entity_ids(options.get(CONF_FIRE_DETECTORS))
+    fire_alarm_active, fire_alarm_ids, fire_unavailable_ids = read_fire_detectors(hass, fire_ids)
     return GrowboxZoneRawInputs(
         strategy=strategy,
         temp_samples=temp_samples,
@@ -563,6 +595,10 @@ def read_growbox_raw_inputs(
         door_since=door_since,
         door_configured=door_eid is not None,
         leak_detected=read_binary(hass, opt_str(options.get(CONF_LEAK_SENSOR))),
+        fire_alarm_active=fire_alarm_active,
+        fire_alarm_entity_ids=fire_alarm_ids,
+        fire_detectors_configured=bool(fire_ids),
+        fire_unavailable_entity_ids=fire_unavailable_ids,
     )
 
 
@@ -593,6 +629,9 @@ def fuse_growbox_raw_inputs(
         contact_open_since_utc=raw.door_since,
         contact_configured=raw.door_configured,
         leak_detected=raw.leak_detected,
+        fire_alarm_active=raw.fire_alarm_active,
+        fire_alarm_entity_ids=raw.fire_alarm_entity_ids,
+        fire_detectors_configured=raw.fire_detectors_configured,
     )
 
 
@@ -646,12 +685,20 @@ def read_lung_room_raw_inputs(
                 open_sinces.append(since)
     # Use earliest open timestamp so open-window delay tracks longest continuously open one.
     win_since = min(open_sinces) if open_sinces else None
+    room_fire_ids = _iter_entity_ids(subentry.data.get(CONF_ROOM_FIRE_DETECTORS))
+    room_fire_alarm, room_fire_alarm_ids, room_fire_unavailable_ids = read_fire_detectors(
+        hass, room_fire_ids
+    )
     return LungRoomZoneRawInputs(
         temp_samples=temp_samples,
         rh_samples=rh_samples,
         win_open=win_open,
         win_since=win_since,
         win_configured=bool(window_ids),
+        fire_alarm_active=room_fire_alarm,
+        fire_alarm_entity_ids=room_fire_alarm_ids,
+        fire_detectors_configured=bool(room_fire_ids),
+        fire_unavailable_entity_ids=room_fire_unavailable_ids,
     )
 
 
@@ -671,6 +718,9 @@ def fuse_lung_room_raw_inputs(
         contact_open=raw.win_open,
         contact_open_since_utc=raw.win_since,
         contact_configured=raw.win_configured,
+        fire_alarm_active=raw.fire_alarm_active,
+        fire_alarm_entity_ids=raw.fire_alarm_entity_ids,
+        fire_detectors_configured=raw.fire_detectors_configured,
     )
 
 

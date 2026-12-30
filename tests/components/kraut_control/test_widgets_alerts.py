@@ -32,6 +32,7 @@ from custom_components.kraut_control.frontend.widgets import alerts as alerts_mo
 from custom_components.kraut_control.frontend.widgets.alerts import (
     _build_grouped_zone_alert,
     build_active_growbox_alerts,
+    build_fire_shutdown_banner,
 )
 from custom_components.kraut_control.frontend.widgets.common import WidgetContext
 from custom_components.kraut_control.i18n import available_locales, t_section
@@ -130,10 +131,12 @@ def _assert_all_match_schema(alerts: list[OverviewAlertItem], *, label: str) -> 
 
 def test_module_exports_and_locale_alert_keys() -> None:
     """Public ``__all__`` and all EN/DE alert locale keys and placeholders stay in sync."""
-    assert alerts_mod.__all__ == ["build_active_growbox_alerts"]
+    assert alerts_mod.__all__ == ["build_active_growbox_alerts", "build_fire_shutdown_banner"]
     assert alerts_mod.build_active_growbox_alerts is build_active_growbox_alerts
+    assert alerts_mod.build_fire_shutdown_banner is build_fire_shutdown_banner
 
     required_status_keys = (
+        "alert_fire_shutdown",
         "alert_dark_period_light_leak",
         "alert_device_fault",
         "alert_condensation_risk",

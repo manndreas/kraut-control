@@ -24,6 +24,7 @@ from ..const import (
 from ..identifiers import entry_display_name
 from .const import (
     ATTR_ACTUATOR_ENTITY_ID,
+    ATTR_ALLOW_UNAVAILABLE,
     ATTR_CANCEL,
     ATTR_DURATION_MINUTES,
     ATTR_EXCLUDED,
@@ -40,8 +41,10 @@ from .targeting import (
 )
 
 __all__ = [
+    "ACKNOWLEDGE_FIRE_SHUTDOWN_SCHEMA",
     "SET_ACTUATOR_EXCLUSION_SCHEMA",
     "SHIFT_LIGHTS_ON_TIME_SCHEMA",
+    "_handle_acknowledge_fire_shutdown",
     "_handle_set_actuator_exclusion",
     "_handle_shift_lights_on_time",
 ]
@@ -72,6 +75,12 @@ _SHIFT_LIGHTS_ON_TIME_FIELDS: Final[VolDictType] = {
     vol.Optional(ATTR_CANCEL, default=False): cv.boolean,
 }
 SHIFT_LIGHTS_ON_TIME_SCHEMA: Final = vol.Schema(_SHIFT_LIGHTS_ON_TIME_FIELDS)
+
+_ACKNOWLEDGE_FIRE_SHUTDOWN_FIELDS: Final[VolDictType] = {
+    **cv.TARGET_SERVICE_FIELDS,
+    vol.Optional(ATTR_ALLOW_UNAVAILABLE, default=False): cv.boolean,
+}
+ACKNOWLEDGE_FIRE_SHUTDOWN_SCHEMA: Final = vol.Schema(_ACKNOWLEDGE_FIRE_SHUTDOWN_FIELDS)
 
 
 def _parse_bool(data: Mapping[str, object], key: str, *, default: bool) -> bool:
@@ -169,3 +178,11 @@ async def _handle_shift_lights_on_time(hass: HomeAssistant, call: ServiceCall) -
     if len(results) == 1:
         response["shift"] = results[0]
     return response
+
+
+async def _handle_acknowledge_fire_shutdown(hass: HomeAssistant, call: ServiceCall) -> None:
+    """Manually acknowledge and clear a latched P0 fire shutdown on targeted growboxes."""
+    await async_require_admin_if_user(hass, call.context)
+    allow_unavailable = _parse_bool(call.data, ATTR_ALLOW_UNAVAILABLE, default=False)
+    for coord in _resolve_target_coordinators(hass, call):
+        await coord.async_acknowledge_fire_shutdown(allow_unavailable=allow_unavailable)

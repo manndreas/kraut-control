@@ -18,7 +18,7 @@ from ..bindings import (
     iter_stored_device_bindings,
 )
 from ..cameras import resolve_configured_cameras
-from ..coercion import opt_str
+from ..coercion import dt_to_iso, opt_str
 from ..const import DOMAIN
 from ..engine import ActuatorRole, ControllerStatus
 from ..i18n import normalize_language, t, t_or
@@ -62,6 +62,7 @@ __all__ = (
     "CONF_REPLACEMENT_ENTITY",
     "ISSUE_ACTUATOR_POWER_FAULT_PREFIX",
     "ISSUE_EMPTY_TANK_PREFIX",
+    "ISSUE_FIRE_SHUTDOWN_PREFIX",
     "ISSUE_IRRIGATION_LOCKOUT_PREFIX",
     "ISSUE_MISSING_ENTITY_PREFIX",
     "ISSUE_UIS_CONFLICT_PREFIX",
@@ -74,6 +75,7 @@ ISSUE_UIS_CONFLICT_PREFIX: Final = "ac_infinity_mode_conflict_"
 ISSUE_IRRIGATION_LOCKOUT_PREFIX: Final = "irrigation_lockout_"
 ISSUE_EMPTY_TANK_PREFIX: Final = "empty_tank_"
 ISSUE_ACTUATOR_POWER_FAULT_PREFIX: Final = "actuator_power_fault_"
+ISSUE_FIRE_SHUTDOWN_PREFIX: Final = "fire_shutdown_"
 
 CONF_REPLACEMENT_ENTITY: Final = "replacement_entity"
 CONF_REMOVE_ENTITY: Final = "remove_entity"
@@ -83,6 +85,7 @@ _ENTRY_SCOPED_PREFIXES: Final[tuple[str, ...]] = (
     ISSUE_UIS_CONFLICT_PREFIX,
     ISSUE_IRRIGATION_LOCKOUT_PREFIX,
     ISSUE_ACTUATOR_POWER_FAULT_PREFIX,
+    ISSUE_FIRE_SHUTDOWN_PREFIX,
 )
 
 # Growbox power-loss codes emitted by engine/power_faults.py; grow_light_no_power is handled
@@ -466,13 +469,58 @@ def _sync_power_fault_repairs[T](
         )
 
 
+def _sync_fire_shutdown_repair(
+    hass: HomeAssistant,
+    *,
+    entry_id: str,
+    growbox_name: str,
+    data: GrowboxCoordinatorData,
+    active_issue_ids: set[str],
+) -> None:
+    """Create or clear the CRITICAL fixable Repair issue for an active P0 fire shutdown."""
+    fire_issue_id = f"{ISSUE_FIRE_SHUTDOWN_PREFIX}{entry_id}_active"
+    latch = data.result.fire_shutdown_latch
+    fire_active = data.result.status is ControllerStatus.EMERGENCY_FIRE_SHUTDOWN or (
+        latch is not None and latch.active
+    )
+    if not fire_active:
+        ir.async_delete_issue(hass, DOMAIN, fire_issue_id)
+        return
+    active_issue_ids.add(fire_issue_id)
+    detector_ids = latch.triggered_by_entities if latch is not None else ()
+    detectors_label = (
+        ", ".join(friendly_entity_name(hass, eid) for eid in detector_ids) if detector_ids else "—"
+    )
+    triggered_at = dt_to_iso(latch.triggered_at_utc) if latch is not None else None
+    config_entry_id, config_subentry_id = _resolve_issue_binding(hass, entry_id)
+    ir.async_create_issue(
+        hass,
+        DOMAIN,
+        fire_issue_id,
+        config_entry_id=config_entry_id,
+        config_subentry_id=config_subentry_id,
+        is_fixable=True,
+        severity=ir.IssueSeverity.CRITICAL,
+        translation_key="fire_shutdown_active",
+        translation_placeholders={
+            "growbox": growbox_name,
+            "detectors": detectors_label,
+        },
+        data={
+            "entry_id": entry_id,
+            "growbox": growbox_name,
+            "detectors": detectors_label,
+            "triggered_at": triggered_at or "—",
+        },
+    )
+
+
 def sync_coordinator_repairs[T](
     coordinator: _RepairCoordinatorLike[T],
     data: GrowboxCoordinatorData,
 ) -> None:
     """Create or auto-resolve Home Assistant Repair issues after a coordinator tick."""
-    # Skip during teardown or HA boot while external integrations are still restoring states.
-    if coordinator.is_unloading or data.in_startup_grace:
+    if coordinator.is_unloading:
         return
 
     entry = coordinator.entry
@@ -482,8 +530,23 @@ def sync_coordinator_repairs[T](
 
     hass = coordinator.hass
     growbox_name = entry_display_name(entry)
-    language = _resolve_language(hass)
     active_issue_ids: set[str] = set()
+
+    # P0 fire shutdown repair is never suppressed during startup grace so a persisted or
+    # boot-time fire lockout is immediately visible to the user.
+    _sync_fire_shutdown_repair(
+        hass,
+        entry_id=entry_id,
+        growbox_name=growbox_name,
+        data=data,
+        active_issue_ids=active_issue_ids,
+    )
+
+    # Skip remaining non-P0 repairs during HA boot while integrations finish restoring states.
+    if data.in_startup_grace:
+        return
+
+    language = _resolve_language(hass)
 
     _sync_missing_entity_repairs(
         hass,

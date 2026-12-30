@@ -520,6 +520,12 @@ SETTING_DEFINITIONS: Final[tuple[SettingDefinition, ...]] = (
         is_expert=True,
         enum_section="fusion_strategy",
     ),
+    _option_entry(
+        "fire_detectors",
+        "sensors_placement",
+        "options_auxiliary",
+        "fire smoke heat detector rauchmelder hitzemelder brand p0 notaus fire_detectors",
+    ),
     # 2. Light & photoperiod
     _reconfigure_setting(
         "grow_light",
@@ -1059,6 +1065,12 @@ SETTING_DEFINITIONS: Final[tuple[SettingDefinition, ...]] = (
         "lung_room",
         "subentry_lung_room",
         "window fenster kontakt pause delay window_sensors",
+    ),
+    _subentry_setting(
+        "lung_room_fire_detectors",
+        "lung_room",
+        "subentry_lung_room",
+        "fire smoke heat detector rauchmelder hitzemelder brand p0 notaus room_fire_detectors",
     ),
     # 9. Irrigation zones
     _subentry_setting(

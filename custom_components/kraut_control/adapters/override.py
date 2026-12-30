@@ -123,6 +123,7 @@ class ManualOverrideTracker:
         settle_seconds: float = 0.0,
         startup_grace: StartupGraceTracker | None = None,
         on_hold_changed: Callable[[], object] | None = None,
+        on_external_state_change: Callable[[str], object] | None = None,
         monotonic_fn: Callable[[], float] = time.monotonic,
     ) -> None:
         self._hass = hass
@@ -131,6 +132,7 @@ class ManualOverrideTracker:
         self._settle_seconds = clamp_finite_float(settle_seconds)
         self._startup_grace = startup_grace
         self._on_hold_changed = on_hold_changed
+        self._on_external_state_change = on_external_state_change
         self._monotonic = monotonic_fn
 
         self._issued_context_queue: deque[tuple[str, float]] = deque()
@@ -317,6 +319,13 @@ class ManualOverrideTracker:
         """Register or clear a callback invoked whenever an external manual hold latches."""
         self._on_hold_changed = callback_fn
 
+    def set_on_external_state_change(
+        self,
+        callback_fn: Callable[[str], object] | None,
+    ) -> None:
+        """Register or clear a callback invoked on any non-echo external actuator change."""
+        self._on_external_state_change = callback_fn
+
     def restore_holds(
         self,
         holds: Mapping[str, datetime],
@@ -404,6 +413,21 @@ class ManualOverrideTracker:
                 self._excluded_until_utc[actuator_id] = until
                 self._drop_hold(actuator_id)
 
+    def _is_matching_pending_echo(
+        self,
+        entity_id: str,
+        new_state: State,
+        *,
+        now_mono: float,
+    ) -> bool:
+        pending = self._pending_echo_by_entity.get(entity_id)
+        if pending is None:
+            return False
+        if now_mono <= pending.expires_monotonic:
+            return pending.expected_states is None or new_state.state in pending.expected_states
+        self._pending_echo_by_entity.pop(entity_id, None)
+        return False
+
     def _should_ignore_non_user_event(
         self,
         entity_id: str,
@@ -423,12 +447,7 @@ class ManualOverrideTracker:
             and (now_mono - self._started_monotonic) < self._settle_seconds
         ):
             return True
-        pending = self._pending_echo_by_entity.get(entity_id)
-        if pending is not None:
-            if now_mono <= pending.expires_monotonic:
-                return pending.expected_states is None or new_state.state in pending.expected_states
-            self._pending_echo_by_entity.pop(entity_id, None)
-        return False
+        return self._is_matching_pending_echo(entity_id, new_state, now_mono=now_mono)
 
     def _latch_holds_for_entity(
         self,
@@ -459,7 +478,7 @@ class ManualOverrideTracker:
     @callback
     def _async_handle_state_change(self, event: Event[EventStateChangedData]) -> None:
         """Inspect state transitions to detect genuine human or external overrides."""
-        if self._hold_minutes <= 0.0:
+        if self._hold_minutes <= 0.0 and self._on_external_state_change is None:
             return
 
         now_mono = self._monotonic()
@@ -480,6 +499,14 @@ class ManualOverrideTracker:
 
         entity_id = data["entity_id"]
         has_user = bool(ctx.user_id)
+        if self._on_external_state_change is not None and (
+            has_user or not self._is_matching_pending_echo(entity_id, new_state, now_mono=now_mono)
+        ):
+            self._on_external_state_change(entity_id)
+
+        if self._hold_minutes <= 0.0:
+            return
+
         # Authentic UI user actions (user_id set) always latch holds immediately; only hardware
         # or integration events without user_id are subject to startup/echo suppression.
         if not has_user and self._should_ignore_non_user_event(

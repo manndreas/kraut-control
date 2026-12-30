@@ -26,6 +26,7 @@ from custom_components.kraut_control import const as component_const
 from custom_components.kraut_control import services as services_pkg
 from custom_components.kraut_control.const import (
     DOMAIN,
+    SERVICE_ACKNOWLEDGE_FIRE_SHUTDOWN,
     SERVICE_ADD_JOURNAL_ENTRY,
     SERVICE_ANALYZE_GROWBOX,
     SERVICE_CAPTURE_SNAPSHOT,
@@ -53,8 +54,10 @@ from custom_components.kraut_control.services.ai import (
     _handle_analyze_growbox,
 )
 from custom_components.kraut_control.services.climate import (
+    ACKNOWLEDGE_FIRE_SHUTDOWN_SCHEMA,
     SET_ACTUATOR_EXCLUSION_SCHEMA,
     SHIFT_LIGHTS_ON_TIME_SCHEMA,
+    _handle_acknowledge_fire_shutdown,
     _handle_set_actuator_exclusion,
     _handle_shift_lights_on_time,
 )
@@ -202,6 +205,13 @@ _EXPECTED_REGISTRATIONS: Final[tuple[_ServiceRegistration, ...]] = (
         supports_response=SupportsResponse.OPTIONAL,
         require_admin=True,
     ),
+    _ServiceRegistration(
+        service=SERVICE_ACKNOWLEDGE_FIRE_SHUTDOWN,
+        handler=_handle_acknowledge_fire_shutdown,
+        schema=ACKNOWLEDGE_FIRE_SHUTDOWN_SCHEMA,
+        supports_response=SupportsResponse.NONE,
+        require_admin=True,
+    ),
 )
 
 
@@ -218,7 +228,7 @@ def test_public_exports_and_frozen_registration_specs() -> None:
     """Verify public exports, callback decoration, immutability, and zero duplicates."""
     assert services_pkg.__all__ == ["async_setup_services"]
     assert is_callback(async_setup_services)
-    assert len(_SERVICE_REGISTRATIONS) == 16
+    assert len(_SERVICE_REGISTRATIONS) == 17
     assert _SERVICE_REGISTRATIONS == _EXPECTED_REGISTRATIONS
 
     service_names = [reg.service for reg in _SERVICE_REGISTRATIONS]

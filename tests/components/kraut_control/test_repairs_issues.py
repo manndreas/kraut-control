@@ -240,6 +240,7 @@ def test_public_exports_and_constant_values() -> None:
         "CONF_REPLACEMENT_ENTITY",
         "ISSUE_ACTUATOR_POWER_FAULT_PREFIX",
         "ISSUE_EMPTY_TANK_PREFIX",
+        "ISSUE_FIRE_SHUTDOWN_PREFIX",
         "ISSUE_IRRIGATION_LOCKOUT_PREFIX",
         "ISSUE_MISSING_ENTITY_PREFIX",
         "ISSUE_UIS_CONFLICT_PREFIX",

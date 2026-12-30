@@ -26,6 +26,7 @@ __all__ = (
     "DeviceFaultTrigger",
     "DryingEquilibriumReadyTrigger",
     "DryingEquilibriumTrigger",
+    "FireShutdownTrigger",
     "HarvestSlotOpenTrigger",
     "IrrigationLockoutTrigger",
     "PhasePlanDueTrigger",
@@ -100,6 +101,7 @@ PhasePlanDueTrigger: Final[type[EntityTargetStateTriggerBase]] = _TRIGGER_CLASSE
 HarvestSlotOpenTrigger: Final[type[EntityTargetStateTriggerBase]] = _TRIGGER_CLASSES[
     "harvest_slot_open"
 ]
+FireShutdownTrigger: Final[type[EntityTargetStateTriggerBase]] = _TRIGGER_CLASSES["fire_shutdown"]
 
 
 async def async_get_triggers(hass: HomeAssistant) -> dict[str, type[Trigger]]:

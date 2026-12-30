@@ -19,9 +19,11 @@ from ..const import (
     CONF_CONTAINER_HUMIDITY_SENSOR,
     CONF_CONTAINER_TEMP_SENSOR,
     CONF_EC_SENSOR,
+    CONF_FIRE_DETECTORS,
     CONF_IR_LEAF_TEMP_SENSOR,
     CONF_PH_SENSOR,
     CONF_PPFD_SENSOR,
+    CONF_ROOM_FIRE_DETECTORS,
     CONF_ROOM_HUMIDITY_SENSORS,
     CONF_ROOM_TEMP_SENSORS,
     CONF_SOIL_MOISTURE_SENSOR,
@@ -394,6 +396,23 @@ def _collect_lung_room_faults(
         acc.add_reason("lung_room_config_mismatch")
 
 
+def _collect_fire_detector_faults[T](
+    hass: HomeAssistant,
+    acc: _FaultAccumulator,
+    *,
+    entry: ConfigEntry[T],
+    lung_sub: ConfigSubentry | None,
+) -> None:
+    """Collect unavailable growbox and coupled Lung-Room fire/smoke/heat detector faults."""
+    for eid in _iter_entity_ids(entry.options.get(CONF_FIRE_DETECTORS)):
+        if is_missing_or_unavailable(hass, eid):
+            acc.add("fire_detector_unavailable", eid)
+    if lung_sub is not None:
+        for eid in _iter_entity_ids(lung_sub.data.get(CONF_ROOM_FIRE_DETECTORS)):
+            if is_missing_or_unavailable(hass, eid):
+                acc.add("lung_room_fire_detector_unavailable", eid)
+
+
 def _collect_referenced_sensor_faults[T](
     hass: HomeAssistant,
     acc: _FaultAccumulator,
@@ -503,6 +522,12 @@ def collect_device_fault_details[T](
         room_key=room_key,
         now_utc=safe_now_utc,
         lung_channels=lung_channels,
+    )
+    _collect_fire_detector_faults(
+        hass,
+        acc,
+        entry=entry,
+        lung_sub=lung_sub,
     )
     _collect_referenced_sensor_faults(
         hass,

@@ -99,13 +99,16 @@ flowchart TD
         C6["Light wattage & flowering dark-period guards (door / lamp-on 2 min grace) + empty-tank check (< 2.5 W after 90 s)"]
         C1 --> C2 --> C3 --> C4 --> C5 --> C6
     end
-    CTX --> MODE{"Mode or Phase?"}
+    CTX --> FIRE{"P0 fire_shutdown active?"}
+    FIRE -- "Yes" --> FSD["_evaluate_fire_shutdown_tick: ALL tent & irrigation loads OFF (incl. exhaust & circulation), freeze counters, emit fire_shutdown demand for Lung Room"]
+    FIRE -- "No" --> MODE{"Mode or Phase?"}
     MODE -- "STANDBY or passive CURING" --> SB["_evaluate_standby_tick: telemetry, P0 leak valve lockouts, safe inspection light, freeze stability/unmet"]
     MODE -- "ADVISOR, AUTOPILOT, or MANUAL" --> PLAN["compute_climate_and_fan_plan (honors control_temperature / control_rh / vpd_control_24h)"]
     PLAN --> PF{"OperatingMode == ADVISOR?"}
     PF -- "Yes" --> ADV["Skip power-fault check, update_counters from observed hardware (freeze climate_loop, saturation, role_load & PPFD target), keep planned_commands, emit ONLY P0 OFF cutoffs"]
     PF -- "No (AUTOPILOT / MANUAL)" --> AUTO["evaluate_actuator_power_faults + update_counters (DLI, filter wear, latches, warmup EMA, drying 60/60) + emit full commands"]
-    SB --> FIN["_finalize_tick_result (compute_action_hints)"]
+    FSD --> FIN["_finalize_tick_result (compute_action_hints)"]
+    SB --> FIN
     ADV --> FIN
     AUTO --> FIN
 ```
@@ -299,7 +302,7 @@ Verified threshold table:
 | **Canopy Circulation** | Baseline `min_circulation_pct` (`30%` default; `20%` anti-stagnation floor when humid in flower/drying or on `mold_risk`); opt-in `P3` **Canopy breeze variation** (unipolar **`+0` to `+15%`** across `[base, min(comfort_max_circ, base + 15%)]`, `6 min` deterministic sine wave quantized to `5%` steps on non-binary fans only); proportional `P3` stratification mixing boost (`+15..+30 pp` in `5%` steps on `\|ΔT\| > 3.0 °C` or `\|ΔRH\| > 10.0%`); boosts to `comfort_max_circ` on `RH > target_rh.high + 3%` (`> effective_max_rh - 2%` in non-RH modes) or exhausted cooling authority (`heat_spike_canopy_boost`); `raw_max_circ` on `P1` mold or high-temp override | Drying anti-case-hardening locks to `drying_circulation_pct` (**25%**, quiet-capped unless `mold_risk`, which enforces the **20%** floor); binary `switch.*` fans never duty-cycle for breeze variation |
 | **P3 Heat-Limited Light Trim** | Opt-in (`heat_limited_light_max_cut_pct` `0–20%`, default `0%`); ramps down `<= 2%/tick` (scaled by `dt`) when `cooling_authority_used_up` and `temp_err >= 0.8 °C` | Holds in `(0, 0.8 °C)`, releases `2%/tick` at `temp_err <= 0 °C`; never overrides `P0`/`P1` light protection or inspection dim; freezes `PPFD_TARGET` closed loop |
 | **CO₂ Fresh-Air Boost** | Active HRV/ERV fresh-air boost: lights-on `< 400 ppm` or any-time `> 1200 ppm` → up to `50%` `P3` room ventilation | Yields to window-open, room mold breach, cold-outdoor guard, humidification throttle, and room quiet-hours ceiling |
-| **Lung-Room Assist & Arbiter** | Cool/dehum assist latched until tent recovers or room hits target; dynamic pre-cooling steps `-0.5 °C / 10 min` (max `-4.0 °C`, triggered at `temp_err >= 0.3 °C` while saturated, tuned by learned `room_to_tent_gain` EMA `[0.30, 1.00]`, freezing deeper steps when cooler is at capacity or shows no tent cooling benefit, floored by `min_room_temp_c` & `2.5 °C` dew-point spread); room heat staged behind tent heater (`temp_err <= -1.0 °C`); room hum staged behind tent hum (blocked, `vpd_err >= 0.20`, or `rh_deficit >= 6%`); shading closes on `req_cool` and outdoor `>= 24 °C` (outside quiet hours) | Window open pauses all room appliances (`P2`); cold-outdoor guard (`-5 °C` deep-frost shutoff for HRV/ERV; unheated chill margin `1.5 °C`); room-wide heating defers cold unrecovered outdoor drying (with room dehum) or caps at `mid_vent_cap` (`min_vent + 60% * (max_vent - min_vent)`) without dehum, bypassed on `P1` safety/mold; `180 s` room cycle guards on separate & dual-mode climate entities |
+| **Lung-Room Assist & Arbiter** | **P0 fire short-circuit** (`fire_shutdown_active`, evaluated before `if not active:` and `if window_open:`): cuts all room HRV/ERV ventilation, extract fans, and room climate appliances OFF while holding `SHADING_COVER` in place. Normal assist: cool/dehum assist latched until tent recovers or room hits target; dynamic pre-cooling steps `-0.5 °C / 10 min` (max `-4.0 °C`, triggered at `temp_err >= 0.3 °C` while saturated, tuned by learned `room_to_tent_gain` EMA `[0.30, 1.00]`, freezing deeper steps when cooler is at capacity or shows no tent cooling benefit, floored by `min_room_temp_c` & `2.5 °C` dew-point spread); room heat staged behind tent heater (`temp_err <= -1.0 °C`); room hum staged behind tent hum (blocked, `vpd_err >= 0.20`, or `rh_deficit >= 6%`); shading closes on `req_cool` and outdoor `>= 24 °C` (outside quiet hours) | Window open pauses non-fire room appliances (`P2`); cold-outdoor guard (`-5 °C` deep-frost shutoff for HRV/ERV; unheated chill margin `1.5 °C`); room-wide heating defers cold unrecovered outdoor drying (with room dehum) or caps at `mid_vent_cap` (`min_vent + 60% * (max_vent - min_vent)`) without dehum, bypassed on `P1` safety/mold; `180 s` room cycle guards on separate & dual-mode climate entities |
 
 ---
 
@@ -311,7 +314,7 @@ can never override a higher tier.
 
 ```mermaid
 flowchart TD
-    P0["P0 · Life & Flood Safety (0): leak lockout (valves OFF, inspection OFF), irrigation pulse watchdog, critical thermal light shutoff (>= 43 C, 3 C hyst -> < 40 C), max exhaust purge, heater/dehum/hum OFF · bypasses Standby, Advisor, tending, cycle guards, holds, AND exclusions (OFF cutoffs)"]
+    P0["P0 · Life & Flood Safety (0): fire shutdown (EMERGENCY_FIRE_SHUTDOWN > leak > thermal; ALL electrical & air-moving loads OFF incl. exhaust, circulation, irrigation & Lung-Room ventilation, SHADING_COVER held, manual admin ack), leak lockout (valves OFF, inspection OFF), irrigation pulse watchdog, critical thermal light shutoff (>= 43 C, 3 C hyst -> < 40 C), max exhaust purge, heater/dehum/hum OFF · bypasses Standby, Curing, Advisor, tending, cycle guards, holds, AND exclusions (OFF cutoffs)"]
     P1["P1 · Crop & Mold Guard (1): botrytis/carbon-filter mold ceiling, Lung-Room mold breach (100% HRV/ERV), thermal light dimming (> 31 C), canopy temp-loss fail-safe (70% dim cap / 60% exhaust floor), flowering dark-period leak guard, irrigation daily-cap, ΔVWC & offline leak-sensor watchdogs, curing jar burp (>= 64%) · bypasses quiet hours, cycle guards, and manual holds (clears hold on dispatch)"]
     P2["P2 · Equipment & Filter Guard (2): psychrometric pre-dark purge, tending / maintenance / window-open pauses, empty-tank shutoff (< 2.5 W after 90 s), actuator power faults, PPFD occlusion, empty-reservoir/dry-run & VWC-sensor-unavailable irrigation guards, inspection light · bypasses dispatch backoff & rate-limit escalation, honors manual holds & cycle guards (except empty-tank)"]
     P3["P3 · Agronomic Target (3): VPD/RH/Temp PI exhaust, conflict balancing, tent & room heating/cooling/humidifying/dehumidifying, opt-in P3 light trim, HRV/ERV CO2 fresh-air boost, curing over-dry hint (< 55%) · honors quiet hours, cycle guards, holds, and exclusions"]
@@ -380,6 +383,7 @@ Key dispatch and override mechanics:
 
 | Symptom | First Files & Functions to Inspect | Likely `reason_key` / Counter / Flag |
 | --- | --- | --- |
+| All loads locked off with red `P0` fire shutdown banner | `engine/controller.py` (`_evaluate_fire_shutdown_tick`), `engine/arbiter.py` (`_build_fire_shutdown_arbitration`), `coordinator/fire_shutdown.py` (`inspect_fire_shutdown_state`, `async_acknowledge_fire_shutdown`) | `emergency_fire_shutdown`, `locked_fire`, `fire_detector_still_active`, `fire_detector_unavailable_ack_blocked` |
 | Exhaust stays at baseline even though tent is warm or humid | `engine/climate_needs.py` (`evaluate_climate_needs`), `engine/exhaust_and_air.py` (`compute_exhaust_plan`), `engine/psychrometrics.py` (`evaluate_ventilation_feasibility`) | `retain_heat_or_moisture`, `can_vent_cool=False`, `can_vent_dry=False`, `vpd_headroom_warm`, `exhaust_held` |
 | Exhaust fan won't go above ~45% (or room ventilation stays low) | `engine/exhaust_and_air.py` (`compute_exhaust_plan`, `_compute_exhaust_limit`), `engine/arbiter.py` (`_build_ventilation_commands`) | Quiet hours (`comfort_max_exhaust`, `arbiter_quiet_hours_cap`), `balanced_exhaust_*`, `mid_vent_cap` (`60%` of `[min, max]` span on cold-outdoor heating conflict), or user `LimitInfo` (`limited_actuators`, `limit_binding_seconds`) |
 | Tent heater won't turn on even though tent is below target | `engine/climate_needs.py` (`transition_feedforward_suppression`), `engine/appliances.py` (`compute_tent_appliance_plan`) | Sunrise hold (`suppress_heater`, `lamp_warmup_rise_c`), warm Lung-Room deferral (`passive_exhaust_heating`), `pre_dark_purge_active`, `min_off_cycle_guard` |

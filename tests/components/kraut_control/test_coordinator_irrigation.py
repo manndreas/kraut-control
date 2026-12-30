@@ -136,6 +136,11 @@ class _FakeCoordinator:
         self.store = _FakeStore()
         self.async_refresh = AsyncMock()
 
+    def is_fire_shutdown_active(self) -> bool:
+        return bool(
+            self.stored_state.fire_shutdown is not None and self.stored_state.fire_shutdown.active
+        )
+
     @property
     def irrigation_zone_subentries(self) -> tuple[ConfigSubentry, ...]:
         return tuple(

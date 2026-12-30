@@ -48,7 +48,7 @@ from ..schemas import (
     OverviewTimerItem,
     RunStabilityLevel,
 )
-from .alerts import build_active_growbox_alerts
+from .alerts import build_active_growbox_alerts, build_fire_shutdown_banner
 from .common import WidgetContext, resolve_widget_context
 from .journal import _snapshot_api_url
 from .light_cycle import _read_light_telemetry, _resolve_light_adapter
@@ -660,7 +660,7 @@ def build_growbox_overview_response(
     mode_val = operating_mode.value
     mode_label = opt_str(overview_labels.get(f"mode_{mode_val}")) or mode_val
 
-    return {
+    payload: GrowboxOverviewPayload = {
         "found": True,
         "language": resolved_lang,
         "entry_id": entry.entry_id,
@@ -715,3 +715,6 @@ def build_growbox_overview_response(
         },
         "server_now_utc": now_utc.isoformat(),
     }
+    if (fire_banner := build_fire_shutdown_banner(ctx, is_admin=is_admin)) is not None:
+        payload["fire_shutdown"] = fire_banner
+    return payload

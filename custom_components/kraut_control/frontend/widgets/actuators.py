@@ -463,15 +463,21 @@ def _resolve_reason_label(
     reason_key: str | None,
     operating_mode: str,
 ) -> str:
+    clean_reason = opt_str(reason_key)
+    base_reason = opt_str(clean_reason.split(":", 1)[0]) if clean_reason is not None else None
+    if base_reason == "emergency_fire_shutdown" and not is_unavailable:
+        # P0 fire shutdown overrides mode conflicts, standby, advisor, and exclusions.
+        return t_or(
+            lang,
+            "backend_widgets.actuators.reason_emergency_fire_shutdown",
+            "Emergency fire shutdown (P0)",
+        )
     if mode_conflict:
         return t_or(lang, "logbook.reasons.controller_mode_conflict", "controller_mode_conflict")
     if is_unavailable:
         return t_or(lang, "logbook.reasons.actuator_unavailable", "actuator_unavailable")
-    if (clean_reason := opt_str(reason_key)) is not None:
-        # Engine reason keys may append ":<detail>" suffixes; translate only the base key.
-        base_reason = opt_str(clean_reason.split(":", 1)[0])
-        if base_reason is not None:
-            return t_or(lang, f"logbook.reasons.{base_reason}", base_reason.replace("_", " "))
+    if base_reason is not None:
+        return t_or(lang, f"logbook.reasons.{base_reason}", base_reason.replace("_", " "))
     if operating_mode == "standby":
         return t_or(lang, "logbook.reasons.standby_monitoring", "Standby")
     return t_or(lang, "logbook.reasons.idle", "Idle")

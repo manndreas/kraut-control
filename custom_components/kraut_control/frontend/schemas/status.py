@@ -4,6 +4,7 @@ from typing import Literal, NotRequired, TypedDict
 
 from .common import (
     ActuatorControlState,
+    FireShutdownBannerPayload,
     RunLimitingFactor,
     RunStabilityLevel,
 )
@@ -95,6 +96,7 @@ class StatusTelemetryPayload(TypedDict):
     startup_grace_active: NotRequired[bool]
     devices_nav: NotRequired[StatusDevicesNavSummary]
     alerts: NotRequired[list[OverviewAlertItem]]
+    fire_shutdown: NotRequired[FireShutdownBannerPayload | None]
     carbon_filter_replace: NotRequired[StatusCarbonFilterAlert | None]
     actuators: NotRequired[list[StatusActuatorChip]]
     empty_message: NotRequired[str]

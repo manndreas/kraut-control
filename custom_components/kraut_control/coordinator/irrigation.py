@@ -275,6 +275,7 @@ def _read_zone_telemetry(
     now_utc: datetime,
     tent_leak_detected: bool,
     leak_sensor_unavailable: bool,
+    fire_shutdown_active: bool = False,
 ) -> IrrigationZoneTelemetry:
     """Read live, staleness-checked, physically bounded telemetry for one irrigation zone."""
     hass = coordinator.hass
@@ -289,6 +290,7 @@ def _read_zone_telemetry(
         ),
         leak_detected=bool(tent_leak_detected),
         leak_sensor_unavailable=leak_sensor_unavailable,
+        fire_shutdown_active=bool(fire_shutdown_active),
         reservoir_empty=read_binary(hass, _opt_str(d.get(CONF_RESERVOIR_EMPTY_SENSOR))),
         actuator_is_on=bool(act_snap and act_snap.is_on),
         pump_power_w=_plausible_float(
@@ -320,6 +322,7 @@ def evaluate_all_irrigation_zones(
     targets: EffectivePhaseTargets,
     photoperiod: PhotoperiodWindow,
     tent_leak_detected: bool,
+    fire_shutdown_active: bool = False,
 ) -> tuple[dict[str, IrrigationZoneRuntime], datetime | None]:
     """Evaluate all configured irrigation zone subentries and compute next pulse wakeup."""
     subentries = coordinator.irrigation_zone_subentries
@@ -343,6 +346,7 @@ def evaluate_all_irrigation_zones(
             now_utc=safe_now_utc,
             tent_leak_detected=tent_leak_detected,
             leak_sensor_unavailable=leak_sensor_unavailable,
+            fire_shutdown_active=fire_shutdown_active,
         )
         prev_state = coordinator.stored_state.irrigation_zones.get(
             sub.subentry_id,
@@ -381,7 +385,9 @@ def _manual_water_block_reason(
     now_utc: datetime,
 ) -> str | None:
     """Return the safety lockout/condition code blocking manual watering, or ``None``."""
-    # P0 live floor leak always takes precedence over lower-tier latched lockouts.
+    # P0 fire shutdown and live floor leak take strict precedence over lower-tier lockouts.
+    if coord.is_fire_shutdown_active():
+        return IrrigationZoneStatus.LOCKED_FIRE.value
     if coord.is_live_leak_detected():
         return IrrigationZoneStatus.LOCKED_LEAK.value
     if prev.locked_status is not None and prev.locked_status in _LOCKOUT_STATUSES:

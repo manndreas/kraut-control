@@ -104,6 +104,7 @@ async def test_public_exports_and_fix_flow_factory(hass: HomeAssistant) -> None:
     assert tuple(flows_mod.__all__) == tuple(sorted(flows_mod.__all__))
     assert set(flows_mod.__all__) == {
         "AcInfinityConflictRepairFlow",
+        "FireShutdownRepairFlow",
         "IrrigationLockoutRepairFlow",
         "RebindMissingEntityRepairFlow",
         "async_create_fix_flow",

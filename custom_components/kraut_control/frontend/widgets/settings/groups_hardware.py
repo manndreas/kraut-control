@@ -28,6 +28,7 @@ from ....const import (
     CONF_AUTOFLOWER_HOURS_ON,
     CONF_CARBON_FILTER_INSTALLED,
     CONF_CO2_SENSOR,
+    CONF_FIRE_DETECTORS,
     CONF_GENETICS_TYPE,
     CONF_HUMIDITY_SENSORS,
     CONF_IR_LEAF_TEMP_SENSOR,
@@ -221,6 +222,8 @@ def build_sensors_group(ctx: EntryHubCtx) -> SettingsGroupPayload:
         ),
         build_catalog_scalar_row(ctx, "fusion_strategy"),
     ]
+    if fire_ids := _dedup_entity_ids(read_entity_id_list(entry.options.get(CONF_FIRE_DETECTORS))):
+        rows.append(build_entity_ref_row(ctx, "fire_detectors", fire_ids))
     return finalize_group(
         GROUP_SPEC_BY_KEY["sensors_placement"], hub=ctx.hub, configured=True, rows=rows
     )

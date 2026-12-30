@@ -34,7 +34,7 @@ from homeassistant.helpers import entity_registry as er
 
 from ..advisors.capabilities import is_grow_light_dimmable
 from ..const import DEFAULT_MIN_DIM_PERCENT
-from ..engine.models import ActuatorCommand
+from ..engine.models import ActuatorCommand, PriorityTier
 from ..entity_state import is_state_unavailable
 from ._helpers import attr_float, command_wants_off, finite_num, match_option, supported_features
 from .base import AdapterWriteResult, SingleEntityAdapter, UiCapabilityKind, variable_if_feature
@@ -407,6 +407,9 @@ class NumberActuatorAdapter(SingleEntityAdapter):
         return AdapterWriteResult(dispatched=True)
 
 
+_TRUE_OFF_OPTION_TOKENS: Final[frozenset[str]] = frozenset(
+    {"off", "aus", "0", "0%", "stop", "stopped"}
+)
 _OFF_OPTION_TOKENS: Final[frozenset[str]] = frozenset(
     {
         "off",
@@ -516,6 +519,20 @@ class SelectActuatorAdapter(SingleEntityAdapter):
                 return tuple(opt for opt, _ in parsed_pairs)
         return tuple(pool)
 
+    @staticmethod
+    def _find_true_off_option(state: State | None) -> str | None:
+        """Return the first live select option that represents an actual fan/device stop."""
+        if state is None:
+            return None
+        raw_opts = state.attributes.get("options")
+        if not isinstance(raw_opts, (list, tuple)):
+            return None
+        for raw in raw_opts:
+            opt = str(raw)
+            if opt.strip().lower() in _TRUE_OFF_OPTION_TOKENS:
+                return opt
+        return None
+
     def _target_option(self, state: State | None, command: ActuatorCommand) -> str | None:
         # Without live state options, avoid guessing defaults that HA select_option would reject.
         if (
@@ -526,6 +543,13 @@ class SelectActuatorAdapter(SingleEntityAdapter):
             return None
         off_opt, active_opts = self._resolve_options(state)
         if command_wants_off(command):
+            # P0 emergency shutdown prioritizes a true airflow-stop option over "inactive"
+            # (which on Meltem selects merely returns control to local Individual mode).
+            if (
+                command.priority is PriorityTier.P0_LIFE_AND_FLOOD_SAFETY
+                and (true_off := self._find_true_off_option(state)) is not None
+            ):
+                return true_off
             # Meltem "inactive" reverts to Individual mode instead of throttling airflow; when
             # allow_full_off is False (humidification throttle), keep the lowest active step.
             if (
@@ -554,7 +578,7 @@ class SelectActuatorAdapter(SingleEntityAdapter):
         off_opt, active_opts = self._resolve_options(state)
         current = state.state
         is_off = (
-            current in (off_opt, STATE_OFF)
+            (current in (off_opt, STATE_OFF) or current.strip().lower() in _TRUE_OFF_OPTION_TOKENS)
             if self._meltem_inactive_semantics
             else (current == off_opt or _is_off_option_token(current))
         )

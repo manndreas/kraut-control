@@ -77,6 +77,7 @@ _IRRIGATION_STATUS_SEVERITY_CASES: tuple[tuple[IrrigationZoneStatus, str], ...] 
     (IrrigationZoneStatus.LOCKED_LEAK, "error"),
     (IrrigationZoneStatus.LOCKED_EMPTY_RESERVOIR, "error"),
     (IrrigationZoneStatus.LOCKED_DAILY_CAP, "error"),
+    (IrrigationZoneStatus.LOCKED_FIRE, "error"),
     (IrrigationZoneStatus.LOCKED_PULSE_WATCHDOG, "error"),
     (IrrigationZoneStatus.LOCKED_NO_MOISTURE_RESPONSE, "error"),
     (IrrigationZoneStatus.LEAK_SENSOR_UNAVAILABLE, "warning"),

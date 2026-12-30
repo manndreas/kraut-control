@@ -124,8 +124,10 @@
       "target_vwc_reached": "target soil moisture reached",
       "advisor_observing": "Advisor mode (observing)",
       "awaiting_daytime_crop_steering_window": "waiting for daytime irrigation window",
+      "emergency_fire_shutdown": "emergency fire shutdown — smoke or heat detector triggered",
       "emergency_leak_lockout": "water leak detected",
       "water_leak_detected": "water leak detected",
+      "irrigation_fire_lockout": "irrigation fire shutdown lockout",
       "irrigation_leak_lockout": "irrigation leak lockout",
       "irrigation_leak_sensor_unavailable": "leak sensor unavailable — automatic watering paused",
       "leak_sensor_unavailable": "leak sensor unavailable — automatic watering paused",
@@ -202,6 +204,9 @@
       "lung_room_sensor_implausible": "Lung Room sensor reading implausible",
       "lung_room_actuator_unavailable": "Lung Room actuator unavailable",
       "lung_room_config_mismatch": "shared Lung Room configuration mismatch",
+      "fire_detector_unavailable": "fire/smoke/heat detector unavailable",
+      "lung_room_fire_detector_unavailable": "Lung Room fire/smoke/heat detector unavailable",
+      "fire_shutdown_acknowledged": "fire shutdown manually acknowledged",
       "sensor_unavailable": "linked sensor unavailable",
       "empty_tank": "water tank empty or full",
       "standby_baseline": "standby baseline",
@@ -225,6 +230,7 @@
       "actuator_excluded_indefinite": "{target} paused from automation until resumed (P0 safety stays active)",
       "actuator_resumed": "{target} resumed under Autopilot control",
       "safety": "Safety alert: {reason}",
+      "fire_shutdown_acknowledged": "Fire shutdown manually acknowledged",
       "phase_change": "Growth phase changed: {from_state} → {to_state}",
       "maintenance": "Maintenance pause started ({detail} min)",
       "resume_autopilot": "Autopilot resumed (holds & pauses cleared)",
@@ -700,6 +706,7 @@
       "irrigation_mode_schedule": "Schedule",
       "kwl_linked": "HRV / ERV linked",
       "room_sensors_gm3": "Room sensors & g/m³ check",
+      "fire_p0": "Fire P0",
       "leak_p0": "Leak P0",
       "door_guard": "Door guard",
       "ir_leaf": "IR leaf",
@@ -1038,12 +1045,16 @@
       "generic": "Humidifier or dehumidifier"
     },
     "lockout_reasons": {
+      "locked_fire": "emergency fire shutdown",
       "locked_leak": "water leak detected",
       "locked_empty_reservoir": "reservoir empty",
       "locked_daily_cap": "daily runtime cap exceeded",
       "locked_pulse_watchdog": "pulse watchdog tripped",
       "locked_no_moisture_response": "no soil moisture rise after watering"
-    }
+    },
+    "fire_status_active_alarm": "Detector still alarming: {detectors}. Clear the hazard before acknowledging.",
+    "fire_status_unavailable_warning": "Warning — triggering detector(s) currently unavailable: {detectors}. Confirm only after thorough physical inspection of the growbox and sensors.",
+    "fire_status_ready": "All bound fire detectors are clear — ready for manual acknowledgement after physical inspection."
   },
   "climate_chart": {
     "heading": "Climate history",
@@ -1143,6 +1154,7 @@
     "remaining_hr": "{hr} h left",
     "remaining_hr_min": "{hr} h {min} min left",
     "alerts_region_label": "Active alerts",
+    "alert_fire_shutdown": "Fire shutdown active",
     "alert_dark_period_light_leak": "Flowering dark-period light leak",
     "alert_device_fault": "Device or sensor fault",
     "alert_sensor_degraded": "Sensor fusion degraded",
@@ -1176,9 +1188,10 @@
     "state_fault_empty_tank": "Check appliance water tank",
     "state_emergency_thermal_cutoff": "Emergency thermal light cutoff",
     "state_emergency_leak_lockout": "Emergency water-leak lockout",
+    "state_emergency_fire_shutdown": "Emergency fire shutdown",
     "state_unknown": "Unknown",
     "state_unavailable": "Unavailable",
-    "prio_p0": "P0 Safety: Life, property & flood safety (water leak, irrigation watchdog, ≥ 43 °C light shutoff) — highest priority.",
+    "prio_p0": "P0 Safety: Life, fire & flood safety (smoke/heat detector shutdown, water leak, irrigation watchdog, ≥ 43 °C light shutoff) — highest priority.",
     "prio_p1": "P1 Crop & Mold Guard: Flowering dark-period guard, Botrytis dew-point & mold ceilings, thermal light dimming.",
     "prio_p2": "P2 Equipment & Filter Protection: Compressor cycle guards, irrigation ΔVWC & dry-run lockouts, carbon filter 68% RH cap, odor floor.",
     "prio_p3": "P3 Agronomic Optimization: Leaf VPD, day/night temperature, DLI, and substrate dryback.",
@@ -1252,7 +1265,25 @@
     "open_settings": "Open in Settings Hub",
     "open_devices": "Open Devices & control",
     "context_links_label": "Linked growboxes",
-    "open_growbox": "Open {name}"
+    "open_growbox": "Open {name}",
+    "fire_banner_title": "Fire shutdown active — all loads off",
+    "fire_banner_triggered_by": "Triggered by: {detectors}",
+    "fire_banner_origin_growbox": "Growbox",
+    "fire_banner_origin_lung_room": "Lung Room",
+    "fire_banner_origin_sibling_growbox": "Shared Lung Room",
+    "fire_banner_status_alarming": "Detector still alarming: {detectors}",
+    "fire_banner_status_unavailable": "Detector unavailable: {detectors}",
+    "fire_banner_status_clear": "Detectors clear — ready to acknowledge",
+    "fire_banner_disclaimer": "Additional HA-runtime layer only (depends on HA, network, and relays) — never a substitute for certified EN 14604 / UL 217 smoke alarms or electrical circuit protection.",
+    "fire_banner_ack_btn": "Acknowledge fire shutdown",
+    "fire_banner_ack_working": "Acknowledging…",
+    "fire_banner_admin_required": "Administrator required to acknowledge",
+    "fire_banner_confirm_prompt": "Confirm you have physically inspected the growbox and room and resolved the cause before restoring power.",
+    "fire_banner_confirm_unavailable_warn": "Warning: detector(s) currently unavailable ({detectors}). Only confirm if you have physically verified the sensors and area.",
+    "fire_banner_confirm_yes": "Confirm & restore",
+    "fire_banner_confirm_cancel": "Cancel",
+    "fire_banner_ack_done_toast": "Fire shutdown acknowledged — normal control resuming.",
+    "fire_banner_ack_error": "Could not acknowledge fire shutdown:"
   },
   "phase_tip_card": {
     "heading_fallback": "Field Guide · Phase tip",
@@ -2000,6 +2031,10 @@
         "label": "Sensor fusion strategy",
         "desc": "How multiple canopy probes are combined when computing fused temperature and humidity."
       },
+      "fire_detectors": {
+        "label": "Smoke / heat detectors",
+        "desc": "Optional P0 fire, smoke, or heat binary sensors inside the growbox that switch off all loads until manually acknowledged."
+      },
       "grow_light": {
         "label": "Grow light",
         "desc": "Primary grow-light entity (and optional UIS mode select or upstream smart plug)."
@@ -2204,6 +2239,10 @@
         "label": "Window sensors & delay",
         "desc": "Room window contacts that pause active room climate appliances after the configured delay."
       },
+      "lung_room_fire_detectors": {
+        "label": "Room smoke / heat detectors",
+        "desc": "Optional P0 fire, smoke, or heat binary sensors in the Lung Room stopping room ventilation and all linked growboxes until manually acknowledged."
+      },
       "irrigation_zone_mode": {
         "label": "Actuator, substrate & mode",
         "desc": "Valve/pump entity, substrate dryback preset, and interval vs. moisture-autopilot mode."
@@ -2403,7 +2442,8 @@
       "plausibility_implausible_jump": "Sudden implausible jump",
       "plausibility_probe_disagreement": "Probes disagree significantly",
       "calibration_raw_corrected": "Raw {raw} → {corrected} ({offset})",
-      "calibration_due_badge": "Recalibration due"
+      "calibration_due_badge": "Recalibration due",
+      "reason_emergency_fire_shutdown": "Emergency fire shutdown (P0)"
     },
     "journal": {
       "cat_note": "Note",
@@ -2435,6 +2475,7 @@
       "status_leak_sensor_unavailable": "Paused (leak sensor unavailable)",
       "status_sensor_unavailable": "Paused (moisture sensor unavailable)",
       "status_locked_leak": "Locked (water leak)",
+      "status_locked_fire": "Locked (fire shutdown)",
       "status_locked_empty_reservoir": "Locked (empty reservoir)",
       "status_locked_daily_cap": "Locked (daily runtime cap)",
       "status_locked_pulse_watchdog": "Locked (pulse watchdog)",
@@ -2492,7 +2533,9 @@
       "unknown_sensor": "Sensor {entity_id} is not bound to this growbox.",
       "invalid_calibration_offset": "Calibration offset must be between {min} and {max}.",
       "invalid_calibration_date": "Calibration date must be a valid calendar date (e.g. 2026-06-15).",
-      "offset_required": "A numeric calibration offset is required."
+      "offset_required": "A numeric calibration offset is required.",
+      "fire_detector_still_active": "Cannot acknowledge fire shutdown for {growbox}: bound detector(s) {detectors} still report an active alarm.",
+      "fire_detector_unavailable_ack_blocked": "Cannot acknowledge fire shutdown for {growbox}: triggering detector(s) {detectors} are currently unavailable. Inspect the growbox and sensors first, then confirm acknowledgement."
     }
   }
 }

@@ -138,6 +138,7 @@ ROLE_ICONS: Final[Mapping[str, str]] = MappingProxyType(
 KIND_ICONS: Final[Mapping[str, str]] = MappingProxyType(
     {
         "safety": "mdi:alert-octagon-outline",
+        "fire_shutdown_acknowledged": "mdi:shield-check",
         "manual_hold": "mdi:hand-back-left-outline",
         "actuator_exclusion": "mdi:pause-circle-outline",
         "phase_change": "mdi:sprout-outline",

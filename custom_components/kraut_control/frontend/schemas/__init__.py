@@ -33,6 +33,7 @@ from .climate import (
     LungRoomMoistureDeltaItem,
 )
 from .common import (
+    AcknowledgeFireShutdownPayload,
     ActuatorCapacityState,
     ActuatorControlState,
     ActuatorLimitKind,
@@ -48,6 +49,8 @@ from .common import (
     CuringMetricCheckStatus,
     DryingReadinessStatus,
     FieldGuideTabKey,
+    FireShutdownBannerPayload,
+    FireShutdownOriginZoneKind,
     HarvestReferenceBasis,
     HarvestSlotPreference,
     HarvestWindowStatus,
@@ -186,6 +189,7 @@ from .status import (
 )
 
 __all__ = [
+    "AcknowledgeFireShutdownPayload",
     "ActiveEntrySummary",
     "ActuatorCapacityState",
     "ActuatorControlState",
@@ -228,6 +232,8 @@ __all__ = [
     "DryingReadinessStatus",
     "FieldGuideConfig",
     "FieldGuideTabKey",
+    "FireShutdownBannerPayload",
+    "FireShutdownOriginZoneKind",
     "GrowboxOverviewPayload",
     "HarvestReferenceBasis",
     "HarvestSlotPreference",

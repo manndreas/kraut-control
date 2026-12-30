@@ -359,6 +359,7 @@
           "tent_door_sensor": "Zelttür- / Reißverschluss-Kontaktsensor",
           "tent_door_open_delay_seconds": "Entprellzeit für Zelttür-Kontakt",
           "leak_sensor": "Wasserleck-Sensor am Boden",
+          "fire_detectors": "Rauch- / Hitzemelder",
           "ppfd_sensor": "PPFD- / Lux-Lichtsensor am Blätterdach",
           "co2_sensor": "Zelt-CO₂-Sensor",
           "outdoor_weather_entity": "Außenwetter- oder Außenreferenz-Sensor",
@@ -370,6 +371,7 @@
           "tent_door_sensor": "Meldet Störlicht in der Blüte-Dunkelphase und aktiviert optional den Pflegemodus.",
           "tent_door_open_delay_seconds": "Sekunden, die die Zelttür offen stehen muss, bevor der Pflegemodus Aktoren umschaltet.",
           "leak_sensor": "Sperrt bei Feuchteerkennung sofort alle Bewässerungspumpen und Ventile.",
+          "fire_detectors": "Optionale Rauch-, Hitze- oder Meldergruppen-Binärsensoren in der Growbox. Bei Alarm rastet eine persistente P0-Brand-Notabschaltung ein und schaltet alle elektrischen und luftbewegenden Lasten in Zelt und gekoppeltem Lung Room bis zur manuellen Quittierung ab. Ausschließlich zusätzliche Software-Risikominderung (abhängig von Home Assistant, Netzwerk und Schaltaktoren) – niemals Ersatz für zertifizierte Rauchwarnmelder nach EN 14604 / UL 217 oder elektrische Schutzorgane.",
           "ppfd_sensor": "Misst die Lichtintensität (PPFD oder automatisch umgerechnete Lux) für DLI und optionale PPFD-Regelung.",
           "co2_sensor": "Erfasst die CO₂-Konzentration im Zelt in ppm.",
           "outdoor_weather_entity": "Wetter-Entität oder Außensensor zum Vergleich von Außen- und Innenwerten bei Temperatur und absoluter Feuchte (g/m³).",
@@ -468,12 +470,14 @@
           "data": {
             "room_name": "Raumname",
             "room_temp_sensors": "Raum-Temperatursensor(en)",
-            "room_humidity_sensors": "Raum-Luftfeuchtesensor(en)"
+            "room_humidity_sensors": "Raum-Luftfeuchtesensor(en)",
+            "room_fire_detectors": "Raum-Rauch- / Hitzemelder"
           },
           "data_description": {
             "room_name": "Name des Aufstellraums (z. B. Keller oder Arbeitszimmer).",
             "room_temp_sensors": "Ein oder mehrere Temperatursensoren im Lung Room.",
-            "room_humidity_sensors": "Ein oder mehrere Luftfeuchtesensoren im Lung Room."
+            "room_humidity_sensors": "Ein oder mehrere Luftfeuchtesensoren im Lung Room.",
+            "room_fire_detectors": "Optionale Rauch-, Hitze- oder Meldergruppen-Binärsensoren im Lung Room. Bei Alarm rastet eine persistente P0-Brand-Notabschaltung für den Raum und alle geteilten Growboxen ein und stoppt Raumlüftung sowie alle aktiven Lasten bis zur manuellen Quittierung. Ausschließlich zusätzliche Software-Risikominderung (abhängig von Home Assistant, Netzwerk und Schaltaktoren) – niemals Ersatz für zertifizierte Rauchwarnmelder nach EN 14604 / UL 217 oder elektrische Schutzorgane."
           },
           "sections": {
             "lung_room_ventilation": {
@@ -562,12 +566,14 @@
           "data": {
             "room_name": "Raumname",
             "room_temp_sensors": "Raum-Temperatursensor(en)",
-            "room_humidity_sensors": "Raum-Luftfeuchtesensor(en)"
+            "room_humidity_sensors": "Raum-Luftfeuchtesensor(en)",
+            "room_fire_detectors": "Raum-Rauch- / Hitzemelder"
           },
           "data_description": {
             "room_name": "Name des Aufstellraums (z. B. Keller oder Arbeitszimmer).",
             "room_temp_sensors": "Ein oder mehrere Temperatursensoren im Lung Room.",
-            "room_humidity_sensors": "Ein oder mehrere Luftfeuchtesensoren im Lung Room."
+            "room_humidity_sensors": "Ein oder mehrere Luftfeuchtesensoren im Lung Room.",
+            "room_fire_detectors": "Optionale Rauch-, Hitze- oder Meldergruppen-Binärsensoren im Lung Room. Bei Alarm rastet eine persistente P0-Brand-Notabschaltung für den Raum und alle geteilten Growboxen ein und stoppt Raumlüftung sowie alle aktiven Lasten bis zur manuellen Quittierung. Ausschließlich zusätzliche Software-Risikominderung (abhängig von Home Assistant, Netzwerk und Schaltaktoren) – niemals Ersatz für zertifizierte Rauchwarnmelder nach EN 14604 / UL 217 oder elektrische Schutzorgane."
           },
           "sections": {
             "lung_room_ventilation": {
@@ -1121,7 +1127,8 @@
           "standby": "Standby",
           "fault_empty_tank": "Geräte-Wassertank prüfen",
           "emergency_thermal_cutoff": "Thermische Licht-Notabschaltung",
-          "emergency_leak_lockout": "Not-Aus (Wasserleck)"
+          "emergency_leak_lockout": "Not-Aus (Wasserleck)",
+          "emergency_fire_shutdown": "Not-Aus (Brandalarm)"
         }
       },
       "leaf_vpd": {
@@ -1193,7 +1200,8 @@
           "ventilation_throttled": "Raumlüftung gedrosselt",
           "mold_guard": "Schimmelschutz aktiv",
           "paused_window_open": "Pausiert (Raumfenster offen)",
-          "standby": "Standby"
+          "standby": "Standby",
+          "emergency_fire_shutdown": "Not-Aus (Brandalarm)"
         }
       },
       "lung_room_temperature": {
@@ -1231,6 +1239,7 @@
           "leak_sensor_unavailable": "Pausiert (Lecksensor nicht verfügbar)",
           "sensor_unavailable": "Pausiert (Bodenfeuchte-Sensor nicht verfügbar)",
           "locked_leak": "Gesperrt (Wasserleck)",
+          "locked_fire": "Gesperrt (Brandalarm)",
           "locked_empty_reservoir": "Gesperrt (Tank leer)",
           "locked_daily_cap": "Gesperrt (Tageslimit erreicht)",
           "locked_pulse_watchdog": "Gesperrt (Impuls-Watchdog)",
@@ -1282,8 +1291,14 @@
       "harvest_slot_open": {
         "name": "Optionales Ernte-Zeitfenster offen"
       },
+      "fire_shutdown": {
+        "name": "Brand-Notabschaltung"
+      },
       "lung_room_mold_risk": {
         "name": "Kondensations- / Schimmelrisiko"
+      },
+      "lung_room_fire_shutdown": {
+        "name": "Brand-Notabschaltung"
       },
       "curing_burp_needed": {
         "name": "Lüften nötig"
@@ -1392,6 +1407,9 @@
       },
       "reset_irrigation_lockout": {
         "name": "Bewässerungssperre zurücksetzen"
+      },
+      "acknowledge_fire_shutdown": {
+        "name": "Brand-Notabschaltung quittieren"
       }
     },
     "climate": {
@@ -1864,6 +1882,16 @@
           "description": "Verwirft eigene Phasendauern und stellt die typischen Photoperiodisch- oder Autoflower-Standardwerte wieder her."
         }
       }
+    },
+    "acknowledge_fire_shutdown": {
+      "name": "Brand-Notabschaltung quittieren",
+      "description": "Nur für Administratoren: Quittiert eine verriegelte P0-Brand-Notabschaltung nach physischer Kontrolle für die gewählte Growbox und den gekoppelten Lung Room (wird abgelehnt, solange ein verknüpfter Brandmelder weiterhin Alarm meldet).",
+      "fields": {
+        "allow_unavailable": {
+          "name": "Nicht verfügbaren Auslöse-Melder zulassen",
+          "description": "Bestätigt das Quittieren nach physischer Kontrolle auch dann, wenn ein auslösender Rauch- oder Hitzemelder derzeit nicht verfügbar oder unbekannt ist."
+        }
+      }
     }
   },
   "triggers": {
@@ -1978,6 +2006,18 @@
     "harvest_slot_open": {
       "name": "Optionales Ernte-Zeitfenster geöffnet",
       "description": "Einmaliger Hinweis-Auslöser, sobald ein als erntereif markierter Blüte-Durchgang das Zeitfenster am Ende der Dunkelphase erreicht (rein beratend, steuert niemals das Licht).",
+      "fields": {
+        "behavior": {
+          "name": "Auslösen, wenn"
+        },
+        "for": {
+          "name": "Mindestens für"
+        }
+      }
+    },
+    "fire_shutdown": {
+      "name": "Brand-Notabschaltung aktiv",
+      "description": "Löst aus, wenn eine Growbox oder ein gekoppelter Lung Room durch einen Rauch- oder Hitzemelder eine P0-Brand-Notabschaltung verriegelt.",
       "fields": {
         "behavior": {
           "name": "Auslösen, wenn"
@@ -2108,6 +2148,18 @@
           "name": "Mindestens für"
         }
       }
+    },
+    "fire_shutdown": {
+      "name": "Brand-Notabschaltung aktiv",
+      "description": "Prüft, ob eine Growbox oder ein gekoppelter Lung Room aktuell in einer P0-Brand-Notabschaltung verriegelt ist.",
+      "fields": {
+        "behavior": {
+          "name": "Bedingung erfüllt, wenn"
+        },
+        "for": {
+          "name": "Mindestens für"
+        }
+      }
     }
   },
   "issues": {
@@ -2180,6 +2232,23 @@
           "entry_not_found": "Der Growbox-Konfigurationseintrag wurde nicht gefunden."
         }
       }
+    },
+    "fire_shutdown_active": {
+      "title": "{growbox}: Brand-Notabschaltung aktiv ({detectors})",
+      "fix_flow": {
+        "step": {
+          "init": {
+            "title": "Brand-Notabschaltung quittieren",
+            "description": "Für Growbox {growbox} wurde um {triggered_at} eine P0-Brand-Notabschaltung durch {detectors} verriegelt. Alle elektrischen Verbraucher und Lüfter im Zelt und im gekoppelten Lung Room werden ausgeschaltet.\n\nStatus: {status_note}\n\nBitte Growbox, Elektrik und Raum physisch prüfen und die Ursache beheben, bevor die Abschaltung quittiert wird. Sicherheitshinweis: Die KrautControl-Brand-Notabschaltung ist lediglich eine zusätzliche Software-Schutzebene und ersetzt niemals zertifizierte EN-14604-/UL-217-Rauchmelder oder elektrische Schutzschalter."
+          }
+        },
+        "error": {
+          "fire_detector_still_active": "Die Brand-Notabschaltung kann nicht quittiert werden, solange ein verknüpfter Rauch- oder Hitzemelder noch Alarm meldet. Gefahr zuerst beseitigen und warten, bis alle Melder wieder frei melden."
+        },
+        "abort": {
+          "entry_not_found": "Der Growbox-Konfigurationseintrag wurde nicht gefunden."
+        }
+      }
     }
   },
   "exceptions": {
@@ -2206,6 +2275,9 @@
     },
     "dark_period_snapshot_blocked": {
       "message": "Kamera-Snapshot in {growbox} während der Dunkelphase blockiert. Außerhalb geschützter Blüte-Nächte allow_dark: true angeben, um die Sperre zu umgehen."
+    },
+    "emergency_fire_shutdown_snapshot_blocked": {
+      "message": "Kamera-Snapshot in {growbox} abgelehnt: Eine P0-Brand-Notabschaltung ist derzeit aktiv."
     },
     "snapshot_capture_failed": {
       "message": "JPEG-Snapshot von der Kamera für {growbox} konnte nicht aufgenommen werden."
@@ -2308,6 +2380,12 @@
     },
     "shift_target_time_required": {
       "message": "Bitte target_time angeben oder cancel: true setzen, um eine aktive Verschiebung abzubrechen."
+    },
+    "fire_detector_still_active": {
+      "message": "Brand-Notabschaltung für {growbox} kann nicht quittiert werden: Verknüpfte(r) Melder {detectors} melden weiterhin Alarm."
+    },
+    "fire_detector_unavailable_ack_blocked": {
+      "message": "Brand-Notabschaltung für {growbox} kann nicht quittiert werden: Auslösende(r) Melder {detectors} sind derzeit nicht verfügbar. Growbox und Sensoren zuerst physisch prüfen und anschließend ausdrücklich bestätigen."
     }
   },
   "system_health": {

@@ -21,6 +21,9 @@
     "drying_equilibrium_ready": {
       "condition": "mdi:check-decagram"
     },
+    "fire_shutdown": {
+      "condition": "mdi:fire-alert"
+    },
     "harvest_slot_open": {
       "condition": "mdi:weather-sunset-up"
     },
@@ -54,11 +57,17 @@
       "drying_equilibrium_ready": {
         "default": "mdi:check-decagram"
       },
+      "fire_shutdown": {
+        "default": "mdi:fire-alert"
+      },
       "harvest_slot_open": {
         "default": "mdi:weather-sunset-up"
       },
       "irrigation_lockout": {
         "default": "mdi:water-off"
+      },
+      "lung_room_fire_shutdown": {
+        "default": "mdi:fire-alert"
       },
       "lung_room_mold_risk": {
         "default": "mdi:water-alert"
@@ -74,6 +83,9 @@
       }
     },
     "button": {
+      "acknowledge_fire_shutdown": {
+        "default": "mdi:shield-check"
+      },
       "inspection_light": {
         "default": "mdi:flashlight"
       },
@@ -244,6 +256,7 @@
           "leak_sensor_unavailable": "mdi:pipe-disconnected",
           "locked_daily_cap": "mdi:water-off",
           "locked_empty_reservoir": "mdi:barrel-outline",
+          "locked_fire": "mdi:fire-alert",
           "locked_leak": "mdi:pipe-leak",
           "locked_no_moisture_response": "mdi:alert-octagon-outline",
           "locked_pulse_watchdog": "mdi:timer-alert-outline",
@@ -277,6 +290,7 @@
         "state": {
           "cooling": "mdi:snowflake",
           "dehumidifying": "mdi:water-minus",
+          "emergency_fire_shutdown": "mdi:fire-alert",
           "heating": "mdi:fire",
           "humidifying": "mdi:air-humidifier",
           "idle": "mdi:check-circle-outline",
@@ -339,6 +353,7 @@
           "cooling_active": "mdi:snowflake",
           "cooling_passive": "mdi:fan",
           "dehumidifying": "mdi:water-minus",
+          "emergency_fire_shutdown": "mdi:fire-alert",
           "emergency_leak_lockout": "mdi:pipe-leak",
           "emergency_thermal_cutoff": "mdi:thermometer-alert",
           "fault_empty_tank": "mdi:water-alert-outline",
@@ -375,6 +390,9 @@
     }
   },
   "services": {
+    "acknowledge_fire_shutdown": {
+      "service": "mdi:shield-check"
+    },
     "add_journal_entry": {
       "service": "mdi:notebook-edit-outline"
     },
@@ -445,6 +463,9 @@
     },
     "drying_equilibrium_ready": {
       "trigger": "mdi:check-decagram"
+    },
+    "fire_shutdown": {
+      "trigger": "mdi:fire-alert"
     },
     "harvest_slot_open": {
       "trigger": "mdi:weather-sunset-up"

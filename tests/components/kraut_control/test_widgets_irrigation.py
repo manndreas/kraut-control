@@ -188,13 +188,15 @@ def test_locked_statuses_match_canonical_engine_definitions() -> None:
     expected_from_enum = frozenset(
         status for status in IrrigationZoneStatus if status.value.startswith("locked_")
     )
-    assert _LOCKED_STATUSES == frozenset(_LOCKOUT_SPECS)
+    # LOCKED_FIRE is derived from the growbox fire latch rather than persisted in zone _LOCKOUT_SPECS.
+    assert _LOCKED_STATUSES == frozenset(_LOCKOUT_SPECS) | {IrrigationZoneStatus.LOCKED_FIRE}
     assert _LOCKED_STATUSES == expected_from_enum
 
 
 @pytest.mark.parametrize(
     ("status", "expected"),
     [
+        (IrrigationZoneStatus.LOCKED_FIRE, "error"),
         (IrrigationZoneStatus.LOCKED_LEAK, "error"),
         (IrrigationZoneStatus.LOCKED_EMPTY_RESERVOIR, "error"),
         (IrrigationZoneStatus.LOCKED_DAILY_CAP, "error"),

@@ -276,6 +276,8 @@ export function resolveStatusPresentation(state: string | null | undefined): Sta
       return { tone: "amber", icon: "mdi:flashlight" };
     case "manual_override":
       return { tone: "orange", icon: "mdi:hand-back-left-outline" };
+    case "emergency_fire_shutdown":
+      return { tone: "red", icon: "mdi:fire-alert" };
     case "emergency_leak_lockout":
       return { tone: "red", icon: "mdi:water-alert" };
     case "emergency_thermal_cutoff":
@@ -317,6 +319,10 @@ interface AlertMeta {
 
 const _ALERT_META: Readonly<Record<OverviewAlertKind, AlertMeta>> = Object.freeze(
   Object.assign(Object.create(null) as Record<OverviewAlertKind, AlertMeta>, {
+    fire_shutdown: Object.freeze({
+      severity: "error",
+      icon: "mdi:fire-alert",
+    }),
     dark_period_light_leak: Object.freeze({
       severity: "error",
       icon: "mdi:lightbulb-alert-outline",

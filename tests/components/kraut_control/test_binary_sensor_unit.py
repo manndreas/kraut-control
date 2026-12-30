@@ -37,6 +37,7 @@ from custom_components.kraut_control.binary_sensor import (
 from custom_components.kraut_control.const import (
     CONF_DEVICE_BINDINGS,
     CONF_EC_SENSOR,
+    CONF_FIRE_DETECTORS,
     CONF_PH_SENSOR,
     CONF_TENT_DOOR_SENSOR,
     CONF_WATER_TEMP_SENSOR,
@@ -350,6 +351,7 @@ def test_module_exports_descriptions_and_invariants(hass: HomeAssistant) -> None
         "GROWBOX_BINARY_SENSOR_DESCRIPTIONS",
         "IRRIGATION_LOCKOUT_DESCRIPTION",
         "IRRIGATION_NUTRIENT_DRIFT_DESCRIPTION",
+        "LUNG_ROOM_FIRE_SHUTDOWN_DESCRIPTION",
         "LUNG_ROOM_MOLD_RISK_DESCRIPTION",
         "PARALLEL_UPDATES",
         "KrautControlBinarySensor",
@@ -373,11 +375,13 @@ def test_module_exports_descriptions_and_invariants(hass: HomeAssistant) -> None
         ("action_hint_active", None),
         ("phase_plan_due", None),
         ("harvest_slot_open", None),
+        ("fire_shutdown", BinarySensorDeviceClass.SAFETY),
     ]
     assert [(d.key, d.device_class) for d in GROWBOX_BINARY_SENSOR_DESCRIPTIONS] == expected_growbox
     for desc in GROWBOX_BINARY_SENSOR_DESCRIPTIONS:
         assert desc.translation_key == desc.key
-        assert desc.entity_category is EntityCategory.DIAGNOSTIC
+        expected_cat = None if desc.key == "fire_shutdown" else EntityCategory.DIAGNOSTIC
+        assert desc.entity_category is expected_cat
 
     assert LUNG_ROOM_MOLD_RISK_DESCRIPTION.key == "lung_room_mold_risk"
     assert LUNG_ROOM_MOLD_RISK_DESCRIPTION.device_class is BinarySensorDeviceClass.PROBLEM
@@ -486,6 +490,7 @@ async def test_async_setup_entry_growbox_and_subentry_registration(hass: HomeAss
                 {"role": ActuatorRole.GROW_LIGHT.value, "control": "light.grow_led"}
             ],
         },
+        options={CONF_FIRE_DETECTORS: ["binary_sensor.tent_smoke"]},
     )
     lung_sub = _make_subentry(
         subentry_id="sub_lung_1",
@@ -547,7 +552,10 @@ async def test_async_setup_entry_growbox_and_subentry_registration(hass: HomeAss
     # Lung Room subentry
     lung_entities, lung_sub_id = recorded[1]
     assert lung_sub_id == "sub_lung_1"
-    assert [e.unique_id for e in lung_entities] == ["entry_bs_full_sub_lung_1_lung_room_mold_risk"]
+    assert [e.unique_id for e in lung_entities] == [
+        "entry_bs_full_sub_lung_1_lung_room_mold_risk",
+        "entry_bs_full_sub_lung_1_lung_room_fire_shutdown",
+    ]
     assert isinstance(lung_entities[0].device_info, DeviceInfo)
     assert lung_entities[0].device_info.model == "Coupled Lung Room"
     assert lung_entities[0].device_info.entry_type is DeviceEntryType.SERVICE
@@ -598,7 +606,8 @@ async def test_async_setup_entry_growbox_and_subentry_registration(hass: HomeAss
     assert len(recorded_min) == 1
     assert recorded_min[0][1] is None
     assert "entry_bs_min_dark_period_light_leak" not in {e.unique_id for e in recorded_min[0][0]}
-    assert len(recorded_min[0][0]) == len(GROWBOX_BINARY_SENSOR_DESCRIPTIONS) - 1
+    assert "entry_bs_min_fire_shutdown" not in {e.unique_id for e in recorded_min[0][0]}
+    assert len(recorded_min[0][0]) == len(GROWBOX_BINARY_SENSOR_DESCRIPTIONS) - 2
 
 
 def test_cold_boot_none_data_safety_for_all_entities_and_helpers(hass: HomeAssistant) -> None:

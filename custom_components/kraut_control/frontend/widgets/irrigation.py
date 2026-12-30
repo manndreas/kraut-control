@@ -70,6 +70,7 @@ _NO_IRRIGATION_PHASES: Final[frozenset[GrowthPhase]] = frozenset(
 )
 _LOCKED_STATUSES: Final[frozenset[IrrigationZoneStatus]] = frozenset(
     {
+        IrrigationZoneStatus.LOCKED_FIRE,
         IrrigationZoneStatus.LOCKED_LEAK,
         IrrigationZoneStatus.LOCKED_EMPTY_RESERVOIR,
         IrrigationZoneStatus.LOCKED_DAILY_CAP,

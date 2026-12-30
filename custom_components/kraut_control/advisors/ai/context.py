@@ -21,6 +21,7 @@ from ...coercion import (
     days_since as _days_since,
 )
 from ...coercion import (
+    dt_to_iso,
     ensure_utc,
     is_strict_int,
     safe_enum,
@@ -53,6 +54,7 @@ from ...const import (
 )
 from ...engine.models import (
     ActuatorRole,
+    ControllerStatus,
     GeneticsType,
     GrowthPhase,
     UnmetDemandCounters,
@@ -598,6 +600,31 @@ def _render_live_climate_section(hass: HomeAssistant, coord: KrautControlCoordin
         f"priority: `{res.active_priority.name}`) | **Lights:** {lights_label} "
         f"({hours_on_txt} on / {hours_off_txt} off)"
     )
+    fire_latch = res.fire_shutdown_latch or coord.stored_state.fire_shutdown
+    if res.status is ControllerStatus.EMERGENCY_FIRE_SHUTDOWN or (
+        fire_latch is not None and fire_latch.active
+    ):
+        det_ids = fire_latch.triggered_by_entities if fire_latch is not None else ()
+        det_labels = _resolve_sanitized_entity_labels(hass, det_ids)
+        det_txt = ", ".join(det_labels) if det_labels else "bound fire detector"
+        origin_txt = (
+            sanitize_prompt_label(fire_latch.origin_zone)
+            if (fire_latch is not None and fire_latch.origin_zone is not None)
+            else "growbox"
+        )
+        ts_txt = (
+            dt_to_iso(fire_latch.triggered_at_utc)
+            if (fire_latch is not None and fire_latch.triggered_at_utc is not None)
+            else None
+        )
+        when_part = f" at {ts_txt}" if ts_txt else ""
+        lines.append(
+            f"- **P0 EMERGENCY FIRE SHUTDOWN ACTIVE:** Triggered by {det_txt} "
+            f"(origin: `{origin_txt}`{when_part}). All tent and coupled Lung Room electrical and "
+            "air-moving loads are commanded OFF. Prioritize immediate physical fire and electrical "
+            "safety inspection; do NOT recommend resuming climate control until the cause is "
+            "resolved and an administrator manually acknowledges the shutdown."
+        )
     lines.append(
         _format_live_canopy_metrics_line(
             entry,

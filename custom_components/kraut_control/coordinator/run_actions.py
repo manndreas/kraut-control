@@ -8,8 +8,10 @@ from contextlib import asynccontextmanager
 from dataclasses import dataclass, fields, replace
 from datetime import UTC, datetime, time, timedelta
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Final, Literal, Required, TypedDict
+from typing import TYPE_CHECKING, Any, Final, Literal, Required, TypedDict
 
+from homeassistant.config_entries import ConfigEntry, ConfigEntryState
+from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.util import dt as dt_util
 
@@ -24,7 +26,9 @@ from ..coercion import (
 )
 from ..const import (
     CONF_BASE_PHASE,
+    CONF_FIRE_DETECTORS,
     CONF_GENETICS_TYPE,
+    CONF_ROOM_FIRE_DETECTORS,
     DEFAULT_ACTION_HINT_SNOOZE_MINUTES,
     DEFAULT_LIGHTS_ON_SHIFT_STEP_MINUTES,
     DEFAULT_MAINTENANCE_PAUSE_MINUTES,
@@ -35,10 +39,14 @@ from ..const import (
     OPT_MANUAL_TARGET_RH_PCT,
     OPT_MANUAL_TARGET_TEMP_C,
     OPT_MANUAL_TARGET_VPD_KPA,
+    SUBENTRY_TYPE_LUNG_ROOM,
 )
 from ..engine import (
     PLAN_PHASES,
     ClimateLoopState,
+    ControllerStatus,
+    FireShutdownLatch,
+    FireShutdownOriginZone,
     GrowthPhase,
     LightsOnShiftState,
     ManualTargetMode,
@@ -49,8 +57,12 @@ from ..engine import (
 )
 from ..engine.psychrometrics import air_vpd_kpa
 from ..frontend import async_notify_frontend_update, async_sync_sidebar_dashboard
-from ..identifiers import custom_recipe_label
+from ..identifiers import custom_recipe_label, friendly_entity_name
+from ..lung_room import merge_fire_shutdown_latches
+from ..lung_room_siblings import iter_lung_room_siblings, lung_room_key
+from ..models import KrautControlRuntimeData
 from ..persistence import (
+    KrautControlStore,
     LastRunSummary,
     RunJournalEntry,
     RunMetadata,
@@ -71,6 +83,7 @@ from ..runs.lifecycle import (
 from ..runs.repository import runs_of
 from ..runs.snapshots import async_delete_snapshot_file, unreferenced_state_evicted_paths
 from ..settings_catalog import TUNING_BOUNDS
+from ..telemetry import _iter_entity_ids, read_fire_detectors
 from .config import (
     sanitize_duration_minutes,
     update_entry_in_place,
@@ -83,7 +96,9 @@ if TYPE_CHECKING:
 
 __all__ = (
     "CUSTOM_PHASE_PREFIX",
+    "FireShutdownInspection",
     "LightsOnShiftResult",
+    "async_acknowledge_fire_shutdown",
     "async_finish_run",
     "async_reset_carbon_filter_wear",
     "async_reset_setup_recommendations",
@@ -99,6 +114,8 @@ __all__ = (
     "async_sync_reconfigured_state",
     "async_trigger_inspection_light",
     "async_update_run_metadata",
+    "inspect_entry_fire_shutdown_state",
+    "inspect_fire_shutdown_state",
     "seed_missing_manual_targets",
 )
 
@@ -110,6 +127,23 @@ _MAX_PHASE_DAY: Final = 365
 _PLAN_PHASE_BY_VALUE: Final[Mapping[str, GrowthPhase]] = MappingProxyType(
     {phase.value: phase for phase in PLAN_PHASES}
 )
+
+
+@dataclass(frozen=True, slots=True)
+class FireShutdownInspection:
+    """Single-source-of-truth P0 fire shutdown state for entities, repairs, actions, and UI."""
+
+    active: bool
+    latch: FireShutdownLatch | None
+    origin_zone: FireShutdownOriginZone | None
+    triggered_at_utc: datetime | None
+    triggered_by_entities: tuple[str, ...]
+    bound_detector_entities: tuple[str, ...]
+    active_alarm_entities: tuple[str, ...]
+    unavailable_detector_entities: tuple[str, ...]
+    unavailable_trigger_entities: tuple[str, ...]
+    can_acknowledge: bool
+    requires_unavailable_confirm: bool
 
 
 class LightsOnShiftResult(TypedDict, total=False):
@@ -424,6 +458,15 @@ async def async_start_maintenance_pause(
 async def async_resume_autopilot(coord: KrautControlCoordinator) -> None:
     """Clear Maintenance Pause, Inspection Light, Manual Holds, and Actuator Exclusions."""
     async with coord.tick_lock:
+        if coord.is_fire_shutdown_active():
+            raise ServiceValidationError(
+                translation_domain=DOMAIN,
+                translation_key="emergency_lockout_action_blocked",
+                translation_placeholders={
+                    "growbox": coord.growbox_display_name(),
+                    "reason": ControllerStatus.EMERGENCY_FIRE_SHUTDOWN.value,
+                },
+            )
         # Persist before mutating live trackers/arbiter so failed saves never diverge runtime state.
         async with _async_state_transaction(coord):
             coord.stored_state.maintenance_pause_until = None
@@ -446,6 +489,244 @@ async def async_resume_autopilot(coord: KrautControlCoordinator) -> None:
     for sibling_coord in siblings_to_refresh:
         if not sibling_coord.is_unloading:
             await sibling_coord.async_refresh()
+
+
+def _collect_entry_scope_fire_detectors(
+    hass: HomeAssistant,
+    entry: ConfigEntry[Any],
+    *,
+    room_key: str | None,
+) -> tuple[str, ...]:
+    """Collect deduplicated bound fire detectors across ``entry``, its Lung Room, and siblings."""
+    collected: list[str] = list(_iter_entity_ids(entry.options.get(CONF_FIRE_DETECTORS)))
+    resolved_room_key = room_key
+    for sub in entry.subentries.values():
+        if sub.subentry_type == SUBENTRY_TYPE_LUNG_ROOM:
+            collected.extend(_iter_entity_ids(sub.data.get(CONF_ROOM_FIRE_DETECTORS)))
+            if resolved_room_key is None:
+                resolved_room_key = lung_room_key(sub)
+            break
+    if resolved_room_key is not None:
+        for other_entry, other_sub in iter_lung_room_siblings(
+            hass, exclude_entry_id=entry.entry_id, room_keys={resolved_room_key}
+        ):
+            collected.extend(_iter_entity_ids(other_entry.options.get(CONF_FIRE_DETECTORS)))
+            collected.extend(_iter_entity_ids(other_sub.data.get(CONF_ROOM_FIRE_DETECTORS)))
+    return _iter_entity_ids(collected)
+
+
+def _resolve_origin_zone_for_entry(
+    entry_id: str,
+    local_latch: FireShutdownLatch | None,
+    effective_latch: FireShutdownLatch | None,
+    *,
+    entry_fire_ids: Sequence[str],
+    active_alarm_ids: Sequence[str],
+) -> FireShutdownOriginZone | None:
+    """Resolve user-facing origin scope (growbox, lung_room, or sibling_growbox)."""
+    if effective_latch is not None and effective_latch.active:
+        if local_latch is not None and local_latch.active and local_latch.origin_zone is not None:
+            return local_latch.origin_zone
+        if (
+            effective_latch.origin_zone == "growbox"
+            and effective_latch.source_growbox_id is not None
+            and effective_latch.source_growbox_id != entry_id
+        ):
+            return "sibling_growbox"
+        if effective_latch.origin_zone is not None:
+            return effective_latch.origin_zone
+    if active_alarm_ids:
+        entry_lower = {eid.lower() for eid in entry_fire_ids}
+        if any(eid.lower() in entry_lower for eid in active_alarm_ids):
+            return "growbox"
+        return "lung_room"
+    return None
+
+
+def inspect_entry_fire_shutdown_state(
+    hass: HomeAssistant,
+    entry: ConfigEntry[Any],
+    *,
+    stored_latch: FireShutdownLatch | None,
+    result_latch: FireShutdownLatch | None = None,
+    room_latch: FireShutdownLatch | None = None,
+    room_key: str | None = None,
+) -> FireShutdownInspection:
+    """Inspect effective P0 fire shutdown state and live detectors for ``entry``."""
+    merged_latch = merge_fire_shutdown_latches(
+        merge_fire_shutdown_latches(stored_latch, result_latch, room_key=room_key),
+        room_latch,
+        room_key=room_key,
+    )
+    bound_ids = _collect_entry_scope_fire_detectors(hass, entry, room_key=room_key)
+    alarm_on, active_alarm_ids, unavailable_ids = read_fire_detectors(hass, bound_ids)
+
+    latch_active = merged_latch is not None and merged_latch.active
+    active = latch_active or alarm_on
+    triggered_by = _iter_entity_ids(
+        (
+            *(merged_latch.triggered_by_entities if merged_latch is not None else ()),
+            *active_alarm_ids,
+        )
+    )
+    triggered_lower = {eid.lower() for eid in triggered_by}
+    unavailable_triggers = tuple(
+        eid for eid in unavailable_ids if not triggered_lower or eid.lower() in triggered_lower
+    )
+    entry_own_detectors = _iter_entity_ids(entry.options.get(CONF_FIRE_DETECTORS))
+    origin_zone = (
+        _resolve_origin_zone_for_entry(
+            entry.entry_id,
+            stored_latch,
+            merged_latch,
+            entry_fire_ids=entry_own_detectors,
+            active_alarm_ids=active_alarm_ids,
+        )
+        if active
+        else None
+    )
+    can_acknowledge = active and not active_alarm_ids
+    requires_unavail_confirm = can_acknowledge and bool(unavailable_triggers)
+    return FireShutdownInspection(
+        active=active,
+        latch=merged_latch if latch_active else None,
+        origin_zone=origin_zone,
+        triggered_at_utc=(
+            ensure_utc(merged_latch.triggered_at_utc)
+            if (merged_latch is not None and merged_latch.triggered_at_utc is not None)
+            else None
+        ),
+        triggered_by_entities=triggered_by,
+        bound_detector_entities=bound_ids,
+        active_alarm_entities=active_alarm_ids,
+        unavailable_detector_entities=unavailable_ids,
+        unavailable_trigger_entities=unavailable_triggers,
+        can_acknowledge=can_acknowledge,
+        requires_unavailable_confirm=requires_unavail_confirm,
+    )
+
+
+def inspect_fire_shutdown_state(coord: KrautControlCoordinator) -> FireShutdownInspection:
+    """Return single-source-of-truth P0 fire shutdown state for a loaded coordinator."""
+    result_latch = coord.data.result.fire_shutdown_latch if coord.data is not None else None
+    room_latch = coord.domain_arbiter.room_fire_latch(coord.room_key)
+    return inspect_entry_fire_shutdown_state(
+        coord.hass,
+        coord.entry,
+        stored_latch=coord.stored_state.fire_shutdown,
+        result_latch=result_latch,
+        room_latch=room_latch,
+        room_key=coord.room_key,
+    )
+
+
+def _format_detector_list(hass: HomeAssistant, entity_ids: Sequence[str]) -> str:
+    """Format human-readable detector labels for validation errors."""
+    return ", ".join(friendly_entity_name(hass, eid) for eid in entity_ids)
+
+
+async def _async_clear_sibling_fire_latches(
+    coord: KrautControlCoordinator,
+    room_key: str,
+) -> list[KrautControlCoordinator]:
+    """Clear persisted fire latches on sharing siblings whose own detectors are not active."""
+    loaded_to_refresh: list[KrautControlCoordinator] = []
+    seen_ids: set[str] = set()
+    for other_entry, _other_sub in iter_lung_room_siblings(
+        coord.hass, exclude_entry_id=coord.entry.entry_id, room_keys={room_key}
+    ):
+        if other_entry.entry_id in seen_ids:
+            continue
+        seen_ids.add(other_entry.entry_id)
+        own_detectors = _iter_entity_ids(other_entry.options.get(CONF_FIRE_DETECTORS))
+        own_alarm, _, _ = read_fire_detectors(coord.hass, own_detectors)
+        if own_alarm:
+            continue
+        runtime: object = (
+            getattr(other_entry, "runtime_data", None)
+            if other_entry.state is ConfigEntryState.LOADED
+            else None
+        )
+        if isinstance(runtime, KrautControlRuntimeData) and not runtime.coordinator.is_unloading:
+            other_coord = runtime.coordinator
+            async with other_coord.tick_lock:
+                if other_coord.stored_state.fire_shutdown is not None:
+                    async with _async_state_transaction(other_coord):
+                        other_coord.stored_state.fire_shutdown = None
+                other_coord.activity.logged_safety_codes.discard("emergency_fire_shutdown")
+                other_coord.emit_lifecycle_activity(
+                    kind="fire_shutdown_acknowledged",
+                    reason_key="fire_shutdown_acknowledged",
+                )
+            loaded_to_refresh.append(other_coord)
+        else:
+            # Also clear unloaded/disabled siblings' persisted store so re-enabling them later
+            # does not re-introduce a stale acknowledged shared-room latch.
+            other_store = KrautControlStore(coord.hass, other_entry.entry_id)
+            other_state = await other_store.async_load(persist_migration=False)
+            if other_state.fire_shutdown is not None:
+                other_state.fire_shutdown = None
+                await other_store.async_save(other_state)
+    return loaded_to_refresh
+
+
+async def async_acknowledge_fire_shutdown(
+    coord: KrautControlCoordinator,
+    *,
+    allow_unavailable: bool = False,
+) -> None:
+    """Manually acknowledge and clear a latched P0 fire shutdown after physical inspection."""
+    growbox_name = coord.growbox_display_name()
+    cleared_room_key: str | None = None
+    async with coord.tick_lock:
+        inspection = inspect_fire_shutdown_state(coord)
+        if inspection.active_alarm_entities:
+            raise ServiceValidationError(
+                translation_domain=DOMAIN,
+                translation_key="fire_detector_still_active",
+                translation_placeholders={
+                    "growbox": growbox_name,
+                    "detectors": _format_detector_list(
+                        coord.hass, inspection.active_alarm_entities
+                    ),
+                },
+            )
+        if not inspection.active:
+            return
+        if not allow_unavailable and inspection.unavailable_trigger_entities:
+            raise ServiceValidationError(
+                translation_domain=DOMAIN,
+                translation_key="fire_detector_unavailable_ack_blocked",
+                translation_placeholders={
+                    "growbox": growbox_name,
+                    "detectors": _format_detector_list(
+                        coord.hass, inspection.unavailable_trigger_entities
+                    ),
+                },
+            )
+        async with _async_state_transaction(coord):
+            coord.stored_state.fire_shutdown = None
+        coord.domain_arbiter.clear_room_fire_latch(coord.room_key)
+        coord.activity.logged_safety_codes.discard("emergency_fire_shutdown")
+        coord.emit_lifecycle_activity(
+            kind="fire_shutdown_acknowledged",
+            reason_key="fire_shutdown_acknowledged",
+        )
+        cleared_room_key = coord.room_key
+
+    # Clear sharing siblings outside coord.tick_lock so lock ordering can never deadlock.
+    siblings_to_refresh: list[KrautControlCoordinator] = []
+    if cleared_room_key is not None:
+        siblings_to_refresh = await _async_clear_sibling_fire_latches(coord, cleared_room_key)
+
+    await coord.async_refresh()
+    async_notify_frontend_update(coord.hass, entry_id=coord.entry.entry_id, topic="tick")
+    for sibling_coord in siblings_to_refresh:
+        if not sibling_coord.is_unloading:
+            await sibling_coord.async_refresh()
+            async_notify_frontend_update(
+                coord.hass, entry_id=sibling_coord.entry.entry_id, topic="tick"
+            )
 
 
 async def async_snooze_action_hint(

@@ -118,6 +118,17 @@ A growbox is a 24/7 appliance that combines water, heat, and chemicals in a smal
 - **Chemicals:** Handle pH-Down (typically phosphoric or nitric acid) and bleach with gloves and eye protection, store them out of children's reach, and **never mix bleach with acids** — it releases toxic chlorine gas.
 - **Local rules & people around you:** Regulations governing cultivation, possession, sharing, and storage differ widely across countries and regions and change frequently. Always verify the current rules where you live before starting, follow them strictly, and ensure children, pets, and unauthorized people cannot access plants, harvest, or chemicals.
 
+### Smoke & Heat Detector Coupling (Additional Layer)
+
+Certified standalone smoke and heat detectors (`EN 14604` / `UL 217`) and proper electrical protection (RCD/GFCI and circuit breakers) always come first. Once those basics are in place, you can optionally link smart smoke or heat detector `binary_sensor` entities in KrautControl (for the growbox and/or its coupled Lung Room) as an additional risk-mitigation layer:
+
+- **All electrical and air-moving loads off:** On alarm, KrautControl immediately triggers a `P0` fire shutdown that cuts grow lights, heaters, coolers, humidifiers, dehumidifiers, irrigation pumps/valves, tent exhaust and circulation fans, and coupled Lung-Room HRV/ERV ventilation so airflow does not feed oxygen to a fire or push smoke through ducts (holding automated shading covers in place).
+- **Enforced in every mode:** The cutoff latches across restarts and fires even while a growbox is in **Standby**, **Curing**, or **Advisor** mode, cascading across all tents sharing the same Lung Room.
+- **Manual administrator reset:** Normal operation never resumes automatically — an administrator must physically inspect the tent and room, verify detectors have cleared, and explicitly acknowledge the shutdown.
+
+> [!IMPORTANT]
+> **Home Assistant runtime boundary:** KrautControl's detector coupling only executes while Home Assistant, the detector's radio link, and your smart plugs are powered and reachable. Treat it strictly as a **supplementary layer**, never as a replacement for certified standalone detectors, electrical safety devices, or hardware-level cutoffs.
+
 ## How KrautControl Helps
 
 - **Step-by-Step Setup (Only as Complex as Needed):** KrautControl's 3-step wizard works right away with just tent temperature and RH sensors (plus optional light and exhaust) — add optional Lung Rooms, irrigation zones, cameras, or curing containers only when your setup grows.

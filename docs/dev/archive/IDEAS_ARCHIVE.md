@@ -54,6 +54,7 @@ Original idea numbers are preserved so references from
 | **54** | Interactive `P0`–`P4` Priority Badge Tooltip Preview (Stage 1) | `S` | `Unreleased` (PR `#138`) |
 | **62** | Shared Design Tokens & Headless Lit Controllers (`ADR-19` 3-Tier Boundary) | `M` | `Unreleased` (PRs `#138`, `#148`) |
 | **67** | Temperature & Humidity Sensor Calibration Offsets with Guided Salt Test | `S`–`M` | `Unreleased` |
+| **66** | Smoke and Heat Detector Coupling (`P0` Fire Shutdown, `ADR-22`) | `M` | `Unreleased` |
 
 ---
 
@@ -695,3 +696,28 @@ Original idea numbers are preserved so references from
   1-click admin apply) in both Settings Hub (**Sensors & placement**) and
   **Field Guide → Calculators → Calibration**, plus transparent `raw →
   corrected` chips in **Regulated devices** and **Drying & curing**.
+
+### 66. Smoke and Heat Detector Coupling (`P0` Fire Shutdown)
+
+- **Status:** `Implemented` (`Unreleased`, `ADR-22`)
+- **Effort:** `M`
+- **Summary:** Added optional smoke, heat, and fire `binary_sensor` coupling
+  for growboxes (`fire_detectors`) and coupled Lung Rooms
+  (`room_fire_detectors`) at the top of the `P0` safety stack
+  (`EMERGENCY_FIRE_SHUTDOWN > EMERGENCY_LEAK_LOCKOUT > EMERGENCY_THERMAL_CUTOFF`).
+  On alarm, KrautControl immediately latches a restart-persisted shutdown
+  (union-synced across sharing entries) that cuts **all** tent, irrigation
+  (`locked_fire`), and coupled Lung-Room electrical and air-moving loads —
+  including exhaust, circulation, and HRV/ERV ventilation — while holding
+  `SHADING_COVER` in place, cascading across sibling tents sharing the room
+  (1A) and enforcing cutoffs even in `STANDBY`, `CURING`, and `ADVISOR` modes
+  (2A). Shipped capability-gated `SAFETY` binary sensors (`fire_shutdown`,
+  `lung_room_fire_shutdown`), admin-only `acknowledge_fire_shutdown` button,
+  service action, and WebSocket command with `allow_unavailable` override for
+  offline triggering detectors while unconditionally refusing active alarms
+  (3A), persistent Repairs, `kraut_control.fire_shutdown` trigger & condition,
+  `critical_safety_alerts.yaml` blueprint coverage, read-only Settings Hub /
+  wiring visibility, assertive `P0` banners with inline confirmation in the
+  **Controller Status** and **Overview** cards (zero extra DOM nodes when
+  inactive), and EN 14604 / UL 217 runtime safety-boundary guidance in user
+  docs and Field Guide Chapter 00.

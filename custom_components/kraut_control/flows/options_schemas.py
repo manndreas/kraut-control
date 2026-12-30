@@ -25,6 +25,7 @@ from ..const import (
     CONF_EXTRA_CAMERA_3_LABEL,
     CONF_EXTRA_CAMERA_4,
     CONF_EXTRA_CAMERA_4_LABEL,
+    CONF_FIRE_DETECTORS,
     CONF_HUMIDITY_SENSORS,
     CONF_IR_LEAF_TEMP_SENSOR,
     CONF_LEAK_SENSOR,
@@ -54,6 +55,7 @@ from .selectors import (
     catalog_select_field,
     catalog_time_field,
     has_custom_catalog_values,
+    opt_entities,
     opt_entity,
     schema_from_fields,
     section_defaults,
@@ -360,6 +362,7 @@ def build_options_auxiliary_sensors_schema(defaults: Mapping[str, object]) -> vo
         opt_entity(CONF_TENT_DOOR_SENSOR, defaults, domain="binary_sensor"),
         catalog_number_field("tent_door_open_delay_seconds", defaults),
         opt_entity(CONF_LEAK_SENSOR, defaults, domain="binary_sensor"),
+        opt_entities(CONF_FIRE_DETECTORS, defaults, domain="binary_sensor"),
         opt_entity(CONF_PPFD_SENSOR, defaults, domain="sensor"),
         opt_entity(
             CONF_CO2_SENSOR,

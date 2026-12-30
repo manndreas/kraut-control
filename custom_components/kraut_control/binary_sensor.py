@@ -21,14 +21,20 @@ from .bindings import has_role_binding
 from .coercion import dt_to_iso, ensure_utc, opt_str, strict_finite_float
 from .const import (
     CONF_EC_SENSOR,
+    CONF_FIRE_DETECTORS,
     CONF_PH_SENSOR,
+    CONF_ROOM_FIRE_DETECTORS,
     CONF_TENT_DOOR_SENSOR,
     CONF_WATER_TEMP_SENSOR,
     SUBENTRY_TYPE_CURING_CONTAINER,
     SUBENTRY_TYPE_IRRIGATION_ZONE,
     SUBENTRY_TYPE_LUNG_ROOM,
 )
-from .coordinator import GrowboxCoordinatorData, KrautControlCoordinator
+from .coordinator import (
+    GrowboxCoordinatorData,
+    KrautControlCoordinator,
+    inspect_fire_shutdown_state,
+)
 from .coordinator.formatting import format_action_hint, format_mold_alert_detail
 from .coordinator.read_models import (
     MoldAssessment,
@@ -41,16 +47,18 @@ from .coordinator.read_models import (
     reservoir_drift_state,
     sensor_degraded_active,
 )
-from .engine import ActuatorRole, HarvestReadinessEvaluation
+from .engine import ActuatorRole, HarvestReadinessEvaluation, LungRoomStatus
 from .entity import KrautControlEntity
 from .i18n import normalize_language, t_or
 from .models import KrautControlConfigEntry
+from .telemetry import _iter_entity_ids
 
 __all__ = (
     "CURING_BURP_DESCRIPTION",
     "GROWBOX_BINARY_SENSOR_DESCRIPTIONS",
     "IRRIGATION_LOCKOUT_DESCRIPTION",
     "IRRIGATION_NUTRIENT_DRIFT_DESCRIPTION",
+    "LUNG_ROOM_FIRE_SHUTDOWN_DESCRIPTION",
     "LUNG_ROOM_MOLD_RISK_DESCRIPTION",
     "PARALLEL_UPDATES",
     "KrautControlBinarySensor",
@@ -97,6 +105,65 @@ def _has_dark_period_light_leak_capability(coord: KrautControlCoordinator) -> bo
     return opt_str(coord.entry.options.get(CONF_TENT_DOOR_SENSOR)) is not None or has_role_binding(
         coord.entry.data, ActuatorRole.GROW_LIGHT
     )
+
+
+def _has_fire_detector_capability(coord: KrautControlCoordinator) -> bool:
+    """Return True when growbox or coupled Lung Room binds at least one fire detector."""
+    if _iter_entity_ids(coord.entry.options.get(CONF_FIRE_DETECTORS)):
+        return True
+    lung_sub = coord.lung_room_subentry
+    return lung_sub is not None and bool(
+        _iter_entity_ids(lung_sub.data.get(CONF_ROOM_FIRE_DETECTORS))
+    )
+
+
+def _fire_shutdown_is_on(coord: KrautControlCoordinator) -> bool | None:
+    """Return True while P0 fire shutdown is latched or a bound fire detector is active."""
+    if coord.data is None:
+        return None
+    return inspect_fire_shutdown_state(coord).active
+
+
+def _fire_shutdown_attributes(coord: KrautControlCoordinator) -> dict[str, object] | None:
+    """Build P0 fire shutdown diagnostic attributes for the growbox safety sensor."""
+    if coord.data is None:
+        return None
+    inspection = inspect_fire_shutdown_state(coord)
+    return {
+        "triggered_at_utc": dt_to_iso(inspection.triggered_at_utc),
+        "triggered_by_entities": list(inspection.triggered_by_entities),
+        "active_alarm_entities": list(inspection.active_alarm_entities),
+        "unavailable_detector_entities": list(inspection.unavailable_detector_entities),
+        "origin_zone": inspection.origin_zone,
+        "can_acknowledge": inspection.can_acknowledge,
+    }
+
+
+def _lung_room_fire_shutdown_is_on(data: GrowboxCoordinatorData, _subentry_id: str) -> bool:
+    """Return True when the coupled Lung Room is in P0 fire shutdown."""
+    if (
+        data.room_arbitration is not None
+        and data.room_arbitration.status is LungRoomStatus.EMERGENCY_FIRE_SHUTDOWN
+    ):
+        return True
+    latch = data.result.fire_shutdown_latch
+    return bool(latch is not None and latch.active)
+
+
+def _lung_room_fire_shutdown_attributes(
+    coord: KrautControlCoordinator,
+    _subentry_id: str,
+) -> dict[str, object] | None:
+    """Build P0 fire shutdown diagnostic attributes for the Lung Room safety sensor."""
+    if coord.data is None:
+        return None
+    inspection = inspect_fire_shutdown_state(coord)
+    return {
+        "triggered_at_utc": dt_to_iso(inspection.triggered_at_utc),
+        "triggered_by_entities": list(inspection.triggered_by_entities),
+        "active_alarm_entities": list(inspection.active_alarm_entities),
+        "can_acknowledge": inspection.can_acknowledge,
+    }
 
 
 def _has_reservoir_sensor(subentry_data: Mapping[str, object]) -> bool:
@@ -433,6 +500,24 @@ GROWBOX_BINARY_SENSOR_DESCRIPTIONS: Final[tuple[KrautControlBinarySensorDescript
         coord_is_on_fn=_harvest_slot_open_state,
         extra_attrs_fn=_harvest_slot_open_attributes,
     ),
+    KrautControlBinarySensorDescription(
+        key="fire_shutdown",
+        translation_key="fire_shutdown",
+        device_class=BinarySensorDeviceClass.SAFETY,
+        capability_fn=_has_fire_detector_capability,
+        coord_is_on_fn=_fire_shutdown_is_on,
+        extra_attrs_fn=_fire_shutdown_attributes,
+    ),
+)
+
+LUNG_ROOM_FIRE_SHUTDOWN_DESCRIPTION: Final = KrautControlSubentryBinarySensorDescription(
+    key="lung_room_fire_shutdown",
+    translation_key="lung_room_fire_shutdown",
+    device_class=BinarySensorDeviceClass.SAFETY,
+    subentry_model=_LUNG_ROOM_MODEL,
+    subentry_type=SUBENTRY_TYPE_LUNG_ROOM,
+    is_on_fn=_lung_room_fire_shutdown_is_on,
+    extra_attrs_fn=_lung_room_fire_shutdown_attributes,
 )
 
 LUNG_ROOM_MOLD_RISK_DESCRIPTION: Final = KrautControlSubentryBinarySensorDescription(
@@ -509,14 +594,16 @@ async def async_setup_entry(
     )
 
     if (lung_sub := coordinator.lung_room_subentry) is not None:
-        async_add_entities(
-            [
+        lung_sensors = [
+            KrautControlSubentryBinarySensor(coordinator, LUNG_ROOM_MOLD_RISK_DESCRIPTION, lung_sub)
+        ]
+        if _has_fire_detector_capability(coordinator):
+            lung_sensors.append(
                 KrautControlSubentryBinarySensor(
-                    coordinator, LUNG_ROOM_MOLD_RISK_DESCRIPTION, lung_sub
+                    coordinator, LUNG_ROOM_FIRE_SHUTDOWN_DESCRIPTION, lung_sub
                 )
-            ],
-            config_subentry_id=lung_sub.subentry_id,
-        )
+            )
+        async_add_entities(lung_sensors, config_subentry_id=lung_sub.subentry_id)
 
     for jar_sub in coordinator.curing_container_subentries:
         async_add_entities(
