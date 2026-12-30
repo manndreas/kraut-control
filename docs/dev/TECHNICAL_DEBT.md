@@ -6,8 +6,8 @@ verified UX defects (`UX-xx`), and control-logic gaps (`CG-xx`).
 - New product features live in [IDEAS.md](./IDEAS.md).
 - Durable architectural decisions live in [ADRS.md](./ADRS.md).
 - Resolved and intentionally parked debt (`TD-01`–`TD-35`, `TD-37`–`TD-39`,
-  `TD-41`–`TD-43`, `TD-46`–`TD-49`, `TD-51`, `TD-53`–`TD-54`, `TD-56`–`TD-57`,
-  `UX-01`–`UX-18`, `UX-20`–`UX-32`, `CG-01`–`CG-28`) lives in
+  `TD-41`–`TD-43`, `TD-46`–`TD-51`, `TD-53`–`TD-57`, `UX-01`–`UX-18`,
+  `UX-20`–`UX-32`, `CG-01`–`CG-28`) lives in
   [archive/TECHNICAL_DEBT_ARCHIVE.md](./archive/TECHNICAL_DEBT_ARCHIVE.md).
 
 ## How to Use This Register
@@ -35,22 +35,17 @@ verified UX defects (`UX-xx`), and control-logic gaps (`CG-xx`).
 
 ## Recommended Next Steps
 
-1. **Material 3 Phase 5 verification (`TD-50`, `TD-55`):** The full Material 3
-   redesign across all 14 custom cards (`#53`, `ADR-20`, `ADR-21`) and all
-   resolved `UX-10`–`UX-18`, `UX-20`–`UX-32`, and `CG-28` items are merged.
-   Next up is expanding `visual_regression.browser.test.ts` to all 14 cards
-   with canonical Linux M3 baselines (`TD-50`) and completing the systematic
-   Shadow-DOM WCAG 2.2 AA browser audit (`TD-55`).
-2. **Data safety & HA `2027.1` verification (`S`):** `TD-52` (backup and
+1. **Data safety & HA `2027.1` verification (`S`):** `TD-52` (backup and
    restore verification of runs, journal, and photos) and remaining live HA
    `2027.1` frontend checks in `TD-40` (monitored weekly by
    `.github/workflows/ha-compat.yml`).
-3. **Contracts & tooling (`M`):** `TD-36` (screenshot release gate/bot Steps
+2. **Contracts & tooling (`M`):** `TD-36` (screenshot release gate/bot Steps
    2–3; Step 1 soft CI hint and `[dependency-groups] screenshots` pinning are
-   done).
-4. **Post-`v1.0` subsystems (`L`):** `CG-29` (sensor plausibility detectors)
-   and `UX-19` (multi-HA-device physical grouping edge cases) remain open
-   alongside post-`v1.0` ideas in [IDEAS.md](./IDEAS.md).
+   done) and `TD-44` (measured cold-start timings if needed).
+3. **Persona review & post-`v1.0` subsystems (`M`–`L`):** `TD-45` (persona
+   walkthroughs), `CG-29` (sensor plausibility detectors), and `UX-19`
+   (multi-HA-device physical grouping edge cases) remain open alongside
+   post-`v1.0` ideas in [IDEAS.md](./IDEAS.md).
 
 ---
 
@@ -64,9 +59,7 @@ verified UX defects (`UX-xx`), and control-logic gaps (`CG-xx`).
 | [`TD-40`](#td-40--home-assistant-20271-review-deprecations-and-frontend-changes--code-ready-items-done-in-pr-118-live-20271-verification-pending) | Home Assistant `2027.1` review (deprecations and frontend changes — code-ready items done in PR `#118`, live `2027.1` verification pending) | S (remaining verification) | Low–Medium (frontend internals are not public API) |
 | [`TD-44`](#td-44--slow-cold-start-initialization-on-a-medium-sized-installation-optionsflow-reload-path-fixed-in-pr-127-cold-start-timings-still-open) | Slow cold-start initialization on a medium-sized installation (OptionsFlow reload path fixed in PR `#127`; cold-start timings still open) | S–M | Low |
 | [`TD-45`](#td-45--pending-review-task-persona-walkthroughs-of-a-complete-home-grow-beginner-intermediate-advanced-expert) | Pending review task: persona walkthroughs of a complete home grow (beginner, intermediate, advanced, expert) | M | Low |
-| [`TD-50`](#td-50--visual-regression-tests-for-all-14-cards-step-1-harness--4-smoke-baselines-done-in-pr-132-full-m3-baselines-pending) | Visual regression tests for all 14 cards (Step 1 harness + 4 smoke baselines done in PR `#132`; full M3 baselines pending) | S–M (full 14-card expansion) | Low |
 | [`TD-52`](#td-52--data-safety-backup-and-restore-of-runs-journal-and-photos-are-not-documented-or-tested) | Data safety: backup and restore of runs, journal, and photos are not documented or tested | S | Low |
-| [`TD-55`](#td-55--no-accessibility-audit-wcag-22-aa-automated-checks-cover-contrast-only) | No accessibility audit (WCAG 2.2 AA); automated checks cover contrast only | M | Low |
 
 ### UX Defects (`UX`)
 
@@ -112,26 +105,12 @@ Non-structural OptionsFlow updates now use `_setup_snapshot` live-option diffing
 
 User request (2026-12-27): mentally play through a whole home grow, from start to finish, for each of the four personas, and think about where the product could support each persona better in different scenarios. **Not performed yet; recorded only as a planned action, no findings.** Existing material that such a review can build on (not analyzed now): the Field Guide handbook and glossary (`docs/guide/{de,en}`), `docs/SETUP.md`, `docs/PHASES_AND_VPD.md`, `docs/IRRIGATION.md`, `docs/DRYING_AND_CURING.md`, `docs/HARDWARE_RECIPES.md`, the setup wizard and Settings Hub, the setup advisor ("My setup" recommendations), the AI check, the operating modes (autopilot / manual / advisor / standby), and the ideas/defects already recorded in `IDEAS.md` and this file, many of which are persona-related (for example `#42` operating presets, `#40` settings wiring overview, `UX-19`, `UX-25`, `UX-29`, `CG-28`). Expected scope of the review (as a frame, to be decided by the user): the lifecycle stages from planning and hardware choice, setup and first start, germination/seedling, vegetative, flowering, harvest, drying, curing, to run archive and the next run; for each stage per persona: needed information, decisions, risks, and where the UI/automation helps or gets in the way; outcome as a prioritized list of findings (new items in `IDEAS.md` / this file). Related: the dashboard-level equivalent for meltem-ha is `TODO-31` there. **Assessment (score `B`).** Open: precise persona definitions (experience, equipment level, expectations of automation), which scenarios (tent size, soil vs. hydro, autoflower vs. photoperiod, with/without sensors and actuators, problems such as pests, heat waves, power loss), and in which form results are kept.
 
-### TD-50 — Visual regression tests for all 14 cards (Step 1 harness + 4 smoke baselines done in PR `#132`; full M3 baselines pending)
-
-- **Effort:** S–M (full 14-card expansion) · **Risk:** Low
-- **Evidence:** `frontend/tests/browser/visual_regression.browser.test.ts`, `vitest.browser.config.ts`, `.github/workflows/update-visual-baselines.yml`, `.github/workflows/ci.yml`, `.github/workflows/ha-compat.yml`; related `TD-36`, `IDEAS.md #53`; meltem-ha `TD-23`
-
-**Step 1 (done in PR `#132` + Wave-K9 Close):** Added the canonical Linux (`ubuntu-26.04`) Chromium visual regression harness (`frontend/tests/browser/visual_regression.browser.test.ts`, deterministic `UTC` timezone, shadow-tree animation freeze, `setReducedMotion("reduce")`, `pixelmatch` tolerance), pinned deterministic Linux fonts (`fonts-liberation`, `fonts-noto-core`) in `ci.yml`, `ha-compat.yml`, and `.github/workflows/update-visual-baselines.yml` (native `workflow_dispatch --ref <branch>` selector, `permissions: {}`), failure-only `visual-regression-diffs` artifact uploads in `ci.yml`, and 4 committed canonical Linux smoke baselines (`status-card` and `light-cycle-card` at `light-412` and `dark-880`). **Remaining (`WP-K12`, post-`#53` Material 3 redesign):** Expand `visual_regression.browser.test.ts` to cover all 14 cards across Light/Dark and mobile/tablet/desktop widths, regenerate and commit the full canonical `ubuntu-26.04` M3 baseline set via `update-visual-baselines.yml`, and tighten `vitest.browser.config.ts` to fail-closed unconditionally on Linux (`process.platform === "linux"`).
-
 ### TD-52 — Data safety: backup and restore of runs, journal, and photos are not documented or tested
 
 - **Effort:** S · **Risk:** Low
 - **Evidence:** `custom_components/kraut_control/persistence/store.py`, `const.py` (`EXPORT_DIR_NAME`), `runs/snapshots.py`, `frontend/export_zip_view.py`, `docs/`
 
 Proposal (2026-12-28). Run state, journal, and archived runs live in the integration store (`.storage`, `KrautControlStore`); photos, snapshots, and exports live in `<config>/kraut_control_exports`. Both are inside the HA config directory, so they should be part of regular HA backups, but this is neither documented nor verified, and a large photo folder can bloat every backup. A journal spanning several runs is valuable to users and cannot be recreated. **Assessment (score `B`):** small effort, prevents a painful loss scenario. **Proposal:** (1) verify full and partial HA backups and a restore on a test instance (store, archived runs, photos, timelapse); (2) document what is backed up, the expected size, and how to exclude or prune photos; (3) optionally warn in diagnostics/repairs when the export folder gets very large; (4) check behavior when a restored store references missing photo files. **Risks/costs:** depends on HA backup behavior across versions.
-
-### TD-55 — No accessibility audit (WCAG 2.2 AA); automated checks cover contrast only
-
-- **Effort:** M · **Risk:** Low
-- **Evidence:** `frontend/tests/browser/`, `frontend/src/cards/`, `docs/dev/UI_STYLE_GUIDE.md`; related `IDEAS.md #53`, `TD-48`; meltem-ha `TD-26`
-
-Cross-repo proposal (2026-12-28, same in meltem-ha `TD-26`). Keyboard operation (tabs, sliders, dialogs, lightbox, Settings Hub), screen-reader labels and live updates, focus order and visibility, touch target sizes, and reduced-motion handling (`UI_STYLE_GUIDE` §6) are not audited end to end. **Assessment (score `B`):** the `#53` redesign rebuilds all primitives, the cheapest moment to bake accessibility in. **Proposal:** (1) manual keyboard and screen-reader pass plus an automated checker (e.g. axe) in the browser tests; (2) turn findings into requirements in `UI_STYLE_GUIDE.md` for the `#53` primitives (roles, labels, focus ring, `24×24`/`44×44` px targets, `prefers-reduced-motion`); (3) automated a11y assertions per card.
 
 ## Open UX Defects (`UX`)
 

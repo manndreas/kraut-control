@@ -52,6 +52,7 @@ Original idea numbers are preserved so references from
 | **52** | Compact Run Header with Count Badges & Larger Grow Name | `S` | `Unreleased` (PR `#145`) |
 | **53** | Material 3 Dashboard Redesign Fitting Home Assistant (`ADR-20`, `ADR-21`) | `L` | `Unreleased` (PRs `#135`–`#146`) |
 | **54** | Interactive `P0`–`P4` Priority Badge Tooltip Preview (Stage 1) | `S` | `Unreleased` (PR `#138`) |
+| **62** | Shared Design Tokens & Headless Lit Controllers (`ADR-19` 3-Tier Boundary) | `M` | `Unreleased` (PRs `#138`, `#148`) |
 
 ---
 
@@ -667,3 +668,14 @@ Original idea numbers are preserved so references from
   Top-Layer popover interactive on hover, keyboard focus, and tap, previewing
   each tier's explanation inside a height-stabilized `aria-live="polite"` panel
   paired with section-anchored links to Field Guide Chapter 15 (`UX-32`).
+
+### 62. Shared Design Tokens & Headless Lit Controllers (`ADR-19` 3-Tier Boundary)
+
+- **Status:** `Implemented` (`Unreleased`, PRs `#138`, `#148`, `ADR-19`)
+- **Effort:** `M`
+- **Summary:** Established the 3-tier repo-local frontend sharing boundary with
+  `meltem-ha` (no shared custom-element npm package): integration-prefixed
+  custom elements & tokens (`<kc-*>`/`--kc-*`), harmonized pure headless Lit
+  controllers (`confirm_action.ts`, `card_width.ts`, `animation_visibility.ts`,
+  `interval.ts`, `escape.ts`, `registry.ts`), and a delimited core Material 3
+  block in `styles/tokens.ts` verified statically by `css_parity.test.ts`.

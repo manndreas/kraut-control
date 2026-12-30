@@ -62,6 +62,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     `< 640 px` overflow menu, localized HA WebSocket/core error messages across
     all cards, fixed the missing curing container icon (`mdi:bottle-tonic-outline`),
     and added a `25 s` WS update timeout guard.
+  - Verified the complete Material 3 frontend in real Chromium with a
+    systematic Shadow-DOM **WCAG 2.2 AA** audit across all 14 cards & secondary
+    states (`a11y_wcag.browser.test.ts`, fixing 5 keyboard/ARIA/label-in-name
+    issues), 3-theme contrast probes (`#f0f0f0`, `#e5e5e5`, `#282828`) with
+    Porter-Duff alpha compositing and IACVT token sentinels, 6 static CSS
+    parity guards + eager Lit-free bundle closure checks, and **31 canonical
+    Ubuntu Linux visual regression baselines** covering all 14 cards
+    (fail-closed on Linux CI via `update-visual-baselines.yml`).
 - **Scheduled HA beta/dev compatibility CI, weekly link checker & release runbook:**
   - Added `.github/workflows/ha-compat.yml` (weekly + manual compatibility
     checks against Home Assistant beta/dev), `.github/workflows/link-check.yml`
