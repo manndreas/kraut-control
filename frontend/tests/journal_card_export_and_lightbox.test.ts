@@ -376,7 +376,7 @@ test("Lit Journal card prefers fetchWithAuth over auth/sign_path, uses Intersect
   // 4) Plain HA WS error object on note submit renders readable error (never "[object Object]")
   clickEl(root, 'button[data-toggle-composer="true"]');
   await settle(card);
-  const textarea = queryEl(root, "#jr-note-input", HTMLTextAreaElement);
+  const textarea = queryEl(root, "#jr-content-input", HTMLTextAreaElement);
   textarea.value = "Test error formatting";
   textarea.dispatchEvent(new Event("input"));
   await settle(card);
@@ -465,7 +465,7 @@ test("Lit Journal lightbox supports Prev/Next buttons, ArrowLeft/ArrowRight, bac
         tag_labels: ["Training"],
         primary_tag: "training",
         primary_icon: "mdi:content-cut",
-        text: "Matched snapshot entry",
+        content: "Matched snapshot entry",
         media: [
           makeMediaItem({
             file_path: "snapshots/main_tent/run_002/day014.jpg",
@@ -485,7 +485,7 @@ test("Lit Journal lightbox supports Prev/Next buttons, ArrowLeft/ArrowRight, bac
         tag_labels: ["Note"],
         primary_tag: "note",
         primary_icon: "mdi:note-text-outline",
-        text: "Standalone photo entry",
+        content: "Standalone photo entry",
         media: [
           makeMediaItem({
             file_path: "snapshots/main_tent/run_002/orphan.jpg",
@@ -505,7 +505,7 @@ test("Lit Journal lightbox supports Prev/Next buttons, ArrowLeft/ArrowRight, bac
         tag_labels: ["Snapshot"],
         primary_tag: "snapshot",
         primary_icon: "mdi:camera-outline",
-        text: "",
+        content: "",
         media: [
           makeMediaItem({
             file_path: "snapshots/main_tent/run_002/day010.jpg",
@@ -1150,7 +1150,7 @@ describe("Lit Journal multi-camera views, unified lightbox editing, and multi-ph
           tag_labels: ["Training"],
           primary_tag: "training",
           primary_icon: "mdi:content-cut",
-          text: "Multi-angle LST check",
+          content: "Multi-angle LST check",
           starred: true,
           media: [
             makeMediaItem({
@@ -1182,7 +1182,7 @@ describe("Lit Journal multi-camera views, unified lightbox editing, and multi-ph
           tag_labels: ["Snapshot"],
           primary_tag: "snapshot",
           primary_icon: "mdi:camera-outline",
-          text: "",
+          content: "",
           media: [
             makeMediaItem({
               file_path: "snapshots/main_tent/run_002/day014_side.jpg",
@@ -1317,7 +1317,7 @@ describe("Lit Journal multi-camera views, unified lightbox editing, and multi-ph
     const noteCall = serviceCalls.at(-1);
     assert.equal(noteCall?.service, "update_journal_entry");
     assert.equal(noteCall?.serviceData?.entry_id, "e-multi");
-    assert.equal(noteCall?.serviceData?.text, "Updated entry note");
+    assert.equal(noteCall?.serviceData?.content, "Updated entry note");
 
     // 1-click "Edit entry" closes Lightbox, switches to Timeline, and opens inline editor for e-multi
     clickEl(root, '[data-lightbox-edit-entry="true"]');
@@ -1338,7 +1338,7 @@ describe("Lit Journal multi-camera views, unified lightbox editing, and multi-ph
     await settle(card);
     assert.equal(root.querySelectorAll("[data-picked-path]").length, 2);
 
-    const noteTextarea = queryEl(root, "#jr-note-input", HTMLTextAreaElement);
+    const noteTextarea = queryEl(root, "#jr-content-input", HTMLTextAreaElement);
     noteTextarea.value = "Linked two camera views";
     noteTextarea.dispatchEvent(new Event("input"));
     await settle(card);
@@ -1408,8 +1408,9 @@ test("Lit Journal resets on target change, preserves data on transient error, pa
         tag_labels: ["AI Grow Check"],
         primary_tag: "ai_check",
         primary_icon: "mdi:creation",
-        text: "AI check summary",
-        body: "### Notes\n- Good VPD",
+        title: "AI check summary",
+        content:
+          "### Notes\n- Good VPD\n- Line 3\n- Line 4\n- Line 5\n- Line 6\n- Line 7 (long markdown)",
       }),
     ],
   });
@@ -1510,7 +1511,7 @@ test("Lit Journal resets on target change, preserves data on transient error, pa
   const saveCall = serviceCalls.at(-1);
   assert.equal(saveCall?.service, "update_journal_entry");
   assert.equal(saveCall?.serviceData?.entry_id, "snap-e-0");
-  assert.equal(saveCall?.serviceData?.text, "Edited snap 0");
+  assert.equal(saveCall?.serviceData?.content, "Edited snap 0");
 
   clickEl(root, '[data-lightbox-next="true"]');
   await settle(card);
@@ -1530,16 +1531,26 @@ test("Lit Journal resets on target change, preserves data on transient error, pa
   clickEl(root, '[data-close-lightbox="true"]');
   await settle(card);
 
-  // 4) Expand Markdown body, then change growbox target via setConfig() -> resets expanded body & queries new growbox
+  // 4) Expand long Markdown content, then change growbox target via setConfig() -> resets expanded state & queries new growbox
   clickEl(root, '[data-toggle-starred="true"]');
   clickEl(root, 'button[data-filter="all"]');
   await settle(card);
-  clickEl(root, '[data-toggle-body="ai-expand-1"]');
+  assert.equal(
+    root.querySelector('[data-entry-content="ai-expand-1"]')?.classList.contains("is-clamped"),
+    true,
+  );
+  clickEl(root, '[data-toggle-content="ai-expand-1"]');
   await settle(card);
-  assert.ok(root.querySelector('[data-body-content="ai-expand-1"]'));
+  assert.equal(
+    root.querySelector('[data-entry-content="ai-expand-1"]')?.classList.contains("is-clamped"),
+    false,
+  );
   card.setConfig({ growbox: "Second Tent" });
   await settle(card);
-  assert.equal(root.querySelector('[data-body-content="ai-expand-1"]'), null);
+  assert.equal(
+    root.querySelector('[data-entry-content="ai-expand-1"]')?.classList.contains("is-clamped"),
+    true,
+  );
   assert.equal(
     wsCalls.filter((msg) => msg.type === "kraut_control/journal").at(-1)?.growbox,
     "Second Tent",
@@ -1765,7 +1776,7 @@ describe("Lit Journal Lightbox photo removal, camera capture, and standalone med
         makeTimelineItem({
           id: "j-multi",
           entry_id: "e-multi",
-          text: "Two angles",
+          content: "Two angles",
           media: [
             makeMediaItem({ file_path: snapMulti1.file_path, image_url: snapMulti1.image_url }),
             makeMediaItem({ file_path: snapMulti2.file_path, image_url: snapMulti2.image_url }),
@@ -1774,7 +1785,7 @@ describe("Lit Journal Lightbox photo removal, camera capture, and standalone med
         makeTimelineItem({
           id: "j-with-text",
           entry_id: "e-with-text",
-          text: "Keep this note",
+          content: "Keep this note",
           media: [
             makeMediaItem({
               file_path: snapWithText.file_path,
@@ -1788,7 +1799,7 @@ describe("Lit Journal Lightbox photo removal, camera capture, and standalone med
           tags: ["snapshot"],
           tag_labels: ["Snapshot"],
           primary_tag: "snapshot",
-          text: "",
+          content: "",
           media: [
             makeMediaItem({
               file_path: snapPhotoOnly.file_path,
@@ -1802,7 +1813,7 @@ describe("Lit Journal Lightbox photo removal, camera capture, and standalone med
           tags: ["ai_check"],
           tag_labels: ["AI Grow Check"],
           primary_tag: "ai_check",
-          text: "Uploaded leaf check",
+          content: "Uploaded leaf check",
           media: [
             makeMediaItem({
               file_path: "uploads/leaf.jpg",
@@ -1969,7 +1980,9 @@ describe("Lit Journal Lightbox photo removal, camera capture, and standalone med
     push({
       ...payload,
       timeline: payload.timeline.map((item) =>
-        item.entry_id === "e-upload" ? { ...item, run_day: 16, text: "Updated leaf check" } : item,
+        item.entry_id === "e-upload"
+          ? { ...item, run_day: 16, content: "Updated leaf check" }
+          : item,
       ),
     });
     await settle(card);
@@ -2011,7 +2024,7 @@ describe("Lit Journal shared-photo UX, lightbox edit pagination, and export rese
         phase_label: num >= 15 ? "Early Flower" : "Early Veg",
         tags: num === 18 ? ["training"] : ["note"],
         tag_labels: num === 18 ? ["Training"] : ["Note"],
-        text: num === 18 ? "Newest canopy entry" : `Day ${num} note`,
+        content: num === 18 ? "Newest canopy entry" : `Day ${num} note`,
         media:
           num === 18 || num === 17
             ? [
@@ -2209,7 +2222,7 @@ describe("Lit Journal shared-photo UX, lightbox edit pagination, and export rese
     // Blocking filter cleared, pagination expanded past index 17, editor mounted & focused
     assert.equal(root.querySelector(".jr-lightbox-dialog"), null);
     assert.ok(root.querySelector('[data-edit-entry-form="e-18"]'));
-    assert.equal(root.activeElement, root.querySelector('[data-edit-text="e-18"]'));
+    assert.equal(root.activeElement, root.querySelector('[data-edit-content="e-18"]'));
   });
 
   test("resets in-flight export downloading state on run switch and ignores stale download completion", async () => {

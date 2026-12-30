@@ -1727,7 +1727,7 @@ async def test_multi_camera_timelapse_export_exclude_flag_and_zip_packaging(
     assert isinstance(upd_resp, dict)
     upd_entry = upd_resp["entry"]
     assert isinstance(upd_entry, dict)
-    assert upd_entry["text"] == "Blurry hand in frame"
+    assert upd_entry["content"] == "Blurry hand in frame"
     assert upd_entry["starred"] is True
     upd_media = upd_entry["media"]
     assert isinstance(upd_media, list) and isinstance(upd_media[0], dict)
@@ -1905,7 +1905,7 @@ async def test_multi_camera_archived_run_update_timelapse_rebuild_and_helpers(
     arch_entry = arch_upd["entry"]
     assert isinstance(arch_entry, dict)
     assert arch_entry["run_id"] == "run-001"
-    assert arch_entry["text"] == ""
+    assert arch_entry["content"] == ""
     assert arch_entry["starred"] is True
     arch_media = arch_entry["media"]
     assert isinstance(arch_media, list) and isinstance(arch_media[0], dict)
@@ -2185,7 +2185,7 @@ def test_snapshot_source_separation_bucket_quota_codec_and_gif_path_guard(
             phase="early_veg",
             phase_day=1,
             tags=("ai_check",),
-            text=f"Upload #{i}",
+            content=f"Upload #{i}",
             media=(
                 JournalMedia(
                     captured_at=now + timedelta(minutes=10 + i),
@@ -2364,7 +2364,7 @@ async def test_snapshot_ring_buffer_eviction_cleanup_and_note_preserves_timelaps
             phase="early_veg",
             phase_day=1,
             tags=("note",),
-            text="Keep referenced photo",
+            content="Keep referenced photo",
             media=(
                 JournalMedia(
                     captured_at=now - timedelta(hours=MAX_SNAPSHOTS_PER_RUN + 1),
@@ -2401,7 +2401,7 @@ async def test_snapshot_ring_buffer_eviction_cleanup_and_note_preserves_timelaps
         text="Active note edit",
         starred=True,
     )
-    assert upd_active.text == "Active note edit"
+    assert upd_active.content == "Active note edit"
     assert (export_dir / active_tl_rel).is_file()
 
     arch_tl_rel = "snapshots/evict_tent/run_000/timelapse.gif"
@@ -2437,7 +2437,7 @@ async def test_snapshot_ring_buffer_eviction_cleanup_and_note_preserves_timelaps
         run_id="run-000",
         text="Archived note edit",
     )
-    assert upd_arch.text == "Archived note edit"
+    assert upd_arch.content == "Archived note edit"
     arch_run = coord.find_archived_run("run-000")
     assert arch_run is not None
     assert dict(arch_run.timelapse_paths).get("camera.evict_cam") == arch_tl_rel
@@ -3278,7 +3278,7 @@ async def test_timelapse_freshness_ensure_async_upload_and_media_projection_help
             phase="early_veg",
             phase_day=1,
             tags=("note",),
-            text="Best canopy angle",
+            content="Best canopy angle",
             starred=True,
             media=(
                 JournalMedia(

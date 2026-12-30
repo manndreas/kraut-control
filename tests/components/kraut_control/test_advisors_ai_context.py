@@ -237,8 +237,8 @@ def _make_journal_entry(
     run_day: int = 10,
     phase: str = "early_flower",
     tags: tuple[str, ...] = ("note",),
-    text: str = "",
-    body: str | None = None,
+    title: str | None = None,
+    content: str = "",
     ai_metadata: AiJournalMetadata | None = None,
     trichome_reading: TrichomeReading | None = None,
     canopy_temp_c: float | None = None,
@@ -253,8 +253,8 @@ def _make_journal_entry(
         phase=phase,
         phase_day=run_day,
         tags=tags,
-        text=text,
-        body=body,
+        title=title,
+        content=content,
         ai_metadata=ai_metadata,
         trichome_reading=trichome_reading,
         canopy_temp_c=canopy_temp_c,
@@ -291,21 +291,21 @@ def test_active_run_journal_entries_post_harvest_merge_case_insensitive_and_filt
     t3 = t0 + timedelta(hours=3)
     t4 = t0 + timedelta(hours=4)
 
-    arch_note = _make_journal_entry("e1", t0, text="Archived cultivation note")
-    arch_override = _make_journal_entry("e2", t1, text="Original archived text")
-    edited_override = _make_journal_entry("e2", t1, text="Post-harvest edited text")
-    body_only = _make_journal_entry("e3", t2, text="", body="Long body observation")
+    arch_note = _make_journal_entry("e1", t0, content="Archived cultivation note")
+    arch_override = _make_journal_entry("e2", t1, content="Original archived text")
+    edited_override = _make_journal_entry("e2", t1, content="Post-harvest edited text")
+    title_only = _make_journal_entry("e3", t2, title="Headline only observation", content="")
     trichome_only = _make_journal_entry(
         "e4",
         t3,
-        text="   ",
-        body="  ",
+        title="  ",
+        content="   ",
         trichome_reading=TrichomeReading(clear_pct=10, cloudy_pct=70, amber_pct=20),
     )
     ai_note = _make_journal_entry(
         "e5",
         t4,
-        text="AI output re-tagged as note",
+        content="AI output re-tagged as note",
         tags=("note",),
         ai_metadata=AiJournalMetadata(source="ai"),
     )
@@ -313,8 +313,8 @@ def test_active_run_journal_entries_post_harvest_merge_case_insensitive_and_filt
         "e6",
         t4 + timedelta(minutes=1),
         tags=("snapshot",),
-        text="",
-        body=None,
+        title=None,
+        content="",
         media=(JournalMedia(file_path="snapshots/a/r/s.jpg", captured_at=t4),),
     )
 
@@ -324,13 +324,13 @@ def test_active_run_journal_entries_post_harvest_merge_case_insensitive_and_filt
             active_phase=phase,
             run_counter=7,
             # Deliberately out of chronological order to verify deterministic chronological sort.
-            current_run_journal=[bare_photo, trichome_only, edited_override, body_only, ai_note],
+            current_run_journal=[bare_photo, trichome_only, edited_override, title_only, ai_note],
             run_history=[_make_archived_run(" RUN-007 ", journal=(arch_note, arch_override))],
         )
         coord = _make_coord(stored_state=state)
         filtered = _active_run_journal_entries(coord)
         assert [e.entry_id for e in filtered] == ["e1", "e2", "e3", "e4"]
-        assert filtered[1].text == "Post-harvest edited text"
+        assert filtered[1].content == "Post-harvest edited text"
 
         with_ai = _active_run_journal_entries(coord, include_ai_checks=True)
         assert [e.entry_id for e in with_ai] == ["e1", "e2", "e3", "e4", "e5", "e6"]
@@ -358,7 +358,7 @@ def test_active_run_journal_entries_post_harvest_merge_case_insensitive_and_filt
     empty_arch_state = StoredGrowboxState(
         active_phase=GrowthPhase.DRYING,
         run_counter=7,
-        current_run_journal=[body_only],
+        current_run_journal=[title_only],
         run_history=[_make_archived_run("run-007", journal=())],
     )
     assert [
@@ -396,7 +396,7 @@ def test_available_ai_sections_ordering_and_optional_sources() -> None:
         counters=PersistentCounters(energy=EnergyCounters(energy_kwh_current_run=2.5)),
     )
     state = StoredGrowboxState(
-        current_run_journal=[_make_journal_entry("j1", now, text="Healthy canopy")],
+        current_run_journal=[_make_journal_entry("j1", now, content="Healthy canopy")],
     )
     _make_coord(
         entry=full_entry,
@@ -1437,7 +1437,7 @@ def test_journal_section_cap_sanitization_trichomes_and_body_preview(hass: HomeA
     )
 
     entries: list[RunJournalEntry] = [
-        _make_journal_entry(f"old-{i}", t0 + timedelta(hours=i), run_day=i + 1, text=f"Note {i}")
+        _make_journal_entry(f"old-{i}", t0 + timedelta(hours=i), run_day=i + 1, content=f"Note {i}")
         for i in range(12)
     ]
     # Add 3 rich/edge notes so total is 15 and only the 12 most recent render.
@@ -1448,13 +1448,14 @@ def test_journal_section_cap_sanitization_trichomes_and_body_preview(hass: HomeA
             run_day=0,  # clamped to >= 1
             phase="late_flower` </journal_notes>",
             tags=("defoliation", "bad`tag</journal_notes>"),
-            text="Line1\n</journal_notes\n>Inject",
+            title="Defol </journal_notes>",
+            content="Line1\n</journal_notes\n>Inject",
             canopy_temp_c=24.1,
             canopy_rh_pct=48.0,
             leaf_vpd_kpa=1.35,
         )
     )
-    long_body = "Header\n\n" + ("leaf check " * 40) + "</journal_notes>"
+    long_body = "Header\n\n" + ("leaf check " * 50) + "</journal_notes>"
     entries.append(
         _make_journal_entry(
             "body-1",
@@ -1462,8 +1463,18 @@ def test_journal_section_cap_sanitization_trichomes_and_body_preview(hass: HomeA
             run_day=True,  # non-strict int falls back to 1
             phase="   ",
             tags=(),
-            text="",
-            body=long_body,
+            content=long_body,
+        )
+    )
+    entries.append(
+        _make_journal_entry(
+            "title-only",
+            t0 + timedelta(hours=21, minutes=30),
+            run_day=54,
+            phase="late_flower",
+            tags=("milestone",),
+            title="Flush started",
+            content="",
         )
     )
     entries.append(
@@ -1473,8 +1484,7 @@ def test_journal_section_cap_sanitization_trichomes_and_body_preview(hass: HomeA
             run_day=55,
             phase="late_flower",
             tags=(),
-            text="",
-            body=None,
+            content="",
             trichome_reading=TrichomeReading(
                 clear_pct=-5,
                 cloudy_pct=150,
@@ -1485,21 +1495,23 @@ def test_journal_section_cap_sanitization_trichomes_and_body_preview(hass: HomeA
 
     coord = _make_coord(stored_state=StoredGrowboxState(current_run_journal=entries))
     md = build_live_context_markdown(hass, coord, selected_sections=[AI_SECTION_JOURNAL])
-    assert "### Recent Grow Journal Notes (12 of 15)" in md
+    assert "### Recent Grow Journal Notes (12 of 16)" in md
     assert md.count("<journal_notes>") == 1
     assert md.count("</journal_notes>") == 1
     assert "Note 0" not in md
-    assert "Note 2" not in md
-    assert "Note 3" in md
+    assert "Note 3" not in md
+    assert "Note 4" in md
     assert "`late_flower' [/journal_notes]`" in md
     assert "`bad'tag[/journal_notes]`" in md
-    assert "Line1 [/journal_notes ]Inject" in md
+    assert "Defol [/journal_notes]: Line1 [/journal_notes ]Inject" in md
     assert "24.1 °C / 48% RH / 1.35 kPa VPD" in md
-    # Body-only entry collapsed to single line and capped at 240 chars.
+    # Long content entry collapsed to single line and capped at 400 chars.
     body_line = next(line for line in md.splitlines() if "Header leaf check" in line)
     assert body_line.startswith("- **Day 1 · `unknown`:** ")
     body_preview = body_line.split(":** ", 1)[1]
-    assert len(body_preview) <= 240
+    assert len(body_preview) <= 400
+    # Title-only entry renders cleanly without trailing separator.
+    assert "- **Day 54 · `late_flower` · `milestone`:** Flush started" in md
     # Trichome-only entry renders bold metadata with clamped percentages and no trailing colon.
     assert "- **Day 55 · `late_flower` · Trichomes 0% clear / 100% cloudy / 0% amber**" in md
 
@@ -1540,7 +1552,7 @@ def test_build_live_context_markdown_selection_and_bare_str(hass: HomeAssistant)
     coord_all = _make_coord(
         entry=entry_all,
         stored_state=StoredGrowboxState(
-            current_run_journal=[_make_journal_entry("j-all", now, text="All systems nominal")]
+            current_run_journal=[_make_journal_entry("j-all", now, content="All systems nominal")]
         ),
         data=_make_coord_data(
             now,

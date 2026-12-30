@@ -1212,7 +1212,7 @@ export class KrautControlRunCard extends KrautWidgetCard<RunCardConfig, RunOverv
       service: "add_journal_entry",
       serviceData: {
         tags: ["trichome_check"],
-        text: summaryText,
+        content: summaryText,
         trichome_clear_pct: split.clear,
         trichome_cloudy_pct: split.cloudy,
         trichome_amber_pct: split.amber,

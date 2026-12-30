@@ -181,8 +181,8 @@ class ExportJournalEntry(TypedDict):
     phase_day: int
     category: ExportJournalCategory
     tags: NotRequired[list[str]]
-    text: str
-    body: NotRequired[str | None]
+    title: NotRequired[str | None]
+    content: str
     starred: NotRequired[bool]
     media: NotRequired[list[ExportJournalMedia]]
     ai_metadata: NotRequired[ExportAiJournalMetadata | None]

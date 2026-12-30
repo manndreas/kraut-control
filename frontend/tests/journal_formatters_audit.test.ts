@@ -8,7 +8,10 @@ import {
   formatJournalTimestamp,
   formatRangeStat,
   formatZipContentsSummary,
+  isLongJournalContent,
   type JournalPresetTagId,
+  LONG_JOURNAL_CONTENT_CHARS,
+  LONG_JOURNAL_CONTENT_LINES,
   MAX_JOURNAL_SNAPSHOT_PATHS,
   MAX_JOURNAL_TAGS,
   normalizeTagInput,
@@ -94,8 +97,8 @@ function makeEntry(overrides: Partial<JournalTimelineItem> = {}): JournalTimelin
   return makeJournalTimelineItem({
     id: "entry-1",
     entry_id: "entry-1",
-    text: "",
-    body: null,
+    title: null,
+    content: "",
     tags: [],
     media: [],
     trichome_reading: null,
@@ -130,19 +133,21 @@ describe("journal/formatters constants, re-exports, and draft factory", () => {
 
     first.tags.push("training");
     first.snapshotPaths.push("run-1/snap.jpg");
-    first.text = "Mutated draft";
+    first.title = "Mutated title";
+    first.content = "Mutated draft";
 
     expect(second.tags).toEqual(["note"]);
     expect(second.snapshotPaths).toEqual([]);
-    expect(second.text).toBe("");
+    expect(second.title).toBe("");
+    expect(second.content).toBe("");
   });
 
-  it("evaluates entryDraftHasContent across text, body, photo counts, live photo, trichomes, and tags", () => {
+  it("evaluates entryDraftHasContent across title, content, photo counts, live photo, trichomes, and tags", () => {
     expect(entryDraftHasContent({})).toBe(false);
     expect(
       entryDraftHasContent({
-        text: "   \t\n ",
-        body: "   ",
+        title: "   \t\n ",
+        content: "   ",
         snapshotCount: 0,
         attachLivePhoto: false,
         trichomesProvided: false,
@@ -164,8 +169,8 @@ describe("journal/formatters constants, re-exports, and draft factory", () => {
       expect(entryDraftHasContent({ snapshotCount: badCount })).toBe(false);
     }
 
-    expect(entryDraftHasContent({ text: "  Fed kraut  " })).toBe(true);
-    expect(entryDraftHasContent({ body: "  ## Extended notes  " })).toBe(true);
+    expect(entryDraftHasContent({ title: "  Fed kraut  " })).toBe(true);
+    expect(entryDraftHasContent({ content: "  ## Extended notes  " })).toBe(true);
     expect(entryDraftHasContent({ snapshotCount: 1 })).toBe(true);
     expect(entryDraftHasContent({ attachLivePhoto: true })).toBe(true);
     expect(entryDraftHasContent({ trichomesProvided: true })).toBe(true);
@@ -175,11 +180,26 @@ describe("journal/formatters constants, re-exports, and draft factory", () => {
     // Malformed runtime non-string fields never throw
     expect(
       entryDraftHasContent({
-        text: 123 as unknown as string,
-        body: {} as unknown as string,
+        title: 123 as unknown as string,
+        content: {} as unknown as string,
         tags: [42 as unknown as string, "note"],
       }),
     ).toBe(false);
+  });
+
+  it("classifies long journal content using character (> 400) and line (> 6) thresholds", () => {
+    expect(LONG_JOURNAL_CONTENT_CHARS).toBe(400);
+    expect(LONG_JOURNAL_CONTENT_LINES).toBe(6);
+    expect(isLongJournalContent(null)).toBe(false);
+    expect(isLongJournalContent(undefined)).toBe(false);
+    expect(isLongJournalContent("   \n\n  ")).toBe(false);
+    expect(isLongJournalContent("a".repeat(400))).toBe(false);
+    expect(isLongJournalContent(`  ${"a".repeat(400)}  `)).toBe(false);
+    expect(isLongJournalContent("a".repeat(401))).toBe(true);
+    expect(isLongJournalContent("1\n2\n3\n4\n5\n6")).toBe(false);
+    expect(isLongJournalContent("1\r\n2\r\n3\r\n4\r\n5\r\n6")).toBe(false);
+    expect(isLongJournalContent("1\n2\n3\n4\n5\n6\n7")).toBe(true);
+    expect(isLongJournalContent("1\r2\r3\r4\r5\r6\r7")).toBe(true);
   });
 });
 
@@ -390,8 +410,8 @@ describe("journal/formatters photo removal classification", () => {
         media: [makeJournalMediaItem({ file_path: "run-1/shared.jpg" })],
       }),
       makeEntry({
-        entry_id: "entry-with-body",
-        body: "Detailed feeding log",
+        entry_id: "entry-with-content",
+        content: "Detailed feeding log",
         media: [makeJournalMediaItem({ file_path: "run-1/body.jpg" })],
       }),
       makeEntry({
@@ -424,7 +444,7 @@ describe("journal/formatters photo removal classification", () => {
     expect(classifyPhotoRemoval(timeline, "entry-shared-a", " run-1/shared.jpg ")).toBe(
       "unlink_shared",
     );
-    expect(classifyPhotoRemoval(timeline, "entry-with-body", "run-1/body.jpg")).toBe(
+    expect(classifyPhotoRemoval(timeline, "entry-with-content", "run-1/body.jpg")).toBe(
       "delete_keep_entry",
     );
     expect(classifyPhotoRemoval(timeline, "entry-with-trichomes", "run-1/tri.jpg")).toBe(

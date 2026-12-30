@@ -11,7 +11,12 @@ from homeassistant.core import HomeAssistant, ServiceCall, ServiceResponse
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.typing import VolDictType
 
-from ..const import MAX_JOURNAL_BODY_LENGTH, MAX_JOURNAL_TEXT_LENGTH
+from ..const import (
+    MAX_JOURNAL_BODY_LENGTH,
+    MAX_JOURNAL_CONTENT_LENGTH,
+    MAX_JOURNAL_TEXT_LENGTH,
+    MAX_JOURNAL_TITLE_LENGTH,
+)
 from ..identifiers import entry_display_name
 from ..runs.journal import journal_entry_to_dict
 from ..runs.lifecycle import UNSET
@@ -23,8 +28,10 @@ from .const import (
     ATTR_EXCLUDE_FROM_TIMELAPSE,
     ATTR_JOURNAL_BODY,
     ATTR_JOURNAL_CATEGORY,
+    ATTR_JOURNAL_CONTENT,
     ATTR_JOURNAL_TAGS,
     ATTR_JOURNAL_TEXT,
+    ATTR_JOURNAL_TITLE,
     ATTR_MEDIA_EXCLUDE_FROM_TIMELAPSE,
     ATTR_RUN_ID,
     ATTR_SNAPSHOT_PATHS,
@@ -50,6 +57,8 @@ __all__ = [
 _MAX_IDENTIFIER_LENGTH: Final = 256
 _MAX_CATEGORY_LENGTH: Final = 64
 _MAX_TIMESTAMP_LENGTH: Final = 64
+_JOURNAL_TITLE_VALIDATOR: Final = _bounded_text(MAX_JOURNAL_TITLE_LENGTH)
+_JOURNAL_CONTENT_VALIDATOR: Final = _bounded_text(MAX_JOURNAL_CONTENT_LENGTH, allow_newlines=True)
 _JOURNAL_TEXT_VALIDATOR: Final = _bounded_text(MAX_JOURNAL_TEXT_LENGTH, allow_newlines=True)
 _JOURNAL_BODY_VALIDATOR: Final = _bounded_text(MAX_JOURNAL_BODY_LENGTH, allow_newlines=True)
 _IDENTIFIER_VALIDATOR: Final = _bounded_text(_MAX_IDENTIFIER_LENGTH)
@@ -161,7 +170,9 @@ _MEDIA_TIMELAPSE_MAP_SCHEMA: Final = vol.Schema(_media_timelapse_map)
 
 _ADD_JOURNAL_ENTRY_FIELDS: Final[VolDictType] = {
     **cv.TARGET_SERVICE_FIELDS,
-    vol.Optional(ATTR_JOURNAL_TEXT, default=""): _JOURNAL_TEXT_VALIDATOR,
+    vol.Optional(ATTR_JOURNAL_TITLE): _JOURNAL_TITLE_VALIDATOR,
+    vol.Optional(ATTR_JOURNAL_CONTENT, default=""): _JOURNAL_CONTENT_VALIDATOR,
+    vol.Optional(ATTR_JOURNAL_TEXT): _JOURNAL_TEXT_VALIDATOR,
     vol.Optional(ATTR_JOURNAL_BODY): _JOURNAL_BODY_VALIDATOR,
     vol.Optional(ATTR_JOURNAL_TAGS): _str_list,
     vol.Optional(ATTR_JOURNAL_CATEGORY): _CATEGORY_VALIDATOR,
@@ -184,6 +195,8 @@ _UPDATE_JOURNAL_ENTRY_FIELDS: Final[VolDictType] = {
     **cv.TARGET_SERVICE_FIELDS,
     vol.Required(ATTR_ENTRY_ID): _non_empty_str,
     vol.Optional(ATTR_RUN_ID): _IDENTIFIER_VALIDATOR,
+    vol.Optional(ATTR_JOURNAL_TITLE): vol.Any(None, _JOURNAL_TITLE_VALIDATOR),
+    vol.Optional(ATTR_JOURNAL_CONTENT): vol.Any(None, _JOURNAL_CONTENT_VALIDATOR),
     vol.Optional(ATTR_JOURNAL_TEXT): _JOURNAL_TEXT_VALIDATOR,
     vol.Optional(ATTR_JOURNAL_BODY): vol.Any(None, _JOURNAL_BODY_VALIDATOR),
     vol.Optional(ATTR_JOURNAL_TAGS): vol.Any(None, _str_list),
@@ -210,7 +223,9 @@ DELETE_JOURNAL_ENTRY_SCHEMA: Final = vol.Schema(_DELETE_JOURNAL_ENTRY_FIELDS)
 async def _handle_add_journal_entry(hass: HomeAssistant, call: ServiceCall) -> ServiceResponse:
     """Create a journal entry across all targeted growboxes."""
     data = call.data
-    text = _opt_validated(data, ATTR_JOURNAL_TEXT, _JOURNAL_TEXT_VALIDATOR) or ""
+    title = _opt_validated(data, ATTR_JOURNAL_TITLE, _JOURNAL_TITLE_VALIDATOR)
+    content = _opt_validated(data, ATTR_JOURNAL_CONTENT, _JOURNAL_CONTENT_VALIDATOR) or ""
+    text = _opt_validated(data, ATTR_JOURNAL_TEXT, _JOURNAL_TEXT_VALIDATOR)
     body = _opt_validated(data, ATTR_JOURNAL_BODY, _JOURNAL_BODY_VALIDATOR)
     raw_tags = _opt_validated(data, ATTR_JOURNAL_TAGS, _str_list)
     tags: object = UNSET if raw_tags is None else raw_tags
@@ -233,6 +248,8 @@ async def _handle_add_journal_entry(hass: HomeAssistant, call: ServiceCall) -> S
     for coord in _resolve_target_coordinators(hass, call):
         gb_name = entry_display_name(coord.entry)
         entry, snap_status, resolved_run_id = await coord.async_add_journal_entry(
+            title=title,
+            content=content,
             text=text,
             body=body,
             tags=tags,
@@ -268,6 +285,10 @@ async def _handle_update_journal_entry(hass: HomeAssistant, call: ServiceCall) -
     run_id = _opt_stripped_str(data, ATTR_RUN_ID)
 
     # UNSET preserves existing fields; explicit None on nullable fields clears them.
+    title = _unset_or_validated(data, ATTR_JOURNAL_TITLE, _JOURNAL_TITLE_VALIDATOR, allow_none=True)
+    content = _unset_or_validated(
+        data, ATTR_JOURNAL_CONTENT, _JOURNAL_CONTENT_VALIDATOR, allow_none=True
+    )
     text = _unset_or_validated(data, ATTR_JOURNAL_TEXT, _JOURNAL_TEXT_VALIDATOR)
     body = _unset_or_validated(data, ATTR_JOURNAL_BODY, _JOURNAL_BODY_VALIDATOR, allow_none=True)
     tags = _unset_or_validated(data, ATTR_JOURNAL_TAGS, _str_list, allow_none=True)
@@ -296,6 +317,8 @@ async def _handle_update_journal_entry(hass: HomeAssistant, call: ServiceCall) -
         gb_name = entry_display_name(coord.entry)
         entry, resolved_run_id = await coord.async_update_journal_entry(
             entry_id=entry_id,
+            title=title,
+            content=content,
             text=text,
             body=body,
             tags=tags,

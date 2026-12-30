@@ -576,7 +576,7 @@ def test_evaluate_coordinator_harvest_readiness_lung_room_precedence_and_sanitiz
                     run_day=78,
                     phase="late_flower",
                     phase_day=10,
-                    text="Plain note",
+                    content="Plain note",
                 ),
                 # Corrupt trichome entries (bool, negative, wrong sum, NaN) must be ignored
                 RunJournalEntry(

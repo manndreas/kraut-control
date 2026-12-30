@@ -222,7 +222,7 @@ describe("JournalComposerController lifecycle, panels, focus sequencing, and del
   it("registers controller, closes panels safely, and cancels stale focus across reopen/reset/disconnect", async () => {
     const { host, ctrl, onPanelOpen } = setupController();
     const { spies } = attachFocusTargets(host, [
-      { id: "jr-note-input" },
+      { id: "jr-content-input" },
       { id: "jr-meta-name" },
       { attr: ["data-toggle-composer", "true"] },
       { attr: ["data-toggle-edit-run", "true"] },
@@ -246,7 +246,7 @@ describe("JournalComposerController lifecycle, panels, focus sequencing, and del
     expect(onPanelOpen).toHaveBeenCalledTimes(1);
     host.flushUpdates();
     await flushMicrotasks();
-    expect(spies.get("#jr-note-input")).toHaveBeenCalledTimes(1);
+    expect(spies.get("#jr-content-input")).toHaveBeenCalledTimes(1);
 
     // Closing with whitespace selector does not schedule focus; valid selector focuses after update.
     ctrl.closePanels("   ");
@@ -267,7 +267,7 @@ describe("JournalComposerController lifecycle, panels, focus sequencing, and del
     host.flushUpdates();
     await flushMicrotasks();
     expect(spies.get('[data-toggle-composer="true"]')).toHaveBeenCalledTimes(1);
-    expect(spies.get("#jr-note-input")).toHaveBeenCalledTimes(2);
+    expect(spies.get("#jr-content-input")).toHaveBeenCalledTimes(2);
 
     // hostDisconnected() before updateComplete cancels pending focus even after reconnect.
     ctrl.closePanels('[data-toggle-composer="true"]');
@@ -434,7 +434,7 @@ describe("JournalComposerController lifecycle, panels, focus sequencing, and del
 
   it("manages delete confirmation bars, clears active editingEntry, and ignores blank entry IDs", () => {
     const { host, ctrl } = setupController();
-    const item = makeJournalTimelineItem({ entry_id: "e-1", text: "Note" });
+    const item = makeJournalTimelineItem({ entry_id: "e-1", content: "Note" });
 
     // Blank entryId is ignored; cancel when closed is a no-op.
     ctrl.toggleConfirmDeleteEntry("   ");
@@ -715,7 +715,7 @@ describe("JournalComposerController drafts, trichome_check, tags, photo modes, a
     // startEditEntry ignores blank entry_id, deduplicates & filters unsafe media, and handles sparse fields.
     ctrl.startEditEntry(makeJournalTimelineItem({ entry_id: "   " }));
     expect(ctrl.editingEntry).toBe(null);
-    ctrl.updateEditingEntry({ text: "ignored" });
+    ctrl.updateEditingEntry({ content: "ignored" });
     expect(ctrl.editingEntry).toBe(null);
 
     // cancelEditEntry(false) clears editingEntry without scheduling focus restoration.
@@ -737,8 +737,8 @@ describe("JournalComposerController drafts, trichome_check, tags, photo modes, a
       makeJournalTimelineItem({
         entry_id: "  e-proto  ",
         tags: undefined as unknown as string[],
-        text: undefined as unknown as string,
-        body: "  ",
+        title: undefined as unknown as string,
+        content: undefined as unknown as string,
         trichome_reading: { clear_pct: Number.NaN, cloudy_pct: 50, amber_pct: 50 },
         media: [
           makeJournalMediaItem({ file_path: "../bad.jpg", source: "camera" }),
@@ -881,13 +881,13 @@ describe("JournalComposerController removeMediaFromEntry deduplication with clas
       makeJournalTimelineItem({
         entry_id: "e-shared-bare",
         tags: ["snapshot"],
-        text: "",
+        content: "",
         media: [makeJournalMediaItem({ file_path: sharedPath })],
       }),
       makeJournalTimelineItem({
         entry_id: "e-shared-rich",
         tags: ["note"],
-        text: "Shared with caption",
+        content: "Shared with caption",
         media: [
           makeJournalMediaItem({ file_path: sharedPath }),
           makeJournalMediaItem({ file_path: "snapshots/second.jpg" }),
@@ -896,13 +896,13 @@ describe("JournalComposerController removeMediaFromEntry deduplication with clas
       makeJournalTimelineItem({
         entry_id: "e-keep-only",
         tags: ["note"],
-        text: "Keep me",
+        content: "Keep me",
         media: [makeJournalMediaItem({ file_path: keepPath })],
       }),
       makeJournalTimelineItem({
         entry_id: "e-bare-only",
         tags: ["snapshot"],
-        text: "",
+        content: "",
         media: [makeJournalMediaItem({ file_path: barePath })],
       }),
     ];
@@ -972,7 +972,7 @@ describe("JournalComposerController removeMediaFromEntry deduplication with clas
         timeline: [
           makeJournalTimelineItem({
             entry_id: "e-sparse",
-            text: "Keep",
+            content: "Keep",
             media: undefined as unknown as JournalMediaItem[],
           }),
         ],
@@ -1038,8 +1038,8 @@ describe("JournalComposerController mutation validation parity and toast/error c
       });
       setPayload(makeJournalPayload({ selected_run: badArchived }));
       ctrl.toggleEditRun(badArchived);
-      ctrl.updateComposerDraft({ text: "Archived note" });
-      ctrl.startEditEntry(makeJournalTimelineItem({ entry_id: "e-1", text: "Note" }));
+      ctrl.updateComposerDraft({ content: "Archived note" });
+      ctrl.startEditEntry(makeJournalTimelineItem({ entry_id: "e-1", content: "Note" }));
       await runAllNoops();
     }
 
@@ -1079,7 +1079,7 @@ describe("JournalComposerController mutation validation parity and toast/error c
     expect(hostToasts.at(-1)).toBe(JOURNAL_CARD_I18N.en.entry_updated);
 
     // Blank toastMessage falls back cleanly to default localized message.
-    await ctrl.patchEntry("e-1", { text: "Updated" }, undefined, "   ");
+    await ctrl.patchEntry("e-1", { content: "Updated" }, undefined, "   ");
     expect(hostToasts.at(-1)).toBe(JOURNAL_CARD_I18N.en.entry_updated);
 
     // submitEntry: enforces dark-period fail-closed guard even if photoMode was forced to "capture".
@@ -1091,7 +1091,7 @@ describe("JournalComposerController mutation validation parity and toast/error c
       }),
     );
     ctrl.photoMode = "capture";
-    ctrl.updateComposerDraft({ text: "", body: "", snapshotPaths: [] });
+    ctrl.updateComposerDraft({ title: "", content: "", snapshotPaths: [] });
     await ctrl.submitEntry(makeSubmitEvent());
     await ctrl.captureSnapshotNow("camera.top");
     expect(wsCalls).toHaveLength(2);
@@ -1099,7 +1099,7 @@ describe("JournalComposerController mutation validation parity and toast/error c
     // submitEntry: invalid trichomes rejected before calling HA; invalid backdate timestamp surfaces error via feedback.
     setPayload(makeJournalPayload({ can_capture_snapshot_now: true }));
     ctrl.updateComposerDraft({
-      text: "Check",
+      content: "Check",
       showTrichomes: true,
       trichomeClear: "10",
       trichomeCloudy: "10",
@@ -1109,7 +1109,7 @@ describe("JournalComposerController mutation validation parity and toast/error c
     expect(wsCalls).toHaveLength(2);
 
     ctrl.updateComposerDraft({
-      text: "Backdate typo",
+      content: "Backdate typo",
       showTrichomes: false,
       timestampLocal: "2026-02-31T12:00",
     });
@@ -1120,8 +1120,8 @@ describe("JournalComposerController mutation validation parity and toast/error c
 
     // submitEntry: live photo-only entry succeeds when active and lights on; sanitizes tags/paths.
     ctrl.updateComposerDraft({
-      text: "",
-      body: "",
+      title: "",
+      content: "",
       tags: ["  NOTE  ", "note", "", "t2", "t3", "t4", "t5", "t6", "t7", "t8", "t9"],
       customTagInput: "",
       timestampLocal: "",
@@ -1135,11 +1135,11 @@ describe("JournalComposerController mutation validation parity and toast/error c
       tags: ["note", "t2", "t3", "t4", "t5", "t6", "t7", "t8"],
     });
 
-    // saveEntryEdit: guards blank entryId, invalid trichomes, and allows clearing trichomes when text exists.
+    // saveEntryEdit: guards blank entryId, invalid trichomes, and allows clearing trichomes when content exists.
     ctrl.startEditEntry(
       makeJournalTimelineItem({
         entry_id: "e-edit",
-        text: "Original",
+        content: "Original",
         trichome_reading: { clear_pct: 10, cloudy_pct: 80, amber_pct: 10 },
       }),
     );
@@ -1155,7 +1155,7 @@ describe("JournalComposerController mutation validation parity and toast/error c
       trichomeClear: "",
       trichomeCloudy: "",
       trichomeAmber: "",
-      text: "Cleared trichomes",
+      content: "Cleared trichomes",
       snapshotPaths: [
         "a.jpg",
         "a.jpg",
@@ -1173,7 +1173,7 @@ describe("JournalComposerController mutation validation parity and toast/error c
     expect(wsCalls).toHaveLength(4);
     expect(wsCalls[3].service_data).toMatchObject({
       entry_id: "e-edit",
-      text: "Cleared trichomes",
+      content: "Cleared trichomes",
       trichome_clear_pct: null,
       trichome_cloudy_pct: null,
       trichome_amber_pct: null,
@@ -1181,7 +1181,7 @@ describe("JournalComposerController mutation validation parity and toast/error c
     });
 
     // deleteEntry closes matching editingEntry and uses default toast when toastMessage is blank.
-    ctrl.startEditEntry(makeJournalTimelineItem({ entry_id: "e-del", text: "To delete" }));
+    ctrl.startEditEntry(makeJournalTimelineItem({ entry_id: "e-del", content: "To delete" }));
     const deleted = await ctrl.deleteEntry("e-del", "   ");
     expect(deleted).toBe(true);
     expect(ctrl.editingEntry).toBe(null);
@@ -1189,9 +1189,9 @@ describe("JournalComposerController mutation validation parity and toast/error c
 
     // Busy guards block overlapping submitEntry / saveEntryEdit / patchEntry / deleteEntry / captureSnapshotNow.
     ctrl.updatingEntry = true;
-    ctrl.updateComposerDraft({ text: "Blocked" });
+    ctrl.updateComposerDraft({ content: "Blocked" });
     await ctrl.submitEntry(makeSubmitEvent());
-    ctrl.startEditEntry(makeJournalTimelineItem({ entry_id: "e-b", text: "Blocked" }));
+    ctrl.startEditEntry(makeJournalTimelineItem({ entry_id: "e-b", content: "Blocked" }));
     await ctrl.saveEntryEdit(makeSubmitEvent());
     expect(await ctrl.deleteEntry("e-b")).toBe(false);
     await ctrl.patchEntry("e-b", { starred: true });
@@ -1216,7 +1216,7 @@ describe("JournalComposerController mutation validation parity and toast/error c
       toasts.push(String((ev as CustomEvent<{ message?: string }>).detail?.message ?? ""));
     });
 
-    ctrl.updateComposerDraft({ text: "Backdated note" });
+    ctrl.updateComposerDraft({ content: "Backdated note" });
     await ctrl.submitEntry(makeSubmitEvent());
     expect(toasts).toEqual([JOURNAL_CARD_I18N.en.saved_backdated]);
   });
@@ -1239,7 +1239,7 @@ describe("JournalComposerController async races, busy-flag safety, and error rou
         },
       },
     });
-    throwing.ctrl.updateComposerDraft({ text: "Note" });
+    throwing.ctrl.updateComposerDraft({ content: "Note" });
     await expect(throwing.ctrl.submitEntry(makeSubmitEvent())).rejects.toThrow("feedback boom");
     expect(throwing.ctrl.submitting).toBe(false);
     expect(callWsSpy).not.toHaveBeenCalled();
@@ -1257,7 +1257,7 @@ describe("JournalComposerController async races, busy-flag safety, and error rou
       },
     });
     ctrlRef = resetting.ctrl;
-    resetting.ctrl.updateComposerDraft({ text: "Note" });
+    resetting.ctrl.updateComposerDraft({ content: "Note" });
     await resetting.ctrl.submitEntry(makeSubmitEvent());
     expect(resetting.ctrl.submitting).toBe(false);
     expect(callWsSpy).not.toHaveBeenCalled();
@@ -1278,7 +1278,7 @@ describe("JournalComposerController async races, busy-flag safety, and error rou
       toasts.push(String((ev as CustomEvent<{ message?: string }>).detail?.message ?? ""));
     });
 
-    ctrl.updateComposerDraft({ text: "First" });
+    ctrl.updateComposerDraft({ content: "First" });
     const p1 = ctrl.submitEntry(makeSubmitEvent());
     expect(ctrl.submitting).toBe(true);
 
@@ -1286,7 +1286,7 @@ describe("JournalComposerController async races, busy-flag safety, and error rou
     ctrl.reset();
     expect(ctrl.submitting).toBe(false);
 
-    ctrl.updateComposerDraft({ text: "Second" });
+    ctrl.updateComposerDraft({ content: "Second" });
     const p2 = ctrl.submitEntry(makeSubmitEvent());
     expect(ctrl.submitting).toBe(true);
 

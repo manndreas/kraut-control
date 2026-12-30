@@ -55,6 +55,7 @@ Original idea numbers are preserved so references from
 | **62** | Shared Design Tokens & Headless Lit Controllers (`ADR-19` 3-Tier Boundary) | `M` | `Unreleased` (PRs `#138`, `#148`) |
 | **67** | Temperature & Humidity Sensor Calibration Offsets with Guided Salt Test | `S`–`M` | `Unreleased` |
 | **66** | Smoke and Heat Detector Coupling (`P0` Fire Shutdown, `ADR-22`) | `M` | `Unreleased` |
+| **50** | Journal Entries: One Title and One Content Instead of Note + Extended Note | `M`–`L` | `Unreleased` |
 
 ---
 
@@ -721,3 +722,19 @@ Original idea numbers are preserved so references from
   **Controller Status** and **Overview** cards (zero extra DOM nodes when
   inactive), and EN 14604 / UL 217 runtime safety-boundary guidance in user
   docs and Field Guide Chapter 00.
+
+### 50. Journal Entries: One Title and One Content Instead of Note + Extended Note
+
+- **Status:** `Implemented` (`Unreleased`)
+- **Effort:** `M`–`L`
+- **Summary:** Replaced the two-field `text` + hidden toggled `body` ("extended
+  note") journal model with an optional single-line `title` (max `120` chars)
+  and one always-visible Markdown `content` field (max `8000` chars) across the
+  storage model (lossless `v1.4 → v1.5` store migration), services (retaining
+  backward-compatible `text`/`body` aliases), WebSocket API, Activity Log, AI
+  context, JSON/Markdown export schema, and the Journal card UI. Timeline cards
+  now render Markdown directly inline without a hidden extended-note toggle,
+  display explicit titles alongside all tag pills (falling back cleanly to the
+  primary tag or `Day N` when untitled), and smoothly clamp only long entries
+  (`> 400` chars or `> 6` lines) behind an accessible **Show more / Show less**
+  disclosure control.

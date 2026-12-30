@@ -166,7 +166,7 @@ function makeTimelineItem(overrides: Partial<JournalTimelineItem> = {}): Journal
     timestamp_utc: "2026-06-03T14:00:00.000Z",
     run_day: 3,
     phase_day: 3,
-    text: "Healthy canopy",
+    content: "Healthy canopy",
     canopy_temp_c: 25.0,
     canopy_rh_pct: 60,
     leaf_vpd_kpa: 1.15,
@@ -180,9 +180,8 @@ function makeEditDraft(overrides: Partial<EntryEditDraft> = {}): EntryEditDraft 
     tags: ["note"],
     customTagInput: "",
     showMoreTags: false,
-    text: "Initial text",
-    body: "",
-    showBody: false,
+    title: "",
+    content: "Initial text",
     timestampLocal: "",
     initialTimestampLocal: "",
     snapshotPaths: [],
@@ -445,9 +444,8 @@ describe("journal/formatters", () => {
       tags: ["note"],
       customTagInput: "",
       showMoreTags: false,
-      text: "",
-      body: "",
-      showBody: false,
+      title: "",
+      content: "",
       timestampLocal: "",
       trichomeClear: "",
       trichomeCloudy: "",
@@ -460,12 +458,12 @@ describe("journal/formatters", () => {
 
     expect(entryDraftHasContent({})).toBe(false);
     expect(
-      entryDraftHasContent({ text: "   ", body: "\n", snapshotCount: 0, tags: ["note"] }),
+      entryDraftHasContent({ title: "   ", content: "\n", snapshotCount: 0, tags: ["note"] }),
     ).toBe(false);
     expect(entryDraftHasContent({ snapshotCount: -2 })).toBe(false);
     expect(entryDraftHasContent({ snapshotCount: Number.NaN })).toBe(false);
-    expect(entryDraftHasContent({ text: "Fed" })).toBe(true);
-    expect(entryDraftHasContent({ body: "## Recipe" })).toBe(true);
+    expect(entryDraftHasContent({ title: "Fed" })).toBe(true);
+    expect(entryDraftHasContent({ content: "## Recipe" })).toBe(true);
     expect(entryDraftHasContent({ snapshotCount: 1 })).toBe(true);
     expect(entryDraftHasContent({ attachLivePhoto: true })).toBe(true);
     expect(entryDraftHasContent({ trichomesProvided: true })).toBe(true);
@@ -476,12 +474,12 @@ describe("journal/formatters", () => {
     const timeline: JournalTimelineItem[] = [
       makeTimelineItem({
         entry_id: "snap-1",
-        text: "",
+        content: "",
         media: [makeJournalMediaItem({ file_path: "run-1/shared.jpg" })],
       }),
       makeTimelineItem({
         entry_id: "note-1",
-        text: "Linked note",
+        content: "Linked note",
         media: [
           makeJournalMediaItem({ file_path: "run-1/shared.jpg" }),
           makeJournalMediaItem({ file_path: "run-1/only-on-note.jpg" }),
@@ -489,7 +487,7 @@ describe("journal/formatters", () => {
       }),
       makeTimelineItem({
         entry_id: "multi-photo-bare",
-        text: "",
+        content: "",
         media: [
           makeJournalMediaItem({ file_path: "run-1/pair-a.jpg" }),
           makeJournalMediaItem({ file_path: "run-1/pair-b.jpg" }),
@@ -497,14 +495,14 @@ describe("journal/formatters", () => {
       }),
       makeTimelineItem({
         entry_id: "trichome-only",
-        text: "",
+        content: "",
         trichome_reading: { clear_pct: 10, cloudy_pct: 80, amber_pct: 10 },
         media: [makeJournalMediaItem({ file_path: "run-1/tri.jpg" })],
       }),
       makeTimelineItem({
         entry_id: "bare-1",
         tags: ["snapshot"],
-        text: "",
+        content: "",
         media: [makeJournalMediaItem({ file_path: "run-1/bare.jpg" })],
       }),
     ];
@@ -911,7 +909,7 @@ describe("journal/timeline", () => {
         id: "tl-phase",
         entry_id: "tl-phase",
         tags: ["phase_change"],
-        text: "",
+        content: "",
         timestamp_utc: phaseTwoIso,
         phase: "late_veg",
         phase_label: "Late Veg",
@@ -1028,7 +1026,7 @@ describe("journal/timeline", () => {
         id: "tl-dup-snap",
         entry_id: "tl-dup-snap",
         tags: ["snapshot"],
-        text: "",
+        content: "",
         timestamp_utc: localIso(2026, 6, 3, 18, 0),
         media: [makeJournalMediaItem({ file_path: "snap-a.jpg" })],
         canopy_temp_c: 99,
@@ -1037,7 +1035,7 @@ describe("journal/timeline", () => {
         id: "tl-unique-snap",
         entry_id: "tl-unique-snap",
         tags: ["snapshot"],
-        text: "",
+        content: "",
         timestamp_utc: localIso(2026, 6, 3, 19, 0),
         media: [makeJournalMediaItem({ file_path: "snap-extra.jpg" })],
         canopy_temp_c: 24.0,
@@ -1049,7 +1047,7 @@ describe("journal/timeline", () => {
         id: "snap-null-climate",
         entry_id: "snap-null-climate",
         tags: ["note"],
-        text: "Real climate reading",
+        content: "Real climate reading",
         timestamp_utc: localIso(2026, 6, 4, 10, 0),
         canopy_temp_c: 23.5,
         canopy_rh_pct: null,
@@ -1207,7 +1205,7 @@ describe("journal/timeline", () => {
           phase_label: "Late Veg",
           phase_day: 1,
           tags: ["phase_change"],
-          text: "",
+          content: "",
           canopy_temp_c: null,
           canopy_rh_pct: null,
           leaf_vpd_kpa: null,
@@ -1221,7 +1219,7 @@ describe("journal/timeline", () => {
           phase_label: "Late Veg",
           phase_day: 1,
           tags: ["note"],
-          text: "Explicit day 12",
+          content: "Explicit day 12",
           canopy_temp_c: null,
           canopy_rh_pct: null,
           leaf_vpd_kpa: null,
@@ -1293,16 +1291,25 @@ describe("journal/timeline", () => {
     expect(buildCalendarMonthGrid(2026, Number.POSITIVE_INFINITY, new Map(), "", "")).toEqual([]);
   });
 
-  it("identifies compact phase_change entries only when free of media, body, trichomes, and extra tags", () => {
-    expect(isCompactPhaseChangeEntry(makeTimelineItem({ tags: ["phase_change"], text: "" }))).toBe(
-      true,
-    );
+  it("identifies compact phase_change entries only when free of media, rich/multiline content, trichomes, and extra tags", () => {
     expect(
-      isCompactPhaseChangeEntry(makeTimelineItem({ tags: ["  PHASE_CHANGE "], text: "Flip" })),
+      isCompactPhaseChangeEntry(makeTimelineItem({ tags: ["phase_change"], content: "" })),
+    ).toBe(true);
+    expect(
+      isCompactPhaseChangeEntry(makeTimelineItem({ tags: ["  PHASE_CHANGE "], content: "Flip" })),
     ).toBe(true);
     expect(
       isCompactPhaseChangeEntry(
-        makeTimelineItem({ tags: ["phase_change"], body: "Extended markdown" }),
+        makeTimelineItem({
+          tags: ["phase_change"],
+          title: "Flip to 12/12",
+          content: "Extended markdown",
+        }),
+      ),
+    ).toBe(false);
+    expect(
+      isCompactPhaseChangeEntry(
+        makeTimelineItem({ tags: ["phase_change"], content: "Line 1\nLine 2" }),
       ),
     ).toBe(false);
     expect(
@@ -1355,7 +1362,7 @@ describe("journal/timeline", () => {
         phase_label: "Early Flower",
         timestamp_utc: localIso(2026, 6, 12, 10, 0),
         tags: ["note"],
-        text: "Flower note",
+        content: "Flower note",
       }),
       makeTimelineItem({
         entry_id: "ef-phase-bare",
@@ -1363,7 +1370,7 @@ describe("journal/timeline", () => {
         phase_label: "Early Flower",
         timestamp_utc: localIso(2026, 6, 8, 8, 0),
         tags: ["phase_change"],
-        text: "",
+        content: "",
       }),
       makeTimelineItem({
         entry_id: "ef-phase-rich",
@@ -1371,8 +1378,8 @@ describe("journal/timeline", () => {
         phase_label: "Early Flower",
         timestamp_utc: localIso(2026, 6, 8, 9, 0),
         tags: ["phase_change"],
-        text: "With body",
-        body: "Extended markdown",
+        title: "With body",
+        content: "Extended markdown",
       }),
       makeTimelineItem({
         entry_id: "ev-phase-bare",
@@ -1380,7 +1387,7 @@ describe("journal/timeline", () => {
         phase_label: "",
         timestamp_utc: localIso(2026, 6, 1, 8, 0),
         tags: ["phase_change"],
-        text: "",
+        content: "",
       }),
       makeTimelineItem({
         entry_id: "ev-note",
@@ -1388,7 +1395,7 @@ describe("journal/timeline", () => {
         phase_label: "Early Veg",
         timestamp_utc: localIso(2026, 6, 3, 10, 0),
         tags: ["note"],
-        text: "Veg note",
+        content: "Veg note",
       }),
       makeTimelineItem({
         entry_id: "orphan-phase",
@@ -1396,7 +1403,7 @@ describe("journal/timeline", () => {
         phase_label: "Unknown",
         timestamp_utc: localIso(2026, 6, 16, 10, 0),
         tags: ["phase_change"],
-        text: "",
+        content: "",
       }),
     ];
 
@@ -1467,8 +1474,8 @@ describe("journal/timeline", () => {
       timestamp_utc: localIso(2026, 6, 14, 15, 0),
       tags: ["watering_feeding", "D\u00fcngung"],
       tag_labels: ["Watering", "Düngung"],
-      text: "Top dressed bloom boost",
-      body: "CalMag 1.5 ml/L",
+      title: "Top dressed bloom boost",
+      content: "CalMag 1.5 ml/L",
       starred: true,
       media: [
         makeJournalMediaItem({
@@ -1588,7 +1595,7 @@ describe("journal/timeline", () => {
       phase: "early_flower",
       timestamp_utc: localIso(2026, 6, 15, 12, 0),
       tags: ["note"],
-      text: "Different topic",
+      content: "Different topic",
       starred: false,
       media: [],
     });
@@ -1732,7 +1739,7 @@ describe("journal/actions", () => {
     const liveCapture = await addJournalEntryService(hass, "sensor.tent", {
       runId: "run-1",
       isArchivedRun: false,
-      text: "Fed nutrients",
+      content: "Fed nutrients",
       tags: ["WATERING_FEEDING"],
       noteTimestamp: "",
       photoMode: "capture",
@@ -1745,7 +1752,7 @@ describe("journal/actions", () => {
       target: { entity_id: "sensor.tent" },
       return_response: true,
       service_data: {
-        text: "Fed nutrients",
+        content: "Fed nutrients",
         tags: ["watering_feeding"],
         attach_snapshot: true,
       },
@@ -1755,14 +1762,14 @@ describe("journal/actions", () => {
     const liveNoPhoto = await addJournalEntryService(hass, "sensor.tent", {
       runId: "run-1",
       isArchivedRun: false,
-      text: "Defoliated lowers",
+      content: "Defoliated lowers",
       tags: ["defoliation"],
       noteTimestamp: "",
       photoMode: "none",
     });
     expect(liveNoPhoto).toEqual({ snapshotStatus: "none", isoTimestamp: null });
     expect(wsCalls[1].service_data).toEqual({
-      text: "Defoliated lowers",
+      content: "Defoliated lowers",
       tags: ["defoliation"],
       attach_snapshot: false,
     });
@@ -1771,7 +1778,7 @@ describe("journal/actions", () => {
     const withLinkedPhoto = await addJournalEntryService(hass, "sensor.tent", {
       runId: "run-1",
       isArchivedRun: false,
-      text: "Linked shot",
+      content: "Linked shot",
       tags: ["note"],
       noteTimestamp: "",
       photoMode: "capture",
@@ -1779,18 +1786,18 @@ describe("journal/actions", () => {
     });
     expect(withLinkedPhoto).toEqual({ snapshotStatus: "blocked_dark", isoTimestamp: null });
     expect(wsCalls[2].service_data).toEqual({
-      text: "Linked shot",
+      content: "Linked shot",
       tags: ["note"],
       attach_snapshot: false,
       snapshot_paths: ["run-1/a.jpg"],
     });
 
-    // Body, starred, and trichomeReading are trimmed and forwarded.
+    // Title, content, starred, and trichomeReading are trimmed and forwarded.
     await addJournalEntryService(hass, "sensor.tent", {
       runId: "run-1",
       isArchivedRun: false,
-      text: "Top bud check",
-      body: "  ## Details  ",
+      title: "  Top bud check  ",
+      content: "  ## Details  ",
       tags: ["trichome_check"],
       starred: true,
       noteTimestamp: "",
@@ -1798,8 +1805,8 @@ describe("journal/actions", () => {
       trichomeReading: { clear: 5, cloudy: 80, amber: 15 },
     });
     expect(wsCalls[3].service_data).toEqual({
-      text: "Top bud check",
-      body: "## Details",
+      title: "Top bud check",
+      content: "## Details",
       tags: ["trichome_check"],
       starred: true,
       attach_snapshot: false,
@@ -1822,14 +1829,14 @@ describe("journal/actions", () => {
     const backdated = await addJournalEntryService(hass, "sensor.tent", {
       runId: "run-1",
       isArchivedRun: false,
-      text: "Backdated note",
+      content: "Backdated note",
       tags: ["note"],
       noteTimestamp: "2026-06-14T10:30",
       photoMode: "capture",
     });
     expect(backdated).toEqual({ snapshotStatus: "", isoTimestamp: expectedBackdatedIso });
     expect(wsCalls[0].service_data).toEqual({
-      text: "Backdated note",
+      content: "Backdated note",
       tags: ["note"],
       attach_snapshot: false,
       timestamp: expectedBackdatedIso,
@@ -1839,14 +1846,14 @@ describe("journal/actions", () => {
     const archived = await addJournalEntryService(hass, "sensor.tent", {
       runId: "run-old",
       isArchivedRun: true,
-      text: "Post-harvest note",
+      content: "Post-harvest note",
       tags: ["milestone"],
       noteTimestamp: "",
       photoMode: "capture",
     });
     expect(archived).toEqual({ snapshotStatus: "", isoTimestamp: null });
     expect(wsCalls[1].service_data).toEqual({
-      text: "Post-harvest note",
+      content: "Post-harvest note",
       tags: ["milestone"],
       attach_snapshot: false,
       run_id: "run-old",
@@ -1860,7 +1867,7 @@ describe("journal/actions", () => {
       addJournalEntryService(hass, "sensor.tent", {
         runId: "current",
         isArchivedRun: true,
-        text: "Note",
+        content: "Note",
         tags: ["note"],
         noteTimestamp: "",
         photoMode: "none",
@@ -1871,18 +1878,18 @@ describe("journal/actions", () => {
       addJournalEntryService(hass, "sensor.tent", {
         runId: "run-1",
         isArchivedRun: false,
-        text: "   ",
+        content: "   ",
         tags: ["note"],
         noteTimestamp: "",
         photoMode: "none",
       }),
-    ).rejects.toThrow("Journal entry must include text, body, photo, or trichome reading.");
+    ).rejects.toThrow("Journal entry must include title, content, photo, or trichome reading.");
 
     await expect(
       addJournalEntryService(hass, "sensor.tent", {
         runId: "run-1",
         isArchivedRun: false,
-        text: "Bad photo",
+        content: "Bad photo",
         tags: ["note"],
         noteTimestamp: "",
         photoMode: "none",
@@ -1894,7 +1901,7 @@ describe("journal/actions", () => {
       addJournalEntryService(hass, "sensor.tent", {
         runId: "run-1",
         isArchivedRun: false,
-        text: "Bad trichomes",
+        content: "Bad trichomes",
         tags: ["trichome_check"],
         noteTimestamp: "",
         photoMode: "none",
@@ -1906,7 +1913,7 @@ describe("journal/actions", () => {
       addJournalEntryService(hass, "sensor.tent", {
         runId: "run-1",
         isArchivedRun: false,
-        text: "Bad date",
+        content: "Bad date",
         tags: ["note"],
         noteTimestamp: "2026-02-31T10:00",
         photoMode: "none",
@@ -1922,7 +1929,7 @@ describe("journal/actions", () => {
     const fallbackRes = await addJournalEntryService(fallbackHass.hass, "sensor.tent", {
       runId: "run-1",
       isArchivedRun: false,
-      text: "Via callService",
+      content: "Via callService",
       tags: ["note"],
       noteTimestamp: "",
       photoMode: "capture",
@@ -1935,7 +1942,7 @@ describe("journal/actions", () => {
       addJournalEntryService(fallbackHass.hass, "sensor.tent", {
         runId: "run-1",
         isArchivedRun: false,
-        text: "No transport",
+        content: "No transport",
         tags: ["note"],
         noteTimestamp: "",
         photoMode: "none",
@@ -1954,7 +1961,8 @@ describe("journal/actions", () => {
       makeEditDraft({
         entryId: "e-1",
         tags: ["training"],
-        body: "  Notes  ",
+        title: "  LST Day 14  ",
+        content: "  Notes  ",
         timestampLocal: "2026-06-14T09:15",
         initialTimestampLocal: "2026-06-14T09:00",
         snapshotPaths: ["run-1/a.jpg"],
@@ -1970,8 +1978,8 @@ describe("journal/actions", () => {
       service_data: {
         entry_id: "e-1",
         run_id: "run-1",
-        text: "Trimmed LST note",
-        body: "Notes",
+        title: "LST Day 14",
+        content: "Trimmed LST note",
         tags: ["training"],
         snapshot_paths: ["run-1/a.jpg"],
         media_exclude_from_timelapse: { "run-1/a.jpg": true },
@@ -1986,6 +1994,7 @@ describe("journal/actions", () => {
       "run-1",
       makeEditDraft({
         entryId: "e-2",
+        title: "",
         timestampLocal: "2026-06-14T09:15",
         initialTimestampLocal: "2026-06-14T09:15",
         hadTrichomeReading: true,
@@ -1996,8 +2005,8 @@ describe("journal/actions", () => {
     expect(wsCalls[1].service_data).toEqual({
       entry_id: "e-2",
       run_id: "run-1",
-      text: "No timestamp edit",
-      body: null,
+      title: null,
+      content: "No timestamp edit",
       tags: ["note"],
       snapshot_paths: [],
       trichome_clear_pct: null,
@@ -2063,7 +2072,7 @@ describe("journal/actions", () => {
     expect(wsCalls).toHaveLength(0);
 
     await patchJournalEntryService(hass, "sensor.tent", "run-1", "e-1", {
-      text: "  Updated  ",
+      content: "  Updated  ",
       starred: true,
       snapshotPaths: ["a.jpg"],
       mediaExcludeFromTimelapse: { "a.jpg": true },
@@ -2076,7 +2085,7 @@ describe("journal/actions", () => {
       service_data: {
         entry_id: "e-1",
         run_id: "run-1",
-        text: "Updated",
+        content: "Updated",
         starred: true,
         snapshot_paths: ["a.jpg"],
         media_exclude_from_timelapse: { "a.jpg": true },

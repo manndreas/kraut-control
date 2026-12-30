@@ -1145,7 +1145,7 @@ async def test_loaded_uis_switched_repair_diagnostics_health_and_drying_conditio
             phase="early_flower",
             phase_day=5,
             tags=("note",),
-            text="Secret private grower note",
+            content="Secret private grower note",
         )
     )
     coord.stored_state.append_archived_run(
@@ -1160,7 +1160,7 @@ async def test_loaded_uis_switched_repair_diagnostics_health_and_drying_conditio
     )
     diag = await async_get_config_entry_diagnostics(hass, tent)
     rt_state = diag["runtime"]["stored_state"]
-    assert rt_state["current_run_journal"][0]["text"] == REDACTED
+    assert rt_state["current_run_journal"][0]["content"] == REDACTED
     assert rt_state["run_history"][0]["notes"] == REDACTED
     assert rt_state["run_history"][0]["export_path"] == REDACTED
     assert _json_safe({"vals": frozenset({"b", "a"}), "nan": float("nan")}) == {
@@ -1357,8 +1357,8 @@ async def test_ac_infinity_repair_guards_flowering_dark_light_and_diagnostics_re
             phase="early_flower",
             phase_day=3,
             tags=("note", "custom-secret-tag"),
-            text="Short summary",
-            body="Long private grower diary and AI output",
+            title="Short summary",
+            content="Long private grower diary and AI output",
             ai_metadata=AiJournalMetadata(
                 ai_task_entity="ai_task.grow_advisor",
                 language="en",
@@ -1389,8 +1389,8 @@ async def test_ac_infinity_repair_guards_flowering_dark_light_and_diagnostics_re
     assert rt_state["current_run_metadata"]["breeder"] == REDACTED
     assert rt_state["current_run_metadata"]["substrate_note"] == REDACTED
     j_dump = rt_state["current_run_journal"][0]
-    assert j_dump["text"] == REDACTED
-    assert j_dump["body"] == REDACTED
+    assert j_dump["title"] == REDACTED
+    assert j_dump["content"] == REDACTED
     assert j_dump["tags"] == REDACTED
     assert j_dump["ai_metadata"]["focus"] == REDACTED
     assert j_dump["ai_metadata"]["source"] == "ai"

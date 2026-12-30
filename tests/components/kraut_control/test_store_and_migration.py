@@ -122,7 +122,9 @@ from custom_components.kraut_control.persistence.codec.runs import (
     journal_entry_to_dict,
     journal_media_from_dict,
     journal_media_to_dict,
+    migrate_legacy_journal_text_body,
     needs_v1_2_journal_migration,
+    needs_v1_5_journal_migration,
     parse_phase_plan,
     parse_run_counter,
     parse_trichome_values,
@@ -165,7 +167,7 @@ def test_immutable_identifiers_never_depend_on_mutable_names() -> None:
 async def test_store_roundtrip_and_corrupted_payload_resilience(hass: HomeAssistant) -> None:
     """Verify atomic v1.2 Store save/load/remove and graceful fallback on malformed values."""
     assert (CONFIG_ENTRY_VERSION, CONFIG_ENTRY_MINOR_VERSION) == (1, 2)
-    assert (STORAGE_VERSION, STORAGE_MINOR_VERSION) == (1, 4)
+    assert (STORAGE_VERSION, STORAGE_MINOR_VERSION) == (1, 5)
 
     store = KrautControlStore(hass, "entry_123")
     assert store.key == f"{DOMAIN}.entry_123"
@@ -204,7 +206,7 @@ async def test_store_roundtrip_and_corrupted_payload_resilience(hass: HomeAssist
                 phase="curing",
                 phase_day=2,
                 tags=("note",),
-                text="Burped Jar 1 (65.0% RH)",
+                content="Burped Jar 1 (65.0% RH)",
                 burped_container_ids=("jar_sub_1",),
             )
         ],
@@ -369,7 +371,7 @@ async def test_store_roundtrip_and_corrupted_payload_resilience(hass: HomeAssist
                 phase="early_veg",
                 phase_day=1,
                 tags=("note",),
-                text="Test",
+                content="Test",
                 leaf_vpd_kpa=float("inf"),
             ),
         ],
@@ -1116,7 +1118,7 @@ def test_camera_normalization_and_snapshot_journal_roundtrip() -> None:
         phase="early_veg",
         phase_day=1,
         tags=("snapshot", "pheno-a"),
-        text="Looks healthy",
+        content="Looks healthy",
         starred=True,
         media=(media1,),
     )
@@ -1127,7 +1129,7 @@ def test_camera_normalization_and_snapshot_journal_roundtrip() -> None:
         phase="early_veg",
         phase_day=1,
         tags=("note",),
-        text="Multi-photo check",
+        content="Multi-photo check",
         media=(media1, media2),
     )
     assert journal_multi.snapshot_paths == (media1.file_path, media2.file_path)
@@ -1153,7 +1155,7 @@ def test_camera_normalization_and_snapshot_journal_roundtrip() -> None:
     assert "current_run_snapshots" not in raw
     assert "snapshots" not in raw["run_history"][0]
     reloaded = StoredGrowboxState.from_dict(raw)
-    assert reloaded.current_run_journal[0].text == "Looks healthy"
+    assert reloaded.current_run_journal[0].content == "Looks healthy"
     assert reloaded.current_run_journal[0].starred is True
     assert reloaded.current_run_journal[0].tags == ("snapshot", "pheno-a")
     assert reloaded.current_run_journal[0].media[0].exclude_from_timelapse is True
@@ -1213,7 +1215,7 @@ def test_camera_normalization_and_snapshot_journal_roundtrip() -> None:
         phase="early_veg",
         phase_day=1,
         tags=("note",),
-        text="Old important note that must survive auto-snapshots",
+        content="Old important note that must survive auto-snapshots",
     )
     starred_snap = RunJournalEntry(
         entry_id="starred-snap",
@@ -1367,7 +1369,7 @@ async def test_v1_1_to_v1_2_lossless_journal_migration_and_idempotence(
     linked = by_id["j-linked"]
     assert linked.tags == ("training",)
     assert linked.starred is True  # inherited from linked snapshot
-    assert linked.body == "Distinct photo caption"  # preserved non-duplicate snapshot.note
+    assert linked.content == "Defoliated lower canopy\n\nDistinct photo caption"
     assert len(linked.media) == 1
     assert linked.media[0].file_path == "snapshots/t/run_001/linked.jpg"
     assert linked.media[0].camera_id == "camera.top"
@@ -1378,14 +1380,14 @@ async def test_v1_1_to_v1_2_lossless_journal_migration_and_idempotence(
     standalone = [e for e in migrated.current_run_journal if e.entry_id.startswith("snap-")]
     assert len(standalone) == 1
     assert standalone[0].tags == ("snapshot",)
-    assert standalone[0].text == "Standalone photo note"
+    assert standalone[0].content == "Standalone photo note"
     assert standalone[0].media[0].exclude_from_timelapse is True
     assert standalone[0].canopy_temp_c == pytest.approx(24.4)
 
     phase_entries = [e for e in migrated.current_run_journal if e.entry_id.startswith("ph-")]
     assert len(phase_entries) == 2
     assert all(e.tags == ("phase_change",) for e in phase_entries)
-    assert any(e.text == "Bloom Boost" for e in phase_entries)
+    assert any(e.content == "Bloom Boost" for e in phase_entries)
 
     # Archived run also migrated both snapshots and phase_history into journal
     assert len(migrated.run_history) == 1
@@ -1511,21 +1513,24 @@ def test_v1_1_migration_preserves_linked_scheduled_manual_and_cleared_tag_snaps(
     assert standalone_by_path[sched_path].phase == "early_veg"
     assert standalone_by_path[sched_path].canopy_temp_c == pytest.approx(23.5)
     assert standalone_by_path[sched_path].starred is True
-    assert standalone_by_path[sched_path].text == "Day 10 scheduled caption"
+    assert standalone_by_path[sched_path].content == "Day 10 scheduled caption"
     assert standalone_by_path[manual_path].run_day == 15
-    assert standalone_by_path[manual_path].text == "Manual canopy check"
+    assert standalone_by_path[manual_path].content == "Manual canopy check"
 
     linker = by_id["j-linker"]
     assert linker.snapshot_paths == (sched_path, manual_path)
     assert linker.starred is False
-    assert linker.body is None
+    assert linker.content == "Comparing against Day 10 and Day 15"
 
     assert by_id["j-owner-1"].snapshot_paths == (owned_path,)
     assert by_id["j-owner-1"].starred is True
-    assert by_id["j-owner-1"].body == "Attached photo caption"
+    assert (
+        by_id["j-owner-1"].content
+        == "First note referencing journal capture\n\nAttached photo caption"
+    )
     assert by_id["j-owner-2"].snapshot_paths == (owned_path,)
     assert by_id["j-owner-2"].starred is False
-    assert by_id["j-owner-2"].body is None
+    assert by_id["j-owner-2"].content == "Second note referencing same journal capture"
 
     # Explicitly clearing all tags (tags=()) graduates a scheduled snapshot out of bare auto
     cleared_tags_snap = RunJournalEntry(
@@ -1596,7 +1601,7 @@ async def test_v1_1_high_volume_migration_and_phase_milestone_retention(
             phase="early_veg",
             phase_day=1,
             tags=("note",),
-            text=f"Note {i}",
+            content=f"Note {i}",
         )
         for i in range(MAX_JOURNAL_ENTRIES_PER_RUN + 15)
     ]
@@ -1677,7 +1682,7 @@ async def test_v1_1_high_volume_migration_and_phase_milestone_retention(
             phase="early_flower",
             phase_day=10,
             tags=("note",),
-            text="Fresh v1.2 note",
+            content="Fresh v1.5 note",
         )
     )
     assert evicted_after_new == []
@@ -1714,7 +1719,7 @@ async def test_store_migration_save_resilience_readonly_and_multicam_retention(
         with patch.object(err_store, "async_save", new=AsyncMock(side_effect=err)):
             loaded = await err_store.async_load()
         assert len(loaded.current_run_journal) == 1
-        assert "Failed to persist migrated v1.2 store" in caplog.text
+        assert "Failed to persist migrated store" in caplog.text
 
     # async_load_live_entry_state on unloaded entry uses persist_migration=False
     unloaded_entry = make_growbox_entry(
@@ -1846,7 +1851,7 @@ async def test_store_lifecycle_evictions_unlink_orphan_jpegs(
             phase="early_flower",
             phase_day=1,
             tags=("note",),
-            text="Oldest archived entry with unique photo",
+            content="Oldest archived entry with unique photo",
             media=(JournalMedia(file_path=evicted_dry_rel, captured_at=t0),),
         ),
         RunJournalEntry(
@@ -1856,7 +1861,7 @@ async def test_store_lifecycle_evictions_unlink_orphan_jpegs(
             phase="early_flower",
             phase_day=1,
             tags=("note",),
-            text="Second oldest with shared photo",
+            content="Second oldest with shared photo",
             media=(JournalMedia(file_path=shared_dry_rel, captured_at=t0 + timedelta(minutes=1)),),
         ),
         *(
@@ -1867,7 +1872,7 @@ async def test_store_lifecycle_evictions_unlink_orphan_jpegs(
                 phase="early_flower",
                 phase_day=2,
                 tags=("note",),
-                text=f"Archived note {i}",
+                content=f"Archived note {i}",
                 media=(
                     (JournalMedia(file_path=shared_dry_rel, captured_at=t0 + timedelta(minutes=1)),)
                     if i == MAX_JOURNAL_ENTRIES_PER_RUN - 1
@@ -1898,7 +1903,7 @@ async def test_store_lifecycle_evictions_unlink_orphan_jpegs(
             phase="drying",
             phase_day=2,
             tags=("note",),
-            text="Drying check 1",
+            content="Drying check 1",
         ),
         RunJournalEntry(
             entry_id="dry-note-2",
@@ -1907,7 +1912,7 @@ async def test_store_lifecycle_evictions_unlink_orphan_jpegs(
             phase="drying",
             phase_day=3,
             tags=("note",),
-            text="Drying check 2",
+            content="Drying check 2",
         ),
     ]
 
@@ -2157,8 +2162,8 @@ def test_runs_codec_legacy_and_hybrid_journal_migration_edge_cases() -> None:
     )
     assert direct_entry is not None
     assert direct_entry.starred is True
-    # Duplicate caption matching entry text is not appended to body
-    assert direct_entry.body is None
+    # Duplicate caption matching entry content is not appended
+    assert direct_entry.content == "Same text"
 
     # Hybrid payload: existing edited snap-<hash> and ph-<hash> entries are never clobbered,
     # hybrid v1.2 media referencing a journal-owned legacy snapshot preserves caption/starred,
@@ -2234,10 +2239,10 @@ def test_runs_codec_legacy_and_hybrid_journal_migration_edge_cases() -> None:
 
     restored = StoredGrowboxState.from_dict(hybrid_raw)
     by_id = {e.entry_id: e for e in restored.current_run_journal}
-    assert by_id[existing_snap_id].text == "User edited caption"
-    assert by_id[existing_ph_id].text == "Edited phase label"
+    assert by_id[existing_snap_id].content == "User edited caption"
+    assert by_id[existing_ph_id].content == "Edited phase label"
     assert by_id["hybrid-note"].starred is True
-    assert by_id["hybrid-note"].body == "Preserved hybrid caption"
+    assert by_id["hybrid-note"].content == "Hybrid note\n\nPreserved hybrid caption"
     assert len([e for e in restored.current_run_journal if e.entry_id == existing_ph_id]) == 1
     assert _deterministic_migrated_id("snap", hybrid_owned_path) not in by_id
 
@@ -2534,7 +2539,7 @@ def test_store_tags_media_utc_retention_and_yield_invariants() -> None:
         run_day=1,
         phase="early_veg",
         phase_day=1,
-        text="first",
+        content="first",
     )
     entry_offset_v2 = RunJournalEntry(
         entry_id="e-offset",
@@ -2542,10 +2547,10 @@ def test_store_tags_media_utc_retention_and_yield_invariants() -> None:
         run_day=1,
         phase="early_veg",
         phase_day=1,
-        text="updated",
+        content="updated",
     )
     ordered = sort_dedup_journal([entry_offset, entry_naive, entry_offset_v2])
-    assert [(e.entry_id, e.text) for e in ordered] == [("e-naive", ""), ("e-offset", "updated")]
+    assert [(e.entry_id, e.content) for e in ordered] == [("e-naive", ""), ("e-offset", "updated")]
 
     # Empty/whitespace slot_key or whitespace-padded non-scheduled slot_key is not bare scheduled
     for bad_slot in (None, "", "   ", " manual "):
@@ -2576,7 +2581,7 @@ def test_store_tags_media_utc_retention_and_yield_invariants() -> None:
         run_day=1,
         phase="early_veg",
         phase_day=1,
-        text="No media attached",
+        content="No media attached",
     )
     assert is_migrated_legacy_snapshot(empty_media_entry) is False
 
@@ -2947,7 +2952,7 @@ def test_runs_codec_media_ai_trichomes_and_corrupt_journal_entries() -> None:
         {"clear_pct": 10, "cloudy_pct": 70, "amber_pct": 20}
     ) == TrichomeReading(clear_pct=10, cloudy_pct=70, amber_pct=20)
 
-    # Full journal entry roundtrip with AI metadata, trichome reading, body, and upload media
+    # Full journal entry roundtrip with AI metadata, trichome reading, title/content, and upload media
     rich_entry = RunJournalEntry(
         entry_id="rich-1",
         timestamp_utc=t0,
@@ -2955,8 +2960,8 @@ def test_runs_codec_media_ai_trichomes_and_corrupt_journal_entries() -> None:
         phase="late_flower",
         phase_day=25,
         tags=("ai_review", "trichomes"),
-        text="AI harvest check",
-        body="Mostly cloudy trichomes with 20% amber.",
+        title="AI harvest check",
+        content="Mostly cloudy trichomes with 20% amber.",
         media=(upload_explicit,),
         ai_metadata=full_ai,
         trichome_reading=TrichomeReading(clear_pct=10, cloudy_pct=70, amber_pct=20),
@@ -2994,3 +2999,187 @@ def test_runs_codec_media_ai_trichomes_and_corrupt_journal_entries() -> None:
         }
     )
     assert state_with_corrupt_journal.current_run_journal == [rich_entry]
+
+
+async def test_v1_5_journal_title_content_lossless_migration_and_auto_persist(
+    hass: HomeAssistant,
+) -> None:
+    """Verify all v1.4 -> v1.5 lossless migration rules, hybrid dicts, and Store auto-persist."""
+    t0 = datetime(2026, 8, 10, 12, 0, tzinfo=UTC)
+
+    # 1) Direct migrate_legacy_journal_text_body cases
+    assert migrate_legacy_journal_text_body("Only text", None) == (None, "Only text")
+    assert migrate_legacy_journal_text_body("", "## Only body\n- item") == (
+        None,
+        "## Only body\n- item",
+    )
+    assert migrate_legacy_journal_text_body("  Short  headline ", "Body details") == (
+        "Short headline",
+        "Body details",
+    )
+    assert migrate_legacy_journal_text_body("Line 1\nLine 2", "Body details") == (
+        None,
+        "Line 1\nLine 2\n\nBody details",
+    )
+    long_text = "x" * 121
+    assert migrate_legacy_journal_text_body(long_text, "Body details") == (
+        None,
+        f"{long_text}\n\nBody details",
+    )
+    assert migrate_legacy_journal_text_body("   ", None) == (None, "")
+
+    # 2) Hybrid dicts carrying "title" alongside legacy "text"/"body" without "content"
+    base_raw: dict[str, object] = {
+        "timestamp_utc": t0.isoformat(),
+        "phase": "early_flower",
+        "tags": ["note"],
+    }
+    hybrid_both = journal_entry_from_dict(
+        {**base_raw, "title": "Explicit Title", "text": "Legacy head", "body": "Legacy body"},
+        fallback_idx=1,
+    )
+    assert hybrid_both is not None
+    assert hybrid_both.title == "Explicit Title"
+    assert hybrid_both.content == "Legacy head\n\nLegacy body"
+
+    hybrid_blank_title = journal_entry_from_dict(
+        {**base_raw, "title": "   ", "text": "Promoted Title", "body": "Promoted body"},
+        fallback_idx=2,
+    )
+    assert hybrid_blank_title is not None
+    assert hybrid_blank_title.title == "Promoted Title"
+    assert hybrid_blank_title.content == "Promoted body"
+
+    hybrid_single_legacy = journal_entry_from_dict(
+        {**base_raw, "title": "Explicit Title", "text": "Single legacy note"},
+        fallback_idx=3,
+    )
+    assert hybrid_single_legacy is not None
+    assert hybrid_single_legacy.title == "Explicit Title"
+    assert hybrid_single_legacy.content == "Single legacy note"
+
+    title_only_entry = journal_entry_from_dict(
+        {**base_raw, "title": "Milestone Headline"},
+        fallback_idx=4,
+    )
+    assert title_only_entry is not None
+    assert title_only_entry.title == "Milestone Headline"
+    assert title_only_entry.content == ""
+
+    # 3) is_bare_scheduled_snapshot graduates on title alone
+    titled_sched = RunJournalEntry(
+        entry_id="sched-titled",
+        timestamp_utc=t0,
+        run_day=1,
+        phase="early_veg",
+        phase_day=1,
+        tags=("snapshot",),
+        title="Morning check",
+        media=(
+            JournalMedia(
+                file_path="snapshots/t/r/s.jpg",
+                captured_at=t0,
+                slot_key="2026-08-10:morning",
+            ),
+        ),
+    )
+    assert titled_sched.is_bare_scheduled_snapshot() is False
+
+    # 4) needs_v1_5_journal_migration detection on active, archived, migrated, & malformed payloads
+    assert needs_v1_5_journal_migration({"current_run_journal": [{"text": "legacy"}]}) is True
+    assert (
+        needs_v1_5_journal_migration({"run_history": [{"journal": [{"body": "legacy"}]}]}) is True
+    )
+    assert needs_v1_5_journal_migration({"current_run_journal": [{"content": "v1.5"}]}) is False
+    assert (
+        needs_v1_5_journal_migration({"run_history": ["corrupt", {"journal": [{"content": ""}]}]})
+        is False
+    )
+    assert needs_v1_5_journal_migration({"run_history": "not-a-list"}) is False
+
+    # 5) KrautControlStore.async_load() auto-persists v1.4 payload once to v1.5 format
+    v1_4_raw: dict[str, object] = {
+        "active_phase": "early_flower",
+        "operating_mode": "autopilot",
+        "current_run_journal": [
+            {
+                "entry_id": "e-text-only",
+                "timestamp_utc": t0.isoformat(),
+                "run_day": 10,
+                "phase": "early_flower",
+                "phase_day": 2,
+                "tags": ["note"],
+                "text": "Simple text note",
+            },
+            {
+                "entry_id": "e-short-both",
+                "timestamp_utc": (t0 + timedelta(minutes=1)).isoformat(),
+                "run_day": 10,
+                "phase": "early_flower",
+                "phase_day": 2,
+                "tags": ["ai_check"],
+                "text": "AI Grow Check",
+                "body": "## Assessment\nLooks healthy.",
+            },
+            {
+                "entry_id": "e-multi-both",
+                "timestamp_utc": (t0 + timedelta(minutes=2)).isoformat(),
+                "run_day": 10,
+                "phase": "early_flower",
+                "phase_day": 2,
+                "tags": ["note"],
+                "text": "Line 1\nLine 2",
+                "body": "Extra details",
+            },
+        ],
+        "run_history": [
+            {
+                "finished_at": (t0 - timedelta(days=5)).isoformat(),
+                "total_days": 60,
+                "flower_days": 40,
+                "total_energy_kwh": 90.0,
+                "run_id": "run-000",
+                "run_number": 1,
+                "journal": [
+                    {
+                        "entry_id": "arch-body-only",
+                        "timestamp_utc": (t0 - timedelta(days=10)).isoformat(),
+                        "run_day": 50,
+                        "phase": "late_flower",
+                        "phase_day": 30,
+                        "tags": ["note"],
+                        "text": "",
+                        "body": "Body-only archived entry",
+                    }
+                ],
+            }
+        ],
+    }
+
+    store = KrautControlStore(hass, "entry_v1_4_to_v1_5")
+    await store._store.async_save(v1_4_raw)
+
+    migrated = await store.async_load()
+    by_id = {e.entry_id: e for e in migrated.current_run_journal}
+    assert by_id["e-text-only"].title is None
+    assert by_id["e-text-only"].content == "Simple text note"
+    assert by_id["e-short-both"].title == "AI Grow Check"
+    assert by_id["e-short-both"].content == "## Assessment\nLooks healthy."
+    assert by_id["e-multi-both"].title is None
+    assert by_id["e-multi-both"].content == "Line 1\nLine 2\n\nExtra details"
+    assert migrated.run_history[0].journal[0].title is None
+    assert migrated.run_history[0].journal[0].content == "Body-only archived entry"
+
+    # Disk payload is now canonical v1.5 and no longer triggers migration on reload
+    raw_after = await store._store.async_load()
+    assert isinstance(raw_after, dict)
+    assert needs_v1_5_journal_migration(raw_after) is False
+    for raw_item in raw_after["current_run_journal"]:
+        assert "content" in raw_item
+        assert "text" not in raw_item
+        assert "body" not in raw_item
+
+    with patch.object(store, "async_save", new=AsyncMock()) as save_mock:
+        reloaded = await store.async_load()
+    save_mock.assert_not_awaited()
+    assert len(reloaded.current_run_journal) == 3

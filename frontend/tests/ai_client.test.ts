@@ -693,7 +693,8 @@ describe("saveAiCheckToJournal", () => {
       run_id: "run-001",
       timestamp_utc: "2026-06-15T12:00:00+00:00",
       run_day: 10,
-      text: "Check summary",
+      title: "Check summary",
+      content: "### Body",
       snapshot_status: "captured",
       snapshot_paths: ["snapshots/a.jpg"],
     };
@@ -702,8 +703,8 @@ describe("saveAiCheckToJournal", () => {
     const res = await saveAiCheckToJournal(hass, {
       growbox: "  Main Tent  ",
       entityId: "  sensor.main_status  ",
-      text: "  Check summary  ",
-      body: "  ### Body  ",
+      title: "  Check summary  ",
+      content: "  ### Body  ",
       aiMetadata: {
         source: "ai",
         ai_task_entity: "  ai_task.local  ",
@@ -717,8 +718,8 @@ describe("saveAiCheckToJournal", () => {
       type: "kraut_control/save_ai_check_to_journal",
       growbox: "Main Tent",
       entity_id: "sensor.main_status",
-      text: "Check summary",
-      body: "### Body",
+      title: "Check summary",
+      content: "### Body",
       ai_metadata: { source: "ai", ai_task_entity: "ai_task.local", turn_count: 2 },
       attach_camera_snapshot: true,
       uploaded_photos: ["IMG1"],
@@ -730,14 +731,14 @@ describe("saveAiCheckToJournal", () => {
     const minimalRes = await saveAiCheckToJournal(minimalHass, {
       growbox: "   ",
       entityId: null,
-      text: "Title only",
-      body: "   ",
+      title: "Title only",
+      content: "   ",
       aiMetadata: { source: "ai" },
     });
     assert.deepEqual(minimalWs.mock.calls[0][0], {
       type: "kraut_control/save_ai_check_to_journal",
-      text: "Title only",
-      body: "",
+      title: "Title only",
+      content: "",
       ai_metadata: { source: "ai" },
       attach_camera_snapshot: false,
     });
@@ -746,7 +747,8 @@ describe("saveAiCheckToJournal", () => {
       run_id: "",
       timestamp_utc: "",
       run_day: 0,
-      text: "Title only",
+      title: "Title only",
+      content: "",
       snapshot_status: null,
       snapshot_paths: [],
     });
@@ -761,18 +763,19 @@ describe("saveAiCheckToJournal", () => {
     await assert.rejects(
       () =>
         saveAiCheckToJournal(enHass, {
-          text: "   ",
-          body: "\n\t",
+          title: "   ",
+          content: "\n\t",
           aiMetadata: { source: "ai" },
         }),
       (err: unknown) =>
-        err instanceof Error && err.message === "Journal entry text and body cannot both be empty.",
+        err instanceof Error &&
+        err.message === "Journal entry title and content cannot both be empty.",
     );
     await assert.rejects(
       () =>
         saveAiCheckToJournal(deHass, {
-          text: "",
-          body: "",
+          title: "",
+          content: "",
           aiMetadata: { source: "ai" },
         }),
       (err: unknown) =>
@@ -785,8 +788,8 @@ describe("saveAiCheckToJournal", () => {
     await assert.rejects(
       () =>
         saveAiCheckToJournal(enHass, {
-          text: "Summary",
-          body: "Body",
+          title: "Summary",
+          content: "Body",
           aiMetadata: { source: "ai" },
         }),
       (err: unknown) =>
@@ -796,8 +799,8 @@ describe("saveAiCheckToJournal", () => {
     await assert.rejects(
       () =>
         saveAiCheckToJournal(deHass, {
-          text: "Summary",
-          body: "Body",
+          title: "Summary",
+          content: "Body",
           aiMetadata: { source: "ai" },
         }),
       (err: unknown) =>
@@ -811,8 +814,8 @@ describe("saveAiCheckToJournal", () => {
     await assert.rejects(
       () =>
         saveAiCheckToJournal(errHass, {
-          text: "Summary",
-          body: "Body",
+          title: "Summary",
+          content: "Body",
           aiMetadata: { source: "ai" },
         }),
       (err: unknown) => err instanceof Error && err.message === "Journal write forbidden",
@@ -821,8 +824,8 @@ describe("saveAiCheckToJournal", () => {
     // Timeout with custom {seconds} template under fake timers.
     const { hass: hangingHass } = makeHassWithWs(() => new Promise(() => {}), { language: "en" });
     const timeoutPromise = saveAiCheckToJournal(hangingHass, {
-      text: "Summary",
-      body: "Body",
+      title: "Summary",
+      content: "Body",
       aiMetadata: { source: "ai" },
       timeoutMs: 3_000,
       timeoutMessage: "Save timed out after {seconds}s",
@@ -838,8 +841,8 @@ describe("saveAiCheckToJournal", () => {
     // In-flight AbortSignal cancellation.
     const abortCtrl = new AbortController();
     const pendingSave = saveAiCheckToJournal(hangingHass, {
-      text: "Summary",
-      body: "Body",
+      title: "Summary",
+      content: "Body",
       aiMetadata: { source: "ai" },
       signal: abortCtrl.signal,
     });
@@ -866,7 +869,8 @@ describe("FieldGuideAiController conversation and save flows", () => {
           run_id: "run-001",
           timestamp_utc: "2026-06-15T12:00:00+00:00",
           run_day: 12,
-          text: String(msg.text ?? ""),
+          title: typeof msg.title === "string" ? msg.title : null,
+          content: String(msg.content ?? ""),
           snapshot_status: "captured",
           snapshot_paths: ["snapshots/s1.jpg"],
         };
@@ -1011,9 +1015,10 @@ describe("FieldGuideAiController conversation and save flows", () => {
     const lastSaveCall = getLastCall(wsCalls);
     assert.equal(lastSaveCall.attach_camera_snapshot, true);
     assert.deepEqual(lastSaveCall.uploaded_photos, ["UP1"]);
-    assert.equal(lastSaveCall.text, "Edited AI summary");
+    assert.equal(lastSaveCall.title, "Edited AI summary");
     assert.ok(
-      typeof lastSaveCall.body === "string" && lastSaveCall.body.includes("### Your question #1"),
+      typeof lastSaveCall.content === "string" &&
+        lastSaveCall.content.includes("### Your question #1"),
     );
     assert.equal(assertRecord(lastSaveCall.ai_metadata, "ai_metadata").turn_count, 2);
 
@@ -1024,7 +1029,7 @@ describe("FieldGuideAiController conversation and save flows", () => {
     assert.equal(assertRecord(latestSaveCall.ai_metadata, "ai_metadata").turn_count, 1);
     assert.equal(latestSaveCall.attach_camera_snapshot, false);
     assert.equal("uploaded_photos" in latestSaveCall, false);
-    assert.equal(latestSaveCall.body, "### Heading Title\n- Second turn details.");
+    assert.equal(latestSaveCall.content, "### Heading Title\n- Second turn details.");
 
     // Turn-limit guard prevents sending follow-ups once maxTurns is reached
     const beforeCapCalls = wsCalls.length;
@@ -1067,7 +1072,7 @@ describe("FieldGuideAiController conversation and save flows", () => {
           run_id: "r1",
           timestamp_utc: "",
           run_day: 1,
-          text: "late",
+          content: "late",
           snapshot_status: "none",
           snapshot_paths: [],
         };
@@ -1281,7 +1286,8 @@ describe("FieldGuideAiController conversation and save flows", () => {
       entry_id: "e1",
       timestamp_utc: "2026-06-15T12:00:00Z",
       run_day: 14,
-      text: "Saved AI check",
+      title: "Saved AI check",
+      content: "Ans 3",
     };
     st.savedCurrentThread = true;
 
@@ -1447,7 +1453,7 @@ describe("FieldGuideAiController conversation and save flows", () => {
         run_id: "r1",
         timestamp_utc: "",
         run_day: 1,
-        text: "stale",
+        content: "stale",
         snapshot_status: "none",
         snapshot_paths: [],
       };

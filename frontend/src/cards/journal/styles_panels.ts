@@ -241,31 +241,6 @@ export const JOURNAL_PANELS_STYLES = css`
     color: color-mix(in srgb, #7e57c2 66%, var(--primary-text-color, #212121));
   }
 
-  .jr-ai-body-wrap {
-    margin-top: 6px;
-    display: flex;
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 6px;
-    min-width: 0;
-    max-width: 100%;
-  }
-
-  .jr-ai-body-toggle {
-    margin-inline-start: -8px;
-  }
-
-  .jr-ai-body-md {
-    width: 100%;
-    min-width: 0;
-    box-sizing: border-box;
-    padding: 10px 12px;
-    border-radius: var(--kc-radius-m);
-    border: none;
-    background: var(--kc-surface-tonal);
-    --kc-md-quote-accent: color-mix(in srgb, #7e57c2 78%, var(--primary-text-color, #212121));
-  }
-
   .jr-ai-provenance {
     margin-top: 6px;
     font-size: var(--kc-font-xs);
@@ -413,8 +388,8 @@ export const JOURNAL_PANELS_STYLES = css`
     min-width: 0;
   }
 
-  .jr-body-textarea {
-    min-height: 88px;
+  .jr-content-textarea {
+    min-height: 84px;
   }
 
   .jr-composer-foot {
@@ -647,10 +622,15 @@ export const JOURNAL_PANELS_STYLES = css`
     }
   }
 
+  @media (pointer: coarse) {
+    .jr-link-btn {
+      min-height: 44px;
+    }
+  }
+
   @media (forced-colors: active) {
     .jr-panel,
     .jr-trichome-box,
-    .jr-ai-body-md,
     .jr-ai-prov-list {
       border: 1px solid CanvasText;
     }

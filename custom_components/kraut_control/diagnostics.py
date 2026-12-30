@@ -63,6 +63,7 @@ TO_REDACT: Final[frozenset[str]] = frozenset(
         "authorization",
         "body",
         "camera_label",
+        "content",
         "export_path",
         "file_path",
         "focus",

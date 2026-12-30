@@ -656,12 +656,45 @@ export const JOURNAL_TIMELINE_STYLES = css`
     margin-inline-start: auto;
   }
 
-  .jr-item-text {
-    font-size: var(--kc-font-m);
-    line-height: var(--kc-lh-normal);
+  .jr-item-content-wrap {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 4px;
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .jr-item-content {
+    --kc-md-font-size: var(--kc-font-m);
+    --kc-md-lh: var(--kc-lh-normal);
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
     color: var(--primary-text-color);
-    white-space: pre-wrap;
     word-break: break-word;
+  }
+
+  .jr-item-content > p:first-child {
+    margin-top: 0;
+  }
+
+  .jr-item-content > p:last-child {
+    margin-bottom: 0;
+  }
+
+  .jr-item-content.is-clamped {
+    max-block-size: 7.5lh;
+    overflow: clip;
+    mask-image: linear-gradient(to top, transparent, black 2.5lh);
+  }
+
+  .jr-content-toggle {
+    margin-inline-start: -8px;
+  }
+
+  .jr-item.is-ai-check .jr-item-content {
+    --kc-md-quote-accent: color-mix(in srgb, #7e57c2 78%, var(--primary-text-color, #212121));
   }
 
   .jr-item-context {

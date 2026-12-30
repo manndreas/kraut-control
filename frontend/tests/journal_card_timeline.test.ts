@@ -193,7 +193,7 @@ test("Pure timeline & calendar helpers compute macro segments, day climate stats
         id: "j-multi",
         entry_id: "e-multi",
         timestamp_utc: "2026-06-14T12:00:00+00:00",
-        text: "Multi-photo entry",
+        content: "Multi-photo entry",
         canopy_temp_c: 20.0,
         canopy_rh_pct: 60,
         leaf_vpd_kpa: 1.0,
@@ -207,7 +207,7 @@ test("Pure timeline & calendar helpers compute macro segments, day climate stats
         id: "j-second",
         entry_id: "e-second",
         timestamp_utc: "2026-06-14T12:30:00+00:00",
-        text: "Evening check",
+        content: "Evening check",
         canopy_temp_c: 30.0,
         canopy_rh_pct: 50,
         leaf_vpd_kpa: 1.4,
@@ -335,7 +335,7 @@ describe("Lit Journal sparse payloads, default labels, and bare items", () => {
         tag_labels: ["Milestone"],
         primary_tag: "milestone",
         primary_icon: "mdi:flag-checkered",
-        text: "First pistil sighted",
+        content: "First pistil sighted",
       }),
       makeTimelineItem({
         id: "bare-journal",
@@ -347,7 +347,7 @@ describe("Lit Journal sparse payloads, default labels, and bare items", () => {
         tag_labels: [],
         primary_tag: "",
         primary_icon: "mdi:note-text-outline",
-        text: "",
+        content: "",
         media: [
           makeMediaItem({
             file_path: "snapshots/orphan-no-media.jpg",
@@ -366,7 +366,7 @@ describe("Lit Journal sparse payloads, default labels, and bare items", () => {
         tag_labels: ["Snapshot"],
         primary_tag: "snapshot",
         primary_icon: "mdi:camera-outline",
-        text: "",
+        content: "",
         media: [
           makeMediaItem({
             file_path: "snapshots/toggle.jpg",
@@ -384,7 +384,7 @@ describe("Lit Journal sparse payloads, default labels, and bare items", () => {
         tag_labels: ["Phase Change"],
         primary_tag: "phase_change",
         primary_icon: "mdi:flag-outline",
-        text: "",
+        content: "",
       }),
     ],
     preset_tags: [{ id: "custom_cat", label: "Custom", icon: "mdi:star" }],
@@ -454,7 +454,7 @@ describe("Lit Journal sparse payloads, default labels, and bare items", () => {
     composerToggle.click();
     await settle(card);
     assert.equal(composerToggle.getAttribute("aria-expanded"), "true");
-    const noteTa = requireEl<HTMLTextAreaElement>(root, "#jr-note-input");
+    const noteTa = requireEl<HTMLTextAreaElement>(root, "#jr-content-input");
     noteTa.value = "Sparse note";
     noteTa.dispatchEvent(new Event("input"));
     requireEl<HTMLFormElement>(root, "form.jr-composer").dispatchEvent(
@@ -468,7 +468,7 @@ describe("Lit Journal sparse payloads, default labels, and bare items", () => {
     assert.ok(addCall);
     assert.deepEqual(addCall.target, { entity_id: "sensor.fallback_tent" });
     const addData = addCall.service_data as Record<string, unknown> | undefined;
-    assert.equal(addData?.text, "Sparse note");
+    assert.equal(addData?.content, "Sparse note");
     assert.equal(addData?.run_id, "run-empty");
 
     // State transition on config.entity fallback triggers live reload
@@ -547,7 +547,7 @@ describe("Lit Journal sparse payloads, default labels, and bare items", () => {
         "Flowering dark period",
       ),
     );
-    const noteTa = requireEl<HTMLTextAreaElement>(root, "#jr-note-input");
+    const noteTa = requireEl<HTMLTextAreaElement>(root, "#jr-content-input");
     noteTa.value = "";
     noteTa.dispatchEvent(new Event("input"));
     await settle(card);
@@ -572,7 +572,7 @@ describe("Lit Journal sparse payloads, default labels, and bare items", () => {
     await settle(card);
     const bareEditForm = requireEl<HTMLFormElement>(root, '[data-edit-entry-form="e-bare"]');
     assert.equal(
-      requireEl<HTMLTextAreaElement>(bareEditForm, '[data-edit-text="e-bare"]').value,
+      requireEl<HTMLTextAreaElement>(bareEditForm, '[data-edit-content="e-bare"]').value,
       "",
     );
 
@@ -607,7 +607,7 @@ test("Lit Journal guards re-entrant in-flight actions and syncs push subscriptio
         tag_labels: ["Training"],
         primary_tag: "training",
         primary_icon: "mdi:content-cut",
-        text: "Existing note",
+        content: "Existing note",
       }),
       makeTimelineItem({
         id: "journal-snap-0",
@@ -620,7 +620,7 @@ test("Lit Journal guards re-entrant in-flight actions and syncs push subscriptio
         tag_labels: ["Snapshot"],
         primary_tag: "snapshot",
         primary_icon: "mdi:camera-outline",
-        text: "",
+        content: "",
         media: [
           makeMediaItem({
             file_path: "snapshots/main_tent/run_002/day010.jpg",
@@ -684,7 +684,7 @@ test("Lit Journal guards re-entrant in-flight actions and syncs push subscriptio
   // 2) In-flight Composer submit shows "Saving…" and blocks duplicate submit
   requireEl<HTMLButtonElement>(root, '[data-toggle-composer="true"]').click();
   await settle(card);
-  const noteTa = requireEl<HTMLTextAreaElement>(root, "#jr-note-input");
+  const noteTa = requireEl<HTMLTextAreaElement>(root, "#jr-content-input");
   noteTa.value = "In-flight note";
   noteTa.dispatchEvent(new Event("input"));
   await settle(card);
@@ -1144,7 +1144,7 @@ describe("Lit Journal push update reconciliation and lifecycle guards", () => {
           tag_labels: ["Note"],
           primary_tag: "note",
           primary_icon: "mdi:note-text-outline",
-          text: "Only entry on day 14",
+          content: "Only entry on day 14",
         }),
         makeTimelineItem({
           id: "journal-e2",
@@ -1157,7 +1157,7 @@ describe("Lit Journal push update reconciliation and lifecycle guards", () => {
           tag_labels: ["Training"],
           primary_tag: "training",
           primary_icon: "mdi:content-cut",
-          text: "Entry on day 12",
+          content: "Entry on day 12",
         }),
       ],
     });
@@ -1246,9 +1246,9 @@ describe("Lit Journal push update reconciliation and lifecycle guards", () => {
     await settle(card);
     const editForm = requireEl<HTMLFormElement>(root, '[data-edit-entry-form="e1"]');
     assert.equal(editForm.querySelector(".jr-cat-pills")?.getAttribute("role"), "group");
-    const editTa = requireEl<HTMLTextAreaElement>(editForm, '[data-edit-text="e1"]');
+    const editTa = requireEl<HTMLTextAreaElement>(editForm, '[data-edit-content="e1"]');
     assert.equal(editTa.value, "Only entry on day 14");
-    assert.ok(editTa.getAttribute("aria-label"));
+    assert.ok(editForm.querySelector(`label[for="${editTa.id}"]`));
     const editTsInput = requireEl<HTMLInputElement>(editForm, '[data-edit-ts="e1"]');
     assert.ok(editForm.querySelector(`label[for="${editTsInput.id}"]`));
 
@@ -1366,7 +1366,7 @@ describe("Lit Journal push update reconciliation and lifecycle guards", () => {
     const callsBeforeSwitch = journalWsCalls.length;
     requireEl<HTMLButtonElement>(root, '[data-toggle-composer="true"]').click();
     await settle(card);
-    const noteTa = requireEl<HTMLTextAreaElement>(root, "#jr-note-input");
+    const noteTa = requireEl<HTMLTextAreaElement>(root, "#jr-content-input");
     noteTa.value = "Draft on run-002";
     noteTa.dispatchEvent(new Event("input"));
     await settle(card);
@@ -1441,7 +1441,7 @@ test("Lit Journal search/tag/starred/photos filters, Photos tab filtering, lates
         tag_labels: ["Watering / Feeding"],
         primary_tag: "watering_feeding",
         primary_icon: "mdi:watering-can-outline",
-        text: "Added 0.5 ml/L CalMag and checked runoff",
+        content: "Added 0.5 ml/L CalMag and checked runoff",
         starred: true,
         media: [makeMediaItem()],
       }),
@@ -1456,7 +1456,7 @@ test("Lit Journal search/tag/starred/photos filters, Photos tab filtering, lates
         tag_labels: ["Training"],
         primary_tag: "training",
         primary_icon: "mdi:content-cut",
-        text: "Low-stress training on top canopy",
+        content: "Low-stress training on top canopy",
       }),
       makeTimelineItem({
         id: "p-veg",
@@ -1469,7 +1469,7 @@ test("Lit Journal search/tag/starred/photos filters, Photos tab filtering, lates
         tag_labels: ["Phase Change"],
         primary_tag: "phase_change",
         primary_icon: "mdi:flag-outline",
-        text: "",
+        content: "",
       }),
     ],
   });
@@ -1644,7 +1644,7 @@ test("Lit Journal search/tag/starred/photos filters, Photos tab filtering, lates
       tag_labels: ["Note"],
       primary_tag: "note",
       primary_icon: "mdi:note-text-outline",
-      text: `Long run note #${i + 1}`,
+      content: `Long run note #${i + 1}`,
     }),
   );
   currentPayload = makeJournalPayload({ timeline: longTimeline, snapshots: [] });
@@ -1807,7 +1807,7 @@ test("Lit Journal entry overflow menu executes star toggle, inline edit save, an
   requireEl<HTMLButtonElement>(root, '[data-edit-entry="abc"]').click();
   await settle(card);
   const editForm = requireEl<HTMLFormElement>(root, '[data-edit-entry-form="abc"]');
-  const editTa = requireEl<HTMLTextAreaElement>(editForm, '[data-edit-text="abc"]');
+  const editTa = requireEl<HTMLTextAreaElement>(editForm, '[data-edit-content="abc"]');
   editTa.value = "Topped above 5th node after stretch";
   editTa.dispatchEvent(new Event("input"));
   editForm.dispatchEvent(new Event("submit", { cancelable: true }));
@@ -1816,7 +1816,7 @@ test("Lit Journal entry overflow menu executes star toggle, inline edit save, an
   const editCall = mock.serviceCalls.filter((c) => c.service === "update_journal_entry").at(-1);
   assert.ok(editCall);
   assert.equal(editCall.serviceData?.entry_id, "abc");
-  assert.equal(editCall.serviceData?.text, "Topped above 5th node after stretch");
+  assert.equal(editCall.serviceData?.content, "Topped above 5th node after stretch");
   assert.equal(root.querySelector('[data-edit-entry-form="abc"]'), null);
   assert.equal(document.getElementById("kc-fallback-toast")?.textContent, "Journal entry updated.");
 
@@ -1899,7 +1899,7 @@ test("Lit Journal supports WAI-ARIA tablist keyboard nav, fallback lights/mode w
           tag_labels: [lang === "de" ? "Schnappschuss" : "Snapshot"],
           primary_tag: "snapshot",
           primary_icon: "mdi:camera-outline",
-          text: "",
+          content: "",
           starred: true,
           media: [
             makeMediaItem({
@@ -2142,7 +2142,7 @@ test("JournalCard search folds umlauts and ß and matches multi-word queries acr
         run_day: 20,
         phase: "mid_flower",
         phase_label: "Blüte Mitte",
-        text: "Kräftige Blütenbildung am Haupttrieb",
+        content: "Kräftige Blütenbildung am Haupttrieb",
         tags: ["blüte"],
         tag_labels: ["Blüte"],
       }),
@@ -2152,7 +2152,7 @@ test("JournalCard search folds umlauts and ß and matches multi-word queries acr
         run_day: 20,
         phase: "mid_flower",
         phase_label: "Blüte Mitte",
-        text: "Gegossen mit klarem Wasser",
+        content: "Gegossen mit klarem Wasser",
         tags: ["water"],
         tag_labels: ["Gießen"],
       }),
@@ -2386,7 +2386,7 @@ test("Lit Journal card renders Material 3 header, inline timestamp+climate conte
         tag_labels: ["Note"],
         primary_tag: "note",
         primary_icon: "mdi:note-text-outline",
-        text: `Entry #${i + 1}`,
+        content: `Entry #${i + 1}`,
         canopy_temp_c: i === 0 ? 24.5 : null,
         canopy_rh_pct: i === 0 ? 58 : null,
         leaf_vpd_kpa: i === 0 ? 1.15 : null,

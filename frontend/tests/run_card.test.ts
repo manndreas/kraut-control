@@ -1559,7 +1559,7 @@ test("run-card harvest readiness helpers, interactive assistant, slot roving key
     service: "add_journal_entry",
     serviceData: {
       tags: ["trichome_check"],
-      text: "Bracts milky with amber",
+      content: "Bracts milky with amber",
       trichome_clear_pct: 5,
       trichome_cloudy_pct: 70,
       trichome_amber_pct: 25,
@@ -1714,7 +1714,7 @@ test("run-card interpolates trichome default day, keeps string drafts across pus
     service: "add_journal_entry",
     serviceData: {
       tags: ["trichome_check"],
-      text: "10% clear · 75% cloudy · 15% amber (Day 62)",
+      content: "10% clear · 75% cloudy · 15% amber (Day 62)",
       trichome_clear_pct: 10,
       trichome_cloudy_pct: 75,
       trichome_amber_pct: 15,

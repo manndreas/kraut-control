@@ -1018,7 +1018,8 @@ function makeDeterministicJournalHass(): HomeAssistant {
           tag_labels: ["Training", "AI Grow Check"],
           primary_tag: "training",
           primary_icon: "mdi:content-cut",
-          text: "Topped above 4th node and balanced canopy.",
+          title: "4th node topping & canopy balance",
+          content: "Topped above 4th node and balanced canopy.",
           canopy_temp_c: 24.8,
           canopy_rh_pct: 58,
           leaf_vpd_kpa: 1.12,
@@ -1035,7 +1036,15 @@ function makeDeterministicJournalHass(): HomeAssistant {
           tags: ["note"],
           tag_labels: ["Note"],
           primary_tag: "note",
-          text: "Checked runoff EC and pH.",
+          content: [
+            "Checked runoff EC and pH across all pots.",
+            "- Pot 1: EC 1.4 mS/cm, pH 5.9",
+            "- Pot 2: EC 1.5 mS/cm, pH 6.0",
+            "- Pot 3: EC 1.4 mS/cm, pH 5.8",
+            "- Pot 4: EC 1.4 mS/cm, pH 5.9",
+            "Adjusted irrigation pulse duration slightly.",
+            "Canopy VPD remained steady throughout lights-on.",
+          ].join("\n"),
         }),
       ],
     }),
@@ -1716,7 +1725,8 @@ function buildSecondaryVariantSpecs(fgLocaleUrl: string): readonly CardAuditSpec
           '[data-toggle-composer="true"]',
           "journal composer",
         ).click();
-        await waitForShadow(card, "#jr-note-input");
+        await waitForShadow(card, "#jr-title-input");
+        await waitForShadow(card, "#jr-content-input");
         await waitForShadow(card, '[data-journal-search="true"]');
       },
     },

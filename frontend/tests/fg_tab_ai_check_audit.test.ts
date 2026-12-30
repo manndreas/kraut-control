@@ -1215,7 +1215,7 @@ describe("field_guide/tabs/ai_check.ts Save-to-Journal disclosure, dark-period g
         entry_id: "entry-99",
         timestamp_utc: nowIso,
         run_day: 21,
-        text: "Saved",
+        content: "Saved",
       },
     });
     const { host: savedNowHost, actions: savedNowActions } = renderTab(
@@ -1241,7 +1241,7 @@ describe("field_guide/tabs/ai_check.ts Save-to-Journal disclosure, dark-period g
           entry_id: "   ",
           timestamp_utc: nowIso,
           run_day: Number.NaN,
-          text: "Old",
+          content: "Old",
         },
       }),
     });
@@ -1256,7 +1256,7 @@ describe("field_guide/tabs/ai_check.ts Save-to-Journal disclosure, dark-period g
           entry_id: "   ",
           timestamp_utc: threeDaysAgoIso,
           run_day: 14.9,
-          text: "Old",
+          content: "Old",
         },
       }),
     });
@@ -1285,7 +1285,7 @@ describe("field_guide/tabs/ai_check.ts Save-to-Journal disclosure, dark-period g
             entry_id: "e1",
             timestamp_utc: "not-a-timestamp",
             run_day: 0,
-            text: "Old",
+            content: "Old",
           },
         }),
       });

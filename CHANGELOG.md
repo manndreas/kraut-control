@@ -252,6 +252,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Simplified Grow Journal entry model (optional title + single Markdown content):**
+  - Replaced the two-field note + hidden "extended note" model with an optional
+    single-line **Title** (max `120` chars) and one always-visible **Markdown
+    content** field (max `8000` chars) across the Journal composer, inline
+    editor, AI Grow Check saves, Activity Log, AI context, and JSON/Markdown
+    exports, while keeping legacy `text` / `body` service parameters accepted
+    for backward compatibility.
+  - Timeline cards now render entry Markdown directly inline (no hidden
+    extended-note toggle), show explicit titles alongside all tag pills (falling
+    back cleanly to the primary tag or `Day N` when untitled), and smoothly
+    clamp only long entries (`> 400` chars or `> 6` lines) behind an accessible
+    **Show more / Show less** control.
+  - Automatically migrates existing stored journal entries losslessly on
+    upgrade (store schema `v1.4 → v1.5`).
 - **Unified multi-entity & cross-device physical actuator wiring:**
   - Extended automatic device grouping and **Device wiring** (`device_binding`)
     subentries to handle cross-device physical setups cleanly (for example an

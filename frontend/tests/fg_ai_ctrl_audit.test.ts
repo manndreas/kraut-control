@@ -1098,8 +1098,8 @@ describe("Save-to-Journal panel, dark-period camera guard, and AbortSignal cance
     const saveMsg = wsCalls.at(-1);
     assert.ok(saveMsg);
     assert.equal(saveMsg.attach_camera_snapshot, false);
-    assert.ok(String(saveMsg.body).includes("> Line 1\n> Line 2\n> Line 3"));
-    assert.ok(String(saveMsg.body).includes("> General check"));
+    assert.ok(String(saveMsg.content).includes("> Line 1\n> Line 2\n> Line 3"));
+    assert.ok(String(saveMsg.content).includes("> General check"));
     assert.equal((saveMsg.ai_metadata as Record<string, unknown>).turn_count, 2);
 
     // Thread mode with only blank assistant messages is a safe no-op

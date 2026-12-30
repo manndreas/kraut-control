@@ -1677,13 +1677,13 @@
       "name": "Add grow journal entry",
       "description": "Records a unified timestamped grow-journal entry with automatic canopy climate context (temperature, RH, Leaf VPD), optional tags, photos, and structured readings.",
       "fields": {
-        "text": {
-          "name": "Journal note (optional)",
-          "description": "Short grower observation, feeding note, training step, or milestone (up to 1,000 characters; optional when Markdown details, photos, trichome values, or burped container IDs are supplied)."
+        "title": {
+          "name": "Title (optional)",
+          "description": "Optional single-line headline for the journal entry (up to 120 characters)."
         },
-        "body": {
-          "name": "Extended Markdown body (optional)",
-          "description": "Optional longer Markdown body (up to 8,000 characters)."
+        "content": {
+          "name": "Content (optional)",
+          "description": "Grower note or Markdown content (up to 8,000 characters; optional when a title, photos, trichome values, or burped container IDs are supplied)."
         },
         "tags": {
           "name": "Tags (optional)",
@@ -1745,7 +1745,7 @@
     },
     "update_journal_entry": {
       "name": "Update grow journal entry",
-      "description": "Edits text, Markdown details, tags, star flag, trichomes, timestamp, attached photos, or timelapse exclusion on any grow journal entry.",
+      "description": "Edits title, Markdown content, tags, star flag, trichomes, timestamp, attached photos, or timelapse exclusion on any grow journal entry.",
       "fields": {
         "entry_id": {
           "name": "Journal entry ID",
@@ -1755,13 +1755,13 @@
           "name": "Run ID (optional)",
           "description": "Optional run ID containing the entry (defaults to searching active then archived runs)."
         },
-        "text": {
-          "name": "Journal note",
-          "description": "Updated note text (up to 1,000 characters; may be empty if the entry has photos, details, trichome values, or burped container IDs)."
+        "title": {
+          "name": "Title",
+          "description": "Updated single-line headline (up to 120 characters), or empty / null to clear."
         },
-        "body": {
-          "name": "Extended Markdown body",
-          "description": "Updated Markdown body (up to 8,000 characters) or null to clear."
+        "content": {
+          "name": "Content",
+          "description": "Updated Markdown content (up to 8,000 characters), or empty / null to clear if a title, photos, trichome values, or burped container IDs remain."
         },
         "tags": {
           "name": "Tags",

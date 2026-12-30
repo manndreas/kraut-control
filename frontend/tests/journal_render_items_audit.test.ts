@@ -61,7 +61,8 @@ function makeEditDraft(overrides: Partial<EntryEditDraft> = {}): EntryEditDraft 
     initialTimestampLocal: "2026-06-14T12:00",
     hadTrichomeReading: false,
     mediaTimelapseExclusions: {},
-    text: "Existing note",
+    title: "",
+    content: "Existing note",
     timestampLocal: "2026-06-14T12:00",
     ...overrides,
   };
@@ -106,7 +107,7 @@ function makeContext(
   ctx: TimelineRowContext;
   composer: MockComposerStub;
   lightbox: MockLightboxStub;
-  onToggleBody: ReturnType<typeof vi.fn>;
+  onToggleContent: ReturnType<typeof vi.fn>;
   onToggleEntryMenu: ReturnType<typeof vi.fn>;
   onCloseEntryMenu: ReturnType<typeof vi.fn>;
   onMenuKeyDown: ReturnType<typeof vi.fn>;
@@ -114,7 +115,7 @@ function makeContext(
 } {
   const composer = overrides.composer ?? makeComposerStub();
   const lightbox = overrides.lightbox ?? makeLightboxStub();
-  const onToggleBody = vi.fn();
+  const onToggleContent = vi.fn();
   const onToggleEntryMenu = vi.fn();
   const onCloseEntryMenu = vi.fn();
   const onMenuKeyDown = vi.fn();
@@ -130,8 +131,8 @@ function makeContext(
     lightbox: lightbox as unknown as JournalLightboxController,
     openMenuEntryId: overrides.openMenuEntryId ?? null,
     highlightedEntryKey: overrides.highlightedEntryKey ?? null,
-    expandedBodyIds: overrides.expandedBodyIds ?? new Set<string>(),
-    onToggleBody: overrides.onToggleBody ?? onToggleBody,
+    expandedContentIds: overrides.expandedContentIds ?? new Set<string>(),
+    onToggleContent: overrides.onToggleContent ?? onToggleContent,
     onToggleEntryMenu: overrides.onToggleEntryMenu ?? onToggleEntryMenu,
     onCloseEntryMenu: overrides.onCloseEntryMenu ?? onCloseEntryMenu,
     onMenuKeyDown: overrides.onMenuKeyDown ?? onMenuKeyDown,
@@ -141,7 +142,7 @@ function makeContext(
     ctx,
     composer,
     lightbox,
-    onToggleBody,
+    onToggleContent,
     onToggleEntryMenu,
     onCloseEntryMenu,
     onMenuKeyDown,
@@ -177,7 +178,8 @@ function makeItem(overrides: Partial<JournalTimelineItem> = {}): JournalTimeline
     tag_labels: ["Training"],
     primary_tag: "training",
     primary_icon: "mdi:content-cut",
-    text: "Topped above 4th node",
+    title: null,
+    content: "Topped above 4th node",
     starred: false,
     media: [],
     ...overrides,
@@ -321,11 +323,12 @@ describe("renderPhaseGroupHeader", () => {
       run_day: 8.9,
       tags: ["phase_change"],
       tag_labels: ["Phase Change"],
-      text: "  Switched to Veg recipe  ",
+      title: null,
+      content: "  Switched to Veg recipe  ",
       starred: true,
       media: [makeJournalMediaItem()],
     });
-    const draft = makeEditDraft({ entryId: "phase-1", text: "Switched to Veg recipe" });
+    const draft = makeEditDraft({ entryId: "phase-1", content: "Switched to Veg recipe" });
     const { ctx, composer } = makeContext({
       openMenuEntryId: "  phase-1  ",
       highlightedEntryKey: "  phase-1  ",
@@ -389,7 +392,14 @@ describe("renderPhaseGroupHeader", () => {
         renderPhaseGroupHeader(
           makePhaseGroup({
             phaseLabel: "",
-            headerEntry: { ...headerEntry, tags: [], tag_labels: [], text: "   ", run_day: -1 },
+            headerEntry: {
+              ...headerEntry,
+              tags: [],
+              tag_labels: [],
+              title: null,
+              content: "   ",
+              run_day: -1,
+            },
           }),
           ctx,
         ),
@@ -470,7 +480,7 @@ describe("renderTimelineItem metadata, tags, icons, run days, and climate guards
       starred: true,
       run_day: 0,
       phase_label: "  Early Veg  ",
-      text: "Line 1\n  Line 2",
+      content: "Line 1\n\nLine 2",
       canopy_temp_c: 24.5,
       canopy_rh_pct: Number.NaN,
       leaf_vpd_kpa: Number.POSITIVE_INFINITY,
@@ -535,8 +545,13 @@ describe("renderTimelineItem metadata, tags, icons, run days, and climate guards
       expect(row.querySelector(".jr-item-climate")?.textContent).toBe("24,5\u00a0°C");
       // run_day === 0 is valid and formatted with German day prefix.
       expect(row.querySelector(".jr-item-when")?.textContent).toContain("Tag 0");
-      // Text preserves multi-line whitespace.
-      expect(row.querySelector(".jr-item-text")?.textContent).toBe("Line 1\n  Line 2");
+      // Content renders directly inline as Markdown without clamping for short entries.
+      const contentEl = row.querySelector<HTMLElement>('[data-entry-content="e-meta"]')!;
+      expect(contentEl.classList.contains("jr-item-content")).toBe(true);
+      expect(contentEl.classList.contains("is-clamped")).toBe(false);
+      expect(contentEl.textContent).toContain("Line 1");
+      expect(contentEl.textContent).toContain("Line 2");
+      expect(row.querySelector("[data-toggle-content]")).toBeNull();
       // All media had null/blank image_url -> no thumbnail strip.
       expect(row.querySelector(".jr-inline-photo")).toBeNull();
       assertValidButtonsAndIcons(shadow);
@@ -560,7 +575,8 @@ describe("renderTimelineItem metadata, tags, icons, run days, and climate guards
             primary_icon: "hass:leaf",
             run_day: 12,
             phase_label: "Early Veg",
-            text: "   ",
+            title: null,
+            content: "   ",
             timestamp_utc: "",
             canopy_temp_c: Number.NaN,
             canopy_rh_pct: Number.NEGATIVE_INFINITY,
@@ -581,7 +597,7 @@ describe("renderTimelineItem metadata, tags, icons, run days, and climate guards
       expect(row1.getAttribute("style")).toBe("--item-accent: #00acc1");
       expect(row1.querySelector(".jr-item-icon ha-icon")?.getAttribute("icon")).toBe("hass:leaf");
       expect(row1.querySelector(".jr-inline-excluded")).toBeNull();
-      expect(row1.querySelector(".jr-item-text")).toBeNull();
+      expect(row1.querySelector(".jr-item-content")).toBeNull();
       expect(row1.querySelector(".jr-item-climate")).toBeNull();
       expect(row1.querySelector(".jr-item-when")).toBeNull();
       // Context does not duplicate "Day 12, Day 12".
@@ -728,15 +744,26 @@ describe("renderTimelineItem trichome readout, body disclosure, and AI provenanc
     }
   });
 
-  it("renders WCAG 2.5.3 body disclosure with aria-controls, XSS-safe Markdown, and clean AI provenance", () => {
-    const onToggleBody = vi.fn();
+  it("renders explicit titles with all tag pills, inline Markdown, WCAG 2.5.3 long-content disclosure, and clean AI provenance", () => {
+    const onToggleContent = vi.fn();
+    const longAiMarkdown = [
+      "### Findings",
+      "- **VPD:** 1.2 kPa",
+      "- **Canopy:** Even light spread across top colas",
+      "- **Airflow:** Steady gentle leaf rustle",
+      "- **Moisture:** Healthy dryback cadence",
+      "- **Next step:** Hold target band for 48 hours",
+      "<script>window.__xss=1</script>",
+      "[bad](javascript:alert(1))",
+    ].join("\n");
     const aiItem = makeItem({
       entry_id: "ai 1%x",
       tags: ["ai_check"],
       tag_labels: ["AI Grow Check"],
       primary_tag: "ai_check",
       primary_icon: "mdi:creation",
-      body: "### Findings\n- **VPD:** 1.2 kPa\n<script>window.__xss=1</script>\n[bad](javascript:alert(1))",
+      title: "Leaf Tip VPD Check",
+      content: longAiMarkdown,
       ai_metadata: {
         source: "ai",
         ai_task_entity: "  ai_task.local_ollama  ",
@@ -747,7 +774,7 @@ describe("renderTimelineItem trichome readout, body disclosure, and AI provenanc
         turn_count: 3.9,
       },
     });
-    const { ctx } = makeContext({ onToggleBody });
+    const { ctx } = makeContext({ onToggleContent });
     const mounted = mountTemplate(renderTimelineItem(aiItem, ctx));
     try {
       const { shadow } = mounted;
@@ -757,34 +784,46 @@ describe("renderTimelineItem trichome readout, body disclosure, and AI provenanc
       expect(row.querySelector('[data-ai-badge="true"]')?.textContent).toContain(
         EN.ai_generated_badge,
       );
+      // Explicit title becomes the headline AND all tags stay visible as compact chips.
+      expect(row.querySelector(".jr-item-title")?.textContent).toBe("Leaf Tip VPD Check");
+      expect(
+        Array.from(row.querySelectorAll<HTMLElement>(".jr-extra-tag-pill")).map((el) =>
+          el.getAttribute("data-entry-tag"),
+        ),
+      ).toEqual(["ai_check"]);
 
-      // Collapsed body disclosure: aria-expanded="false", no dangling aria-controls, visible label starts aria-label.
-      const toggleBtn = row.querySelector<HTMLButtonElement>('[data-toggle-body="ai 1%x"]')!;
+      // Long content is rendered directly inline, clamped by default, and sanitized against XSS.
+      const contentEl = row.querySelector<HTMLElement>('[data-entry-content="ai 1%x"]')!;
+      expect(contentEl.id).toBe("jr-item-content-ai%201%25x");
+      expect(contentEl.classList.contains("is-clamped")).toBe(true);
+      expect(contentEl.querySelector("script")).toBeNull();
+      expect(contentEl.querySelector('a[href^="javascript:"]')).toBeNull();
+      expect(contentEl.querySelector("strong")?.textContent).toBe("VPD:");
+
+      // Collapsed long-content toggle: aria-expanded="false", aria-controls points to content id, visible label starts aria-label.
+      const toggleBtn = row.querySelector<HTMLButtonElement>('[data-toggle-content="ai 1%x"]')!;
       expect(toggleBtn.getAttribute("aria-expanded")).toBe("false");
-      expect(toggleBtn.hasAttribute("aria-controls")).toBe(false);
+      expect(toggleBtn.getAttribute("aria-controls")).toBe("jr-item-content-ai%201%25x");
       expect(toggleBtn.getAttribute("aria-label")).toBe(
-        "Show details — AI Grow Check, Day 14, Early Veg",
+        "Show more — Leaf Tip VPD Check, Day 14, Early Veg",
       );
       expect(toggleBtn.querySelector("ha-icon")?.getAttribute("icon")).toBe("mdi:chevron-down");
       toggleBtn.click();
-      expect(onToggleBody).toHaveBeenCalledWith("ai 1%x");
+      expect(onToggleContent).toHaveBeenCalledWith("ai 1%x");
 
-      // Expanded body disclosure links aria-controls to encoded single-token id and sanitizes Markdown.
+      // Expanded long content removes .is-clamped and flips label/icon to "Show less".
       mounted.rerender(
-        renderTimelineItem(aiItem, { ...ctx, expandedBodyIds: new Set(["ai 1%x"]) }),
+        renderTimelineItem(aiItem, { ...ctx, expandedContentIds: new Set(["ai 1%x"]) }),
       );
-      const openBtn = shadow.querySelector<HTMLButtonElement>('[data-toggle-body="ai 1%x"]')!;
-      const bodyEl = shadow.querySelector<HTMLElement>('[data-body-content="ai 1%x"]')!;
+      const openBtn = shadow.querySelector<HTMLButtonElement>('[data-toggle-content="ai 1%x"]')!;
+      const openContentEl = shadow.querySelector<HTMLElement>('[data-entry-content="ai 1%x"]')!;
+      expect(openContentEl.classList.contains("is-clamped")).toBe(false);
       expect(openBtn.getAttribute("aria-expanded")).toBe("true");
-      expect(openBtn.getAttribute("aria-controls")).toBe("jr-body-content-ai%201%25x");
-      expect(bodyEl.id).toBe("jr-body-content-ai%201%25x");
+      expect(openBtn.getAttribute("aria-controls")).toBe("jr-item-content-ai%201%25x");
       expect(openBtn.getAttribute("aria-label")).toBe(
-        "Hide details — AI Grow Check, Day 14, Early Veg",
+        "Show less — Leaf Tip VPD Check, Day 14, Early Veg",
       );
       expect(openBtn.querySelector("ha-icon")?.getAttribute("icon")).toBe("mdi:chevron-up");
-      expect(bodyEl.querySelector("script")).toBeNull();
-      expect(bodyEl.querySelector('a[href^="javascript:"]')).toBeNull();
-      expect(bodyEl.querySelector("strong")?.textContent).toBe("VPD:");
 
       // AI provenance renders trimmed fields, RTL-safe dir="ltr" on <code>, and truncated turn_count.
       const prov = shadow.querySelector('[data-ai-provenance="ai 1%x"]')!;
@@ -820,13 +859,13 @@ describe("renderTimelineItem trichome readout, body disclosure, and AI provenanc
       ]) {
         mounted.rerender(
           renderTimelineItem(
-            makeItem({ entry_id: "ai-empty", body: "   ", ai_metadata: emptyMeta }),
+            makeItem({ entry_id: "ai-empty", content: "   ", ai_metadata: emptyMeta }),
             ctx,
           ),
         );
         expect(shadow.querySelector('[data-ai-badge="true"]')).not.toBeNull();
         expect(shadow.querySelector(".jr-ai-provenance")).toBeNull();
-        expect(shadow.querySelector(".jr-ai-body-wrap")).toBeNull();
+        expect(shadow.querySelector(".jr-item-content-wrap")).toBeNull();
       }
 
       // Partial provenance with only ai_task_entity omits absent focus/sections/language/camera/turns cleanly.
@@ -843,20 +882,21 @@ describe("renderTimelineItem trichome readout, body disclosure, and AI provenanc
       expect(modelOnlyProv.querySelectorAll("dt")).toHaveLength(1);
       expect(modelOnlyProv.querySelector("code")?.textContent).toBe("ai_task.only_model");
 
-      // Partial provenance with blank entry_id omits data-ai-provenance; blank entry_id disables body toggle.
+      // Partial provenance with blank entry_id omits data-ai-provenance; blank entry_id disables long-content toggle.
+      const longFallback = "1\n2\n3\n4\n5\n6\n7";
       mounted.rerender(
         renderTimelineItem(
           makeItem({
             entry_id: "",
-            body: "Some markdown",
+            content: longFallback,
             ai_metadata: { source: "ai", focus: "VPD check" },
           }),
-          { ...ctx, labels: { ...EN, body_show: "" } },
+          { ...ctx, labels: { ...EN, content_show_more: "" } },
         ),
       );
-      const disabledToggle = shadow.querySelector<HTMLButtonElement>(".jr-ai-body-toggle")!;
+      const disabledToggle = shadow.querySelector<HTMLButtonElement>(".jr-content-toggle")!;
       expect(disabledToggle.disabled).toBe(true);
-      expect(disabledToggle.hasAttribute("data-toggle-body")).toBe(false);
+      expect(disabledToggle.hasAttribute("data-toggle-content")).toBe(false);
       // When action label is blank, contextual label falls back cleanly to context without leading dash.
       expect(disabledToggle.getAttribute("aria-label")).toBe("Training, Day 14, Early Veg");
       expect(shadow.querySelector(".jr-ai-provenance")?.hasAttribute("data-ai-provenance")).toBe(
@@ -872,14 +912,14 @@ describe("renderTimelineItem trichome readout, body disclosure, and AI provenanc
             tag_labels: [],
             run_day: -1,
             phase_label: "",
-            body: "Details",
+            content: longFallback,
           }),
-          { ...ctx, labels: { ...EN, tab_timeline: "", body_show: "" } },
+          { ...ctx, labels: { ...EN, tab_timeline: "", content_show_more: "" } },
         ),
       );
       expect(
         shadow
-          .querySelector<HTMLButtonElement>('[data-toggle-body="e-empty-ctx"]')
+          .querySelector<HTMLButtonElement>('[data-toggle-content="e-empty-ctx"]')
           ?.hasAttribute("aria-label"),
       ).toBe(false);
     } finally {
@@ -1365,14 +1405,13 @@ describe("renderTimelineItem inline editor and forwarded isMediaFailed", () => {
       tags: ["note"],
       showMoreTags: true,
       customTagInput: "pheno-a",
-      showBody: false,
       showTrichomes: false,
       hadTrichomeReading: false,
       photoPickerOpen: true,
       photoPickerVisibleCount: Number.NaN,
       snapshotPaths: ["   "],
-      text: "Hello",
-      body: "",
+      title: "Initial title",
+      content: "Hello",
       timestampLocal: "2026-06-14T12:00",
     });
 
@@ -1390,12 +1429,19 @@ describe("renderTimelineItem inline editor and forwarded isMediaFailed", () => {
       expect(form.id).toBe("jr-edit-form-e-full");
       expect(form.hasAttribute("aria-busy")).toBe(false);
 
-      // Textarea uses entry_note_label for aria-label and updates via currentTarget.
-      const ta = shadow.querySelector<HTMLTextAreaElement>('[data-edit-text="e-full"]')!;
-      expect(ta.getAttribute("aria-label")).toBe(EN.entry_note_label);
-      ta.value = "Updated text";
+      // Title input and always-visible Markdown content textarea update via currentTarget.
+      const titleIn = shadow.querySelector<HTMLInputElement>('[data-edit-title="e-full"]')!;
+      expect(titleIn.value).toBe("Initial title");
+      titleIn.value = "Updated title";
+      titleIn.dispatchEvent(new Event("input"));
+      expect(composer.updateEditingEntry).toHaveBeenCalledWith({ title: "Updated title" });
+
+      const ta = shadow.querySelector<HTMLTextAreaElement>('[data-edit-content="e-full"]')!;
+      expect(ta.value).toBe("Hello");
+      ta.value = "Updated content";
       ta.dispatchEvent(new Event("input"));
-      expect(composer.updateEditingEntry).toHaveBeenCalledWith({ text: "Updated text" });
+      expect(composer.updateEditingEntry).toHaveBeenCalledWith({ content: "Updated content" });
+      expect(shadow.querySelector('[data-edit-toggle-body="e-full"]')).toBeNull();
 
       // Tag picker callbacks.
       shadow.querySelector<HTMLButtonElement>('[data-edit-tag="note"]')!.click();
@@ -1417,9 +1463,7 @@ describe("renderTimelineItem inline editor and forwarded isMediaFailed", () => {
         photoPickerVisibleCount: PHOTO_PICKER_PAGE_SIZE * 2,
       });
 
-      // Toggle body, trichomes, photos, datetime-local, cancel, and submit.
-      shadow.querySelector<HTMLButtonElement>('[data-edit-toggle-body="e-full"]')!.click();
-      expect(composer.updateEditingEntry).toHaveBeenCalledWith({ showBody: true });
+      // Toggle trichomes, photos, datetime-local, cancel, and submit.
       shadow.querySelector<HTMLButtonElement>('[data-edit-toggle-trichomes="e-full"]')!.click();
       expect(composer.updateEditingEntry).toHaveBeenCalledWith({ showTrichomes: true });
       shadow.querySelector<HTMLButtonElement>('[data-edit-toggle-photos="e-full"]')!.click();
@@ -1438,12 +1482,9 @@ describe("renderTimelineItem inline editor and forwarded isMediaFailed", () => {
       form.dispatchEvent(new Event("submit", { cancelable: true }));
       expect(composer.saveEntryEdit).toHaveBeenCalledTimes(1);
 
-      // Collapsed trichomes with invalid draft still disables Save (preserving draft state without hiding errors);
-      // expanded body toggle stays visible with aria-expanded="true" and collapses cleanly when clicked.
+      // Collapsed trichomes with invalid draft still disables Save (preserving draft state without hiding errors).
       composer.editingEntry = {
         ...draft,
-        showBody: true,
-        body: "Initial body",
         showTrichomes: false,
         hadTrichomeReading: true,
         trichomeClear: "10",
@@ -1458,18 +1499,6 @@ describe("renderTimelineItem inline editor and forwarded isMediaFailed", () => {
         shadow.querySelector<HTMLButtonElement>('[data-save-entry-edit="e-full"]')?.disabled,
       ).toBe(true);
       expect(shadow.querySelector('[data-edit-tri="clear"]')).toBeNull();
-      const expandedBodyToggle = shadow.querySelector<HTMLButtonElement>(
-        '[data-edit-toggle-body="e-full"]',
-      )!;
-      expect(expandedBodyToggle.getAttribute("aria-expanded")).toBe("true");
-      expect(expandedBodyToggle.classList.contains("is-active")).toBe(true);
-      expandedBodyToggle.click();
-      expect(composer.updateEditingEntry).toHaveBeenCalledWith({ showBody: false });
-
-      const bodyTa = shadow.querySelector<HTMLTextAreaElement>('[data-edit-body="e-full"]')!;
-      bodyTa.value = "New body";
-      bodyTa.dispatchEvent(new Event("input"));
-      expect(composer.updateEditingEntry).toHaveBeenCalledWith({ body: "New body" });
 
       // Expanding trichomes reveals inputs and lets the toggle collapse them again.
       composer.editingEntry = {
@@ -1496,10 +1525,10 @@ describe("renderTimelineItem inline editor and forwarded isMediaFailed", () => {
         ...draft,
         photoPickerOpen: false,
         photoPickerVisibleCount: 12.9,
-        text: "Valid text",
+        title: undefined as unknown as string,
+        content: "Valid text",
         tags: undefined as unknown as string[],
         snapshotPaths: undefined as unknown as string[],
-        body: undefined as unknown as string,
         timestampLocal: undefined as unknown as string,
       };
       mounted.rerender(
@@ -1510,7 +1539,7 @@ describe("renderTimelineItem inline editor and forwarded isMediaFailed", () => {
             preset_tags: undefined,
             snapshots: undefined as unknown as JournalPayload["snapshots"],
           },
-          labels: { ...EN, entry_note_label: "", note_placeholder: "" },
+          labels: { ...EN, title_placeholder: "", content_placeholder: "" },
         }),
       );
       const busyForm = shadow.querySelector<HTMLFormElement>('[data-edit-entry-form="e-full"]')!;
@@ -1521,20 +1550,20 @@ describe("renderTimelineItem inline editor and forwarded isMediaFailed", () => {
       expect(saveBtn.textContent).toContain(EN.saving);
       expect(saveBtn.querySelector("ha-icon")?.classList.contains("jr-spin")).toBe(true);
       expect(saveBtn.querySelector("ha-icon")?.getAttribute("icon")).toBe("mdi:loading");
-      // Missing snapshots hides the pick-photos button; empty labels omit aria-label/placeholder cleanly.
+      // Missing snapshots hides the pick-photos button; empty placeholders are omitted cleanly.
       expect(shadow.querySelector('[data-edit-toggle-photos="e-full"]')).toBeNull();
       expect(
         shadow
-          .querySelector<HTMLTextAreaElement>('[data-edit-text="e-full"]')
-          ?.hasAttribute("aria-label"),
+          .querySelector<HTMLTextAreaElement>('[data-edit-content="e-full"]')
+          ?.hasAttribute("placeholder"),
       ).toBe(false);
 
-      // Non-string draft.text and non-object mediaUrls fall back cleanly and disable Save when no other content.
+      // Non-string draft.title/content and non-object mediaUrls fall back cleanly and disable Save when no other content.
       composer.submitting = false;
       composer.editingEntry = {
         ...draft,
-        text: null as unknown as string,
-        body: "",
+        title: null as unknown as string,
+        content: null as unknown as string,
         snapshotPaths: [],
         tags: ["note"],
       };
@@ -1542,17 +1571,11 @@ describe("renderTimelineItem inline editor and forwarded isMediaFailed", () => {
         renderTimelineItem(item, {
           ...ctx,
           mediaUrls: "invalid-media-map" as unknown as Record<string, string>,
-          labels: { ...EN, entry_note_label: "" },
         }),
       );
-      expect(shadow.querySelector<HTMLTextAreaElement>('[data-edit-text="e-full"]')?.value).toBe(
+      expect(shadow.querySelector<HTMLTextAreaElement>('[data-edit-content="e-full"]')?.value).toBe(
         "",
       );
-      expect(
-        shadow
-          .querySelector<HTMLTextAreaElement>('[data-edit-text="e-full"]')
-          ?.getAttribute("aria-label"),
-      ).toBe(EN.note_placeholder);
       expect(
         shadow.querySelector<HTMLButtonElement>('[data-save-entry-edit="e-full"]')?.disabled,
       ).toBe(true);

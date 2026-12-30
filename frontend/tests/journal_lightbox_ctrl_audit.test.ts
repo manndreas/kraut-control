@@ -331,7 +331,7 @@ describe("JournalLightboxController opening, validation, and snapshot-list isola
         entry_id: "e-canonical",
         run_day: 20,
         phase_label: "Early Flower",
-        text: "Canonical entry text",
+        content: "Canonical entry text",
         media: [
           makeJournalMediaItem({
             file_path: "snapshots/shared.jpg",
@@ -343,7 +343,7 @@ describe("JournalLightboxController opening, validation, and snapshot-list isola
         entry_id: "e-shared",
         run_day: 19,
         phase_label: "Late Veg",
-        text: "Shared entry note",
+        content: "Shared entry note",
         media: [
           makeJournalMediaItem({
             file_path: "snapshots/missing.jpg",
@@ -402,7 +402,7 @@ describe("JournalLightboxController opening, validation, and snapshot-list isola
       const extItem = makeJournalTimelineItem({
         entry_id: "   ",
         timestamp_utc: "",
-        text: "",
+        content: "",
         media: [],
       });
       ctrl.openPhotoUrl(extItem, " /api/external.jpg ");
@@ -1080,14 +1080,14 @@ describe("JournalLightboxController reconciliation, prototype safety, and hostDi
         entry_id: "e-canonical",
         run_day: 18,
         phase_label: "Early Flower",
-        text: "Canonical sparse text",
+        content: "Canonical sparse text",
         media: [],
       });
       const entryRealOwner = makeJournalTimelineItem({
         entry_id: "e-owner",
         run_day: 17,
         phase_label: "Late Veg",
-        text: "Real owner text",
+        content: "Real owner text",
         media: [
           makeJournalMediaItem({
             file_path: "snapshots/shared.jpg",
@@ -1101,7 +1101,7 @@ describe("JournalLightboxController reconciliation, prototype safety, and hostDi
         entry_id: "e-other",
         run_day: 16,
         phase_label: "Early Veg",
-        text: "Other entry",
+        content: "Other entry",
         media: [
           makeJournalMediaItem({
             file_path: "snapshots/shared.jpg",
@@ -1154,7 +1154,7 @@ describe("JournalLightboxController reconciliation, prototype safety, and hostDi
       // 3) Reconcile snap with same entryId picks cameraLabel fallback from entryMedia and clears dirty on entry -> null
       const entrySameIdWithCam = makeJournalTimelineItem({
         entry_id: "e-canonical",
-        text: "Updated note only",
+        content: "Updated note only",
         media: [
           makeJournalMediaItem({
             file_path: "snapshots/shared.jpg",
@@ -1169,7 +1169,7 @@ describe("JournalLightboxController reconciliation, prototype safety, and hostDi
 
       // Note-only change on same entry updates noteDraft and triggers requestUpdate
       const updatesBeforeNoteOnly = fx.host.updates;
-      ctrl.reconcile([snapShared], [{ ...entrySameIdWithCam, text: "Second note only" }]);
+      ctrl.reconcile([snapShared], [{ ...entrySameIdWithCam, content: "Second note only" }]);
       expect(ctrl.noteDraft).toBe("Second note only");
       expect(fx.host.updates).toBe(updatesBeforeNoteOnly + 1);
 
@@ -1190,7 +1190,7 @@ describe("JournalLightboxController reconciliation, prototype safety, and hostDi
         timestamp_utc: "2026-06-19T08:00:00+00:00",
         run_day: 19,
         phase_label: "Early Flower",
-        text: "Adopted kraut photo",
+        content: "Adopted kraut photo",
         media: [
           makeJournalMediaItem({
             file_path: "snapshots/shared.jpg",
@@ -1232,7 +1232,7 @@ describe("JournalLightboxController reconciliation, prototype safety, and hostDi
         entry_id: "e-up",
         run_day: 12,
         phase_label: "Early Veg",
-        text: "Upload note",
+        content: "Upload note",
         media: [
           makeJournalMediaItem({
             file_path: "uploads/leaf.jpg",
@@ -1271,7 +1271,7 @@ describe("JournalLightboxController reconciliation, prototype safety, and hostDi
         timestamp_utc: "",
         run_day: 10,
         phase_label: "Seedling",
-        text: "External photo",
+        content: "External photo",
         media: [
           makeJournalMediaItem({
             file_path: "",
@@ -1286,7 +1286,7 @@ describe("JournalLightboxController reconciliation, prototype safety, and hostDi
       expect(ctrl.media?.entryId).toBe("e-ext");
       expect(ctrl.media?.filePath).toBeNull();
 
-      ctrl.reconcile([], [{ ...extEntry, run_day: 11, text: "External updated" }]);
+      ctrl.reconcile([], [{ ...extEntry, run_day: 11, content: "External updated" }]);
       expect(ctrl.media?.title).toContain("Day 11");
       expect(ctrl.media?.capturedAt).toBeNull();
       expect(ctrl.noteDraft).toBe("External updated");

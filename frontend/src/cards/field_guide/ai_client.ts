@@ -74,8 +74,8 @@ export interface RunAiAnalysisOptions {
 export interface SaveAiCheckJournalOptions {
   readonly growbox?: string;
   readonly entityId?: string | null;
-  readonly text: string;
-  readonly body: string;
+  readonly title?: string | null;
+  readonly content: string;
   readonly aiMetadata: JournalAiMetadata;
   readonly attachCameraSnapshot?: boolean;
   readonly uploadedPhotos?: readonly AiPhotoDraft[];
@@ -404,7 +404,8 @@ function _sanitizeAiMetadata(raw: unknown): JournalAiMetadata {
 
 function _parseSaveJournalResponse(
   resp: unknown,
-  fallbackText: string,
+  fallbackTitle: string | null,
+  fallbackContent: string,
   hass: HomeAssistant,
 ): SaveAiCheckJournalPayload {
   const rec = _asRecord(resp);
@@ -418,17 +419,28 @@ function _parseSaveJournalResponse(
   }
   const rawRunId = _ownProp(rec, "run_id");
   const rawTs = _ownProp(rec, "timestamp_utc");
-  const rawText = _ownProp(rec, "text");
+  const rawTitle = _ownProp(rec, "title");
+  const rawContent = _ownProp(rec, "content");
   const rawSnapStatus = _ownProp(rec, "snapshot_status");
-  return {
+  const resolvedTitle =
+    rawTitle === null
+      ? null
+      : typeof rawTitle === "string"
+        ? _trimStr(rawTitle) || null
+        : fallbackTitle;
+  const payload: SaveAiCheckJournalPayload = {
     entry_id: entryId,
     run_id: typeof rawRunId === "string" ? rawRunId.trim() : "",
     timestamp_utc: typeof rawTs === "string" ? rawTs : "",
     run_day: _parseNonNegInt(_ownProp(rec, "run_day"), 0) ?? 0,
-    text: typeof rawText === "string" ? rawText : fallbackText,
+    content: typeof rawContent === "string" ? rawContent : fallbackContent,
     snapshot_status: typeof rawSnapStatus === "string" ? rawSnapStatus : null,
     snapshot_paths: _normalizeStringList(_ownProp(rec, "snapshot_paths")) ?? [],
   };
+  if (resolvedTitle) {
+    payload.title = resolvedTitle;
+  }
+  return payload;
 }
 
 async function callWithTimeout<T>(
@@ -622,24 +634,26 @@ export async function saveAiCheckToJournal(
   }
   const safeHass = _assertWsTransport(hass, opts.language);
   const lang = _resolveLang(safeHass, opts.language);
-  const text = _trimStr(opts.text);
-  const body = _trimStr(opts.body);
-  if (!text && !body) {
+  const title = _trimStr(opts.title);
+  const content = _trimStr(opts.content);
+  if (!title && !content) {
     throw new Error(
       isGermanLang(lang)
         ? "Journal-Eintrag darf nicht leer sein."
-        : "Journal entry text and body cannot both be empty.",
+        : "Journal entry title and content cannot both be empty.",
     );
   }
 
   const validPhotos = _collectValidPhotos(opts.uploadedPhotos, safeHass);
   const msg: Record<string, unknown> = {
     type: "kraut_control/save_ai_check_to_journal",
-    text,
-    body,
+    content,
     ai_metadata: _sanitizeAiMetadata(opts.aiMetadata),
     attach_camera_snapshot: Boolean(opts.attachCameraSnapshot),
   };
+  if (title) {
+    msg.title = title;
+  }
   const growbox = _trimStr(opts.growbox);
   if (growbox) {
     msg.growbox = growbox;
@@ -666,5 +680,5 @@ export async function saveAiCheckToJournal(
     opts.signal,
     lang,
   );
-  return _parseSaveJournalResponse(resp, text, safeHass);
+  return _parseSaveJournalResponse(resp, title || null, content, safeHass);
 }

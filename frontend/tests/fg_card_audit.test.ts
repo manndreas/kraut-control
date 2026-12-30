@@ -460,7 +460,7 @@ describe("Field Guide tent lookup, selection resolution, and selector safety", (
       entry_id: "late-id",
       timestamp_utc: "2026-06-15T12:05:00Z",
       run_day: 1,
-      text: "Late",
+      content: "Late",
     });
     await savePromise;
     expect(aiState1.savedEntry).toBeNull();

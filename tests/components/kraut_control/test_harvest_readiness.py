@@ -1123,7 +1123,7 @@ def test_persistence_v22_to_v23_roundtrip_and_hashability() -> None:
         phase="late_flower",
         phase_day=16,
         tags=(JOURNAL_TAG_TRICHOME_CHECK,),
-        text="Mostly milky",
+        content="Mostly milky",
         trichome_reading=TrichomeReading(clear_pct=10, cloudy_pct=75, amber_pct=15),
     )
     archived = LastRunSummary(

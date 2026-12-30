@@ -287,8 +287,8 @@ def is_note_journal_entry(entry: RunJournalEntry) -> bool:
     double-counted as both photos and notes (matching ``timeline.ts`` ``noteCount``).
     """
     return bool(
-        opt_str(entry.text) is not None
-        or opt_str(entry.body) is not None
+        opt_str(entry.title) is not None
+        or opt_str(entry.content) is not None
         or entry.trichome_reading is not None
         or entry.ai_metadata is not None
         or entry.burped_container_ids

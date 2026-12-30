@@ -26,6 +26,7 @@ import {
   entryDraftHasContent,
   formatClimateContext,
   formatJournalTimestamp,
+  isLongJournalContent,
   PHOTO_PICKER_PAGE_SIZE,
   parseOptionalTrichomeDraft,
   tagColor,
@@ -33,10 +34,10 @@ import {
 } from "./formatters.ts";
 import type { JournalLightboxController } from "./lightbox_controller.ts";
 import {
-  renderBodyField,
   renderPhotoPicker,
   renderPickedPhotos,
   renderTagPicker,
+  renderTitleContentFields,
   renderTrichomeFields,
 } from "./render_form_parts.ts";
 import type { TimelinePhaseGroup } from "./timeline.ts";
@@ -53,8 +54,8 @@ export interface TimelineRowContext {
   lightbox: JournalLightboxController;
   openMenuEntryId: string | null;
   highlightedEntryKey?: string | null;
-  expandedBodyIds: ReadonlySet<string>;
-  onToggleBody: (entryId: string) => void;
+  expandedContentIds: ReadonlySet<string>;
+  onToggleContent: (entryId: string) => void;
   onToggleEntryMenu: (entryId: string) => void;
   onCloseEntryMenu: (restoreFocus?: boolean) => void;
   onMenuKeyDown: (ev: KeyboardEvent, entryId: string) => void;
@@ -318,15 +319,15 @@ function _renderInlineEditForm(
   const snapshots = Array.isArray(payload.snapshots) ? payload.snapshots : [];
   const snapshotPaths = Array.isArray(draft.snapshotPaths) ? draft.snapshotPaths : [];
   const draftTags = Array.isArray(draft.tags) ? draft.tags : [];
-  const textValue = typeof draft.text === "string" ? draft.text : "";
-  const bodyValue = typeof draft.body === "string" ? draft.body : "";
+  const titleValue = typeof draft.title === "string" ? draft.title : "";
+  const contentValue = typeof draft.content === "string" ? draft.content : "";
   const tsValue = typeof draft.timestampLocal === "string" ? draft.timestampLocal : "";
   const safeDraft: EntryEditDraft = {
     ...draft,
     tags: draftTags,
     snapshotPaths,
-    text: textValue,
-    body: bodyValue,
+    title: titleValue,
+    content: contentValue,
     timestampLocal: tsValue,
   };
   const safeEditMedia = _buildSafeEditMediaProps(ctx);
@@ -340,8 +341,8 @@ function _renderInlineEditForm(
   const editTriInvalid = editTri.provided && !editTri.valid;
   const nonBlankSnapshotCount = snapshotPaths.filter((fp) => fp.trim().length > 0).length;
   const hasContent = entryDraftHasContent({
-    text: textValue,
-    body: bodyValue,
+    title: titleValue,
+    content: contentValue,
     snapshotCount: nonBlankSnapshotCount,
     trichomesProvided: editTri.provided,
     tags: draftTags,
@@ -356,7 +357,6 @@ function _renderInlineEditForm(
       : Number.isFinite(draft.photoPickerVisibleCount) && draft.photoPickerVisibleCount >= 1
         ? Math.floor(draft.photoPickerVisibleCount)
         : PHOTO_PICKER_PAGE_SIZE;
-  const noteAriaLabel = _trimStr(L.entry_note_label) || _trimStr(L.note_placeholder);
 
   return html`
     <form
@@ -368,16 +368,14 @@ function _renderInlineEditForm(
         void composer.saveEntryEdit(ev);
       }}
     >
-      <textarea
-        class="kc-textarea"
-        data-edit-text=${entryId}
-        aria-label=${noteAriaLabel || nothing}
-        placeholder=${_nonEmptyAttr(L.note_placeholder)}
-        maxlength="1000"
-        .value=${textValue}
-        @input=${(ev: Event) =>
-          composer.updateEditingEntry({ text: (ev.currentTarget as HTMLTextAreaElement).value })}
-      ></textarea>
+      ${renderTitleContentFields({
+        entryId,
+        title: titleValue,
+        content: contentValue,
+        labels: L,
+        onTitleInput: (title) => composer.updateEditingEntry({ title }),
+        onContentInput: (content) => composer.updateEditingEntry({ content }),
+      })}
 
       ${renderTagPicker({
         entryId,
@@ -389,17 +387,6 @@ function _renderInlineEditForm(
         onCustomTagInput: (val) => composer.updateEditingEntry({ customTagInput: val }),
         onCommitCustomTag: () => composer.commitDraftCustomTag("edit"),
       })}
-
-      ${
-        draft.showBody
-          ? renderBodyField({
-              entryId,
-              value: bodyValue,
-              labels: L,
-              onInput: (body) => composer.updateEditingEntry({ body }),
-            })
-          : nothing
-      }
 
       ${
         showTrichomes
@@ -460,17 +447,6 @@ function _renderInlineEditForm(
 
       <div class="jr-composer-foot">
         <div class="jr-photo-opts">
-          <button
-            type="button"
-            class=${_joinClasses("kc-btn-secondary", draft.showBody && "is-active")}
-            data-edit-toggle-body=${entryId}
-            aria-expanded=${draft.showBody ? "true" : "false"}
-            aria-controls=${draft.showBody ? `jr-edit-body-${domId}` : nothing}
-            @click=${() => composer.updateEditingEntry({ showBody: !draft.showBody })}
-          >
-            <ha-icon icon="mdi:text-long" aria-hidden="true"></ha-icon>
-            <span>${L.body_toggle_add}</span>
-          </button>
           <button
             type="button"
             class=${_joinClasses("kc-btn-secondary", showTrichomes && "is-active")}
@@ -703,47 +679,51 @@ function _renderTrichomeReadout(
   `;
 }
 
-function _renderBodyDisclosure(
+function _renderContentBlock(
   ctx: TimelineRowContext,
   entryId: string,
   entryContext: string,
-  body: string | null | undefined,
-  isBodyExpanded: boolean,
+  content: string | null | undefined,
+  isExpanded: boolean,
 ): TemplateResult | typeof nothing {
-  if (typeof body !== "string" || !body.trim()) return nothing;
+  if (typeof content !== "string" || !content.trim()) return nothing;
   const { lang, labels: L } = ctx;
-  const bodyContentId = entryId ? `jr-body-content-${_toDomIdSuffix(entryId)}` : "";
-  const toggleText = isBodyExpanded ? L.body_hide : L.body_show;
+  const isLong = isLongJournalContent(content);
+  const isClamped = isLong && !isExpanded;
+  const contentId = entryId ? `jr-item-content-${_toDomIdSuffix(entryId)}` : "";
+  const toggleText = isExpanded ? L.content_show_less : L.content_show_more;
   // Keep visible text first in aria-label so WCAG 2.5.3 Label-in-Name holds while disambiguating rows.
   const toggleAriaLabel = _formatContextualLabel(toggleText, entryContext, lang);
 
   return html`
-    <div class="jr-ai-body-wrap">
-      <button
-        type="button"
-        class="jr-link-btn jr-ai-body-toggle"
-        data-toggle-body=${entryId || nothing}
-        aria-expanded=${isBodyExpanded ? "true" : "false"}
-        aria-controls=${isBodyExpanded ? bodyContentId : nothing}
-        aria-label=${toggleAriaLabel || nothing}
-        ?disabled=${!entryId}
-        @click=${() => ctx.onToggleBody(entryId)}
+    <div class="jr-item-content-wrap">
+      <div
+        id=${contentId || nothing}
+        class=${_joinClasses("kc-md", "jr-item-content", isClamped && "is-clamped")}
+        data-entry-content=${entryId || nothing}
       >
-        <ha-icon
-          icon=${isBodyExpanded ? "mdi:chevron-up" : "mdi:chevron-down"}
-          aria-hidden="true"
-        ></ha-icon>
-        <span>${toggleText}</span>
-      </button>
+        ${unsafeHTML(renderSafeMarkdownHtml(content))}
+      </div>
       ${
-        isBodyExpanded
-          ? html`<div
-            id=${bodyContentId}
-            class="kc-md jr-ai-body-md"
-            data-body-content=${entryId}
-          >
-            ${unsafeHTML(renderSafeMarkdownHtml(body))}
-          </div>`
+        isLong
+          ? html`
+            <button
+              type="button"
+              class="jr-link-btn jr-content-toggle"
+              data-toggle-content=${entryId || nothing}
+              aria-expanded=${isExpanded ? "true" : "false"}
+              aria-controls=${contentId || nothing}
+              aria-label=${toggleAriaLabel || nothing}
+              ?disabled=${!entryId}
+              @click=${() => ctx.onToggleContent(entryId)}
+            >
+              <ha-icon
+                icon=${isExpanded ? "mdi:chevron-up" : "mdi:chevron-down"}
+                aria-hidden="true"
+              ></ha-icon>
+              <span>${toggleText}</span>
+            </button>
+          `
           : nothing
       }
     </div>
@@ -926,7 +906,7 @@ export function renderPhaseGroupHeader(
     const title = phaseLabel || headerTags[0]?.label || L.tab_timeline;
     const dayLabel = _formatRunDay(headerEntry.run_day, L.day_prefix);
     const entryContext = [title, dayLabel].filter(Boolean).join(", ");
-    const headerNote = _trimStr(headerEntry.text);
+    const headerNote = _trimStr(headerEntry.title) || _trimStr(headerEntry.content);
     const headerMediaCount = Array.isArray(headerEntry.media) ? headerEntry.media.length : 0;
     const confirmDelText =
       headerMediaCount > 0 ? L.confirm_delete_entry_with_photos : L.confirm_delete_entry;
@@ -1028,23 +1008,25 @@ export function renderTimelineItem(
   const isHighlighted = Boolean(entryId && _trimStr(ctx.highlightedEntryKey) === entryId);
   const aiMeta = item.ai_metadata && typeof item.ai_metadata === "object" ? item.ai_metadata : null;
   const isAiEntry = aiMeta !== null;
-  const isBodyExpanded = Boolean(entryId && ctx.expandedBodyIds.has(entryId));
+  const isContentExpanded = Boolean(entryId && ctx.expandedContentIds.has(entryId));
   const anyCameraExcluded = mediaList.some(
     (m) => m.source === "camera" && Boolean(m.exclude_from_timelapse),
   );
   const cameraLabels = ctx.showCameraLabel ? _extractCameraLabels(mediaList) : [];
   const dayLabel = _formatRunDay(item.run_day, L.day_prefix);
   const phaseLabel = _trimStr(item.phase_label);
-  const primaryTitle = tagEntries[0]?.label || dayLabel || phaseLabel || L.tab_timeline;
+  const explicitTitle = _trimStr(item.title);
+  const primaryTitle =
+    explicitTitle || tagEntries[0]?.label || dayLabel || phaseLabel || L.tab_timeline;
+  const hasHeadlineOrTag = Boolean(explicitTitle || tagEntries.length > 0);
   const entryContext = [
     primaryTitle,
-    tagEntries.length > 0 ? dayLabel : "",
+    hasHeadlineOrTag ? dayLabel : "",
     phaseLabel && phaseLabel !== primaryTitle ? phaseLabel : "",
   ]
     .filter(Boolean)
     .join(", ");
-  const headDay = tagEntries.length > 0 ? dayLabel : "";
-  const hasText = _trimStr(item.text).length > 0;
+  const headDay = hasHeadlineOrTag ? dayLabel : "";
   const confirmDelText =
     mediaList.length > 0 ? L.confirm_delete_entry_with_photos : L.confirm_delete_entry;
   const actionBusy = Boolean(composer.submitting || composer.updatingEntry);
@@ -1071,17 +1053,25 @@ export function renderTimelineItem(
         <div class="jr-item-head">
           <div class="jr-item-meta">
             ${
-              tagEntries.length > 0
+              explicitTitle
                 ? html`
-                  <span class="jr-item-title">${tagEntries[0].label}</span>
-                  ${tagEntries
-                    .slice(1)
-                    .map(
-                      (tag) =>
-                        html`<span class="kc-chip is-compact is-muted jr-extra-tag-pill" data-entry-tag=${tag.id}><span class="kc-chip-truncate">${tag.label}</span></span>`,
-                    )}
+                  <span class="jr-item-title">${explicitTitle}</span>
+                  ${tagEntries.map(
+                    (tag) =>
+                      html`<span class="kc-chip is-compact is-muted jr-extra-tag-pill" data-entry-tag=${tag.id}><span class="kc-chip-truncate">${tag.label}</span></span>`,
+                  )}
                 `
-                : html`<span class="jr-item-title kc-tabular">${primaryTitle}</span>`
+                : tagEntries.length > 0
+                  ? html`
+                    <span class="jr-item-title">${tagEntries[0].label}</span>
+                    ${tagEntries
+                      .slice(1)
+                      .map(
+                        (tag) =>
+                          html`<span class="kc-chip is-compact is-muted jr-extra-tag-pill" data-entry-tag=${tag.id}><span class="kc-chip-truncate">${tag.label}</span></span>`,
+                      )}
+                  `
+                  : html`<span class="jr-item-title kc-tabular">${primaryTitle}</span>`
             }
             ${
               item.starred
@@ -1126,8 +1116,7 @@ export function renderTimelineItem(
             ? _renderInlineEditForm(ctx, entryId, editingDraft)
             : html`
               ${_renderTrichomeReadout(entryId, item.trichome_reading, L)}
-              ${hasText ? html`<div class="jr-item-text">${item.text}</div>` : nothing}
-              ${_renderBodyDisclosure(ctx, entryId, entryContext, item.body, isBodyExpanded)}
+              ${_renderContentBlock(ctx, entryId, entryContext, item.content, isContentExpanded)}
               ${_renderAiProvenance(entryId, aiMeta, L)}
             `
         }

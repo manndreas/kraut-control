@@ -150,7 +150,7 @@ def test_store_journal_roundtrip_validation_and_capping() -> None:
                 phase="early_veg",
                 phase_day=4,
                 tags=(JOURNAL_TAG_TRAINING,),
-                text=f"Entry {i}",
+                content=f"Entry {i}",
                 canopy_temp_c=24.5,
                 canopy_rh_pct=60.0,
                 leaf_vpd_kpa=1.08,
@@ -208,10 +208,10 @@ def test_store_journal_roundtrip_validation_and_capping() -> None:
     assert restored.current_run_journal[0].media[0].file_path == "snapshots/tent/run_001/day010.jpg"
     assert restored.current_run_journal[-1].category == JOURNAL_TAG_NOTE
     assert restored.current_run_journal[-1].tags == ("unknown_cat",)
-    assert restored.current_run_journal[-1].text == "Fallback category note"
+    assert restored.current_run_journal[-1].content == "Fallback category note"
     assert len(restored.run_history) == 1
     assert len(restored.run_history[0].journal) == 1
-    assert restored.run_history[0].journal[0].text == f"Entry {MAX_JOURNAL_ENTRIES_PER_RUN + 4}"
+    assert restored.run_history[0].journal[0].content == f"Entry {MAX_JOURNAL_ENTRIES_PER_RUN + 4}"
 
     # Missing journal keys default cleanly to empty collections
     raw.pop("current_run_journal")
@@ -302,7 +302,7 @@ async def test_journal_service_climate_context_camera_guards_and_logbook(
     assert dark_resp is not None
     assert mock_cam_dark.call_count == 0
     dark_entry = _as_dict(dark_resp["entry"])
-    assert dark_entry["text"] == "Checked humidity at night"
+    assert dark_entry["content"] == "Checked humidity at night"
     assert dark_entry["category"] == JOURNAL_TAG_NOTE
     assert dark_entry["snapshot_status"] == "dark_period_flowering_guard"
     assert dark_entry["snapshot_paths"] == []
@@ -364,7 +364,7 @@ async def test_journal_service_climate_context_camera_guards_and_logbook(
         )
     assert fail_resp is not None
     fail_entry = _as_dict(fail_resp["entry"])
-    assert fail_entry["text"] == "Camera offline note"
+    assert fail_entry["content"] == "Camera offline note"
     assert fail_entry["snapshot_status"] == "capture_failed"
     assert fail_entry["snapshot_paths"] == []
 
@@ -401,7 +401,7 @@ async def test_journal_no_camera_and_no_snapshot_branches(
     )
     assert r1 is not None
     r1_entry = _as_dict(r1["entry"])
-    assert r1_entry["text"] == "No cam"
+    assert r1_entry["content"] == "No cam"
     assert r1_entry["snapshot_status"] == "no_camera"
     assert r1_entry["snapshot_paths"] == []
 
@@ -414,7 +414,7 @@ async def test_journal_no_camera_and_no_snapshot_branches(
     )
     assert r2 is not None
     r2_entry = _as_dict(r2["entry"])
-    assert r2_entry["text"] == "No snap yet"
+    assert r2_entry["content"] == "No snap yet"
     assert r2_entry["snapshot_status"] == "no_snapshot_available"
     assert r2_entry["snapshot_paths"] == []
     assert len(entry.runtime_data.coordinator.stored_state.current_run_journal) == 2
@@ -585,7 +585,7 @@ async def test_journal_export_ai_archiving_and_ws_timeline(
     assert coord.stored_state.current_run_id == "run-002"
     assert coord.stored_state.current_run_journal == []
     assert len(coord.stored_state.run_history[0].journal) == 4
-    assert any("Day 7 cure burp" in j.text for j in coord.stored_state.run_history[0].journal)
+    assert any("Day 7 cure burp" in j.content for j in coord.stored_state.run_history[0].journal)
 
     archived_resp = build_journal_response(
         hass, language="en", growbox="Timeline Tent", run_id="run-001"
@@ -694,7 +694,7 @@ async def test_authenticated_snapshot_http_view_and_traversal_protection(
             phase="early_veg",
             phase_day=1,
             tags=("note",),
-            text="Symlink test",
+            content="Symlink test",
             media=(JournalMedia(file_path=symlink_rel, captured_at=day_now),),
         )
     )
@@ -711,7 +711,7 @@ async def test_authenticated_snapshot_http_view_and_traversal_protection(
             phase="early_veg",
             phase_day=1,
             tags=("note",),
-            text="Missing file test",
+            content="Missing file test",
             media=(JournalMedia(file_path=missing_rel, captured_at=day_now),),
         )
     )
@@ -736,7 +736,7 @@ async def test_authenticated_snapshot_http_view_and_traversal_protection(
                     phase="early_flower",
                     phase_day=5,
                     tags=("milestone",),
-                    text="Archived milestone",
+                    content="Archived milestone",
                     media=(rec_a,),
                 ),
             ),
@@ -800,7 +800,7 @@ async def test_authenticated_snapshot_http_view_and_traversal_protection(
             phase="early_veg",
             phase_day=3,
             tags=("note",),
-            text="Plain note without climate or photo",
+            content="Plain note without climate or photo",
         )
     ]
     ai_bare = build_live_context_markdown(hass, coord_a, selected_sections=[AI_SECTION_JOURNAL])
@@ -848,7 +848,7 @@ async def test_export_md_hardening_no_gif_reencode_and_diagnostics_redaction(
                 phase="early_veg",
                 phase_day=1,
                 tags=("note",),
-                text="First",
+                content="First",
             ),
             RunJournalEntry(
                 entry_id="e-new",
@@ -857,7 +857,7 @@ async def test_export_md_hardening_no_gif_reencode_and_diagnostics_redaction(
                 phase="early_veg",
                 phase_day=1,
                 tags=("note",),
-                text="Second",
+                content="Second",
             ),
         ],
         lang="en",
@@ -1536,7 +1536,8 @@ async def test_journal_service_crud_trichomes_backdate_and_shared_photo_delete(
     added = _as_dict(add_resp["entry"])
     entry_id = str(added["entry_id"])
     assert added["starred"] is True
-    assert added["body"] == "Loupe 60x check across three colas."
+    assert added["title"] == "Amber trichomes appearing on upper colas"
+    assert added["content"] == "Loupe 60x check across three colas."
     assert added["trichome_reading"] == {"clear_pct": 10, "cloudy_pct": 70, "amber_pct": 20}
     snap_paths = _as_str_list(added["snapshot_paths"])
     assert len(snap_paths) == 1
@@ -1579,7 +1580,7 @@ async def test_journal_service_crud_trichomes_backdate_and_shared_photo_delete(
     )
     assert upd_resp is not None
     updated = _as_dict(upd_resp["entry"])
-    assert updated["text"] == "Updated loupe note"
+    assert updated["content"] == "Updated loupe note"
     assert "body" not in updated
     assert "starred" not in updated
     assert "trichome_reading" not in updated
@@ -1773,7 +1774,7 @@ async def test_journal_service_archived_run_backdate_and_recorder_backfill(
     )
     assert_matches_typeddict(ws_archived, JournalPayload, label="archived_backfill_journal")
     assert any(
-        item["text"] == "Backfilled archived run observation" for item in ws_archived["timeline"]
+        item["content"] == "Backfilled archived run observation" for item in ws_archived["timeline"]
     )
 
     with pytest.raises(ServiceValidationError) as out_err:

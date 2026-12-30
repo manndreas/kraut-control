@@ -215,7 +215,8 @@ export interface LastAiCheckInfo {
   entry_id: string;
   timestamp_utc: string;
   run_day: number;
-  text: string;
+  title?: string | null;
+  content: string;
 }
 
 export interface TentContext {
@@ -657,8 +658,8 @@ export interface JournalTimelineItem {
   tag_labels: string[];
   primary_tag: string;
   primary_icon: string;
-  text: string;
-  body?: string | null;
+  title?: string | null;
+  content: string;
   starred: boolean;
   media: JournalMediaItem[];
   ai_metadata?: JournalAiMetadata | null;
@@ -1544,7 +1545,8 @@ export interface SaveAiCheckJournalPayload {
   run_id: string;
   timestamp_utc: string;
   run_day: number;
-  text: string;
+  title?: string | null;
+  content: string;
   snapshot_status: string | null;
   snapshot_paths: string[];
 }

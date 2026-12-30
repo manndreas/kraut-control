@@ -148,7 +148,7 @@ def _make_journal_photo(
         phase=phase,
         phase_day=phase_day,
         tags=tags,
-        text=text,
+        content=text,
         starred=starred,
         canopy_temp_c=canopy_temp_c,
         canopy_rh_pct=canopy_rh_pct,
@@ -402,8 +402,8 @@ def test_serialize_ai_metadata_trichome_and_timeline_sanitization() -> None:
         phase="  early_flower  ",
         phase_day=-1,
         tags=("training", "CustomTag"),
-        text="  LST tie-down  ",
-        body="  Detailed steps  ",
+        title="  LST tie-down  ",
+        content="  Detailed steps  ",
         starred=True,
         ai_metadata=AiJournalMetadata(ai_task_entity="ai_task.demo", turn_count=2),
         trichome_reading=TrichomeReading(clear_pct=20, cloudy_pct=60, amber_pct=20),
@@ -429,8 +429,8 @@ def test_serialize_ai_metadata_trichome_and_timeline_sanitization() -> None:
         phase="early_flower",
         phase_day=2,
         tags=(JOURNAL_TAG_NOTE,),
-        text="   ",
-        body="   ",
+        title="   ",
+        content="   ",
         trichome_reading=TrichomeReading(
             clear_pct=cast(int, float("nan")), cloudy_pct=50, amber_pct=50
         ),
@@ -455,9 +455,9 @@ def test_serialize_ai_metadata_trichome_and_timeline_sanitization() -> None:
     first, second = items[0], items[1]
     assert first["entry_id"] == ""
     assert first["timestamp_utc"] == "2026-05-20T12:00:00+00:00"
-    assert first["text"] == ""
+    assert first["content"] == ""
     assert first["tag_labels"] == [JOURNAL_TAG_NOTE]
-    assert "body" not in first
+    assert "title" not in first
     assert "ai_metadata" not in first
     assert "trichome_reading" not in first
 
@@ -467,8 +467,8 @@ def test_serialize_ai_metadata_trichome_and_timeline_sanitization() -> None:
     assert second["run_day"] == 1
     assert second["phase"] == "early_flower"
     assert second["phase_day"] == 1
-    assert second["text"] == "LST tie-down"
-    assert second["body"] == "Detailed steps"
+    assert second["title"] == "LST tie-down"
+    assert second["content"] == "Detailed steps"
     assert second["tag_labels"] == ["Training", "Custom Display"]
     assert second["primary_tag"] == JOURNAL_TAG_TRAINING
     assert second["canopy_temp_c"] is None

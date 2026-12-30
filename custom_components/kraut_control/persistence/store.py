@@ -24,10 +24,12 @@ from ..const import (
     JOURNAL_TAG_NOTE,
     JOURNAL_TAG_PHASE_CHANGE,
     JOURNAL_TAG_SNAPSHOT,
+    MAX_JOURNAL_CONTENT_LENGTH,
     MAX_JOURNAL_ENTRIES_PER_RUN,
     MAX_JOURNAL_SNAPSHOT_PATHS,
     MAX_JOURNAL_TAG_LENGTH,
     MAX_JOURNAL_TAGS_PER_ENTRY,
+    MAX_JOURNAL_TITLE_LENGTH,
     MAX_RUN_HISTORY,
     MAX_SNAPSHOTS_PER_RUN,
     STORAGE_MINOR_VERSION,
@@ -53,6 +55,21 @@ _FLOWER_PHASES: Final[frozenset[GrowthPhase]] = frozenset(
     {GrowthPhase.STRETCH, GrowthPhase.EARLY_FLOWER, GrowthPhase.LATE_FLOWER}
 )
 MAX_PHASE_CHANGE_ENTRIES_PER_RUN: Final = 100
+
+
+def normalize_journal_title(raw: object) -> str | None:
+    """Normalize an optional single-line journal title, collapsing whitespace and bounding length."""
+    if not isinstance(raw, str):
+        return None
+    collapsed = " ".join(raw.split())[:MAX_JOURNAL_TITLE_LENGTH].strip()
+    return collapsed if collapsed else None
+
+
+def normalize_journal_content(raw: object) -> str:
+    """Normalize journal Markdown content, preserving line breaks and bounding length."""
+    if not isinstance(raw, str):
+        return ""
+    return raw.strip()[:MAX_JOURNAL_CONTENT_LENGTH].rstrip()
 
 
 def normalize_journal_tags(raw: str | Sequence[str] | None) -> tuple[str, ...]:
@@ -140,8 +157,8 @@ class RunJournalEntry:
     phase: str
     phase_day: int
     tags: tuple[str, ...] = ()
-    text: str = ""
-    body: str | None = None
+    title: str | None = None
+    content: str = ""
     starred: bool = False
     media: tuple[JournalMedia, ...] = ()
     ai_metadata: AiJournalMetadata | None = None
@@ -154,6 +171,8 @@ class RunJournalEntry:
     def __post_init__(self) -> None:
         object.__setattr__(self, "timestamp_utc", ensure_utc(self.timestamp_utc))
         object.__setattr__(self, "tags", normalize_journal_tags(self.tags))
+        object.__setattr__(self, "title", normalize_journal_title(self.title))
+        object.__setattr__(self, "content", normalize_journal_content(self.content))
         deduped_media: list[JournalMedia] = []
         seen_paths: set[str] = set()
         for item in self.media:
@@ -178,12 +197,12 @@ class RunJournalEntry:
     def is_bare_scheduled_snapshot(self) -> bool:
         """Return True for untouched scheduled camera frames eligible for per-camera eviction.
 
-        As soon as a grower adds text/body/trichomes, stars, re-tags (including clearing tags),
+        As soon as a grower adds title/content/trichomes, stars, re-tags (including clearing tags),
         or attaches extra photos, the entry graduates into the protected user-entry bucket.
         """
         if (
-            self.text.strip()
-            or (self.body is not None and self.body.strip())
+            self.title is not None
+            or self.content.strip()
             or self.starred
             or self.trichome_reading is not None
             or self.ai_metadata is not None
@@ -597,8 +616,8 @@ class KrautControlStore:
         default_mode: OperatingMode = OperatingMode.AUTOPILOT,
         persist_migration: bool = True,
     ) -> StoredGrowboxState:
-        """Load persisted growbox runtime state, auto-upgrading v1.1 journal/snapshot stores."""
-        from .codec import needs_v1_2_journal_migration
+        """Load persisted growbox runtime state, auto-upgrading legacy journal/snapshot stores."""
+        from .codec import needs_v1_2_journal_migration, needs_v1_5_journal_migration
 
         raw = await self._store.async_load()
         state = StoredGrowboxState.from_dict(
@@ -606,13 +625,17 @@ class KrautControlStore:
             default_phase=default_phase,
             default_mode=default_mode,
         )
-        # Persist once after migrating legacy v1.1 snapshots/phases so deletions stay durable.
-        if persist_migration and isinstance(raw, dict) and needs_v1_2_journal_migration(raw):
+        # Persist once after migrating legacy v1.1 snapshots/phases or v1.4 text/body entries.
+        if (
+            persist_migration
+            and isinstance(raw, dict)
+            and (needs_v1_2_journal_migration(raw) or needs_v1_5_journal_migration(raw))
+        ):
             try:
                 await self.async_save(state)
             except (OSError, HomeAssistantError) as err:
                 _LOGGER.warning(
-                    "Failed to persist migrated v1.2 store for %s; continuing with in-memory state: %s",
+                    "Failed to persist migrated store for %s; continuing with in-memory state: %s",
                     self._store.key,
                     err,
                 )

@@ -1008,7 +1008,7 @@ test("kraut-control-field-guide-card AI multi-turn conversation and Save-to-Jour
     expect(wsCalls).toContainEqual(
       expect.objectContaining({
         type: "kraut_control/save_ai_check_to_journal",
-        text: "Late-flower VPD & RH consultation",
+        title: "Late-flower VPD & RH consultation",
         growbox: "fg-ai-multi",
       }),
     );
@@ -1041,7 +1041,8 @@ test("kraut-control-field-guide-card enforces >= 24px touch targets, 0px tooltip
           entry_id: "j1",
           timestamp_utc: new Date().toISOString(),
           run_day: 42,
-          text: "Recent AI check",
+          title: "Recent AI check",
+          content: "Canopy looks healthy.",
         },
         targets: {
           day_temp_c: [22, 24],

@@ -941,8 +941,8 @@ export class FieldGuideAiController implements ReactiveController {
       const saved = await client.saveAiCheckToJournal(hass, {
         growbox: cleanText(ctx.entry_id) || cleanText(ctx.name),
         entityId: cleanText(ctx.entities?.status) || undefined,
-        text: title,
-        body,
+        title,
+        content: body,
         aiMetadata,
         attachCameraSnapshot: effectiveSaveCamera,
         uploadedPhotos: uploadPhotos,
@@ -954,7 +954,8 @@ export class FieldGuideAiController implements ReactiveController {
         entry_id: saved.entry_id,
         timestamp_utc: saved.timestamp_utc,
         run_day: saved.run_day,
-        text: saved.text,
+        ...(saved.title ? { title: saved.title } : {}),
+        content: saved.content,
       };
       ai.savedCurrentThread = true;
       ai.saveOpen = false;

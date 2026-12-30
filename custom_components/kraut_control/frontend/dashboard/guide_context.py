@@ -558,13 +558,16 @@ def _latest_ai_check_summary(entry: KrautControlConfigEntry) -> LastAiCheckInfo 
         return None
     best_ts, best_id, latest = best
     run_day = max(1, latest.run_day) if is_strict_int(latest.run_day) else 1
-    text = latest.text if isinstance(latest.text, str) else ""
-    return {
+    content = latest.content if isinstance(latest.content, str) else ""
+    info: LastAiCheckInfo = {
         "entry_id": best_id,
         "timestamp_utc": best_ts.isoformat(),
         "run_day": run_day,
-        "text": text,
+        "content": content,
     }
+    if (title := opt_str(latest.title)) is not None:
+        info["title"] = title
+    return info
 
 
 def _build_tent_context_from_coord(

@@ -331,15 +331,15 @@ def _serialize_timeline_entry(
         "tag_labels": tag_labels,
         "primary_tag": primary_tag,
         "primary_icon": primary_icon,
-        "text": opt_str(j_entry.text) or "",
+        "content": opt_str(j_entry.content) or "",
         "starred": bool(j_entry.starred),
         "media": [_serialize_media_item(entry_id, m) for m in j_entry.media],
         "canopy_temp_c": finite_optional_round(j_entry.canopy_temp_c, 2),
         "canopy_rh_pct": finite_optional_round(j_entry.canopy_rh_pct, 1),
         "leaf_vpd_kpa": finite_optional_round(j_entry.leaf_vpd_kpa, 2),
     }
-    if (body := opt_str(j_entry.body)) is not None:
-        timeline_entry["body"] = body
+    if (title := opt_str(j_entry.title)) is not None:
+        timeline_entry["title"] = title
     if j_entry.ai_metadata is not None:
         timeline_entry["ai_metadata"] = _serialize_ai_metadata(j_entry.ai_metadata)
     if (

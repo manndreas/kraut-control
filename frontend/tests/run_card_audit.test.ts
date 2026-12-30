@@ -958,8 +958,8 @@ describe("run-card harvest readiness & trichome finite numeric guards and races"
     triForm.dispatchEvent(new Event("submit", { cancelable: true }));
     triForm.dispatchEvent(new Event("submit", { cancelable: true }));
     expect(serviceCalls).toHaveLength(2);
-    expect(String(serviceCalls[1].serviceData?.text ?? "")).toContain("Day 1");
-    expect(String(serviceCalls[1].serviceData?.text ?? "")).not.toContain("NaN");
+    expect(String(serviceCalls[1].serviceData?.content ?? "")).toContain("Day 1");
+    expect(String(serviceCalls[1].serviceData?.content ?? "")).not.toContain("NaN");
     svc.release?.();
     await settle(card);
 

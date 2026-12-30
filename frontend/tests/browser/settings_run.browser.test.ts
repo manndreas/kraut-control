@@ -402,7 +402,7 @@ describe("kraut-control-curing-card browser layout", () => {
       requireEl<HTMLButtonElement>(root, '[data-burp-confirm="true"]').click();
       await nextFrame(card);
       expect(serviceCalls.length).toBe(1);
-      expect(String(serviceCalls[0].serviceData?.text)).toContain("Glas 1 — Headbuds");
+      expect(String(serviceCalls[0].serviceData?.content)).toContain("Glas 1 — Headbuds");
       expect(root.querySelector('[data-last-logged-hint="true"]')).not.toBeNull();
 
       expect(root.querySelector('[data-gauge-legend="true"]')).not.toBeNull();

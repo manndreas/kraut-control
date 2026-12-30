@@ -387,12 +387,11 @@ add_journal_entry:
     entity:
       - integration: kraut_control
   fields:
-    text:
+    title:
       required: false
       selector:
         text:
-          multiline: true
-    body:
+    content:
       required: false
       selector:
         text:
@@ -502,12 +501,11 @@ update_journal_entry:
       required: false
       selector:
         text:
-    text:
+    title:
       required: false
       selector:
         text:
-          multiline: true
-    body:
+    content:
       required: false
       selector:
         text:

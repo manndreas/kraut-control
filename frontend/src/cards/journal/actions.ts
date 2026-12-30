@@ -39,8 +39,8 @@ export interface TrichomeReadingInput {
 export interface AddJournalEntryOptions {
   readonly runId: string;
   readonly isArchivedRun: boolean;
-  readonly text: string;
-  readonly body?: string;
+  readonly title?: string;
+  readonly content: string;
   readonly tags: readonly string[];
   readonly starred?: boolean;
   readonly noteTimestamp: string;
@@ -55,7 +55,8 @@ export interface AddJournalEntryResult {
 }
 
 export interface JournalEntryPatch {
-  readonly text?: string;
+  readonly title?: string | null;
+  readonly content?: string;
   readonly starred?: boolean;
   readonly snapshotPaths?: readonly string[];
   readonly mediaExcludeFromTimelapse?: Readonly<Record<string, boolean>>;
@@ -338,8 +339,8 @@ export async function addJournalEntryService(
   const isoTs = rawTimestamp ? _requireIsoTimestamp(rawTimestamp) : null;
   const linkedPaths = opts.snapshotPaths ? _sanitizeSnapshotPaths(opts.snapshotPaths) : [];
   const tags = _sanitizeTags(opts.tags);
-  const text = _trimStr(opts.text);
-  const body = _trimStr(opts.body);
+  const title = _trimStr(opts.title);
+  const content = _trimStr(opts.content);
   const trichome = opts.trichomeReading ? _validateTrichomeReading(opts.trichomeReading) : null;
 
   let archivedRunId: string | null = null;
@@ -360,24 +361,24 @@ export async function addJournalEntryService(
     !isBackdatedOrArchived && !hasExplicitPhotos && opts.photoMode === "capture";
   if (
     !entryDraftHasContent({
-      text,
-      body,
+      title,
+      content,
       snapshotCount: linkedPaths.length,
       attachLivePhoto: attachSnapshot,
       trichomesProvided: trichome !== null,
       tags,
     })
   ) {
-    throw new Error("Journal entry must include text, body, photo, or trichome reading.");
+    throw new Error("Journal entry must include title, content, photo, or trichome reading.");
   }
 
   const serviceData: Record<string, unknown> = {
-    text,
+    content,
     tags,
     attach_snapshot: attachSnapshot,
   };
-  if (body) {
-    serviceData.body = body;
+  if (title) {
+    serviceData.title = title;
   }
   if (opts.starred) {
     serviceData.starred = true;
@@ -414,19 +415,20 @@ export async function updateJournalEntryService(
   entityId: string,
   runId: string,
   draft: Readonly<EntryEditDraft>,
-  trimmedText: string,
+  trimmedContent?: string,
 ): Promise<void> {
   const targetEntityId = _requireNonEmpty(entityId, "entity_id");
   const cleanEntryId = _requireNonEmpty(draft.entryId, "entry_id");
   const cleanRunId = _trimStr(runId);
-  const cleanBody = _trimStr(draft.body);
+  const cleanTitle = _trimStr(draft.title);
+  const cleanContent = _trimStr(trimmedContent !== undefined ? trimmedContent : draft.content);
   const sanitizedPaths = _sanitizeSnapshotPaths(draft.snapshotPaths);
 
   const serviceData: Record<string, unknown> = {
     entry_id: cleanEntryId,
     ...(cleanRunId ? { run_id: cleanRunId } : {}),
-    text: _trimStr(trimmedText),
-    body: cleanBody || null,
+    title: cleanTitle || null,
+    content: cleanContent,
     tags: _sanitizeTags(draft.tags),
     snapshot_paths: sanitizedPaths,
   };
@@ -481,8 +483,12 @@ export async function patchJournalEntryService(
   };
 
   let hasMutation = false;
-  if (patch.text !== undefined) {
-    data.text = _trimStr(patch.text);
+  if (patch.title !== undefined) {
+    data.title = patch.title === null ? null : _trimStr(patch.title) || null;
+    hasMutation = true;
+  }
+  if (patch.content !== undefined) {
+    data.content = _trimStr(patch.content);
     hasMutation = true;
   }
   if (patch.starred !== undefined) {

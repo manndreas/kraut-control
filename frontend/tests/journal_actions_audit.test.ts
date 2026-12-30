@@ -31,9 +31,8 @@ function makeEditDraft(overrides: Partial<EntryEditDraft> = {}): EntryEditDraft 
     tags: ["note"],
     customTagInput: "",
     showMoreTags: false,
-    text: "Initial note",
-    body: "",
-    showBody: false,
+    title: "",
+    content: "Initial note",
     timestampLocal: "2026-06-14T10:30",
     initialTimestampLocal: "2026-06-14T10:30",
     trichomeClear: "",
@@ -229,7 +228,7 @@ describe("journal/actions addJournalEntryService", () => {
       addJournalEntryService(hass, "  ", {
         runId: "current",
         isArchivedRun: false,
-        text: "Note",
+        content: "Note",
         tags: ["note"],
         noteTimestamp: "",
         photoMode: "none",
@@ -242,7 +241,7 @@ describe("journal/actions addJournalEntryService", () => {
         addJournalEntryService(hass, "sensor.tent", {
           runId: badRunId,
           isArchivedRun: true,
-          text: "Archived note",
+          content: "Archived note",
           tags: ["note"],
           noteTimestamp: "",
           photoMode: "none",
@@ -255,7 +254,7 @@ describe("journal/actions addJournalEntryService", () => {
       addJournalEntryService(hass, "sensor.tent", {
         runId: "current",
         isArchivedRun: false,
-        text: "Backdate typo",
+        content: "Backdate typo",
         tags: ["note"],
         noteTimestamp: "2026-02-31T12:00",
         photoMode: "capture",
@@ -267,8 +266,8 @@ describe("journal/actions addJournalEntryService", () => {
       addJournalEntryService(hass, "sensor.tent", {
         runId: "current",
         isArchivedRun: false,
-        text: "   ",
-        body: "  ",
+        title: "   ",
+        content: "  ",
         tags: ["note"],
         noteTimestamp: "",
         photoMode: "none",
@@ -279,7 +278,7 @@ describe("journal/actions addJournalEntryService", () => {
       addJournalEntryService(hass, "sensor.tent", {
         runId: "run-001",
         isArchivedRun: true,
-        text: "",
+        content: "",
         tags: ["note"],
         noteTimestamp: "",
         photoMode: "capture",
@@ -302,7 +301,7 @@ describe("journal/actions addJournalEntryService", () => {
         addJournalEntryService(hass, "sensor.tent", {
           runId: "current",
           isArchivedRun: false,
-          text: "Check",
+          content: "Check",
           tags: ["trichome_check"],
           noteTimestamp: "",
           photoMode: "none",
@@ -314,7 +313,7 @@ describe("journal/actions addJournalEntryService", () => {
     expect(callWS).not.toHaveBeenCalled();
   });
 
-  it("sanitizes tags, snapshotPaths, text/body, trichomes, and isolates caller mutations", async () => {
+  it("sanitizes tags, snapshotPaths, title/content, trichomes, and isolates caller mutations", async () => {
     const { hass, callWS } = makeWsHass(() => ({
       response: { entry: { snapshot_status: "  captured  " } },
     }));
@@ -352,8 +351,8 @@ describe("journal/actions addJournalEntryService", () => {
     const res = await addJournalEntryService(hass, " sensor.tent ", {
       runId: "  run-001  ",
       isArchivedRun: true,
-      text: "  Top bud check  ",
-      body: "  ## Notes  ",
+      title: "  Top bud check  ",
+      content: "  ## Notes  ",
       tags,
       starred: true,
       noteTimestamp: " 2026-06-14T10:30 ",
@@ -374,8 +373,8 @@ describe("journal/actions addJournalEntryService", () => {
     expect(msg.target).toEqual({ entity_id: "sensor.tent" });
     const data = msg.service_data as Record<string, unknown>;
     expect(data).toEqual({
-      text: "Top bud check",
-      body: "## Notes",
+      title: "Top bud check",
+      content: "## Notes",
       starred: true,
       tags: [
         "note",
@@ -414,7 +413,7 @@ describe("journal/actions addJournalEntryService", () => {
         addJournalEntryService(hass, "sensor.tent", {
           runId: "current",
           isArchivedRun: false,
-          text: "Linked photo",
+          content: "Linked photo",
           tags: ["note"],
           noteTimestamp: "",
           photoMode: "none",
@@ -433,7 +432,7 @@ describe("journal/actions addJournalEntryService", () => {
     const linked = await addJournalEntryService(hass, "sensor.tent", {
       runId: "current",
       isArchivedRun: false,
-      text: "",
+      content: "",
       tags: [],
       noteTimestamp: "",
       photoMode: "capture",
@@ -441,7 +440,7 @@ describe("journal/actions addJournalEntryService", () => {
     });
     expect(linked.snapshotStatus).toBe("reused_latest");
     expect(callWS.mock.calls[0][0].service_data).toEqual({
-      text: "",
+      content: "",
       tags: [],
       attach_snapshot: false,
       snapshot_paths: ["snapshots/a.jpg"],
@@ -451,14 +450,14 @@ describe("journal/actions addJournalEntryService", () => {
     const liveOnly = await addJournalEntryService(hass, "sensor.tent", {
       runId: "current",
       isArchivedRun: false,
-      text: "",
+      content: "",
       tags: [],
       noteTimestamp: "",
       photoMode: "capture",
     });
     expect(liveOnly.snapshotStatus).toBe("captured");
     expect(callWS.mock.calls[1][0].service_data).toEqual({
-      text: "",
+      content: "",
       tags: [],
       attach_snapshot: true,
     });
@@ -493,7 +492,7 @@ describe("journal/actions addJournalEntryService", () => {
       const out = await addJournalEntryService(hass, "sensor.tent", {
         runId: "current",
         isArchivedRun: false,
-        text: "Entry",
+        content: "Entry",
         tags: ["note"],
         noteTimestamp: "",
         photoMode: "none",
@@ -532,7 +531,7 @@ describe("journal/actions addJournalEntryService", () => {
     const out = await addJournalEntryService(serviceOnlyHass, "sensor.tent", {
       runId: "current",
       isArchivedRun: false,
-      text: "Night check",
+      content: "Night check",
       tags: ["note"],
       noteTimestamp: "",
       photoMode: "capture",
@@ -541,7 +540,7 @@ describe("journal/actions addJournalEntryService", () => {
     expect(callService).toHaveBeenCalledWith(
       "kraut_control",
       "add_journal_entry",
-      expect.objectContaining({ text: "Night check", attach_snapshot: true }),
+      expect.objectContaining({ content: "Night check", attach_snapshot: true }),
       { entity_id: "sensor.tent" },
       undefined,
       true,
@@ -552,7 +551,7 @@ describe("journal/actions addJournalEntryService", () => {
       addJournalEntryService(noTransportEn, "sensor.tent", {
         runId: "current",
         isArchivedRun: false,
-        text: "Note",
+        content: "Note",
         tags: ["note"],
         noteTimestamp: "",
         photoMode: "none",
@@ -564,7 +563,7 @@ describe("journal/actions addJournalEntryService", () => {
       addJournalEntryService(noTransportDe, "sensor.tent", {
         runId: "current",
         isArchivedRun: false,
-        text: "Notiz",
+        content: "Notiz",
         tags: ["note"],
         noteTimestamp: "",
         photoMode: "none",
@@ -612,13 +611,14 @@ describe("journal/actions updateJournalEntryService", () => {
       makeEditDraft({
         entryId: "  e-42  ",
         tags: ["  NOTE ", "note", "  Training  ", "   "],
-        body: "  **Markdown**  ",
+        title: "  Entry Title  ",
+        content: "  **Markdown**  ",
         snapshotPaths: ["toString", "snapshots/a.jpg", " /snapshots/b.jpg ", "__proto__"],
         mediaTimelapseExclusions: protoExclusions,
         timestampLocal: "  2026-06-14T10:30  ",
         initialTimestampLocal: "2026-06-14T10:30",
       }),
-      "  Trimmed text  ",
+      "  **Trimmed Markdown**  ",
     );
 
     const data = callWS.mock.calls[0][0].service_data as Record<string, unknown>;
@@ -626,8 +626,8 @@ describe("journal/actions updateJournalEntryService", () => {
     expect("run_id" in data).toBe(false);
     expect("timestamp" in data).toBe(false);
     expect(data.entry_id).toBe("e-42");
-    expect(data.text).toBe("Trimmed text");
-    expect(data.body).toBe("**Markdown**");
+    expect(data.title).toBe("Entry Title");
+    expect(data.content).toBe("**Trimmed Markdown**");
     expect(data.tags).toEqual(["note", "training"]);
     expect(data.snapshot_paths).toEqual([
       "toString",
@@ -655,15 +655,17 @@ describe("journal/actions updateJournalEntryService", () => {
       "sensor.tent",
       "run-1",
       makeEditDraft({
+        title: "   ",
+        content: "Title cleared",
         showTrichomes: true,
         hadTrichomeReading: false,
         timestampLocal: "",
         initialTimestampLocal: "2026-06-14T10:30",
       }),
-      "Body cleared",
     );
     const firstData = callWS.mock.calls[0][0].service_data as Record<string, unknown>;
-    expect(firstData.body).toBeNull();
+    expect(firstData.title).toBeNull();
+    expect(firstData.content).toBe("Title cleared");
     expect("trichome_clear_pct" in firstData).toBe(false);
     expect("timestamp" in firstData).toBe(false);
 
@@ -726,7 +728,8 @@ describe("journal/actions patch, delete, capture, and error extraction", () => {
     }) as Record<string, boolean>;
 
     await patchJournalEntryService(hass, " sensor.tent ", "  ", " e-1 ", {
-      text: "  Caption  ",
+      title: "  Headline  ",
+      content: "  Caption  ",
       starred: false,
       snapshotPaths: snapList,
       mediaExcludeFromTimelapse: exclObj,
@@ -741,23 +744,36 @@ describe("journal/actions patch, delete, capture, and error extraction", () => {
     expect("run_id" in data).toBe(false);
     expect(data).toEqual({
       entry_id: "e-1",
-      text: "Caption",
+      title: "Headline",
+      content: "Caption",
       starred: false,
       snapshot_paths: ["a.jpg"],
       media_exclude_from_timelapse: { "a.jpg": true },
     });
 
-    // Explicit empty text and empty snapshotPaths still send a patch (caption/photo clear).
+    // Explicit null/blank title and empty content/snapshotPaths still send a patch (clear).
     callWS.mockClear();
     await patchJournalEntryService(hass, "sensor.tent", "run-1", "e-1", {
-      text: "   ",
+      title: null,
+      content: "   ",
       snapshotPaths: [],
     });
     expect(callWS.mock.calls[0][0].service_data).toEqual({
       entry_id: "e-1",
       run_id: "run-1",
-      text: "",
+      title: null,
+      content: "",
       snapshot_paths: [],
+    });
+
+    callWS.mockClear();
+    await patchJournalEntryService(hass, "sensor.tent", "run-1", "e-1", {
+      title: "   ",
+    });
+    expect(callWS.mock.calls[0][0].service_data).toEqual({
+      entry_id: "e-1",
+      run_id: "run-1",
+      title: null,
     });
   });
 
@@ -811,7 +827,7 @@ describe("journal/actions patch, delete, capture, and error extraction", () => {
       addJournalEntryService(hassDeEmpty, "sensor.tent", {
         runId: "current",
         isArchivedRun: false,
-        text: "Note",
+        content: "Note",
         tags: ["note"],
         noteTimestamp: "",
         photoMode: "none",
@@ -843,7 +859,7 @@ describe("journal/actions patch, delete, capture, and error extraction", () => {
       addJournalEntryService(serviceOnlyHass, "sensor.tent", {
         runId: "current",
         isArchivedRun: false,
-        text: "Snap",
+        content: "Snap",
         tags: ["note"],
         noteTimestamp: "",
         photoMode: "capture",

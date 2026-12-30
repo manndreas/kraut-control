@@ -7,7 +7,7 @@ and post-`v1.0` subsystems.
   [TECHNICAL_DEBT.md](./TECHNICAL_DEBT.md).
 - Durable architectural decisions live in [ADRS.md](./ADRS.md).
 - Implemented and closed ideas (`#1`, `#4`, `#6`, `#9`–`#19`, `#21`–`#35`,
-  `#37`–`#40`, `#43`–`#45`, `#47`–`#49`, `#52`–`#54`, `#62`–`#63`, `#66`–`#67`) live in
+  `#37`–`#40`, `#43`–`#45`, `#47`–`#50`, `#52`–`#54`, `#62`–`#63`, `#66`–`#67`) live in
   [archive/IDEAS_ARCHIVE.md](./archive/IDEAS_ARCHIVE.md).
 
 ## How to Use This Backlog
@@ -44,7 +44,6 @@ and post-`v1.0` subsystems.
 | **P3** | **#20** | i18n | Additional community UI languages via local `locale/<lang>.json` assets + RTL polish | `M` | `Medium` | Per-user WS language already shipped in `v0.10.0` |
 | **P3** | **#41** | Camera / Journal | Timelapse viewer: progress feedback and playback controls (pause, play, restart) | `M` | `Low` | Today the GIF is built on demand per request |
 | **P3** | **#46** | Services / Flows UX | Use `visible` field conditions in actions and flows | `S` | `Low` | HA `2027.1` for `services.yaml`; flows already support it in `2026.12` |
-| **P3** | **#50** | Journal / UX | Rework the journal entry model: replace short note + "extended note (Markdown)" with one title + content per entry | `M`–`L` | `Medium` | — |
 | **P3** | **#51** | Camera / Timelapse | Time-faithful timelapse: constant time per day instead of one equal-length frame per snapshot; rules for days with 0, 1, or many frames | `M` | `Low` | — |
 | **P3** | **#55** | Guide / Nutrients | Feeding schedules of common brands (BioBizz, Canna, Plagron, …) combined with soil pre-fertilization and mixed products → dosing tips | `L` (staged) | `Medium` | idea only, no plan yet; guide ch. 05/06, EC calculator, run metadata; related `#3` |
 | **P3** | **#57** | Runs / HA fit | Calendar entity: phase plan, flip date, harvest window, planned tasks | `S`–`M` | `Low` | shows up in HA calendar, notifications, calendar sync |
@@ -301,75 +300,6 @@ and post-`v1.0` subsystems.
 - **Open questions:** Raise the minimum Home Assistant version to `2027.1`
   right after release, or keep supporting `2026.12` until the first
   `2027.1.x` patch?
-
-### 50. Journal Entries: One Title and One Content Instead of Note + Extended Note
-
-- **Priority:** `P3` · **Effort:** `M`–`L` · **Risk:** `Medium`
-- **User view (2026-12-27):** The "extended note" aspect of the journal is
-  confusing, both the name and the UI. Question: should the journal be reworked
-  fundamentally so that each entry simply has a **title** and a **content**?
-- **Current state (code analysis):**
-  - Each entry has two free-text fields: `text` (short note, max
-    `MAX_JOURNAL_TEXT_LENGTH = 1000`, single paragraph) and optional `body`
-    ("Ausführliche Notiz (Markdown, optional)", max `MAX_JOURNAL_BODY_LENGTH =
-    8000`, rendered via `renderSafeMarkdownHtml`). The composer shows the short
-    note field, and the extended note appears behind a toggle
-    (`body_toggle_add`, `render_form_parts.ts` `renderBodyField`); in the
-    timeline the body is collapsed behind a show/hide control
-    (`body_show` / `body_hide`, `render_items.ts` `_renderBodyDisclosure`).
-  - There is **no title field**. The "title" of an entry in the timeline is the
-    first **tag** label (`tagEntries[0].label`) or, without tags, "Day N"
-    (`render_items.ts`). Tags (max 8, 32 chars) therefore double as category and
-    headline.
-  - Semantics differ between consumers: the short `text` is the primary line
-    (activity log detail uses `text`, else the first line of `body`,
-    `runs/journal_service.py` `_journal_activity_detail`); the AI context uses a
-    240-character preview of `body` (`advisors/ai/context.py`); export schema
-    carries `body` as optional (`runs/export_schema.py`); an entry needs at least
-    one of text/body/media/trichome reading/burp/tag
-    (`_ensure_entry_has_content`).
-  - The user's confusion is plausible: two text fields with overlapping purpose,
-    a label that only says "extended", Markdown mentioned only in the label, and
-    a toggle plus a collapsed display, so it is unclear where to write what and
-    why the content is hidden.
-- **Assessment (score `B`):**
-  - Pros: simpler mental model (what is this entry? + details); matches common
-    note UIs; gives entries a real headline in the timeline instead of
-    borrowing the first tag; removes the toggle/collapse special case; clearer
-    for search, export, and AI context.
-  - Cons / risks: touches the stored model, services (`add_journal_entry`,
-    `update_journal_entry`), export/import schema and versioning, activity log,
-    AI context, the card UI, translations, and docs/screenshots; existing
-    entries need a decision (what becomes title/content); quick entries (a
-    one-line note) must stay fast, so a mandatory title could add friction;
-    tags, title, and category could overlap if not defined clearly; automatic
-    entries (phase changes, trichome checks, AI checks, burping) currently get no
-    title and use tags/labels.
-- **Open questions:**
-  - Is the title mandatory or optional (and is it derived when empty)?
-  - Does content keep Markdown, and is it always visible or collapsed when long?
-  - What happens to existing `text` and `body` values, and to automatic
-    entries?
-  - Relationship between title and tags (the first tag is the headline today).
-  - Compatibility of the export format and the service contracts.
-- **Variant from the user (2026-12-27):** Perhaps leave out the title entirely,
-  so that an entry has only one content field (plus tags/media as today).
-  Assessment of this variant:
-  - Pros: simplest model of all; removes the "extended note" concept, the toggle,
-    and the collapsed display without adding a new field; quick entries stay as
-    fast as today; automatic entries need no title; export/AI context need only
-    one text field.
-  - Cons / risks: the timeline keeps having no real headline: the first tag or
-    "Day N" would remain the only title (`render_items.ts`), and long content then
-    needs another rule for the timeline preview (full text, truncated, first
-    line, collapsed); the existing split of short `text` (max 1000 characters,
-    plain) vs. `body` (max 8000, Markdown) would be merged, so existing entries
-    with both fields need a decision; the 1000-character limit vs. the 8000 limit
-    and Markdown yes/no apply to all entries; the activity log currently builds
-    its detail from `text` or the first line of `body` (this would become the
-    first line of the single field).
-  - Open: with a single field, is Markdown always rendered, and how long entries
-    are shown in the timeline (the reason for collapsing today).
 
 ### 51. Time-Faithful Timelapse (Even Time per Day Instead of per Snapshot)
 

@@ -111,7 +111,7 @@ __all__ = [
 ]
 
 _MAX_JOURNAL_NOTES_IN_PROMPT: Final = 12
-_MAX_JOURNAL_BODY_PREVIEW_CHARS: Final = 240
+_MAX_JOURNAL_CONTENT_PREVIEW_CHARS: Final = 400
 _TARGET_OFFSET_MIN_ABS: Final = 1e-6
 
 
@@ -193,11 +193,7 @@ def _active_run_journal_entries(
         item
         for item in ordered
         if item.ai_metadata is None
-        and (
-            bool(item.text.strip())
-            or (item.body is not None and bool(item.body.strip()))
-            or item.trichome_reading is not None
-        )
+        and (bool(item.title) or bool(item.content.strip()) or item.trichome_reading is not None)
     ]
 
 
@@ -899,12 +895,16 @@ def _format_journal_note_line(item: RunJournalEntry) -> str:
         )
     ) is not None:
         meta.append(climate)
-    raw_text = " ".join(item.text.split())
-    if not raw_text and item.body:
-        raw_text = " ".join(item.body.split())[:_MAX_JOURNAL_BODY_PREVIEW_CHARS].rstrip()
-    clean_text = sanitize_prompt_block(raw_text)
-    if clean_text:
-        return f"- **{' · '.join(meta)}:** {clean_text}"
+    clean_title = sanitize_prompt_label(item.title) if item.title else ""
+    raw_content = " ".join(item.content.split())[:_MAX_JOURNAL_CONTENT_PREVIEW_CHARS].rstrip()
+    clean_content = sanitize_prompt_block(raw_content) if raw_content else ""
+    summary = (
+        f"{clean_title}: {clean_content}"
+        if clean_title and clean_content
+        else (clean_title or clean_content)
+    )
+    if summary:
+        return f"- **{' · '.join(meta)}:** {summary}"
     return f"- **{' · '.join(meta)}**"
 
 

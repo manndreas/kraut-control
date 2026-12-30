@@ -953,7 +953,7 @@ def iter_run_media(
                     slot_key=m.slot_key,
                     exclude_from_timelapse=m.exclude_from_timelapse,
                     starred=entry.starred,
-                    text=entry.text,
+                    text=entry.title or entry.content,
                     tags=entry.tags,
                     canopy_temp_c=entry.canopy_temp_c,
                     canopy_rh_pct=entry.canopy_rh_pct,
@@ -966,8 +966,8 @@ def iter_run_media(
 def _canonical_media_rank(item: ProjectedRunMedia) -> tuple[bool, bool, bool]:
     """Preference key for choosing one canonical owning entry for a shared ``file_path``.
 
-    Prefer a starred entry, then an entry with caption text, then an entry with
-    custom/non-bare-snapshot tags. Ties keep the earliest entry in journal order.
+    Prefer a starred entry, then an entry with caption text (title or content), then an entry
+    with custom/non-bare-snapshot tags. Ties keep the earliest entry in journal order.
     """
     has_custom_tags = bool(item.tags) and item.tags != (JOURNAL_TAG_SNAPSHOT,)
     return (item.starred, bool(item.text.strip()), has_custom_tags)

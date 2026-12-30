@@ -483,8 +483,8 @@ def test_journal_ai_provenance_trichomes_notes_timelapse_and_photos() -> None:
                         "tags": ("   ", None, 42),
                         "category": "ai`check",
                         "starred": True,
-                        "text": "Checked buds\nsecond line",
-                        "body": "### Heading\r\n\r\n- Bullet\r\n",
+                        "title": "Checked buds\nsecond line",
+                        "content": "### Heading\r\n\r\n- Bullet\r\n",
                         "canopy_temp_c": -0.0,
                         "canopy_rh_pct": 50.0,
                         "leaf_vpd_kpa": float("nan"),
@@ -604,7 +604,7 @@ def test_journal_ai_provenance_trichomes_notes_timelapse_and_photos() -> None:
     assert (
         "- ``2026-06-15`10:00`` · **Day 45 · ``late_flower`1`` (day 25) · ``ai`check`` · ★ · "
         "[AI-generated] · [Trichomes: 0.0% clear / 85% cloudy / 0% amber] · 0.0 °C / 50.0% RH:** "
-        "Checked buds second line ([photo](./photos/mapped%20%281%29.jpg))"
+        "**Checked buds second line** ([photo](./photos/mapped%20%281%29.jpg))"
     ) in md
     assert (
         "  > _AI provenance: model ``ai_task.llm`v2`` · lang ``en`us`` · 3 turns · "
@@ -776,3 +776,63 @@ def test_format_export_markdown_handles_empty_partial_and_malformed_containers()
     assert md.count("## Growbox") == 2
     assert "**Exported at:**" not in md
     assert "### Run #7\n" in md
+
+
+def test_journal_markdown_title_content_and_legacy_fallback_rendering() -> None:
+    """Verify title-only, multiline content-only, and legacy {text, body} Markdown rendering."""
+    payload: dict[str, object] = {
+        "growbox": {"name": "Journal MD Tent"},
+        "runs": [
+            {
+                "display_name": "Run #1",
+                "status": "active",
+                "journal": [
+                    {
+                        "run_day": 10,
+                        "phase": "early_veg",
+                        "phase_day": 10,
+                        "tags": ["milestone"],
+                        "title": "Flipped to 12/12",
+                        "content": "",
+                    },
+                    {
+                        "run_day": 11,
+                        "phase": "stretch",
+                        "phase_day": 1,
+                        "tags": ["note"],
+                        "content": "Line one\nLine two",
+                    },
+                    {
+                        "run_day": 12,
+                        "phase": "stretch",
+                        "phase_day": 2,
+                        "tags": ["note"],
+                        "text": "Legacy single-line title",
+                        "body": "Legacy body line",
+                    },
+                    {
+                        "run_day": 13,
+                        "phase": "stretch",
+                        "phase_day": 3,
+                        "tags": ["note"],
+                        "text": "Legacy multi\nline text",
+                        "body": "Legacy appended body",
+                    },
+                ],
+            }
+        ],
+    }
+    md = format_export_markdown([payload])
+    assert "- **Day 10 · `early_veg` (day 10) · `milestone`:** **Flipped to 12/12**\n" in md
+    assert "- **Day 11 · `stretch` (day 1) · `note`**\n  > Line one\n  > Line two\n" in md
+    assert (
+        "- **Day 12 · `stretch` (day 2) · `note`:** **Legacy single-line title**\n"
+        "  > Legacy body line\n"
+    ) in md
+    assert (
+        "- **Day 13 · `stretch` (day 3) · `note`**\n"
+        "  > Legacy multi\n"
+        "  > line text\n"
+        "  >\n"
+        "  > Legacy appended body\n"
+    ) in md

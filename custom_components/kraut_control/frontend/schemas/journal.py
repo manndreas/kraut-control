@@ -147,8 +147,8 @@ class JournalTimelineItem(TypedDict):
     tag_labels: list[str]
     primary_tag: str
     primary_icon: str
-    text: str
-    body: NotRequired[str | None]
+    title: NotRequired[str | None]
+    content: str
     starred: bool
     media: list[JournalMediaItem]
     ai_metadata: NotRequired[JournalAiMetadata | None]

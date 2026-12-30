@@ -115,7 +115,7 @@ def _make_journal_snapshot(
         phase=phase,
         phase_day=phase_day,
         tags=("snapshot",),
-        text=text,
+        content=text,
         starred=starred,
         canopy_temp_c=canopy_temp_c,
         canopy_rh_pct=canopy_rh_pct,

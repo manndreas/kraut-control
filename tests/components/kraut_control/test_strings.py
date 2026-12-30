@@ -563,6 +563,10 @@ async def test_services_yaml_strings_and_schema_field_parity(hass: HomeAssistant
 
     assert set(registered) == set(services_yaml) == set(strings["services"])
 
+    legacy_hidden_schema_fields: dict[str, set[str]] = {
+        "add_journal_entry": {"text", "body"},
+        "update_journal_entry": {"text", "body"},
+    }
     for service_name, yaml_spec in services_yaml.items():
         str_service = strings["services"][service_name]
         _assert_non_empty_str(str_service.get("name"), f"services.{service_name}.name")
@@ -580,7 +584,10 @@ async def test_services_yaml_strings_and_schema_field_parity(hass: HomeAssistant
         schema = registered[service_name].schema
         assert schema is not None, f"Missing schema for service {service_name}"
         raw_schema = getattr(schema, "schema", {})
-        schema_fields = {str(getattr(k, "schema", k)) for k in raw_schema} - target_keys
+        hidden_aliases = legacy_hidden_schema_fields.get(service_name, set())
+        schema_fields = (
+            {str(getattr(k, "schema", k)) for k in raw_schema} - target_keys - hidden_aliases
+        )
         assert yaml_fields == strings_fields == schema_fields, (
             f"Field mismatch for service {service_name}: "
             f"yaml={sorted(yaml_fields)}, strings={sorted(strings_fields)}, "

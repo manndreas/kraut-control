@@ -265,6 +265,7 @@ def test_module_exports_and_to_redact_immutability() -> None:
         "authorization",
         "body",
         "camera_label",
+        "content",
         "export_path",
         "file_path",
         "focus",
@@ -566,8 +567,8 @@ async def test_diagnostics_redacts_nested_tuples_paths_enum_keys_and_runtime_pay
                 phase="early_flower",
                 phase_day=4,
                 tags=("note", "private-tag"),
-                text="Short private note",
-                body="Long private diary body",
+                title="Short private note",
+                content="Long private diary body",
                 ai_metadata=AiJournalMetadata(
                     ai_task_entity="ai_task.advisor",
                     language="en",

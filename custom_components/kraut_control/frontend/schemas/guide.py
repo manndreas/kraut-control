@@ -125,7 +125,8 @@ class LastAiCheckInfo(TypedDict):
     entry_id: str
     timestamp_utc: str
     run_day: int
-    text: str
+    title: NotRequired[str | None]
+    content: str
 
 
 class TentContext(TypedDict):

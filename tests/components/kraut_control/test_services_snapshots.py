@@ -513,7 +513,7 @@ async def test_capture_snapshot_service_end_to_end_and_multi_target_ordering(
     assert snap_item["phase"] == "early_flower"
     assert snap_item["tags"] == ["training", "milestone"]
     assert str(snap_item["captured_at"]).endswith("+00:00")
-    assert coord_z.stored_state.current_run_journal[-1].text == "Inspecting canopy"
+    assert coord_z.stored_state.current_run_journal[-1].content == "Inspecting canopy"
 
     # 2) Multi-target capture returns snapshots ordered deterministically by sorted entry_id.
     with (

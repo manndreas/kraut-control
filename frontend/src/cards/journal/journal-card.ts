@@ -213,7 +213,7 @@ export class KrautControlJournalCard extends KrautWidgetCard<JournalCardConfig, 
     _feedbackText: { state: true },
     _feedbackKind: { state: true },
     _mediaUrls: { state: true },
-    _expandedBodyIds: { state: true },
+    _expandedContentIds: { state: true },
     _openMenuEntryId: { state: true },
     _highlightedEntryKey: { state: true },
   };
@@ -250,7 +250,7 @@ export class KrautControlJournalCard extends KrautWidgetCard<JournalCardConfig, 
   declare private _feedbackText: string;
   declare private _feedbackKind: "" | "is-ok" | "is-warn" | "is-error";
   declare private _mediaUrls: Record<string, string>;
-  declare private _expandedBodyIds: ReadonlySet<string>;
+  declare private _expandedContentIds: ReadonlySet<string>;
   declare private _openMenuEntryId: string | null;
   declare private _highlightedEntryKey: string | null;
   private _highlightTimer: ReturnType<typeof setTimeout> | null = null;
@@ -284,7 +284,7 @@ export class KrautControlJournalCard extends KrautWidgetCard<JournalCardConfig, 
     this._feedbackText = "";
     this._feedbackKind = "";
     this._mediaUrls = {};
-    this._expandedBodyIds = new Set();
+    this._expandedContentIds = new Set();
     this._openMenuEntryId = null;
     this._highlightedEntryKey = null;
     this._cardWidth = new CardWidthController(this, () => {
@@ -812,7 +812,7 @@ export class KrautControlJournalCard extends KrautWidgetCard<JournalCardConfig, 
     this._filters = DEFAULT_JOURNAL_FILTERS;
     this._searchOpen = false;
     this._resetPagination();
-    this._expandedBodyIds = new Set();
+    this._expandedContentIds = new Set();
     this._closeEntryMenu(false);
   }
 
@@ -834,10 +834,10 @@ export class KrautControlJournalCard extends KrautWidgetCard<JournalCardConfig, 
       this._clearHighlightTimer();
     }
 
-    if (this._expandedBodyIds.size > 0) {
+    if (this._expandedContentIds.size > 0) {
       let pruned = false;
       const nextExpanded = new Set<string>();
-      for (const id of this._expandedBodyIds) {
+      for (const id of this._expandedContentIds) {
         if (validEntryIds.has(id)) {
           nextExpanded.add(id);
         } else {
@@ -845,7 +845,7 @@ export class KrautControlJournalCard extends KrautWidgetCard<JournalCardConfig, 
         }
       }
       if (pruned) {
-        this._expandedBodyIds = nextExpanded;
+        this._expandedContentIds = nextExpanded;
       }
     }
 
@@ -1240,12 +1240,12 @@ export class KrautControlJournalCard extends KrautWidgetCard<JournalCardConfig, 
       lightbox: this._lightboxCtrl,
       openMenuEntryId: this._openMenuEntryId,
       highlightedEntryKey: this._highlightedEntryKey,
-      expandedBodyIds: this._expandedBodyIds,
-      onToggleBody: (id) => {
-        const next = new Set(this._expandedBodyIds);
+      expandedContentIds: this._expandedContentIds,
+      onToggleContent: (id) => {
+        const next = new Set(this._expandedContentIds);
         if (next.has(id)) next.delete(id);
         else next.add(id);
-        this._expandedBodyIds = next;
+        this._expandedContentIds = next;
       },
       onToggleEntryMenu: (id) => this._toggleEntryMenu(id),
       onCloseEntryMenu: (restoreFocus) => this._closeEntryMenu(restoreFocus),

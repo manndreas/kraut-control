@@ -184,7 +184,7 @@ describe("Journal card quick-add composer, signed photos, filters, and lightbox"
                   tag_labels: ["Phase Change"],
                   primary_tag: "phase_change",
                   primary_icon: "mdi:flag-outline",
-                  text: "",
+                  content: "",
                 }),
               ],
             });
@@ -263,7 +263,7 @@ describe("Journal card quick-add composer, signed photos, filters, and lightbox"
     getButton(root, 'button[data-journal-tag="note"]').click();
     getButton(root, 'button[data-journal-tag="training"]').click();
     getButton(root, 'button[data-photo-mode="capture"]').click();
-    setTextareaValue(root, "#jr-note-input", "LST branch spread");
+    setTextareaValue(root, "#jr-content-input", "LST branch spread");
     await settle(card);
 
     const toasts = captureToasts();
@@ -278,7 +278,7 @@ describe("Journal card quick-add composer, signed photos, filters, and lightbox"
       target: { entity_id: "sensor.main_tent_controller_status" },
       serviceData: {
         tags: ["training"],
-        text: "LST branch spread",
+        content: "LST branch spread",
         attach_snapshot: true,
       },
     });
@@ -353,7 +353,7 @@ describe("Journal card flowering dark-period light-leak guard", () => {
     await settle(card);
     const existingSnapPath = requireDefined(darkPayload.snapshots[0], "snapshot 0").file_path;
     getButton(root, `[data-pick-snapshot="${existingSnapPath}"]`).click();
-    setTextareaValue(root, "#jr-note-input", "Dark-period note with existing photo");
+    setTextareaValue(root, "#jr-content-input", "Dark-period note with existing photo");
     await settle(card);
     submitForm(root, "form.jr-composer");
     await settle(card);
@@ -361,7 +361,7 @@ describe("Journal card flowering dark-period light-leak guard", () => {
     const addCalls = getWsServiceCalls(wsCalls, "add_journal_entry");
     expect(addCalls).toHaveLength(1);
     expect(addCalls[0]?.serviceData).toMatchObject({
-      text: "Dark-period note with existing photo",
+      content: "Dark-period note with existing photo",
       attach_snapshot: false,
       snapshot_paths: [existingSnapPath],
     });
@@ -405,7 +405,7 @@ describe("Journal card flowering dark-period light-leak guard", () => {
     livePhotoBtn.click();
     await settle(card);
     expect(livePhotoBtn.getAttribute("aria-pressed")).toBe("true");
-    setTextareaValue(root, "#jr-note-input", "Note during dusk transition");
+    setTextareaValue(root, "#jr-content-input", "Note during dusk transition");
     await settle(card);
 
     // Live HA state flips lights off before the next WS journal push arrives
@@ -433,7 +433,7 @@ describe("Journal card flowering dark-period light-leak guard", () => {
     const addCalls = getWsServiceCalls(wsCalls, "add_journal_entry");
     expect(addCalls).toHaveLength(1);
     expect(addCalls[0]?.serviceData).toMatchObject({
-      text: "Note during dusk transition",
+      content: "Note during dusk transition",
       attach_snapshot: false,
     });
   });
@@ -486,7 +486,7 @@ describe("Journal card run metadata, timeline/calendar, backdating, CRUD, snapsh
           tag_labels: ["Training"],
           primary_tag: "training",
           primary_icon: "mdi:content-cut",
-          text: "Topped above 4th node",
+          content: "Topped above 4th node",
           canopy_temp_c: 25.0,
           canopy_rh_pct: 60,
           leaf_vpd_kpa: 1.12,
@@ -510,7 +510,7 @@ describe("Journal card run metadata, timeline/calendar, backdating, CRUD, snapsh
           tag_labels: ["Snapshot"],
           primary_tag: "snapshot",
           primary_icon: "mdi:camera-outline",
-          text: "",
+          content: "",
           canopy_temp_c: 24.5,
           canopy_rh_pct: 62,
           leaf_vpd_kpa: 1.05,
@@ -532,7 +532,7 @@ describe("Journal card run metadata, timeline/calendar, backdating, CRUD, snapsh
           tag_labels: ["Phase Change"],
           primary_tag: "phase_change",
           primary_icon: "mdi:flag-outline",
-          text: "",
+          content: "",
         }),
       ],
     });
@@ -622,12 +622,12 @@ describe("Journal card run metadata, timeline/calendar, backdating, CRUD, snapsh
     await settle(card);
     expect(root.querySelector('button[data-photo-mode="capture"]')).toBeNull();
 
-    setTextareaValue(root, "#jr-note-input", "Backdated feed note");
+    setTextareaValue(root, "#jr-content-input", "Backdated feed note");
     submitForm(root, "form.jr-composer");
     await settle(card);
 
     const backdateCalls = getWsServiceCalls(wsCalls, "add_journal_entry").filter(
-      (c) => c.serviceData.text === "Backdated feed note",
+      (c) => c.serviceData.content === "Backdated feed note",
     );
     expect(backdateCalls).toHaveLength(1);
     expect(backdateCalls[0]?.serviceData.attach_snapshot).toBe(false);
@@ -640,7 +640,7 @@ describe("Journal card run metadata, timeline/calendar, backdating, CRUD, snapsh
     await openEntryMenu(card, "abc");
     getButton(root, '[data-edit-entry="abc"]').click();
     await settle(card);
-    setTextareaValue(root, '[data-edit-text="abc"]', "Updated topping note");
+    setTextareaValue(root, '[data-edit-content="abc"]', "Updated topping note");
     submitForm(root, '[data-edit-entry-form="abc"]');
     await settle(card);
 
@@ -648,7 +648,7 @@ describe("Journal card run metadata, timeline/calendar, backdating, CRUD, snapsh
     expect(updateCalls).toHaveLength(1);
     expect(updateCalls[0]?.serviceData).toMatchObject({
       entry_id: "abc",
-      text: "Updated topping note",
+      content: "Updated topping note",
     });
 
     await openEntryMenu(card, "abc");
@@ -922,7 +922,7 @@ describe("Journal edit-run panel, composer outcomes, and unified CRUD recovery",
     expect(root.querySelector('[data-composer-timestamp="true"]')).toBeNull();
 
     // Empty whitespace note disables submit and emits zero WS calls
-    setTextareaValue(root, "#jr-note-input", "   ");
+    setTextareaValue(root, "#jr-content-input", "   ");
     await settle(card);
     expect(getButton(root, 'form.jr-composer button[type="submit"]').disabled).toBe(true);
     submitForm(root, "form.jr-composer");
@@ -941,7 +941,7 @@ describe("Journal edit-run panel, composer outcomes, and unified CRUD recovery",
     expect(root.querySelector("form.jr-composer")).toBeNull();
 
     const submitNote = async (text: string): Promise<void> => {
-      setTextareaValue(root, "#jr-note-input", text);
+      setTextareaValue(root, "#jr-content-input", text);
       await settle(card);
       submitForm(root, "form.jr-composer");
       await settle(card);
@@ -981,7 +981,7 @@ describe("Journal edit-run panel, composer outcomes, and unified CRUD recovery",
     const archCall = getWsServiceCalls(wsCalls, "add_journal_entry").at(-1);
     expect(archCall?.serviceData).toMatchObject({
       run_id: "run-001",
-      text: "Post-harvest cure check",
+      content: "Post-harvest cure check",
       attach_snapshot: false,
     });
     expect(typeof archCall?.serviceData.timestamp).toBe("string");
@@ -1006,7 +1006,7 @@ describe("Journal edit-run panel, composer outcomes, and unified CRUD recovery",
           tag_labels: ["Training"],
           primary_tag: "training",
           primary_icon: "mdi:content-cut",
-          text: "Topped above 4th node",
+          content: "Topped above 4th node",
         }),
         makeTimelineItem({
           id: "journal-snap-1",
@@ -1019,7 +1019,7 @@ describe("Journal edit-run panel, composer outcomes, and unified CRUD recovery",
           tag_labels: ["Snapshot"],
           primary_tag: "snapshot",
           primary_icon: "mdi:camera-outline",
-          text: "",
+          content: "",
           media: [
             makeMediaItem({
               file_path: "snapshots/main_tent/run_002/day010.jpg",
@@ -1038,7 +1038,7 @@ describe("Journal edit-run panel, composer outcomes, and unified CRUD recovery",
           tag_labels: ["Phase Change"],
           primary_tag: "phase_change",
           primary_icon: "mdi:flag-outline",
-          text: "Coco Heavy Veg",
+          content: "Coco Heavy Veg",
         }),
       ],
     });
@@ -1103,12 +1103,12 @@ describe("Journal edit-run panel, composer outcomes, and unified CRUD recovery",
     await openEntryMenu(card, "abc");
     getButton(root, '[data-edit-entry="abc"]').click();
     await settle(card);
-    setTextareaValue(root, '[data-edit-text="abc"]', "   ");
+    setTextareaValue(root, '[data-edit-content="abc"]', "   ");
     submitForm(root, '[data-edit-entry-form="abc"]');
     await settle(card);
     expect(getWsServiceCalls(wsCalls, "update_journal_entry")).toHaveLength(0);
 
-    setTextareaValue(root, '[data-edit-text="abc"]', "Retry edit");
+    setTextareaValue(root, '[data-edit-content="abc"]', "Retry edit");
     submitForm(root, '[data-edit-entry-form="abc"]');
     await settle(card);
     expect(root.querySelector(".jr-feedback.is-error")?.textContent).toContain("Update failed");
@@ -1128,7 +1128,7 @@ describe("Journal edit-run panel, composer outcomes, and unified CRUD recovery",
       '[data-edit-toggle-timelapse="snapshots/main_tent/run_002/day010.jpg"]',
     ).click();
     await settle(card);
-    setTextareaValue(root, '[data-edit-text="snap-row-1"]', "Canopy looking vigorous");
+    setTextareaValue(root, '[data-edit-content="snap-row-1"]', "Canopy looking vigorous");
     await settle(card);
     submitForm(root, '[data-edit-entry-form="snap-row-1"]');
     await settle(card);
@@ -1136,7 +1136,7 @@ describe("Journal edit-run panel, composer outcomes, and unified CRUD recovery",
     const snapUpdCall = getWsServiceCalls(wsCalls, "update_journal_entry").at(-1);
     expect(snapUpdCall?.serviceData).toMatchObject({
       tags: ["snapshot", "pheno-1"],
-      text: "Canopy looking vigorous",
+      content: "Canopy looking vigorous",
       media_exclude_from_timelapse: {
         "snapshots/main_tent/run_002/day010.jpg": true,
       },
@@ -1220,8 +1220,17 @@ describe("Journal AI entries and trichome / harvest workflows", () => {
           tag_labels: ["AI Grow Check"],
           primary_tag: "ai_check",
           primary_icon: "mdi:creation",
-          text: "Canopy VPD & tip check",
-          body: "### Findings\n- **VPD:** 1.2 kPa\n<script>window.__xss=1</script>\n[bad](javascript:alert(1))",
+          title: "Canopy VPD & tip check",
+          content: [
+            "### Findings",
+            "- **VPD:** 1.2 kPa",
+            "- **Canopy:** Even height across colas",
+            "- **Humidity:** Stable 54% RH",
+            "- **Airflow:** Gentle circulation",
+            "- **Action:** Hold climate targets",
+            "<script>window.__xss=1</script>",
+            "[bad](javascript:alert(1))",
+          ].join("\n"),
           starred: false,
           media: [],
           ai_metadata: {
@@ -1255,20 +1264,26 @@ describe("Journal AI entries and trichome / harvest workflows", () => {
     const aiRow = requireDefined(root.querySelector('[data-entry-id="ai-1"]'), "ai-1 row");
     expect(aiRow.getAttribute("data-ai-entry")).toBe("true");
     expect(aiRow.querySelector('[data-ai-badge="true"]')?.textContent).toContain("AI-generated");
-    // Body starts collapsed with aria-expanded="false"
-    expect(root.querySelector('[data-body-content="ai-1"]')).toBeNull();
-    const toggleBtn = getButton(aiRow, '[data-toggle-body="ai-1"]');
+    // Title is rendered as headline and long Markdown content renders directly inline (clamped by default)
+    expect(aiRow.querySelector(".jr-item-title")?.textContent).toBe("Canopy VPD & tip check");
+    const contentEl = requireDefined(
+      root.querySelector('[data-entry-content="ai-1"]'),
+      "ai-1 content",
+    );
+    expect(contentEl.classList.contains("is-clamped")).toBe(true);
+    expect(contentEl.querySelector("h4")?.textContent).toContain("Findings");
+    expect(contentEl.querySelector("strong")?.textContent).toContain("VPD:");
+    expect(contentEl.querySelector("script")).toBeNull();
+    expect(contentEl.querySelector('a[href^="javascript:"]')).toBeNull();
+
+    const toggleBtn = getButton(aiRow, '[data-toggle-content="ai-1"]');
     expect(toggleBtn.getAttribute("aria-expanded")).toBe("false");
 
-    // Expand Markdown body -> renders safe HTML and neutralizes script/javascript: XSS
+    // Expand long Markdown content -> removes .is-clamped
     toggleBtn.click();
     await settle(card);
     expect(toggleBtn.getAttribute("aria-expanded")).toBe("true");
-    const bodyEl = requireDefined(root.querySelector('[data-body-content="ai-1"]'), "ai-1 body");
-    expect(bodyEl.querySelector("h4")?.textContent).toContain("Findings");
-    expect(bodyEl.querySelector("strong")?.textContent).toContain("VPD:");
-    expect(bodyEl.querySelector("script")).toBeNull();
-    expect(bodyEl.querySelector('a[href^="javascript:"]')).toBeNull();
+    expect(contentEl.classList.contains("is-clamped")).toBe(false);
 
     // Collapsed provenance details expose model, focus, sections, camera, and turns
     const provEl = requireDefined(
@@ -1281,18 +1296,18 @@ describe("Journal AI entries and trichome / harvest workflows", () => {
     expect(provEl.textContent).toContain("attached");
     expect(provEl.textContent).toContain("2");
 
-    // Search matches inside extended Markdown body
+    // Search matches inside Markdown content
     getButton(root, '[data-toggle-search="true"]').click();
     await settle(card);
     setInputValue(root, '[data-journal-search="true"]', "findings");
     await settle(card);
     expect(timelineEntryIds(root)).toEqual(["ai-1"]);
 
-    // Collapse body again
+    // Collapse content again
     toggleBtn.click();
     await settle(card);
     expect(toggleBtn.getAttribute("aria-expanded")).toBe("false");
-    expect(root.querySelector('[data-body-content="ai-1"]')).toBeNull();
+    expect(contentEl.classList.contains("is-clamped")).toBe(true);
   });
 
   it("supports trichome_check readouts, composer/edit trichome validation & save, and harvest metadata fields", async () => {
@@ -1320,7 +1335,7 @@ describe("Journal AI entries and trichome / harvest workflows", () => {
           tag_labels: ["Trichome Check"],
           primary_tag: "trichome_check",
           primary_icon: "mdi:magnify",
-          text: "Top colas mostly cloudy",
+          content: "Top colas mostly cloudy",
           starred: false,
           media: [],
           trichome_reading: { clear_pct: 10, cloudy_pct: 75, amber_pct: 15 },
@@ -1362,7 +1377,7 @@ describe("Journal AI entries and trichome / harvest workflows", () => {
     expect(root.querySelector('[data-composer-trichomes="true"]')).not.toBeNull();
     expect(root.querySelector("#jr-composer-tri-sum")?.textContent).toBe("Sum: 100%");
 
-    setTextareaValue(root, "#jr-note-input", "Second loupe check");
+    setTextareaValue(root, "#jr-content-input", "Second loupe check");
     setInputValue(root, '[data-composer-tri="clear"]', "10");
     setInputValue(root, '[data-composer-tri="cloudy"]', "70");
     const amberIn = setInputValue(root, '[data-composer-tri="amber"]', "10");
@@ -1497,7 +1512,7 @@ describe("Lit Journal unified composer, inline editor, and photos-only filter", 
           tag_labels: ["Note", "pheno-old"],
           primary_tag: "note",
           primary_icon: "mdi:note-text-outline",
-          text: "Initial observation",
+          content: "Initial observation",
           media: [],
         }),
         makeTimelineItem({
@@ -1511,7 +1526,7 @@ describe("Lit Journal unified composer, inline editor, and photos-only filter", 
           tag_labels: ["Snapshot"],
           primary_tag: "snapshot",
           primary_icon: "mdi:camera-outline",
-          text: "",
+          content: "",
           media: [
             makeMediaItem({
               file_path: snapB.file_path,
@@ -1592,17 +1607,15 @@ describe("Lit Journal unified composer, inline editor, and photos-only filter", 
     await settle(card);
     setInputValue(root, '[data-composer-custom-tag="true"]', "flush-tag");
 
-    // Toggle Markdown body & trichomes buttons directly and verify aria-pressed
-    const bodyBtn = getButton(root, '[data-toggle-composer-body="true"]');
+    // Optional title and always-visible Markdown content + trichomes toggle
+    expect(root.querySelector('[data-toggle-composer-body="true"]')).toBeNull();
     const triBtn = getButton(root, '[data-toggle-composer-trichomes="true"]');
-    expect(bodyBtn.getAttribute("aria-pressed")).toBe("false");
     expect(triBtn.getAttribute("aria-pressed")).toBe("false");
-    bodyBtn.click();
     triBtn.click();
     await settle(card);
-    expect(bodyBtn.getAttribute("aria-pressed")).toBe("true");
     expect(triBtn.getAttribute("aria-pressed")).toBe("true");
-    setTextareaValue(root, '[data-composer-body="true"]', "### Runoff\n- EC 1.4");
+    setInputValue(root, '[data-composer-title="true"]', "Runoff EC");
+    setTextareaValue(root, '[data-composer-content="true"]', "### Runoff\n- EC 1.4");
 
     // Pick two photos, then remove one via chip remove button and prune the other via push reconciliation
     const pickerToggle = getButton(root, '[data-toggle-photo-picker="true"]');
@@ -1624,21 +1637,22 @@ describe("Lit Journal unified composer, inline editor, and photos-only filter", 
     push(basePayload);
     await settle(card);
 
-    // Submit composer with body + trichomes + flushed custom tag (even with empty note text!)
+    // Submit composer with title + Markdown content + trichomes + flushed custom tag
     getForm(root, "form.jr-composer").requestSubmit();
     await settle(card);
     const addCalls = getWsServiceCalls(wsCalls, "add_journal_entry");
     expect(addCalls).toHaveLength(1);
     expect(addCalls[0]?.serviceData).toMatchObject({
       tags: ["note", "runoff", "flush-tag"],
-      body: "### Runoff\n- EC 1.4",
+      title: "Runoff EC",
+      content: "### Runoff\n- EC 1.4",
       trichome_clear_pct: 10,
       trichome_cloudy_pct: 75,
       trichome_amber_pct: 15,
     });
   });
 
-  it("inline editor manages custom tags, Markdown body, trichomes, and attached photos with push reconciliation", async () => {
+  it("inline editor manages custom tags, title & Markdown content, trichomes, and attached photos with push reconciliation", async () => {
     const { card, root, snapA, snapB, basePayload, wsCalls, push } = await mountUnifiedJournal();
     await openEntryMenu(card, "e-plain");
     getButton(root, '[data-edit-entry="e-plain"]').click();
@@ -1657,11 +1671,12 @@ describe("Lit Journal unified composer, inline editor, and photos-only filter", 
     await settle(card);
     setInputValue(root, '[data-edit-custom-tag="e-plain"]', "extra-tag");
 
-    // Expand body and trichomes in inline editor
-    getButton(root, '[data-edit-toggle-body="e-plain"]').click();
+    // Edit title, Markdown content (always visible), and trichomes in inline editor
+    expect(root.querySelector('[data-edit-toggle-body="e-plain"]')).toBeNull();
     getButton(root, '[data-edit-toggle-trichomes="e-plain"]').click();
     await settle(card);
-    setTextareaValue(root, '[data-edit-body="e-plain"]', "**Detailed** inline notes");
+    setInputValue(root, '[data-edit-title="e-plain"]', "Updated Headline");
+    setTextareaValue(root, '[data-edit-content="e-plain"]', "**Detailed** inline notes");
     setInputValue(root, '[data-edit-tri="clear"]', "20");
     setInputValue(root, '[data-edit-tri="cloudy"]', "70");
     setInputValue(root, '[data-edit-tri="amber"]', "10");
@@ -1691,7 +1706,8 @@ describe("Lit Journal unified composer, inline editor, and photos-only filter", 
     const updCall = getWsServiceCalls(wsCalls, "update_journal_entry").at(-1);
     expect(updCall?.serviceData).toMatchObject({
       tags: ["note", "top-bud", "extra-tag"],
-      body: "**Detailed** inline notes",
+      title: "Updated Headline",
+      content: "**Detailed** inline notes",
       snapshot_paths: [snapA.file_path],
       trichome_clear_pct: 20,
       trichome_cloudy_pct: 70,
@@ -1787,7 +1803,7 @@ describe("Journal composer edge cases, validation limits, concurrency, and EN/DE
           id: "j-sec",
           entry_id: "e-sec",
           timestamp_utc: "2026-06-14T12:00:42+00:00",
-          text: "Original note with seconds",
+          content: "Original note with seconds",
           tags: ["note"],
           tag_labels: ["Note"],
         }),
@@ -1817,7 +1833,7 @@ describe("Journal composer edge cases, validation limits, concurrency, and EN/DE
     await openEntryMenu(card, "e-sec");
     getButton(root, '[data-edit-entry="e-sec"]').click();
     await settle(card);
-    setTextareaValue(root, '[data-edit-text="e-sec"]', "Fixed typo only");
+    setTextareaValue(root, '[data-edit-content="e-sec"]', "Fixed typo only");
 
     // 2) Inline edit photo picker initially slices 24 and expands via .jr-picker-more
     getButton(root, '[data-edit-toggle-photos="e-sec"]').click();
@@ -1833,7 +1849,7 @@ describe("Journal composer edge cases, validation limits, concurrency, and EN/DE
     getForm(root, '[data-edit-entry-form="e-sec"]').requestSubmit();
     await settle(card);
     const editNoTs = getWsServiceCalls(wsCalls, "update_journal_entry").at(-1);
-    expect(editNoTs?.serviceData.text).toBe("Fixed typo only");
+    expect(editNoTs?.serviceData.content).toBe("Fixed typo only");
     expect("timestamp" in (editNoTs?.serviceData ?? {})).toBe(false);
 
     // 3) Explicitly editing the datetime-local input DOES send timestamp
@@ -1864,7 +1880,7 @@ describe("Journal composer edge cases, validation limits, concurrency, and EN/DE
     getButton(root, '[data-toggle-composer-more-tags="true"]').click();
     await settle(card);
     setInputValue(root, '[data-composer-custom-tag="true"]', "flush-test");
-    setTextareaValue(root, "#jr-note-input", "Entry with custom tags");
+    setTextareaValue(root, "#jr-content-input", "Entry with custom tags");
     await settle(card);
     getForm(root, "form.jr-composer").requestSubmit();
     await settle(card);
@@ -1982,7 +1998,7 @@ describe("Journal composer edge cases, validation limits, concurrency, and EN/DE
         makeTimelineItem({
           id: "journal-tri-clear",
           entry_id: "tri-clear",
-          text: "Had trichomes earlier",
+          content: "Had trichomes earlier",
           tags: ["trichome_check"],
           tag_labels: ["Trichome Check"],
           primary_tag: "trichome_check",
@@ -2096,7 +2112,7 @@ describe("Journal composer edge cases, validation limits, concurrency, and EN/DE
         makeTimelineItem({
           id: "journal-mixed",
           entry_id: "e-mixed",
-          text: "Macro phone upload + camera snap",
+          content: "Macro phone upload + camera snap",
           tags: ["note"],
           tag_labels: ["Note"],
           media: [
@@ -2178,7 +2194,7 @@ describe("Journal composer edge cases, validation limits, concurrency, and EN/DE
           tag_labels: ["Notiz", "custom-pheno"],
           primary_tag: "note",
           primary_icon: "mdi:note-text-outline",
-          text: "A11y check entry",
+          content: "A11y check entry",
           starred: false,
           canopy_temp_c: null,
           canopy_rh_pct: null,
@@ -2293,8 +2309,8 @@ describe("Journal composer edge cases, validation limits, concurrency, and EN/DE
           tag_labels: ["Trichome Check"],
           primary_tag: "trichome_check",
           primary_icon: "mdi:magnify",
-          text: "Week 8 trichome inspection",
-          body: "Initial detailed markdown",
+          title: "Week 8 trichome inspection",
+          content: "Initial detailed markdown",
           trichome_reading: { clear_pct: 15, cloudy_pct: 70, amber_pct: 15 },
         }),
       ],
@@ -2318,40 +2334,35 @@ describe("Journal composer edge cases, validation limits, concurrency, and EN/DE
     getButton(root, '[data-edit-entry="e-collapse"]').click();
     await settle(card);
 
-    // Both body and trichome toggles remain visible with aria-expanded="true" & .is-active
-    const bodyToggle = getButton(root, '[data-edit-toggle-body="e-collapse"]');
+    // Trichome toggle stays visible with aria-expanded="true" & .is-active; title & content are always visible
     const triToggle = getButton(root, '[data-edit-toggle-trichomes="e-collapse"]');
-    expect(bodyToggle.getAttribute("aria-expanded")).toBe("true");
-    expect(bodyToggle.classList.contains("is-active")).toBe(true);
     expect(triToggle.getAttribute("aria-expanded")).toBe("true");
     expect(triToggle.classList.contains("is-active")).toBe(true);
 
-    // Edit both body and trichomes, then collapse both sections
-    setTextareaValue(root, '[data-edit-body="e-collapse"]', "Updated markdown preserved");
+    // Edit title, content, and trichomes, then collapse trichome section
+    setInputValue(root, '[data-edit-title="e-collapse"]', "");
+    setTextareaValue(root, '[data-edit-content="e-collapse"]', "Updated markdown preserved");
     setInputValue(root, '[data-edit-tri="clear"]', "10");
     setInputValue(root, '[data-edit-tri="cloudy"]', "70");
     setInputValue(root, '[data-edit-tri="amber"]', "20");
     await settle(card);
 
-    bodyToggle.click();
     triToggle.click();
     await settle(card);
 
-    expect(bodyToggle.getAttribute("aria-expanded")).toBe("false");
-    expect(bodyToggle.classList.contains("is-active")).toBe(false);
     expect(triToggle.getAttribute("aria-expanded")).toBe("false");
     expect(triToggle.classList.contains("is-active")).toBe(false);
-    expect(root.querySelector('[data-edit-body="e-collapse"]')).toBeNull();
     expect(root.querySelector('[data-edit-tri="clear"]')).toBeNull();
 
-    // Save while collapsed -> both updated body and updated trichome values are preserved cleanly
+    // Save while trichomes collapsed -> cleared title (null), updated content, and updated trichomes are preserved
     submitForm(root, '[data-edit-entry-form="e-collapse"]');
     await settle(card);
 
     const upd = getWsServiceCalls(wsCalls, "update_journal_entry").at(-1);
     expect(upd?.serviceData).toMatchObject({
       entry_id: "e-collapse",
-      body: "Updated markdown preserved",
+      title: null,
+      content: "Updated markdown preserved",
       trichome_clear_pct: 10,
       trichome_cloudy_pct: 70,
       trichome_amber_pct: 20,

@@ -508,14 +508,14 @@
             "type": "string"
           }
         },
-        "text": {
-          "type": "string"
-        },
-        "body": {
+        "title": {
           "type": [
             "string",
             "null"
           ]
+        },
+        "content": {
+          "type": "string"
         },
         "starred": {
           "type": "boolean"
@@ -578,7 +578,7 @@
         "phase",
         "phase_day",
         "category",
-        "text",
+        "content",
         "canopy_temp_c",
         "canopy_rh_pct",
         "leaf_vpd_kpa"

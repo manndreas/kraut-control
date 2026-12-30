@@ -48,9 +48,13 @@ _ALLOWED_FIELD_KEYS: Final[frozenset[str]] = frozenset(
 _OPTIONAL_EMPTY_TEXT_FIELDS: Final[frozenset[tuple[str, str]]] = frozenset(
     {
         ("capture_snapshot", "text"),
-        ("add_journal_entry", "text"),
+        ("add_journal_entry", "content"),
     }
 )
+_LEGACY_HIDDEN_SCHEMA_FIELDS: Final[dict[str, frozenset[str]]] = {
+    "add_journal_entry": frozenset({"text", "body"}),
+    "update_journal_entry": frozenset({"text", "body"}),
+}
 _REQUIRED_WITH_UI_DEFAULT_FIELDS: Final[dict[tuple[str, str], object]] = {
     ("set_phase_day", "phase_day"): 1,
 }
@@ -166,12 +170,25 @@ def test_services_yaml_target_required_and_default_parity() -> None:
         )
 
         yaml_fields = spec.get("fields") or {}
-        assert list(yaml_fields) == list(schema_fields), (
-            f"Field order/set mismatch on {service_name}: "
-            f"yaml={list(yaml_fields)}, schema={list(schema_fields)}"
-        )
-
         base_payload = _base_valid_payload(service_name, targeted=has_target_schema)
+        hidden_legacy = _LEGACY_HIDDEN_SCHEMA_FIELDS.get(service_name, frozenset())
+        public_schema_fields = [name for name in schema_fields if name not in hidden_legacy]
+        assert list(yaml_fields) == public_schema_fields, (
+            f"Field order/set mismatch on {service_name}: "
+            f"yaml={list(yaml_fields)}, schema={public_schema_fields}"
+        )
+        for legacy_field in sorted(hidden_legacy):
+            assert legacy_field in schema_fields, (
+                f"Expected hidden legacy alias {service_name}.{legacy_field} in schema"
+            )
+            assert legacy_field not in yaml_fields, (
+                f"Hidden legacy alias {service_name}.{legacy_field} must not appear in services.yaml"
+            )
+            legacy_required, legacy_default = schema_fields[legacy_field]
+            assert not legacy_required
+            assert legacy_default is vol.UNDEFINED
+            reg.schema({**base_payload, legacy_field: "legacy value"})
+
         for field_name, field_spec in yaml_fields.items():
             schema_required, schema_default = schema_fields[field_name]
             assert bool(field_spec.get("required", False)) is schema_required, (

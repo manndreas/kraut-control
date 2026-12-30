@@ -12,6 +12,7 @@ import { describe, expect, it } from "vitest";
 
 import { TAG_COLORS } from "../src/cards/journal/formatters.ts";
 import { JOURNAL_PANELS_STYLES } from "../src/cards/journal/styles_panels.ts";
+import { JOURNAL_TIMELINE_STYLES } from "../src/cards/journal/styles_timeline.ts";
 import { KC_TOKENS } from "../src/styles/tokens.ts";
 
 type Rgb = [number, number, number];
@@ -319,7 +320,6 @@ describe("journal/styles_panels.ts structural, RTL, and motion invariants", () =
       /(?:^|[;{\s])(?:margin-left|margin-right|padding-left|padding-right|border-left|border-right|left|right)\s*:/,
     );
     expect(cleanCss).not.toMatch(/\btext-align\s*:\s*(?:left|right)\b/);
-    expect(cleanCss).toContain("margin-inline-start: -8px");
     expect(cleanCss).toContain("margin-inline-start: auto");
     expect(cleanCss).toContain("border-inline-start: 3px solid var(--kc-warn-accent)");
   });
@@ -380,7 +380,7 @@ describe("journal/styles_panels.ts WCAG 2.1 AA contrast across Light, HA Core Li
     const aiBadgeBg = getPropertyValue(getRuleBody(cssText, ".jr-ai-badge"), "background");
     const aiBadgeIcon = getPropertyValue(getRuleBody(cssText, ".jr-ai-badge ha-icon"), "color");
     const aiQuoteAccent = getPropertyValue(
-      getRuleBody(cssText, ".jr-ai-body-md"),
+      getRuleBody(JOURNAL_TIMELINE_STYLES.cssText, ".jr-item.is-ai-check .jr-item-content"),
       "--kc-md-quote-accent",
     );
 
@@ -458,7 +458,7 @@ describe("journal/styles_panels.ts WCAG 2.1 AA contrast across Light, HA Core Li
       const quoteRgb = compositeOver(evalCssColor(aiQuoteAccent, env), recessedBg);
       expect(
         contrastRatio(quoteRgb, recessedBg),
-        `${theme.name}: .jr-ai-body-md blockquote accent on recessed surface`,
+        `${theme.name}: .jr-item.is-ai-check .jr-item-content blockquote accent on recessed surface`,
       ).toBeGreaterThanOrEqual(3.0);
     }
   });
@@ -620,7 +620,7 @@ describe("journal/styles_panels.ts WCAG 2.1 AA contrast across Light, HA Core Li
 describe("journal/styles_panels.ts cascade, typography, optical padding, touch target, and 360px layout guards", () => {
   const cssText = JOURNAL_PANELS_STYLES.cssText;
 
-  it("sets font: inherit, symmetric padding, text-box trim, and icon alignment on .jr-link-btn without duplicating padding on .jr-ai-body-toggle", () => {
+  it("sets font: inherit, symmetric padding, text-box trim, and icon alignment on .jr-link-btn without duplicating padding on .jr-content-toggle", () => {
     const linkBtn = getRuleBody(cssText, ".jr-link-btn");
     expect(linkBtn).toContain("font: inherit");
     expect(linkBtn).toContain("margin: 0");
@@ -633,9 +633,9 @@ describe("journal/styles_panels.ts cascade, typography, optical padding, touch t
     expect(linkIcon).not.toContain("translateY");
     expect(cssText).toContain("text-box: trim-both cap alphabetic");
 
-    const bodyToggle = getRuleBody(cssText, ".jr-ai-body-toggle");
-    expect(bodyToggle).toContain("margin-inline-start: -8px");
-    expect(bodyToggle).not.toMatch(/\bpadding\s*:/);
+    const contentToggle = getRuleBody(JOURNAL_TIMELINE_STYLES.cssText, ".jr-content-toggle");
+    expect(contentToggle).toContain("margin-inline-start: -8px");
+    expect(contentToggle).not.toMatch(/\bpadding\s*:/);
   });
 
   it("preserves shared optical padding-block via padding-inline on .jr-lb-note-btn and .jr-export-actions without fixed height clipping", () => {

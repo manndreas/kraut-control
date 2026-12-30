@@ -1693,7 +1693,7 @@ async def test_post_harvest_merge_yield_efficiency_and_timelapse_failure(
         phase=GrowthPhase.LATE_FLOWER.value,
         phase_day=30,
         tags=("note",),
-        text="Earlier flower note",
+        content="Earlier flower note",
     )
     late_j = RunJournalEntry(
         entry_id="late1",
@@ -1702,7 +1702,7 @@ async def test_post_harvest_merge_yield_efficiency_and_timelapse_failure(
         phase=GrowthPhase.DRYING.value,
         phase_day=2,
         tags=("note",),
-        text="Drying check",
+        content="Drying check",
     )
     coord.stored_state.current_run_journal = [late_j, early_j, dry_snap_entry]
 
@@ -2395,7 +2395,7 @@ async def test_custom_recipe_phase_transitions_and_noop_selection(
             e for e in coord.stored_state.current_run_journal if JOURNAL_TAG_PHASE_CHANGE in e.tags
         ]
         assert len(phase_entries) == 1
-        assert phase_entries[0].text == "Cool Finish"
+        assert phase_entries[0].content == "Cool Finish"
         assert len(phase_events) == 1
 
         # 3) Re-selecting recipe:sub_rec_a after 2 days is a no-op (keeps phase_day & no dup).
@@ -2412,7 +2412,7 @@ async def test_custom_recipe_phase_transitions_and_noop_selection(
         await coord.async_select_phase_option("recipe:sub_rec_b")
         await hass.async_block_till_done()
         assert len(coord.stored_state.current_run_journal) == 2
-        assert coord.stored_state.current_run_journal[-1].text == "Late Boost"
+        assert coord.stored_state.current_run_journal[-1].content == "Late Boost"
         assert len(phase_events) == 2
 
         # 5) Switching recipe B -> built-in early_flower (same base phase!) logs phase_change.
@@ -2422,7 +2422,7 @@ async def test_custom_recipe_phase_transitions_and_noop_selection(
         assert coord.stored_state.custom_recipe_subentry_id is None
         assert len(coord.stored_state.current_run_journal) == 3
         assert coord.stored_state.current_run_journal[-1].tags == (JOURNAL_TAG_PHASE_CHANGE,)
-        assert coord.stored_state.current_run_journal[-1].text == ""
+        assert coord.stored_state.current_run_journal[-1].content == ""
         assert len(phase_events) == 3
     finally:
         unsub()
@@ -2700,7 +2700,7 @@ def test_drying_enrichment_clamping_journal_eviction_and_post_harvest_yield_sync
             phase="early_flower",
             phase_day=1,
             tags=("note",),
-            text=f"Old note {i}",
+            content=f"Old note {i}",
         )
         for i in range(MAX_JOURNAL_ENTRIES_PER_RUN)
     )
@@ -2720,7 +2720,7 @@ def test_drying_enrichment_clamping_journal_eviction_and_post_harvest_yield_sync
         phase="drying",
         phase_day=2,
         tags=("note",),
-        text="Stem snap check",
+        content="Stem snap check",
     )
     st_evict = StoredGrowboxState(
         active_phase=GrowthPhase.DRYING,

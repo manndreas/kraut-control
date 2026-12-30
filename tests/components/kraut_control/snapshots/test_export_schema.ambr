@@ -80,6 +80,7 @@
       'canopy_rh_pct',
       'canopy_temp_c',
       'category',
+      'content',
       'entry_id',
       'leaf_vpd_kpa',
       'media',
@@ -88,7 +89,6 @@
       'run_day',
       'snapshot_paths',
       'tags',
-      'text',
       'timestamp_utc',
     ]),
     'phase': list([

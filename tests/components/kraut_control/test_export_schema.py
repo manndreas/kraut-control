@@ -533,7 +533,7 @@ def test_export_schema_module_invariants_and_all_exports() -> None:
     } == ExportRun.__optional_keys__
     assert {
         "tags",
-        "body",
+        "title",
         "starred",
         "media",
         "ai_metadata",
@@ -598,7 +598,7 @@ async def test_real_exports_validate_against_schema_and_key_snapshot(
             phase=GrowthPhase.EARLY_FLOWER.value,
             phase_day=14,
             tags=("training",),
-            text="Light canopy tucking",
+            content="Light canopy tucking",
             canopy_temp_c=24.5,
             canopy_rh_pct=52.0,
             leaf_vpd_kpa=1.22,
@@ -691,7 +691,7 @@ async def test_real_exports_validate_against_schema_and_key_snapshot(
             phase=GrowthPhase.DRYING.value,
             phase_day=2,
             tags=("note",),
-            text="Drying room holding 60/60",
+            content="Drying room holding 60/60",
             media=(
                 JournalMedia(
                     file_path="snapshots/schema_tent/run_001/dry002.jpg",
@@ -847,7 +847,7 @@ async def test_upload_media_excluded_from_export_timelapse_and_zip_multi_cam_spl
             phase=GrowthPhase.EARLY_VEG.value,
             phase_day=5,
             tags=("note",),
-            text="Close-up leaf inspection",
+            content="Close-up leaf inspection",
             media=(
                 JournalMedia(
                     file_path=up_1,
@@ -994,8 +994,8 @@ async def test_rich_optional_export_fields_and_ai_view_match_schema_and_typeddic
             phase=GrowthPhase.LATE_FLOWER.value,
             phase_day=30,
             tags=("ai_check", "trichome_check"),
-            text="AI check + trichome inspection",
-            body="Detailed multi-line AI analysis summary.",
+            title="AI check + trichome inspection",
+            content="Detailed multi-line AI analysis summary.",
             starred=True,
             media=(
                 JournalMedia(
