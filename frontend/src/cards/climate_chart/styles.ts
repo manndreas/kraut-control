@@ -1,15 +1,15 @@
 /**
- * Styles for `custom:kraut-control-climate-chart-card`.
+ * Material 3 styles for `custom:kraut-control-climate-chart-card`.
  *
- * Implements a 4-tier Home Assistant-native visual hierarchy:
- * 0. Optional shared header (`KC_CARD_CHROME_STYLES`) with clickable phase badge
+ * Implements a borderless tonal 4-tier visual hierarchy:
+ * 0. Optional shared header (`KC_CARD_CHROME_STYLES`) with 36px tinted icon badge & `<h2>`
  * 1. Top active exception banner stack (sensor unavailable, RH mold/AKF ceiling breach)
- * 2. Interactive metric tabs (`Blatt-VPD` | `Temp` | `rF`) with shape+color status icons,
- *    horizontal target Bullet-Gauge with halo needle, observed window span, `KC_SEGMENTED_STYLES`
- *    range switcher (`6h` | `24h` | `7d`), and HA `more-info` drill-down button
- * 3. Fixed-height SVG trend chart with zero-CLS plot skeleton, pixel-aligned X/Y ticks,
- *    dual-halo live/hover markers, and 100% MDI crosshair tooltip
- * 4. Divider-separated complete legend with `<kc-tooltip>` agronomic explanations
+ * 2. Borderless tonal KPI metric selector tiles (`Leaf VPD` | `Temp` | `RH`) with active
+ *    tinted fill + WCAG AA indicator ring, horizontal target Bullet-Gauge, observed window
+ *    span, recessed segmented range switcher (`6h` | `24h` | `7d`), and HA `more-info` button
+ * 3. Borderless floating SVG trend chart with tinted target band + AA boundaries, subtle
+ *    dark-phase shading, exact endpoint live marker, pixel-aligned axes, and crosshair tooltip
+ * 4. Compact borderless tonal legend chips with `<kc-tooltip>` agronomic explanations
  */
 
 import { css } from "lit";
@@ -22,6 +22,14 @@ export const CLIMATE_CHART_STYLES = css`
     --cc-below-ink: color-mix(in srgb, #3b82f6 82%, var(--primary-text-color, #212121));
     --cc-day-ink: color-mix(in srgb, #f59e0b 65%, var(--primary-text-color, #212121));
     --cc-night-ink: color-mix(in srgb, #5c6bc0 78%, var(--primary-text-color, #212121));
+    --cc-grid-stroke: var(--kc-divider, rgba(127, 127, 127, 0.24));
+    --cc-target-band-fill: color-mix(in srgb, var(--success-color, #10b981) 15%, transparent);
+    --cc-target-band-stroke: color-mix(
+      in srgb,
+      var(--success-color, #10b981) 66%,
+      var(--primary-text-color, #212121)
+    );
+    --cc-dark-band-fill: color-mix(in srgb, #5c6bc0 13%, transparent);
   }
 
   .cc-panel {
@@ -29,10 +37,6 @@ export const CLIMATE_CHART_STYLES = css`
   }
 
   /* ── Tier 0: Header Phase Badge (paired with KC_CARD_CHROME_STYLES) ─────── */
-  .kc-card-header {
-    margin-bottom: 12px;
-    padding-bottom: 10px;
-  }
   .cc-phase-badge {
     color: var(--primary-text-color);
   }
@@ -46,29 +50,28 @@ export const CLIMATE_CHART_STYLES = css`
     font-weight: 600;
     line-height: 1.2;
     cursor: pointer;
-    transition: border-color 0.15s ease, background-color 0.15s ease;
+    transition: background-color var(--kc-dur-normal, 160ms)
+      var(--kc-ease-standard, cubic-bezier(0.2, 0, 0, 1));
   }
   button.cc-phase-btn:hover:where(:not(:disabled)) {
-    border-color: var(--kc-primary-icon);
-    background: var(--kc-hover-bg);
+    background: var(--kc-surface-tonal-hover);
   }
   button.cc-phase-btn .kc-drill-icon {
     --mdc-icon-size: 11px;
-    opacity: 0.85;
+    color: var(--kc-subtle-muted);
     margin-inline-start: 1px;
   }
   button.cc-phase-btn:hover:where(:not(:disabled)) .kc-drill-icon,
   button.cc-phase-btn:focus-visible .kc-drill-icon {
-    opacity: 1;
-    color: var(--kc-primary-icon);
+    color: var(--kc-primary-accent);
   }
 
-  /* ── Tier 1: Active Alerts Stack (builds on KC_ALERT_BANNER_STYLES .kc-alerts / .kc-alert-banner) ── */
+  /* ── Tier 1: Active Alerts Stack (builds on KC_ALERT_BANNER_STYLES) ─────── */
   .cc-alerts {
     margin-bottom: 12px;
   }
 
-  /* ── Tier 2a: Interactive Metric Tabs ───────────────────────────────────── */
+  /* ── Tier 2a: Borderless Material 3 Tonal Metric Selector Tiles ─────────── */
   .cc-tabs {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(min(76px, 100%), 1fr));
@@ -86,28 +89,40 @@ export const CLIMATE_CHART_STYLES = css`
     min-height: 24px;
     margin: 0;
     padding: 8px 10px;
-    border-radius: var(--kc-radius-m, 10px);
-    border: 1px solid var(--kc-divider, rgba(127, 127, 127, 0.24));
-    background: var(--kc-surface-recessed);
+    border-radius: var(--kc-radius-m);
+    border: none;
+    background: var(--kc-surface-tonal);
     color: var(--primary-text-color);
     font: inherit;
     cursor: pointer;
     text-align: start;
-    transition: border-color 0.15s ease, background-color 0.15s ease;
+    transition:
+      background-color var(--kc-dur-normal, 160ms)
+        var(--kc-ease-standard, cubic-bezier(0.2, 0, 0, 1)),
+      box-shadow var(--kc-dur-normal, 160ms) var(--kc-ease-standard, cubic-bezier(0.2, 0, 0, 1));
   }
+  /* Declared before .is-active at equal specificity so active tiles keep their semantic tint on hover. */
   .cc-tab:hover:where(:not(:disabled)) {
-    background: var(--kc-hover-bg);
+    background: var(--kc-surface-tonal-hover);
   }
   .cc-tab.is-active {
-    border-color: color-mix(
-      in srgb,
-      var(--cc-accent, var(--primary-color, #03a9f4)) 70%,
-      var(--primary-text-color, #212121)
-    );
     background: color-mix(
       in srgb,
-      var(--cc-accent, var(--primary-color, #03a9f4)) 11%,
-      transparent
+      var(--cc-accent, var(--primary-color, #03a9f4)) 15%,
+      var(--kc-surface-card, #fff)
+    );
+    box-shadow: inset 0 0 0 1.5px
+      color-mix(
+        in srgb,
+        var(--cc-accent, var(--primary-color, #03a9f4)) 70%,
+        var(--primary-text-color, #212121)
+      );
+  }
+  .cc-tab.is-active:hover:where(:not(:disabled)) {
+    background: color-mix(
+      in srgb,
+      var(--cc-accent, var(--primary-color, #03a9f4)) 20%,
+      var(--kc-surface-card, #fff)
     );
   }
   .cc-tab-top {
@@ -125,16 +140,22 @@ export const CLIMATE_CHART_STYLES = css`
     min-width: 0;
     font-size: var(--kc-font-xs, 0.78rem);
     font-weight: 600;
-    color: var(--kc-text-muted);
+    color: var(--kc-subtle-muted);
     line-height: 1.25;
   }
   .cc-tab.is-active .cc-tab-label {
     color: var(--primary-text-color);
   }
   .cc-tab-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 14px;
+    height: 14px;
+    line-height: 1;
     --mdc-icon-size: 14px;
     flex-shrink: 0;
-    color: var(--kc-text-muted);
+    color: var(--kc-subtle-muted);
   }
   .cc-tab.is-active .cc-tab-icon {
     color: color-mix(
@@ -152,6 +173,9 @@ export const CLIMATE_CHART_STYLES = css`
     display: inline-flex;
     align-items: center;
     justify-content: center;
+    width: 14px;
+    height: 14px;
+    line-height: 1;
     flex-shrink: 0;
     --mdc-icon-size: 14px;
   }
@@ -165,11 +189,10 @@ export const CLIMATE_CHART_STYLES = css`
     color: var(--cc-below-ink);
   }
   .cc-status-ind.is-above_ceiling {
-    color: var(--error-color, #e53935);
+    color: var(--kc-error-accent);
   }
   .cc-status-ind.is-unavailable {
-    color: var(--kc-text-muted);
-    opacity: 0.85;
+    color: var(--kc-subtle-muted);
   }
   .cc-tab-val {
     font-size: var(--kc-font-m, 0.875rem);
@@ -185,7 +208,7 @@ export const CLIMATE_CHART_STYLES = css`
   .cc-tab-val.is-unavailable {
     font-size: var(--kc-font-xs);
     font-weight: 600;
-    color: var(--kc-text-muted);
+    color: var(--kc-subtle-muted);
   }
 
   /* ── Tier 2b: Target/Span Toolbar + Range Switcher + Drill-Down ─────────── */
@@ -229,16 +252,15 @@ export const CLIMATE_CHART_STYLES = css`
     text-overflow: ellipsis;
   }
   .cc-target-summary kc-tooltip {
-    --kc-tip-size: 15px;
+    --kc-tip-size: 16px;
     --kc-tip-font-size: 10px;
     --kc-tip-gap: 0px;
-    --kc-tip-offset-y: -0.5px;
     flex-shrink: 0;
   }
   .cc-window-span {
     min-height: 16px;
     font-size: var(--kc-font-xs, 0.78rem);
-    color: var(--secondary-text-color);
+    color: var(--kc-subtle-muted);
     font-variant-numeric: tabular-nums;
     line-height: 1.25;
     white-space: nowrap;
@@ -260,11 +282,11 @@ export const CLIMATE_CHART_STYLES = css`
     padding-inline: 9px;
   }
   .cc-more-info-btn {
-    color: var(--kc-text-muted);
+    color: var(--kc-subtle-muted);
     --mdc-icon-size: 16px;
   }
 
-  /* ── Horizontal Target Bullet-Gauge (extends KC_BULLET_GAUGE_STYLES) ────── */
+  /* ── Horizontal Target Bullet-Gauge (extends BULLET_GAUGE_STYLES) ───────── */
   .cc-bullet {
     position: relative;
     width: 100%;
@@ -294,7 +316,7 @@ export const CLIMATE_CHART_STYLES = css`
     bottom: 0;
     width: 2px;
     transform: translateX(-50%);
-    background: var(--error-color, #e53935);
+    background: var(--kc-error-accent);
   }
   .cc-bullet-needle {
     background: color-mix(
@@ -313,7 +335,7 @@ export const CLIMATE_CHART_STYLES = css`
     background: var(--kc-warn-accent);
   }
   .cc-bullet-needle.is-above_ceiling {
-    background: var(--error-color, #e53935);
+    background: var(--kc-error-accent);
   }
 
   .cc-bullet.is-placeholder {
@@ -321,7 +343,7 @@ export const CLIMATE_CHART_STYLES = css`
     pointer-events: none;
   }
 
-  /* ── Tier 3: SVG Trend Chart, Pixel-Aligned Axes & Crosshair Tooltip ────── */
+  /* ── Tier 3: Borderless SVG Trend Chart, Axes & Crosshair Tooltip ───────── */
   .cc-chart-stage {
     display: flex;
     flex-direction: column;
@@ -341,7 +363,8 @@ export const CLIMATE_CHART_STYLES = css`
     column-gap: 8px;
     row-gap: 4px;
     align-items: stretch;
-    transition: opacity 0.12s ease;
+    transition: opacity var(--kc-dur-fast, 120ms)
+      var(--kc-ease-standard, cubic-bezier(0.2, 0, 0, 1));
   }
   .cc-empty-box {
     min-height: 195px;
@@ -355,7 +378,7 @@ export const CLIMATE_CHART_STYLES = css`
     align-items: center;
     justify-content: center;
     padding: 12px;
-    border-radius: var(--kc-radius-s, 6px);
+    border-radius: var(--kc-radius-s);
     background: color-mix(in srgb, var(--kc-surface-card, #fff) 90%, transparent);
     box-sizing: border-box;
   }
@@ -383,7 +406,7 @@ export const CLIMATE_CHART_STYLES = css`
     inset-inline-end: 0;
     transform: translateY(-50%);
     font-size: var(--kc-font-xs, 0.78rem);
-    color: var(--secondary-text-color);
+    color: var(--kc-subtle-muted);
     font-variant-numeric: tabular-nums;
     line-height: 1;
     white-space: nowrap;
@@ -398,7 +421,7 @@ export const CLIMATE_CHART_STYLES = css`
     position: relative;
     min-width: 0;
     height: 168px;
-    border-radius: var(--kc-radius-s, 6px);
+    border-radius: var(--kc-radius-s);
     overflow: visible;
     touch-action: pan-y;
     cursor: crosshair;
@@ -407,13 +430,14 @@ export const CLIMATE_CHART_STYLES = css`
     outline: var(--kc-focus-ring);
     outline-offset: 2px;
   }
+  /* Borderless Material 3 floating plot stage: gridlines & target band sit directly on card surface. */
   .cc-plot-svg {
     display: block;
     width: 100%;
     height: 100%;
-    border-radius: var(--kc-radius-s, 6px);
-    background: var(--kc-surface-recessed);
-    border: 1px solid var(--kc-divider, rgba(127, 127, 127, 0.2));
+    border-radius: var(--kc-radius-s);
+    background: transparent;
+    border: none;
     box-sizing: border-box;
   }
   .cc-line {
@@ -423,7 +447,7 @@ export const CLIMATE_CHART_STYLES = css`
     grid-column: 2;
     width: 100%;
     height: 168px;
-    border-radius: var(--kc-radius-s, 6px);
+    border-radius: var(--kc-radius-s);
   }
   .cc-x-wrap {
     grid-column: 2;
@@ -451,7 +475,8 @@ export const CLIMATE_CHART_STYLES = css`
   .cc-dot-marker.is-live {
     width: 10px;
     height: 10px;
-    border-width: 1.5px;
+    border-width: 2px;
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--cc-accent, #0ea5e9) 24%, transparent);
   }
   .cc-tooltip {
     position: absolute;
@@ -465,10 +490,10 @@ export const CLIMATE_CHART_STYLES = css`
     min-width: min(138px, calc(100% - 16px));
     max-width: min(204px, calc(100% - 16px));
     padding: 8px 10px;
-    border-radius: var(--kc-radius-s, 6px);
+    border-radius: var(--kc-radius-m);
     background: var(--kc-surface-card);
-    border: 1px solid var(--kc-border-strong, rgba(127, 127, 127, 0.4));
-    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.24);
+    border: 1px solid var(--kc-control-border);
+    box-shadow: var(--kc-shadow-popover);
     font-size: var(--kc-font-xs, 0.78rem);
     line-height: 1.35;
     color: var(--primary-text-color);
@@ -479,7 +504,7 @@ export const CLIMATE_CHART_STYLES = css`
     align-items: center;
     justify-content: space-between;
     gap: 8px;
-    color: var(--secondary-text-color);
+    color: var(--kc-subtle-muted);
     font-variant-numeric: tabular-nums;
   }
   .cc-tt-period {
@@ -489,6 +514,12 @@ export const CLIMATE_CHART_STYLES = css`
     font-weight: 500;
   }
   .cc-tt-period ha-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 13px;
+    height: 13px;
+    line-height: 1;
     --mdc-icon-size: 13px;
     flex-shrink: 0;
   }
@@ -504,7 +535,7 @@ export const CLIMATE_CHART_STYLES = css`
     font-variant-numeric: tabular-nums;
   }
   .cc-tt-meta {
-    color: var(--secondary-text-color);
+    color: var(--kc-subtle-muted);
     font-variant-numeric: tabular-nums;
   }
   .cc-tt-probes {
@@ -525,7 +556,8 @@ export const CLIMATE_CHART_STYLES = css`
     width: 7px;
     height: 7px;
     border-radius: 50%;
-    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--primary-text-color, #212121) 18%, transparent);
+    box-shadow: inset 0 0 0 1px
+      color-mix(in srgb, var(--primary-text-color, #212121) 18%, transparent);
     flex-shrink: 0;
   }
   .cc-tt-probe-lbl {
@@ -534,60 +566,70 @@ export const CLIMATE_CHART_STYLES = css`
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    color: var(--secondary-text-color);
+    color: var(--kc-subtle-muted);
   }
   .cc-tt-probe-val {
     font-weight: 600;
     flex-shrink: 0;
   }
 
-  /* ── Tier 4: Separated Lightweight Legend ───────────────────────────────── */
-  /* Fixed min-height across all metrics/ranges prevents height shifts when legend items wrap. */
+  /* ── Tier 4: Compact Borderless Material 3 Tonal Legend ─────────────────── */
+  /* Right-sized min-height ladder prevents metric/range height shifts without excess empty space. */
   .cc-legend {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     align-content: flex-start;
-    gap: 9px 14px;
-    min-height: 48px;
+    gap: 5px 6px;
+    min-height: 24px;
     box-sizing: border-box;
-    margin-top: 12px;
-    padding-top: 10px;
-    border-top: 1px solid var(--kc-divider);
+    margin-top: 10px;
     font-size: var(--kc-font-xs, 0.78rem);
-    color: var(--secondary-text-color);
-    line-height: 1.35;
+    color: var(--primary-text-color);
+    line-height: 1.2;
     font-variant-numeric: tabular-nums;
   }
   .cc-legend.is-lung-room {
     min-height: 0;
   }
   .cc-legend.is-placeholder {
-    border-top-color: transparent;
+    visibility: hidden;
+    pointer-events: none;
   }
   .cc-leg-item {
+    box-sizing: border-box;
     display: inline-flex;
     align-items: center;
     gap: 5px;
+    min-height: 24px;
+    padding: 3px 8px;
+    border-radius: var(--kc-radius-pill);
+    background: var(--kc-surface-tonal);
+    color: var(--primary-text-color);
     min-width: 0;
     max-width: 100%;
     font-weight: 500;
+    line-height: 1.2;
+  }
+  .cc-leg-item:has(kc-tooltip) {
+    padding-block: 0;
+    padding-inline: 8px 3px;
   }
   .cc-leg-item kc-tooltip {
-    --kc-tip-size: 15px;
+    --kc-tip-size: 16px;
     --kc-tip-font-size: 10px;
     --kc-tip-gap: 0px;
-    --kc-tip-offset-y: -0.5px;
+    flex-shrink: 0;
   }
   .cc-swatch {
-    width: 11px;
-    height: 11px;
+    width: 10px;
+    height: 10px;
     border-radius: 3px;
     display: inline-block;
     flex-shrink: 0;
   }
   .cc-swatch.is-line {
-    width: 14px;
+    width: 12px;
     height: 2.5px;
     border-radius: 999px;
     background: color-mix(
@@ -597,11 +639,11 @@ export const CLIMATE_CHART_STYLES = css`
     );
   }
   .cc-swatch.is-band {
-    background: rgba(16, 185, 129, 0.24);
-    border: 1px solid var(--cc-in-range-ink);
+    background: var(--cc-target-band-fill);
+    border: 1px solid var(--cc-target-band-stroke);
   }
   .cc-swatch.is-dark {
-    background: rgba(92, 107, 192, 0.2);
+    background: var(--cc-dark-band-fill);
     border: 1px solid var(--cc-night-ink);
   }
   .cc-swatch.is-minmax {
@@ -615,14 +657,16 @@ export const CLIMATE_CHART_STYLES = css`
       color-mix(in srgb, var(--cc-accent, #0ea5e9) 70%, var(--primary-text-color, #212121));
   }
   .cc-swatch.is-ceil {
-    width: 14px;
+    width: 12px;
     height: 0;
     border-radius: 0;
-    border-top: 2px dashed var(--error-color, #e53935);
+    border-top: 2px dashed var(--kc-error-accent);
   }
   .cc-strat-chip {
+    min-height: 24px;
     gap: 4px;
-    padding-inline: 7px;
+    padding-block: 0;
+    padding-inline: 8px 3px;
     --mdc-icon-size: 13px;
   }
   .cc-sensors-toggle {
@@ -630,17 +674,19 @@ export const CLIMATE_CHART_STYLES = css`
     margin-inline-start: auto;
     min-width: 24px;
     min-height: 24px;
+    padding-block: 2px;
     padding-inline: 8px;
-    color: var(--kc-text-muted);
+    color: var(--kc-subtle-muted);
     --mdc-icon-size: 13px;
   }
   .cc-sensors-toggle.is-active {
-    border-color: color-mix(
+    background: color-mix(
       in srgb,
-      var(--cc-accent, #0ea5e9) 70%,
-      var(--primary-text-color, #212121)
+      var(--cc-accent, #0ea5e9) 15%,
+      var(--kc-surface-card, #fff)
     );
-    background: color-mix(in srgb, var(--cc-accent, #0ea5e9) 14%, transparent);
+    box-shadow: inset 0 0 0 1.5px
+      color-mix(in srgb, var(--cc-accent, #0ea5e9) 70%, var(--primary-text-color, #212121));
     color: var(--primary-text-color);
   }
   .cc-probe-key {
@@ -651,7 +697,7 @@ export const CLIMATE_CHART_STYLES = css`
     min-width: 0;
     padding-top: 4px;
     font-size: var(--kc-font-xs, 0.78rem);
-    color: var(--secondary-text-color);
+    color: var(--kc-subtle-muted);
   }
   .cc-probe-key-item {
     display: inline-flex;
@@ -689,7 +735,7 @@ export const CLIMATE_CHART_STYLES = css`
   .cc-diag-item {
     display: inline-flex;
     align-items: center;
-    gap: 8px;
+    gap: 6px;
     min-width: 0;
     max-width: 100%;
   }
@@ -702,20 +748,18 @@ export const CLIMATE_CHART_STYLES = css`
     cursor: default;
   }
   .cc-diag-chip ha-icon:first-child {
-    color: var(--kc-primary-icon);
+    color: var(--kc-primary-accent);
   }
   .cc-diag-chip .kc-drill-icon {
     --mdc-icon-size: 11px;
-    color: var(--kc-text-muted);
-    opacity: 0.85;
+    color: var(--kc-subtle-muted);
   }
   button.cc-diag-chip:hover:where(:not(:disabled)) .kc-drill-icon,
   button.cc-diag-chip:focus-visible .kc-drill-icon {
-    opacity: 1;
-    color: var(--kc-primary-icon);
+    color: var(--kc-primary-accent);
   }
   .cc-diag-lbl {
-    color: var(--kc-text-muted);
+    color: var(--kc-subtle-muted);
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -728,14 +772,13 @@ export const CLIMATE_CHART_STYLES = css`
     flex-shrink: 0;
   }
   .cc-diag-tip {
-    --kc-tip-size: 15px;
+    --kc-tip-size: 16px;
     --kc-tip-font-size: 10px;
     --kc-tip-gap: 0px;
-    --kc-tip-offset-y: 0px;
     flex-shrink: 0;
   }
 
-  /* ── Calm Plot-Area Fallback States & Card Skeleton (uses KC_CARD_CHROME_STYLES .kc-empty-box) ── */
+  /* ── Calm Plot-Area Fallback States & Card Skeleton ────────────────────── */
   .cc-skel-tabs {
     display: grid;
     grid-template-columns: repeat(3, 1fr);
@@ -743,7 +786,7 @@ export const CLIMATE_CHART_STYLES = css`
   }
   .cc-skel-tab {
     height: 54px;
-    border-radius: var(--kc-radius-m, 10px);
+    border-radius: var(--kc-radius-m);
   }
   .cc-skel-bullet {
     height: 10px;
@@ -753,19 +796,20 @@ export const CLIMATE_CHART_STYLES = css`
   .cc-skel-plot {
     height: 168px;
     width: 100%;
-    border-radius: var(--kc-radius-s, 6px);
+    border-radius: var(--kc-radius-s);
   }
 
-  /* Reserve 2 wrapped legend rows on mid-width desktop cards so VPD ↔ 7d RH / multi-probe never jumps. */
-  @container (min-width: 501px) and (max-width: 780px) {
-    .cc-legend.has-probe-meta:not(.is-lung-room) {
-      min-height: 70px;
+  /* Progressive cap-height/alphabetic trim on non-truncated legend chip label spans. */
+  @supports (text-box: trim-both cap alphabetic) {
+    .cc-leg-item > span:where(:not(.cc-swatch):not(.kc-sr-only)) {
+      text-box: trim-both cap alphabetic;
     }
   }
 
-  @container (min-width: 501px) and (max-width: 660px) {
+  /* Mid-width desktop cards: reserve 2 compact chip rows (53px) so VPD <-> 7d RH stays height-stable. */
+  @container (min-width: 501px) and (max-width: 780px) {
     .cc-legend:not(.is-lung-room) {
-      min-height: 68px;
+      min-height: 53px;
     }
   }
 
@@ -781,19 +825,16 @@ export const CLIMATE_CHART_STYLES = css`
       justify-content: flex-end;
       margin-inline-start: 0;
     }
-    /* Keep single-probe cards compact (3 wrapped rows max at 7d RH); reserve 4 rows only with probe/stratification chips. */
+    /* Reserve 3 compact 24px chip rows (82px) on narrow mobile widths for zero-CLS across 3x3 metrics/ranges. */
     .cc-legend:not(.is-lung-room) {
-      min-height: 88px;
-    }
-    .cc-legend.has-probe-meta:not(.is-lung-room) {
-      min-height: 104px;
+      min-height: 82px;
     }
   }
 
-  /* At 1-col desktop widths (381-500px), single-probe 7d RH fits cleanly in 2 rows (avoid excess whitespace). */
+  /* 1-col desktop widths (381-500px): single-probe 7d RH fits cleanly in 2 compact chip rows (53px). */
   @container (min-width: 381px) and (max-width: 500px) {
     .cc-legend:not(.has-probe-meta):not(.is-lung-room) {
-      min-height: 54px;
+      min-height: 53px;
     }
   }
 
@@ -810,7 +851,7 @@ export const CLIMATE_CHART_STYLES = css`
     }
   }
 
-  /* Compact 360px mobile container (~296px content-box): hide decorative tab icon and tighten controls */
+  /* Compact 320px-360px mobile container (~288-328px content-box): tighten tab & range padding */
   @container (max-width: 325px) {
     .cc-tab {
       padding: 7px 8px;
@@ -820,6 +861,56 @@ export const CLIMATE_CHART_STYLES = css`
     }
     .cc-ranges .kc-seg-btn {
       padding-inline: 7px;
+    }
+  }
+
+  @media (forced-colors: active) {
+    ha-card {
+      --cc-grid-stroke: CanvasText;
+      --cc-target-band-fill: transparent;
+      --cc-target-band-stroke: Highlight;
+      --cc-dark-band-fill: transparent;
+    }
+
+    button.cc-phase-btn {
+      border: 1px solid ButtonBorder;
+    }
+
+    .cc-tab {
+      border: 1px solid ButtonBorder;
+    }
+
+    .cc-tab.is-active {
+      background: Highlight;
+      color: HighlightText;
+      border-color: Highlight;
+      box-shadow: none;
+    }
+
+    .cc-tab.is-active .cc-tab-label,
+    .cc-tab.is-active .cc-tab-icon,
+    .cc-tab.is-active .cc-tab-val,
+    .cc-tab.is-active .cc-status-ind {
+      color: HighlightText;
+    }
+
+    .cc-plot-svg,
+    .cc-tooltip,
+    .cc-leg-item {
+      border: 1px solid CanvasText;
+    }
+
+    .cc-dot-marker {
+      background: Highlight;
+      border-color: Canvas;
+      box-shadow: none;
+    }
+
+    .cc-sensors-toggle.is-active {
+      background: Highlight;
+      color: HighlightText;
+      border: 1px solid Highlight;
+      box-shadow: none;
     }
   }
 

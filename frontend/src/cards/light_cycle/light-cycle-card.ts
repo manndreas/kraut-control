@@ -14,7 +14,11 @@
 import { html, nothing, svg, type TemplateResult } from "lit";
 
 import "../../components/tooltip.ts";
-import { type HorizontalAxisTick, renderHorizontalAxis } from "../../components/x_axis.ts";
+import {
+  type HorizontalAxisTick,
+  renderHorizontalAxis,
+  X_AXIS_STYLES,
+} from "../../components/x_axis.ts";
 import { IntervalController } from "../../controllers/interval.ts";
 import { extractHaErrorMessage } from "../../errors.ts";
 import { LIGHT_CYCLE_I18N, type LightCycleI18nKey } from "../../generated/i18n/light_cycle.ts";
@@ -39,6 +43,7 @@ import type {
   TransitionAction,
 } from "../../types.ts";
 import { KrautWidgetCard } from "../base_card.ts";
+import { type IconBadgeTone, renderCardHeader } from "../chrome.ts";
 import { cardMeta } from "../meta.ts";
 import {
   callHaService,
@@ -46,7 +51,6 @@ import {
   quantizePowerState,
   renderCardEmptyState,
   renderCardErrorBox,
-  renderCardHeader,
   renderDismissibleAlert,
   resolveCardLang,
   tCard,
@@ -227,6 +231,7 @@ export class KrautControlLightCycleCard extends KrautWidgetCard<
     KC_ALERT_STYLES,
     KC_CHIP_STYLES,
     KC_X_AXIS_STYLES,
+    X_AXIS_STYLES,
     LIGHT_CYCLE_STYLES,
   ];
 
@@ -899,11 +904,10 @@ export class KrautControlLightCycleCard extends KrautWidgetCard<
     geneticsLabel: string,
     isAutoflower: boolean,
     geneticsType: string,
-    compact: boolean,
   ): TemplateResult {
     return html`
       <span
-        class="kc-chip ${compact ? "is-compact" : ""} lc-chip is-genetics ${isAutoflower ? "is-auto" : ""}"
+        class="kc-chip lc-chip is-genetics ${isAutoflower ? "is-auto" : ""}"
         data-genetics-badge="true"
         data-genetics-type=${geneticsType}
       >
@@ -911,7 +915,7 @@ export class KrautControlLightCycleCard extends KrautWidgetCard<
           icon=${isAutoflower ? "mdi:sprout" : "mdi:sun-clock-outline"}
           aria-hidden="true"
         ></ha-icon>
-        ${geneticsLabel}
+        <span>${geneticsLabel}</span>
       </span>
     `;
   }
@@ -967,10 +971,9 @@ export class KrautControlLightCycleCard extends KrautWidgetCard<
     geneticsLabel: string | null,
     geneticsType: string,
     isAutoflower: boolean,
-    showHeader: boolean,
     showArmedGuardChip: boolean,
   ): TemplateResult | typeof nothing {
-    if (!lightReadout && (showHeader || !geneticsLabel) && !showArmedGuardChip) {
+    if (!lightReadout && !geneticsLabel && !showArmedGuardChip) {
       return nothing;
     }
     const growLightEntityId = d.grow_light_entity_id?.trim() || "";
@@ -978,14 +981,14 @@ export class KrautControlLightCycleCard extends KrautWidgetCard<
       <div class="lc-live-row">
         ${lightReadout ? this._renderLampChip(lightReadout, growLightEntityId) : nothing}
         ${
-          !showHeader && geneticsLabel
-            ? this._renderGeneticsBadge(geneticsLabel, isAutoflower, geneticsType, false)
+          geneticsLabel
+            ? this._renderGeneticsBadge(geneticsLabel, isAutoflower, geneticsType)
             : nothing
         }
         ${
           showArmedGuardChip
             ? html`
-              <span class="kc-chip lc-chip is-guard">
+              <span class="kc-chip has-tip lc-chip is-guard">
                 <ha-icon icon="mdi:shield-lock-outline" aria-hidden="true"></ha-icon>
                 <span>${this._lbl("flowering_guard")}</span>
                 <kc-tooltip
@@ -1116,6 +1119,7 @@ export class KrautControlLightCycleCard extends KrautWidgetCard<
           showHeader
             ? renderCardHeader({
                 icon: "mdi:sun-clock-outline",
+                badgeTone: "warn",
                 title: this._lbl("heading"),
               })
             : nothing
@@ -1125,13 +1129,13 @@ export class KrautControlLightCycleCard extends KrautWidgetCard<
             <span class="kc-skel-box" style="width:42%"></span>
             <span class="kc-skel-box" style="width:30%"></span>
           </div>
-          <div class="kc-skel-box lc-skel-track"></div>
-          <div class="kc-skel-box lc-skel-bar"></div>
-          <div class="kc-skel-box" style="width:100%;height:14px"></div>
           <div class="lc-skel-chips">
             <span class="kc-skel-box lc-skel-chip" style="width:34%"></span>
             <span class="kc-skel-box lc-skel-chip" style="width:30%"></span>
           </div>
+          <div class="kc-skel-box lc-skel-track"></div>
+          <div class="kc-skel-box lc-skel-bar"></div>
+          <div class="kc-skel-box" style="width:100%;height:14px"></div>
           <div class="kc-skel-row">
             <span class="kc-skel-box" style="width:34%"></span>
             <span class="kc-skel-box" style="width:38%"></span>
@@ -1287,7 +1291,12 @@ export class KrautControlLightCycleCard extends KrautWidgetCard<
     const showArmedGuardChip = Boolean(d.dark_period_light_leak_guard) && !isProtectedDark;
     const phaseLabel = d.phase_label?.trim() || "";
     const growboxLabel = d.growbox?.trim() || "";
-    const hasHeaderBadges = Boolean(phaseLabel || geneticsLabel || growboxLabel);
+    const hasHeaderBadges = Boolean(phaseLabel || growboxLabel);
+    const headerBadgeTone: IconBadgeTone = alerts.some((a) => a.severity === "danger")
+      ? "error"
+      : alerts.some((a) => a.severity === "warn") || isDayPhase
+        ? "warn"
+        : "info";
 
     return html`
       <ha-card>
@@ -1295,29 +1304,22 @@ export class KrautControlLightCycleCard extends KrautWidgetCard<
           showHeader
             ? renderCardHeader({
                 icon: "mdi:sun-clock-outline",
+                badgeTone: headerBadgeTone,
                 title: this._lbl("heading"),
-                badges: hasHeaderBadges
+                trailing: hasHeaderBadges
                   ? html`
-                      ${
-                        phaseLabel
-                          ? html`<span class="kc-badge lc-phase-badge">${phaseLabel}</span>`
-                          : nothing
-                      }
-                      ${
-                        geneticsLabel
-                          ? this._renderGeneticsBadge(
-                              geneticsLabel,
-                              isAutoflower,
-                              geneticsType,
-                              true,
-                            )
-                          : nothing
-                      }
-                      ${
-                        growboxLabel
-                          ? html`<span class="kc-badge lc-tent-badge">${growboxLabel}</span>`
-                          : nothing
-                      }
+                      <div class="kc-card-header-badges">
+                        ${
+                          phaseLabel
+                            ? html`<span class="kc-badge lc-phase-badge">${phaseLabel}</span>`
+                            : nothing
+                        }
+                        ${
+                          growboxLabel
+                            ? html`<span class="kc-badge lc-tent-badge">${growboxLabel}</span>`
+                            : nothing
+                        }
+                      </div>
                     `
                   : nothing,
               })
@@ -1338,8 +1340,8 @@ export class KrautControlLightCycleCard extends KrautWidgetCard<
         ${this._renderAlerts(alerts)}
         ${d.lights_on_shift ? this._renderShiftBanner(d, d.lights_on_shift) : nothing}
         ${this._renderStatusRow(d, mode, ratio, remainMin, lang, isDayPhase, isProtectedDark)}
+        ${this._renderLiveRow(d, lightReadout, geneticsLabel, geneticsType, isAutoflower, showArmedGuardChip)}
         ${this._renderTimelineSvg(d, geom, liveMin, remainMin)}
-        ${this._renderLiveRow(d, lightReadout, geneticsLabel, geneticsType, isAutoflower, showHeader, showArmedGuardChip)}
         ${this._renderLegend(d, geom, mode, lang)}
       </ha-card>
     `;
@@ -1417,7 +1419,7 @@ export class KrautControlLightCycleCard extends KrautWidgetCard<
                 ?disabled=${this._cancellingShift}
                 @click=${() => void this._cancelShift(d)}
               >
-                ${this._cancellingShift ? this._lbl("shift_cancelling") : this._lbl("shift_cancel_btn")}
+                <span>${this._cancellingShift ? this._lbl("shift_cancelling") : this._lbl("shift_cancel_btn")}</span>
               </button>
             `
             : nothing

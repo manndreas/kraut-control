@@ -395,10 +395,12 @@ test("kraut-control-light-cycle-card renders 24h SVG geometry and aligned live m
       Math.abs(lbl18Rect.left + lbl18Rect.width / 2 - (svgRect.left + svgRect.width * 0.75)),
     ).toBeLessThanOrEqual(3);
 
-    wrapper.style.width = "360px";
-    await nextFrame(card);
-    const haCard = requireShadow<HTMLElement>(card, "ha-card");
-    assertZeroOverflow(haCard);
+    for (const width of ["360px", "320px"]) {
+      wrapper.style.width = width;
+      await nextFrame(card);
+      const haCard = requireShadow<HTMLElement>(card, "ha-card");
+      assertZeroOverflow(haCard);
+    }
     expect(svg.getBoundingClientRect().height).toBeGreaterThanOrEqual(24);
     expect(requireShadowRoot(card).querySelectorAll(".lc-subtrack").length).toBe(2);
   } finally {
@@ -768,10 +770,12 @@ test("kraut-control-climate-chart-card renders Bullet-Gauge, segmented ranges, t
     expect(yTicks[yTicks.length - 1].classList.contains("is-top")).toBe(true);
     const plotRect = plotSvg.getBoundingClientRect();
     const dotRect = requireShadow<HTMLElement>(card, ".cc-dot-marker").getBoundingClientRect();
-    expect(dotRect.right).toBeLessThanOrEqual(plotRect.right + 1);
-    expect(dotRect.left).toBeGreaterThanOrEqual(plotRect.left - 1);
+    const dotCenterX = dotRect.left + dotRect.width / 2;
+    // Live dot center sits directly on the SVG trace's actual right endpoint without inward offset.
+    expect(Math.abs(dotCenterX - plotRect.right)).toBeLessThanOrEqual(1.5);
+    expect(dotCenterX).toBeGreaterThanOrEqual(plotRect.left - 1);
 
-    for (const width of ["412px", "360px"]) {
+    for (const width of ["412px", "360px", "320px"]) {
       wrapper.style.width = width;
       await nextFrame(card);
       assertZeroOverflow(haCard);

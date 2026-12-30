@@ -444,9 +444,33 @@ describe("climate_chart/renderers segmented series forwarding and empty linePath
     expect(singlePtHost.querySelector(".cc-dot-marker.is-live")).not.toBeNull();
     expect(singlePtHost.querySelector("linearGradient")).toBeNull();
     const dotStyle = singlePtHost.querySelector(".cc-dot-marker.is-live")?.getAttribute("style");
-    expect(dotStyle).toContain("left:clamp(6px, 50.00%, calc(100% - 6px))");
+    expect(dotStyle).toContain("left:50.00%;");
+    expect(dotStyle).not.toContain("clamp(6px");
     expect(dotStyle).not.toContain("NaN");
     expect(dotStyle).not.toContain("-0.00");
+
+    // Live point at exact window end anchors directly at left:100.00% with LTR SVG plot geometry
+    const endPtHost = renderTpl(
+      renderClimatePlotStage(
+        makeStageArgs({
+          points: [
+            { t: START_MS + HOUR_MS, v: 22.0 },
+            { t: END_MS, v: 25.0 },
+          ],
+        }),
+      ),
+    );
+    expect(endPtHost.querySelector(".cc-plot-wrap")?.getAttribute("dir")).toBe("ltr");
+    expect(endPtHost.querySelector("svg.cc-plot-svg")?.getAttribute("dir")).toBe("ltr");
+    expect(endPtHost.querySelector(".cc-x-wrap")?.getAttribute("dir")).toBe("ltr");
+    const endDotStyle = endPtHost.querySelector(".cc-dot-marker.is-live")?.getAttribute("style");
+    expect(endDotStyle).toContain("left:100.00%;");
+    expect(endPtHost.querySelector(".cc-target-band")?.getAttribute("fill")).toBe(
+      "var(--cc-target-band-fill)",
+    );
+    expect(endPtHost.querySelector(".cc-dark-band")?.getAttribute("fill")).toBe(
+      "var(--cc-dark-band-fill)",
+    );
   });
 });
 

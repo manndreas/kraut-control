@@ -10,6 +10,8 @@
 import { html, nothing, type TemplateResult } from "lit";
 
 import "../../components/tooltip.ts";
+import { BULLET_GAUGE_STYLES } from "../../components/bullet_gauge.ts";
+import { X_AXIS_STYLES } from "../../components/x_axis.ts";
 import { IntervalController } from "../../controllers/interval.ts";
 import { extractHaErrorMessage } from "../../errors.ts";
 import {
@@ -42,6 +44,7 @@ import type {
   NumberBand,
 } from "../../types.ts";
 import { KrautWidgetCard } from "../base_card.ts";
+import { type IconBadgeTone, renderCardHeader } from "../chrome.ts";
 import { cardMeta } from "../meta.ts";
 import {
   buildStandardWsParams,
@@ -49,7 +52,6 @@ import {
   handleRovingTabKeydown,
   renderCardEmptyState,
   renderCardErrorBox,
-  renderCardHeader,
   resolveCardLang,
   tCard,
 } from "../shared.ts";
@@ -353,9 +355,11 @@ export class KrautControlClimateChartCard extends KrautWidgetCard<
     KC_ALERT_BANNER_STYLES,
     KC_BUTTON_STYLES,
     KC_BULLET_GAUGE_STYLES,
+    BULLET_GAUGE_STYLES,
     KC_CHIP_STYLES,
     KC_SEGMENTED_STYLES,
     KC_X_AXIS_STYLES,
+    X_AXIS_STYLES,
     CLIMATE_CHART_STYLES,
   ];
 
@@ -727,20 +731,22 @@ export class KrautControlClimateChartCard extends KrautWidgetCard<
       this._hoverViaKeyboard = false;
     }
     const targets = payload.targets;
+    const phase = trimmedStr(payload.phase).toLowerCase();
+    const isPostHarvest = !isLungRoom && (phase === "drying" || phase === "curing");
+    const hasExplicitMetric = normalizeMetric(this._config.default_metric) !== undefined;
     const hasBand = (m: ClimateChartMetric): boolean => {
       if (!targets) return false;
       if (m === "vpd") return isValidBand(targets.vpd_kpa);
       if (m === "temp") return isValidBand(targets.day_temp_c) || isValidBand(targets.night_temp_c);
       return isValidBand(targets.rh_pct);
     };
-    if (avail.length > 0 && !avail.includes(this._metric)) {
+    if (!this._metricChosenByUser && !hasExplicitMetric && isPostHarvest && avail.length > 0) {
+      // Drying and curing are humidity- and temperature-driven rather than leaf-VPD-driven.
+      this._metric = avail.includes("rh") ? "rh" : avail.includes("temp") ? "temp" : avail[0];
+    } else if (avail.length > 0 && !avail.includes(this._metric)) {
       this._metric = avail[0];
-    } else if (
-      !this._metricChosenByUser &&
-      normalizeMetric(this._config.default_metric) === undefined &&
-      !hasBand(this._metric)
-    ) {
-      // Without a target band on the current metric (drying/curing, Lung Room, or manual axis switch),
+    } else if (!this._metricChosenByUser && !hasExplicitMetric && !hasBand(this._metric)) {
+      // Without a target band on the current metric (Lung Room or manual axis switch),
       // automatically focus an actively regulated axis.
       const preferred: readonly ClimateChartMetric[] = isLungRoom
         ? ["temp", "rh", "vpd"]
@@ -952,7 +958,7 @@ export class KrautControlClimateChartCard extends KrautWidgetCard<
       if (!reading.unavailable && reading.value !== null) {
         const lastPt = pts[pts.length - 1];
         const nowMs = Math.max(this._seriesWindowEndMs, lastPt.t);
-        // Extend the curve to "now" with the live reading if history lags by >15s.
+        // Extend the curve cleanly to window end when history lags by >15s.
         if (nowMs - lastPt.t > 15_000) {
           const tailPt: ClimateChartPoint = { t: nowMs, v: reading.value };
           pts.push(tailPt);
@@ -1361,6 +1367,7 @@ export class KrautControlClimateChartCard extends KrautWidgetCard<
             showHeader
               ? renderCardHeader({
                   icon: "mdi:chart-bell-curve-cumulative",
+                  badgeTone: this._isLungRoom() ? "warn" : "info",
                   title: this._lbl("heading"),
                 })
               : nothing
@@ -1555,14 +1562,29 @@ export class KrautControlClimateChartCard extends KrautWidgetCard<
     const plotMetric = points.length > 0 ? this._seriesMetric : activeMetric;
     const plotRange = points.length > 0 ? this._seriesRange : this._range;
 
+    const alertState = this._computeAlertState(activeMetric);
+    const headerBadgeTone: IconBadgeTone =
+      alertState.rhCeiling !== null
+        ? "error"
+        : alertState.sensorUnavailable
+          ? "warn"
+          : isLungRoom
+            ? "warn"
+            : "info";
+    const headerBadges = showHeader ? this._renderHeaderBadges(meta, isLungRoom) : nothing;
+
     return html`
       <ha-card>
         ${
           showHeader
             ? renderCardHeader({
                 icon: "mdi:chart-bell-curve-cumulative",
+                badgeTone: headerBadgeTone,
                 title: this._lbl("heading"),
-                badges: this._renderHeaderBadges(meta, isLungRoom),
+                trailing:
+                  headerBadges !== nothing
+                    ? html`<div class="kc-card-header-badges">${headerBadges}</div>`
+                    : nothing,
               })
             : nothing
         }
@@ -1609,7 +1631,7 @@ export class KrautControlClimateChartCard extends KrautWidgetCard<
                       data-range=${r}
                       @click=${() => this._selectRange(r)}
                     >
-                      ${this._lbl(`range_${r}`)}
+                      <span>${this._lbl(`range_${r}`)}</span>
                     </button>
                   `;
                 })}

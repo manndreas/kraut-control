@@ -6,7 +6,32 @@
  * labels stay uniform without SVG aspect-ratio distortion.
  */
 
-import { html, nothing, type TemplateResult } from "lit";
+import { css, html, nothing, type TemplateResult } from "lit";
+
+/**
+ * Material 3 horizontal-axis polish layered over `KC_X_AXIS_STYLES`:
+ * crisp `--kc-border-strong` tick marks, `--kc-subtle-muted` labels, and
+ * Forced Colors visibility in High Contrast mode.
+ */
+export const X_AXIS_STYLES = css`
+  .kc-x-tick {
+    background: var(--kc-border-strong);
+  }
+
+  .kc-x-axis {
+    color: var(--kc-subtle-muted);
+  }
+
+  @media (forced-colors: active) {
+    .kc-x-tick {
+      background: CanvasText;
+    }
+
+    .kc-x-axis {
+      color: CanvasText;
+    }
+  }
+`;
 
 export interface HorizontalAxisTick {
   pct: number;
@@ -74,9 +99,9 @@ function _labelStyle(tk: NormalizedAxisTick): string | typeof nothing {
 export function renderHorizontalAxis(ticks: readonly HorizontalAxisTick[]): TemplateResult {
   const normalized = _normalizeTicks(ticks);
   const labeled = normalized.filter((tk) => tk.label.length > 0);
-  // Both rows stay aria-hidden because host charts expose full summaries via role="img" and live scrubbers.
+  // Both rows stay physically LTR and aria-hidden because host charts expose full summaries via role="img" and live scrubbers.
   return html`
-    <div class="kc-x-ticks" aria-hidden="true">
+    <div class="kc-x-ticks" dir="ltr" aria-hidden="true">
       ${normalized.map(
         (tk) => html`
           <span
@@ -86,7 +111,7 @@ export function renderHorizontalAxis(ticks: readonly HorizontalAxisTick[]): Temp
         `,
       )}
     </div>
-    <div class="kc-x-axis" aria-hidden="true">
+    <div class="kc-x-axis" dir="ltr" aria-hidden="true">
       ${labeled.map(
         (tk) => html`
           <span class="kc-x-lbl is-${tk.align}" style=${_labelStyle(tk)}>${tk.label}</span>

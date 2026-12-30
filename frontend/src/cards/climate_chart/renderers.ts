@@ -155,11 +155,11 @@ function _placementModifierClass(placement: string): string {
   return Object.hasOwn(PLACEMENT_COLORS, placement) ? `is-${placement}` : "";
 }
 
-function _clampDotPos(pctX: number, pctY: number): string {
+function _dotPos(pctX: number, pctY: number): string {
   const x = clampPlotPercent(pctX).toFixed(2);
   const y = clampPlotPercent(pctY).toFixed(2);
-  // Keep physical left/top because the underlying SVG plot coordinates are always left-to-right.
-  return `left:clamp(6px, ${x}%, calc(100% - 6px));top:clamp(6px, ${y}%, calc(100% - 6px));`;
+  // Anchor dot center directly on the SVG trace coordinate (physical left/top matches LTR SVG).
+  return `left:${x}%;top:${y}%;`;
 }
 
 function _resolveEffectivePoints(
@@ -395,6 +395,7 @@ function _renderPlotSvg(model: ClimatePlotModel, accent: string, gradId: string)
   return svg`
     <svg
       class="cc-plot-svg"
+      dir="ltr"
       viewBox="0 0 ${PLOT_W} ${PLOT_H}"
       preserveAspectRatio="none"
       aria-hidden="true"
@@ -405,7 +406,7 @@ function _renderPlotSvg(model: ClimatePlotModel, accent: string, gradId: string)
           ? svg`
             <defs>
               <linearGradient id=${gradId} x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stop-color=${accent} stop-opacity="0.22" />
+                <stop offset="0%" stop-color=${accent} stop-opacity="0.24" />
                 <stop offset="100%" stop-color=${accent} stop-opacity="0.01" />
               </linearGradient>
             </defs>
@@ -423,7 +424,7 @@ function _renderPlotSvg(model: ClimatePlotModel, accent: string, gradId: string)
             y="0"
             width=${formatSvgCoord(Math.max(0, x2 - x1))}
             height=${PLOT_H}
-            fill="rgba(92, 107, 192, 0.14)"
+            fill="var(--cc-dark-band-fill)"
           />
         `;
       })}
@@ -436,7 +437,7 @@ function _renderPlotSvg(model: ClimatePlotModel, accent: string, gradId: string)
             y1=${y}
             x2=${PLOT_W}
             y2=${y}
-            stroke="rgba(127, 127, 127, 0.2)"
+            stroke="var(--cc-grid-stroke)"
             stroke-width="1"
             vector-effect="non-scaling-stroke"
           />
@@ -455,15 +456,15 @@ function _renderPlotSvg(model: ClimatePlotModel, accent: string, gradId: string)
             y=${yTop}
             width=${formatSvgCoord(r.w)}
             height=${formatSvgCoord(r.h)}
-            fill="rgba(16, 185, 129, 0.17)"
+            fill="var(--cc-target-band-fill)"
           />
           <line
             x1=${x1}
             y1=${yTop}
             x2=${x2}
             y2=${yTop}
-            stroke="rgba(16, 185, 129, 0.58)"
-            stroke-width="1"
+            stroke="var(--cc-target-band-stroke)"
+            stroke-width="1.25"
             vector-effect="non-scaling-stroke"
           />
           <line
@@ -471,8 +472,8 @@ function _renderPlotSvg(model: ClimatePlotModel, accent: string, gradId: string)
             y1=${yBot}
             x2=${x2}
             y2=${yBot}
-            stroke="rgba(16, 185, 129, 0.58)"
-            stroke-width="1"
+            stroke="var(--cc-target-band-stroke)"
+            stroke-width="1.25"
             vector-effect="non-scaling-stroke"
           />
         `;
@@ -487,8 +488,8 @@ function _renderPlotSvg(model: ClimatePlotModel, accent: string, gradId: string)
               y1=${hardMaxYCoord}
               x2=${PLOT_W}
               y2=${hardMaxYCoord}
-              stroke="var(--error-color, #e53935)"
-              stroke-opacity="0.88"
+              stroke="var(--kc-error-accent)"
+              stroke-opacity="0.9"
               stroke-width="1.5"
               stroke-dasharray="5 4"
               vector-effect="non-scaling-stroke"
@@ -596,7 +597,7 @@ function _renderHoverOverlay(
   return html`
     <span
       class="cc-dot-marker is-hover"
-      style=${_clampDotPos((hover.x / PLOT_W) * 100, (hover.y / PLOT_H) * 100)}
+      style=${_dotPos((hover.x / PLOT_W) * 100, (hover.y / PLOT_H) * 100)}
       aria-hidden="true"
     ></span>
     <div class="cc-tooltip" aria-hidden="true" style=${tooltipEdgeStyle}>
@@ -1005,6 +1006,7 @@ export function renderClimatePlotStage(args: ClimatePlotStageRenderArgs): Templa
 
           <div
             class="cc-plot-wrap"
+            dir="ltr"
             tabindex="0"
             role="img"
             aria-label=${resolvedChartAriaLabel}
@@ -1033,7 +1035,7 @@ export function renderClimatePlotStage(args: ClimatePlotStageRenderArgs): Templa
                   ? html`
                     <span
                       class="cc-dot-marker is-live"
-                      style=${_clampDotPos((model.lastXNum / PLOT_W) * 100, (model.lastYNum / PLOT_H) * 100)}
+                      style=${_dotPos((model.lastXNum / PLOT_W) * 100, (model.lastYNum / PLOT_H) * 100)}
                       aria-hidden="true"
                     ></span>
                   `
@@ -1041,7 +1043,7 @@ export function renderClimatePlotStage(args: ClimatePlotStageRenderArgs): Templa
             }
           </div>
 
-          <div class="cc-x-wrap" aria-hidden="true">
+          <div class="cc-x-wrap" dir="ltr" aria-hidden="true">
             ${renderHorizontalAxis(model.xTicks)}
           </div>
         </div>
