@@ -57,7 +57,7 @@ describe("Field Guide type contracts", () => {
     expectTypeOf<FieldGuideTabKey>().toEqualTypeOf<keyof FieldGuideUiStrings["tabs"]>();
 
     expectTypeOf<CalculatorKey>().toEqualTypeOf<keyof FieldGuideUiStrings["calc_tabs"]>();
-    expectTypeOf<CalculatorKey>().toEqualTypeOf<"dli" | "vpd" | "night" | "ec">();
+    expectTypeOf<CalculatorKey>().toEqualTypeOf<"dli" | "vpd" | "night" | "ec" | "calibration">();
     expectTypeOf<SettingsFinderSource>().toEqualTypeOf<
       keyof FieldGuideUiStrings["setup_where_sources"]
     >();

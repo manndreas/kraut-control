@@ -38,6 +38,7 @@ from ..const import (
     CONF_IRRIGATION_MODE,
     CONF_ROOM_HUMIDITY_SENSORS,
     CONF_ROOM_TEMP_SENSORS,
+    CONF_SENSOR_CALIBRATIONS,
     CONF_SENSOR_PLACEMENTS,
     CONF_SOIL_MOISTURE_SENSOR,
     CONF_TEMP_SENSORS,
@@ -409,6 +410,28 @@ def _mutate_sensor_placements_field(
     return True
 
 
+def _mutate_sensor_calibrations_field(
+    mapping: dict[str, object],
+    key: str,
+    val: Mapping[object, object],
+    old_entity_id: str,
+) -> bool:
+    """Prune ``old_entity_id`` from ``CONF_SENSOR_CALIBRATIONS`` without copying offsets."""
+    old_lower = old_entity_id.lower()
+    matching_keys = [
+        raw_k for raw_k in val if isinstance(raw_k, str) and raw_k.strip().lower() == old_lower
+    ]
+    if not matching_keys:
+        return False
+    # Never carry a physical sensor's calibration offset onto replacement hardware.
+    updated = {raw_k: raw_v for raw_k, raw_v in val.items() if raw_k not in matching_keys}
+    if updated:
+        mapping[key] = updated
+    else:
+        mapping.pop(key, None)
+    return True
+
+
 def _mutate_entity_in_list(
     mapping: dict[str, object],
     key: str,
@@ -447,6 +470,8 @@ def _mutate_mapping_field(
         return _mutate_cameras_field(mapping, val, old_entity_id, new_entity_id)
     if key == CONF_SENSOR_PLACEMENTS and isinstance(val, Mapping):
         return _mutate_sensor_placements_field(mapping, key, val, old_entity_id, new_entity_id)
+    if key == CONF_SENSOR_CALIBRATIONS and isinstance(val, Mapping):
+        return _mutate_sensor_calibrations_field(mapping, key, val, old_entity_id)
     if _str_matches_exact(val, old_entity_id):
         if new_entity_id is None:
             mapping.pop(key, None)
@@ -534,6 +559,18 @@ class RebindMissingEntityRepairFlow(_KrautRepairsFlow):
                     other_sub,
                     data=other_data,
                 )
+                other_opts: dict[str, object] = dict(other_entry.options)
+                raw_cals = other_opts.get(CONF_SENSOR_CALIBRATIONS)
+                if isinstance(raw_cals, Mapping) and _mutate_sensor_calibrations_field(
+                    other_opts,
+                    CONF_SENSOR_CALIBRATIONS,
+                    raw_cals,
+                    old_entity_id,
+                ):
+                    self.hass.config_entries.async_update_entry(
+                        other_entry,
+                        options=other_opts,
+                    )
                 sibling_refs = collect_referenced_sensor_entities(
                     other_entry
                 ) | collect_referenced_actuator_entities(other_entry)

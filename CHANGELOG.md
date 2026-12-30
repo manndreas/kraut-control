@@ -9,6 +9,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Per-sensor temperature & humidity calibration offsets with guided salt-test assistant:**
+  - Added fault-safe per-probe calibration offsets (`±5.0 °C` temperature,
+    `±15.0%` RH) for all bound tent, IR leaf, Lung-Room, and curing-container
+    sensors (`calibration.py`), applied in place without reloading before
+    multi-probe fusion, VPD/dew-point psychrometrics, curing burp alerts,
+    charts, exports, and AI Check context — while preserving out-of-range raw
+    fault readings untouched so an offset can never mask a broken probe.
+  - Added the admin-only `kraut_control/set_sensor_calibration` WebSocket
+    endpoint with automatic sibling synchronization for shared Lung-Room
+    probes, Activity Log audit entries, diagnostics reporting, and a calm
+    `365`-day recalibration reminder.
+  - Added a **Sensor calibration** section (transparent `raw → corrected`
+    readouts, per-probe save/clear controls, and expandable **Salt test
+    assistant**) under **Settings → Sensors & placement**, a 5th
+    **Calibration** sub-tab under **Field Guide → Calculators** implementing
+    Greenspan (1977) temperature-compensated NaCl / MgCl₂ equilibrium RH,
+    pre-offset raw-value live sensor selection, optional 2nd-point linearity
+    verification, and admin 1-click apply, plus compact calibration offset and
+    recalibration-due badges in **Regulated devices** and **Drying & curing**.
 - **Native Home Assistant backup hook, export storage diagnostics & restore verification:**
   - Added a native Home Assistant `backup` platform (`backup.py`) implementing
     `async_pre_backup` / `async_post_backup` to flush pending debounced

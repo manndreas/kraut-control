@@ -85,7 +85,10 @@ export const CURING_CARD_I18N = {
     "log_burp_too_dry_warn": "Warning: at least one selected container is below 55% RH — burping dries the contents further.",
     "drying_day_planned": "Plan: {days} d",
     "add_container_btn": "Add curing container",
-    "empty_drying_containers_hint": "No curing containers configured yet — add jars in the integration to track curing RH and burp reminders."
+    "empty_drying_containers_hint": "No curing containers configured yet — add jars in the integration to track curing RH and burp reminders.",
+    "jar_cal_offset_badge": "Cal {offset}",
+    "jar_cal_tooltip": "Raw {raw} → {corrected} ({offset})",
+    "jar_cal_due_badge": "Recalibration due"
   },
   "de": {
     "title": "Trocknung & Curing",
@@ -167,7 +170,10 @@ export const CURING_CARD_I18N = {
     "log_burp_too_dry_warn": "Warnung: Mindestens ein gewählter Behälter liegt unter 55 % rF – Lüften trocknet den Inhalt weiter aus.",
     "drying_day_planned": "Plan: {days} T.",
     "add_container_btn": "Curing-Behälter hinzufügen",
-    "empty_drying_containers_hint": "Noch keine Curing-Behälter eingerichtet – Gläser in der Integration hinzufügen, um Curing-rF und Lüften zu verfolgen."
+    "empty_drying_containers_hint": "Noch keine Curing-Behälter eingerichtet – Gläser in der Integration hinzufügen, um Curing-rF und Lüften zu verfolgen.",
+    "jar_cal_offset_badge": "Kal {offset}",
+    "jar_cal_tooltip": "Roh {raw} → {corrected} ({offset})",
+    "jar_cal_due_badge": "Neukalibrierung fällig"
   }
 } as const;
 export type CuringCardI18nKey = keyof typeof CURING_CARD_I18N.en;

@@ -67,6 +67,17 @@ silent sensor faults:
   vertical stratification while still rejecting faulty probes. Probes marked
   `Monitor only` are strictly excluded from fusion, outlier rejection, and
   fault checks.
+- **Fault-safe sensor calibration offsets (`±5 °C` / `±15% RH`):** Optional
+  per-probe software offsets configured under **Settings → Sensors & placement**
+  (or via the guided **Salt test assistant** using Greenspan 1977 NaCl / MgCl₂
+  temperature-compensated equilibrium curves) are applied only to physically
+  plausible raw readings before fusion, VPD/dew-point calculation, curing
+  burp checks, charts, and exports — out-of-range or non-finite raw readings
+  are preserved untouched so an offset can never mask a broken probe. Shared
+  Lung-Room probe offsets synchronize automatically across all linked
+  growboxes, every change records an entry in the **Activity** logbook, active
+  offsets appear in **Download diagnostics**, and calibrated probes surface a
+  calm yearly recalibration reminder after `365` days.
 
 ## Interactive Repairs (`Settings → System → Repairs`)
 
@@ -176,7 +187,8 @@ heat-gain protection · P3)"*, or *"Manual override detected on Exhaust fan
   **Devices & control** subview (`<tent>-devices`) 24-hour **Activity** card,
   and in the **Lung Rooms** tab's 24-hour **Activity** card.
 - To prevent Recorder spam, binary switches, shading covers, irrigation pulses,
-  `P0`/`P1` safety trips, manual holds, actuator exclusions, action hints, and
+  `P0`/`P1` safety trips, manual holds, actuator exclusions, sensor calibration
+  updates, action hints, and
   lifecycle transitions log immediately, while continuous fans, room
   ventilation, and dimmers only emit full Activity entries on on/off edges,
   `reason_key` changes, or `>= 10%` level deltas (and sunrise/sunset ramps log

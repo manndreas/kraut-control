@@ -201,7 +201,9 @@
       "standby_baseline": "standby baseline",
       "restore_transient_snapshot": "previous state restored",
       "ac_infinity_mode_takeover": "UIS mode switched to manual HA control",
-      "setup_recommendations_reset": "setup advisor counters reset"
+      "setup_recommendations_reset": "setup advisor counters reset",
+      "sensor_calibration_updated": "sensor calibration updated",
+      "sensor_calibration_cleared": "sensor calibration cleared"
     },
     "templates": {
       "on": "turned on",
@@ -232,7 +234,9 @@
       "lights_on_shift_cancelled": "Gradual lights-on shift canceled (kept {to_state} instead of {from_state})",
       "command_adjusted": "{subject} adjusted",
       "command_adjusted_reason": "{subject} adjusted ({reason})",
-      "command_sent": "command sent"
+      "command_sent": "command sent",
+      "sensor_calibration_updated": "Sensor calibration updated: {detail}",
+      "sensor_calibration_cleared": "Sensor calibration cleared: {detail}"
     }
   },
   "dashboard": {
@@ -435,7 +439,11 @@
     "sensor_monitor_only_note": "Non-control",
     "open_settings": "Settings",
     "open_settings_title": "Open Settings Hub",
-    "capacity_open_guide": "Check setup in Field Guide"
+    "capacity_open_guide": "Check setup in Field Guide",
+    "sensor_cal_offset_badge": "Cal {offset}",
+    "sensor_cal_tooltip": "Raw {raw} → {corrected} ({offset})",
+    "sensor_cal_due_badge": "Recalibration due",
+    "sensor_cal_due_tooltip": "Last calibrated on {date} — yearly check recommended."
   },
   "sensor_placements": {
     "canopy": "Canopy",
@@ -1416,7 +1424,10 @@
     "log_burp_too_dry_warn": "Warning: at least one selected container is below 55% RH — burping dries the contents further.",
     "drying_day_planned": "Plan: {days} d",
     "add_container_btn": "Add curing container",
-    "empty_drying_containers_hint": "No curing containers configured yet — add jars in the integration to track curing RH and burp reminders."
+    "empty_drying_containers_hint": "No curing containers configured yet — add jars in the integration to track curing RH and burp reminders.",
+    "jar_cal_offset_badge": "Cal {offset}",
+    "jar_cal_tooltip": "Raw {raw} → {corrected} ({offset})",
+    "jar_cal_due_badge": "Recalibration due"
   },
   "run_card": {
     "title": "Run & maintenance",
@@ -1790,7 +1801,31 @@
     "lights_on_shift_active_summary": "Active shift: {current} → {target} ({done}/{total} steps · {step} min/day)",
     "lights_on_shift_cancel_btn": "Cancel shift",
     "lights_on_shift_cancelled_toast": "Gradual lights-on shift canceled.",
-    "lights_on_shift_error": "Could not update lights-on shift:"
+    "lights_on_shift_error": "Could not update lights-on shift:",
+    "cal_section_title": "Sensor calibration",
+    "cal_section_subtitle": "Apply software offsets to temperature and humidity probes without reloading Home Assistant.",
+    "cal_open_salt_test": "Salt test assistant",
+    "cal_col_sensor": "Sensor",
+    "cal_col_reading": "Raw → corrected",
+    "cal_col_offset": "Offset",
+    "cal_col_date": "Calibrated",
+    "cal_offset_placeholder": "0.0",
+    "cal_save_btn": "Save",
+    "cal_clear_btn": "Clear",
+    "cal_saving": "Saving…",
+    "cal_saved_toast": "Calibration saved for {name} ({offset}).",
+    "cal_cleared_toast": "Calibration cleared for {name}.",
+    "cal_error": "Could not save calibration:",
+    "cal_due_badge": "Recalibration due ({days} d)",
+    "cal_verified_zero": "Verified (0)",
+    "cal_not_calibrated": "Not calibrated",
+    "cal_shared_room_note": "Shared Lung Room ({tents}): updates all linked growboxes.",
+    "cal_bounds_hint": "Range {min} to {max}",
+    "cal_unavailable": "Unavailable",
+    "cal_stale": "Stale",
+    "cal_date_label": "Calibration date",
+    "cal_offset_aria": "Calibration offset for {name}",
+    "cal_date_aria": "Calibration date for {name}"
   },
   "settings_hub": {
     "groups": {
@@ -2269,6 +2304,12 @@
         "label": "Auto-export format",
         "desc": "File format written when auto-exporting a finished grow run (Markdown or JSON)."
       }
+    },
+    "calibration": {
+      "scope_tent": "Tent",
+      "scope_ir_leaf": "IR Leaf",
+      "scope_lung_room": "Lung Room",
+      "scope_curing": "Curing"
     }
   },
   "camera_card": {
@@ -2347,7 +2388,9 @@
       "state_target_rh": "(Target {pct}% RH)",
       "ventilation_composite_name": "Room ventilation (supply/extract)",
       "vent_in_out": "In {supply}% · Out {extract}%",
-      "state_stale": "Stale"
+      "state_stale": "Stale",
+      "calibration_raw_corrected": "Raw {raw} → {corrected} ({offset})",
+      "calibration_due_badge": "Recalibration due"
     },
     "journal": {
       "cat_note": "Note",
@@ -2432,7 +2475,11 @@
       "unknown_error": "Unknown error.",
       "missing_setting_key": "Missing setting key.",
       "invalid_settings_payload": "Settings payload must be a mapping.",
-      "unknown_setting": "Unknown setting: {key}."
+      "unknown_setting": "Unknown setting: {key}.",
+      "unknown_sensor": "Sensor {entity_id} is not bound to this growbox.",
+      "invalid_calibration_offset": "Calibration offset must be between {min} and {max}.",
+      "invalid_calibration_date": "Calibration date must be a valid calendar date (e.g. 2026-06-15).",
+      "offset_required": "A numeric calibration offset is required."
     }
   }
 }

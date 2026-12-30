@@ -4,12 +4,18 @@ from __future__ import annotations
 
 import math
 from collections.abc import Iterable, Sequence
+from datetime import datetime
 from typing import TYPE_CHECKING, Final
 
 from homeassistant.core import HomeAssistant
 from homeassistant.util import dt as dt_util
 
 from ...bindings import has_role_binding
+from ...calibration import (
+    SensorCalibrationMetric,
+    is_calibration_due,
+    resolve_sensor_calibration,
+)
 from ...cameras import resolve_configured_cameras
 from ...coercion import (
     days_since as _days_since,
@@ -24,14 +30,21 @@ from ...coercion import (
 from ...coercion import opt_str as _opt_str
 from ...const import (
     CONF_CARBON_FILTER_INSTALLED,
+    CONF_CONTAINER_HUMIDITY_SENSOR,
+    CONF_CONTAINER_TEMP_SENSOR,
     CONF_ELECTRICITY_PRICE_PER_KWH,
     CONF_GENETICS_TYPE,
+    CONF_HUMIDITY_SENSORS,
     CONF_IR_LEAF_TEMP_SENSOR,
     CONF_NOMINAL_PPFD_UMOL,
     CONF_POWER_SENSOR,
     CONF_PPFD_SENSOR,
     CONF_PROPAGATION_DOME_USED,
+    CONF_ROOM_HUMIDITY_SENSORS,
     CONF_ROOM_NAME,
+    CONF_ROOM_TEMP_SENSORS,
+    CONF_SENSOR_CALIBRATIONS,
+    CONF_TEMP_SENSORS,
     DEFAULT_CARBON_FILTER_INSTALLED,
     DEFAULT_ELECTRICITY_PRICE_PER_KWH,
     OPT_DAY_TEMP_OFFSET_C,
@@ -50,6 +63,7 @@ from ...identifiers import custom_recipe_label, entry_display_name, friendly_ent
 from ...persistence import sort_dedup_journal
 from ...runs.context import format_climate_triplet
 from ...runs.repository import runs_of
+from ...telemetry import _iter_entity_ids
 from ..capabilities import compute_live_growbox_power_watts, has_energy_data
 from ..setup import evaluate_setup_advisor
 from .history import (
@@ -450,6 +464,75 @@ def _format_curing_container_item(container: CuringContainerSnapshot) -> str:
     return f"{name}: {rh_pct:z.1f}% RH (burp >= {burp_txt})"
 
 
+def _collect_calibration_candidates(
+    coord: KrautControlCoordinator,
+) -> list[tuple[str, SensorCalibrationMetric]]:
+    """Collect deduplicated ``(entity_id, metric)`` climate sensors bound to ``coord``."""
+    entry = coord.entry
+    raw_pairs: list[tuple[str, SensorCalibrationMetric]] = [
+        *((eid, "temp") for eid in _iter_entity_ids(entry.data.get(CONF_TEMP_SENSORS))),
+        *((eid, "rh") for eid in _iter_entity_ids(entry.data.get(CONF_HUMIDITY_SENSORS))),
+    ]
+    if (ir_eid := _opt_str(entry.options.get(CONF_IR_LEAF_TEMP_SENSOR))) is not None:
+        raw_pairs.append((ir_eid, "temp"))
+    if (lung_sub := coord.lung_room_subentry) is not None:
+        raw_pairs.extend(
+            (eid, "temp") for eid in _iter_entity_ids(lung_sub.data.get(CONF_ROOM_TEMP_SENSORS))
+        )
+        raw_pairs.extend(
+            (eid, "rh") for eid in _iter_entity_ids(lung_sub.data.get(CONF_ROOM_HUMIDITY_SENSORS))
+        )
+    jar_fields: tuple[tuple[str, SensorCalibrationMetric], ...] = (
+        (CONF_CONTAINER_TEMP_SENSOR, "temp"),
+        (CONF_CONTAINER_HUMIDITY_SENSOR, "rh"),
+    )
+    for jar_sub in coord.curing_container_subentries:
+        for key, metric in jar_fields:
+            if (jar_eid := _opt_str(jar_sub.data.get(key))) is not None:
+                raw_pairs.append((jar_eid, metric))
+    seen: set[str] = set()
+    unique: list[tuple[str, SensorCalibrationMetric]] = []
+    for eid, metric in raw_pairs:
+        norm = eid.lower()
+        if norm not in seen:
+            seen.add(norm)
+            unique.append((eid, metric))
+    return unique
+
+
+def _format_sensor_calibrations_line(
+    hass: HomeAssistant,
+    coord: KrautControlCoordinator,
+    now_utc: datetime,
+) -> str | None:
+    """Return a compact factual line for active or overdue sensor calibrations, else ``None``."""
+    raw_cals = coord.entry.options.get(CONF_SENSOR_CALIBRATIONS)
+    if not raw_cals:
+        return None
+    local_today = dt_util.as_local(ensure_utc(now_utc)).date()
+    parts: list[str] = []
+    for eid, metric in _collect_calibration_candidates(coord):
+        cal = resolve_sensor_calibration(raw_cals, eid, metric=metric)
+        if cal is None:
+            continue
+        due = is_calibration_due(cal.calibrated_at, today=local_today)
+        if cal.offset == 0.0 and not due:
+            continue
+        label = sanitize_prompt_label(friendly_entity_name(hass, eid)) or eid
+        unit = " °C" if metric == "temp" else "%"
+        offset_txt = f"{cal.offset:+z.1f}{unit}"
+        meta: list[str] = []
+        if cal.calibrated_at is not None:
+            meta.append(f"cal. {cal.calibrated_at}")
+        if due:
+            meta.append("recalibration due")
+        suffix = f" ({', '.join(meta)})" if meta else ""
+        parts.append(f"{label} {offset_txt}{suffix}")
+    if not parts:
+        return None
+    return f"- **Sensor calibration offsets:** {', '.join(parts)}"
+
+
 def _render_live_climate_section(hass: HomeAssistant, coord: KrautControlCoordinator) -> list[str]:
     entry = coord.entry
     gb_name = sanitize_prompt_label(entry_display_name(entry))
@@ -497,6 +580,8 @@ def _render_live_climate_section(hass: HomeAssistant, coord: KrautControlCoordin
     lines.append(_format_active_warnings_line(hass, data))
     modifiers = _collect_active_target_modifiers(coord, phase=phase, targets=targets)
     lines.append(_format_active_target_bands_line(targets, modifiers))
+    if (cal_line := _format_sensor_calibrations_line(hass, coord, now_utc)) is not None:
+        lines.append(cal_line)
     lines.append(f"- {_dli_status_line(coord)}")
 
     if phase is GrowthPhase.DRYING:

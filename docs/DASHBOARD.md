@@ -17,7 +17,7 @@ WebSocket API (`kraut_control/dashboard_config`,
 `kraut_control/status_telemetry`, `kraut_control/ai_upload_photo`,
 `kraut_control/save_ai_check_to_journal`, `kraut_control/snooze_action_hint`,
 and the admin-only `kraut_control/settings_catalog`,
-`kraut_control/update_setting`, `kraut_control/export_settings`,
+`kraut_control/update_setting`, `kraut_control/set_sensor_calibration`, `kraut_control/export_settings`,
 `kraut_control/import_settings`, `kraut_control/issue_report`, and
 `kraut_control/reset_setup_recommendations`), paired with live server-push `subscribe_*`
 subscriptions for all 13 reactive widget cards (while the Field Guide hydrates
@@ -145,7 +145,9 @@ content-hashed card chunks from `/kraut_control_static/chunks/` on demand.
     **"Short-cycling / oversized"** chips, circular tonal pause/extend/resume
     controls (`30 min`, `2 h`, `24 h`, or *Until resumed*), fault/pause badges,
     a grid-aligned **Climate sensors** list with per-probe placement badges
-    (including on monitor-only tents), and scope-isolated **Resume all** —
+    and transparent calibration chips (`Raw → corrected` tooltips plus calm
+    yearly recalibration reminders, including on monitor-only tents), and
+    scope-isolated **Resume all** —
     paired above a full-width 24-hour **Activity** `logbook` card whenever at
     least one actuator is bound. See
     [Where is each setting?](./CONTROLS.md#where-is-each-setting) for a
@@ -198,8 +200,12 @@ content-hashed card chunks from `/kraut_control_static/chunks/` on demand.
     turn-1 telemetry and an optional *Refresh live data* toggle), cancelable
     requests, and explicit **Save to journal** (single answer or full thread,
     with opt-in uploaded photos or a dark-period-guarded camera snapshot).
-  - **Calculators:** Four live-synced calculators — **PPFD ↔ DLI**, **VPD & dew
-    point**, **Night & intake** (`g/m³` air exchange), and **EC & RO mix**.
+  - **Calculators:** Five calculators — four live-synced psychrometric/lighting
+    tools (**PPFD ↔ DLI**, **VPD & dew point**, **Night & intake** `g/m³` air
+    exchange, and **EC & RO mix**) plus the guided **Calibration** salt-test
+    assistant (Greenspan 1977 NaCl / MgCl₂ temperature-compensated fixed points,
+    raw-value live sensor selection, optional 2nd-point linearity check, and
+    admin 1-click offset application).
   - **Targets:** Phase & substrate matrices (with day/night sun/moon icons in
     the **Temperature** column), progression & VWC charts, live chips, and a
     collapsible `60/60` checklist (auto-opened during `drying` and `curing`).
@@ -230,6 +236,8 @@ content-hashed card chunks from `/kraut_control_static/chunks/` on demand.
     Autopilot or leaf-temp offsets when an IR sensor is active), paired Min/Max
     and Start/End range controls, an inline **Shift lights-on time gradually**
     trigger under **Light & photoperiod**, inline **Genetics type** editing,
+    per-sensor **Sensor calibration** (`±5 °C` / `±15%` RH) with an expandable
+    **Salt test assistant** under **Sensors & placement**,
     and a read-only **Hardware wiring** overview linking cleanly to Home
     Assistant's native Reconfigure and Subentry flows.
   - Direct inline editing for both live `EntityCategory.CONFIG` entities and

@@ -630,7 +630,7 @@ describe("field_guide/tabs/styles_calculators.ts specificity, sliders, RTL, refl
   it("overrides .kc-* primitives cleanly and enforces >= 24px touch targets with symmetric pill padding", () => {
     const subnav = getRuleBody(clean, ".kc-segmented.calc-subnav");
     expect(getLastPropertyValue(subnav, "display")).toBe("grid");
-    expect(getLastPropertyValue(subnav, "grid-template-columns")).toBe("repeat(4, minmax(0, 1fr))");
+    expect(getLastPropertyValue(subnav, "grid-template-columns")).toBe("repeat(5, minmax(0, 1fr))");
 
     const subnavBtn = getRuleBody(clean, ".calc-subnav-btn");
     expect(Number.parseFloat(getLastPropertyValue(subnavBtn, "min-height"))).toBeGreaterThanOrEqual(

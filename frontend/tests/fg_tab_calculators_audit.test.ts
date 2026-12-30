@@ -181,6 +181,7 @@ describe("field_guide/tabs/calculators.ts exports, subnav iteration, and fallbac
       vpd: "Inherited VPD",
       night: "Inherited Night",
       ec: "Inherited EC",
+      calibration: "Inherited Cal",
     }) as FieldGuideLocale["ui"]["calc_tabs"];
     protoTabs.vpd = "   ";
     protoTabs.ec = "Custom EC";
@@ -199,7 +200,7 @@ describe("field_guide/tabs/calculators.ts exports, subnav iteration, and fallbac
     const labels = Array.from(host.querySelectorAll<HTMLElement>(".calc-subnav-btn > span")).map(
       (s) => s.textContent?.trim(),
     );
-    expect(labels).toEqual(["PPFD ↔ DLI", "VPD", "Night", "Custom EC"]);
+    expect(labels).toEqual(["PPFD ↔ DLI", "VPD", "Night", "Custom EC", "Calibration"]);
 
     const noCalcTabsLoc: FieldGuideLocale = {
       ...EN_LOCALE,
@@ -215,7 +216,7 @@ describe("field_guide/tabs/calculators.ts exports, subnav iteration, and fallbac
       Array.from(host2.querySelectorAll<HTMLElement>(".calc-subnav-btn > span")).map((s) =>
         s.textContent?.trim(),
       ),
-    ).toEqual(["PPFD ↔ DLI", "VPD", "Night", "EC & RO"]);
+    ).toEqual(["PPFD ↔ DLI", "VPD", "Night", "EC & RO", "Calibration"]);
   });
 });
 
@@ -710,5 +711,53 @@ describe("field_guide/tabs/calculators.ts input validation, Lit live() sync, san
     });
     expect(xssHost.querySelector("img")).toBeNull();
     expect(xssHost.querySelector(".calc-live-tent")?.textContent).toBe(` · ${xssPayload}`);
+  });
+
+  it("renders the Calibration salt-test panel with bound RH sensors and admin flag", () => {
+    const calcCtrl = makeController({ calcKind: "calibration" });
+    const onCalibrationApplied = vi.fn();
+    const { host } = renderTab({
+      loc: EN_LOCALE,
+      calcCtrl,
+      hasLive: true,
+      activeCtx: makeTent({
+        calibration_sensors: [
+          {
+            entity_id: "sensor.tent_rh",
+            name: "Tent RH",
+            metric: "rh",
+            scope: "tent",
+            scope_label: "Tent",
+            raw_value: 78.0,
+            calibrated_value: 75.5,
+            offset: -2.5,
+            calibrated_at: "2026-03-01",
+            calibration_due: false,
+            age_days: 40,
+            is_unavailable: false,
+            is_stale: false,
+            unit: "%",
+            min_offset: -15,
+            max_offset: 15,
+          },
+        ],
+      }),
+      isAdmin: true,
+      onCalibrationApplied,
+    });
+
+    expect(host.querySelector('[data-calc-panel="calibration"]')).not.toBeNull();
+    expect(host.querySelector("[data-calc-live-bar]")).toBeNull();
+    const assistant = host.querySelector("kc-salt-test-assistant") as HTMLElement & {
+      isAdmin: boolean;
+      entryId: string;
+      sensors: unknown[];
+    };
+    assert.ok(assistant);
+    expect(assistant.isAdmin).toBe(true);
+    expect(assistant.entryId).toBe("tent_1");
+    expect(assistant.sensors).toHaveLength(1);
+    assistant.dispatchEvent(new CustomEvent("kc-calibration-applied", { bubbles: true }));
+    expect(onCalibrationApplied).toHaveBeenCalledTimes(1);
   });
 });

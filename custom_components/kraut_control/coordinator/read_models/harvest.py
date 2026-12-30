@@ -22,6 +22,7 @@ from ...coercion import (
 from ...const import (
     CONF_CONTAINER_NAME,
     CONF_GENETICS_TYPE,
+    CONF_SENSOR_CALIBRATIONS,
     DEFAULT_CURING_JAR_BURP_RH_PCT,
     DEFAULT_CURING_JAR_MIN_RH_PCT,
     DEFAULT_DRYING_EQUILIBRIUM_HOURS,
@@ -576,12 +577,24 @@ def collect_curing_container_states(
         {c.container_id: c for c in data.snapshot.curing_containers} if data is not None else {}
     )
     burp_ids = frozenset(data.result.curing_burp_container_ids) if data is not None else frozenset()
+    raw_options = getattr(getattr(coord, "entry", None), "options", None)
+    raw_calibrations = (
+        raw_options.get(CONF_SENSOR_CALIBRATIONS) if isinstance(raw_options, Mapping) else None
+    )
+    calibrations: Mapping[str, object] | None = (
+        raw_calibrations if isinstance(raw_calibrations, Mapping) else None
+    )
     rows: list[tuple[ConfigSubentry, CuringContainerSnapshot, bool]] = []
     for sub in coord.curing_container_subentries:
         raw_snap = snap_by_id.get(sub.subentry_id)
         if raw_snap is None:
             snap = _sanitize_curing_snapshot(
-                read_curing_containers(hass, (sub,), now_utc=safe_now_utc)[0],
+                read_curing_containers(
+                    hass,
+                    (sub,),
+                    now_utc=safe_now_utc,
+                    sensor_calibrations=calibrations,
+                )[0],
                 sub,
             )
             burp_needed = (

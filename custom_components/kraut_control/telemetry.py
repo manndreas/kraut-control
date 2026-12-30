@@ -13,6 +13,11 @@ from homeassistant.const import STATE_ON, UnitOfTemperature
 from homeassistant.core import HomeAssistant, State
 from homeassistant.util.unit_conversion import TemperatureConverter
 
+from .calibration import (
+    SensorCalibrationMetric,
+    apply_sensor_calibration,
+    resolve_sensor_calibration,
+)
 from .coercion import (
     ensure_utc,
     is_finite_number,
@@ -40,6 +45,7 @@ from .const import (
     CONF_PPFD_SENSOR,
     CONF_ROOM_HUMIDITY_SENSORS,
     CONF_ROOM_TEMP_SENSORS,
+    CONF_SENSOR_CALIBRATIONS,
     CONF_SENSOR_PLACEMENTS,
     CONF_TEMP_SENSORS,
     CONF_TENT_DOOR_SENSOR,
@@ -362,8 +368,10 @@ def read_sensor_list(
     now_utc: datetime | None = None,
     max_staleness_seconds: float | None = DEFAULT_SENSOR_STALENESS_SECONDS,
     sensor_placements: Mapping[str, object] | None = None,
+    sensor_calibrations: Mapping[str, object] | None = None,
 ) -> tuple[SensorSample, ...]:
     """Read a multi-probe sensor list into typed ``SensorSample`` objects."""
+    metric: SensorCalibrationMetric = "temp" if is_temperature else "rh"
     samples: list[SensorSample] = []
     for entity_id in _iter_entity_ids(entity_ids):
         placement = resolve_sensor_placement(
@@ -388,16 +396,48 @@ def read_sensor_list(
                 )
             )
             continue
+        if val is None:
+            samples.append(
+                SensorSample(
+                    sensor_id=entity_id,
+                    value=None,
+                    placement=placement,
+                    is_available=False,
+                )
+            )
+            continue
         # Keep out-of-range finite values intact here so fuse_sensor_samples records them
         # under rejected_outlier_ids instead of unavailable_sensor_ids.
-        if val is not None and is_temperature and state is not None:
-            val = convert_to_celsius(val, state.attributes.get("unit_of_measurement"))
+        raw_val = (
+            convert_to_celsius(val, state.attributes.get("unit_of_measurement"))
+            if is_temperature and state is not None
+            else val
+        )
+        cal = resolve_sensor_calibration(sensor_calibrations, entity_id, metric=metric)
+        if cal is not None:
+            calibrated = (
+                apply_sensor_calibration(raw_val, cal.offset, metric=metric)
+                if cal.offset != 0.0
+                else raw_val
+            )
+            samples.append(
+                SensorSample(
+                    sensor_id=entity_id,
+                    value=calibrated,
+                    placement=placement,
+                    is_available=True,
+                    raw_value=raw_val,
+                    calibration_offset=cal.offset,
+                )
+            )
+            continue
         samples.append(
             SensorSample(
                 sensor_id=entity_id,
-                value=val,
+                value=raw_val,
                 placement=placement,
-                is_available=val is not None,
+                is_available=True,
+                raw_value=raw_val,
             )
         )
     return tuple(samples)
@@ -441,22 +481,32 @@ def read_growbox_zone(
     placements: Mapping[str, object] | None = (
         raw_placements if isinstance(raw_placements, Mapping) else None
     )
+    raw_calibrations = options.get(CONF_SENSOR_CALIBRATIONS)
+    calibrations: Mapping[str, object] | None = (
+        raw_calibrations if isinstance(raw_calibrations, Mapping) else None
+    )
     temp_samples = read_sensor_list(
         hass,
         data.get(CONF_TEMP_SENSORS, ()),
         is_temperature=True,
         now_utc=now_utc,
         sensor_placements=placements,
+        sensor_calibrations=calibrations,
     )
     rh_samples = read_sensor_list(
         hass,
         data.get(CONF_HUMIDITY_SENSORS, ()),
         now_utc=now_utc,
         sensor_placements=placements,
+        sensor_calibrations=calibrations,
     )
     ir_id = opt_str(options.get(CONF_IR_LEAF_TEMP_SENSOR))
     ir_samples = read_sensor_list(
-        hass, (ir_id,) if ir_id else (), is_temperature=True, now_utc=now_utc
+        hass,
+        (ir_id,) if ir_id else (),
+        is_temperature=True,
+        now_utc=now_utc,
+        sensor_calibrations=calibrations,
     )
     door_eid = opt_str(options.get(CONF_TENT_DOOR_SENSOR))
     door_open, door_since = read_binary_with_since(hass, door_eid)
@@ -490,6 +540,7 @@ def read_lung_room_zone(
     subentry: ConfigSubentry | None,
     *,
     now_utc: datetime | None = None,
+    sensor_calibrations: Mapping[str, object] | None = None,
 ) -> ZoneEnvironment | None:
     """Read and fuse temperature, humidity, and window contacts for a Lung Room."""
     if subentry is None:
@@ -499,9 +550,13 @@ def read_lung_room_zone(
         subentry.data.get(CONF_ROOM_TEMP_SENSORS, ()),
         is_temperature=True,
         now_utc=now_utc,
+        sensor_calibrations=sensor_calibrations,
     )
     rh_samples = read_sensor_list(
-        hass, subentry.data.get(CONF_ROOM_HUMIDITY_SENSORS, ()), now_utc=now_utc
+        hass,
+        subentry.data.get(CONF_ROOM_HUMIDITY_SENSORS, ()),
+        now_utc=now_utc,
+        sensor_calibrations=sensor_calibrations,
     )
     open_sinces: list[datetime] = []
     win_open = False
@@ -604,37 +659,68 @@ def read_outdoor_zone(
     return ZoneEnvironment(ZoneKind.OUTDOOR, t_val, h_val)
 
 
+def _apply_optional_calibration(
+    raw_value: float | None,
+    entity_id: str | None,
+    *,
+    metric: SensorCalibrationMetric,
+    sensor_calibrations: Mapping[str, object] | None,
+) -> float | None:
+    """Apply configured calibration offset to a plausible standalone sensor reading."""
+    if raw_value is None:
+        return None
+    cal = resolve_sensor_calibration(sensor_calibrations, entity_id, metric=metric)
+    if cal is None or cal.offset == 0.0:
+        return raw_value
+    return apply_sensor_calibration(raw_value, cal.offset, metric=metric)
+
+
 def read_curing_containers(
     hass: HomeAssistant,
     subentries: Sequence[ConfigSubentry],
     *,
     now_utc: datetime | None = None,
+    sensor_calibrations: Mapping[str, object] | None = None,
 ) -> tuple[CuringContainerSnapshot, ...]:
     """Read live BLE/wireless hygrometer telemetry for all Curing Containers."""
-    return tuple(
-        CuringContainerSnapshot(
-            container_id=sub.subentry_id,
-            name=opt_str(sub.data.get(CONF_CONTAINER_NAME)) or sub.title,
-            humidity_pct=_plausible_rh_pct(
-                read_numeric(
-                    hass,
-                    opt_str(sub.data.get(CONF_CONTAINER_HUMIDITY_SENSOR)),
-                    now_utc=now_utc,
-                    max_staleness_seconds=DEFAULT_CURING_SENSOR_STALENESS_SECONDS,
-                )
-            ),
-            temperature_c=read_temperature_c(
+    snapshots: list[CuringContainerSnapshot] = []
+    for sub in subentries:
+        rh_eid = opt_str(sub.data.get(CONF_CONTAINER_HUMIDITY_SENSOR))
+        temp_eid = opt_str(sub.data.get(CONF_CONTAINER_TEMP_SENSOR))
+        raw_rh = _plausible_rh_pct(
+            read_numeric(
                 hass,
-                opt_str(sub.data.get(CONF_CONTAINER_TEMP_SENSOR)),
+                rh_eid,
                 now_utc=now_utc,
                 max_staleness_seconds=DEFAULT_CURING_SENSOR_STALENESS_SECONDS,
-            ),
-            burp_alert_rh_pct=(
-                burp_rh
-                if (burp_rh := _plausible_rh_pct(opt_float(sub.data.get(CONF_BURP_ALERT_RH_PCT))))
-                is not None
-                else DEFAULT_CURING_JAR_BURP_RH_PCT
-            ),
+            )
         )
-        for sub in subentries
-    )
+        raw_temp = read_temperature_c(
+            hass,
+            temp_eid,
+            now_utc=now_utc,
+            max_staleness_seconds=DEFAULT_CURING_SENSOR_STALENESS_SECONDS,
+        )
+        burp_rh = _plausible_rh_pct(opt_float(sub.data.get(CONF_BURP_ALERT_RH_PCT)))
+        snapshots.append(
+            CuringContainerSnapshot(
+                container_id=sub.subentry_id,
+                name=opt_str(sub.data.get(CONF_CONTAINER_NAME)) or sub.title,
+                humidity_pct=_apply_optional_calibration(
+                    raw_rh,
+                    rh_eid,
+                    metric="rh",
+                    sensor_calibrations=sensor_calibrations,
+                ),
+                temperature_c=_apply_optional_calibration(
+                    raw_temp,
+                    temp_eid,
+                    metric="temp",
+                    sensor_calibrations=sensor_calibrations,
+                ),
+                burp_alert_rh_pct=(
+                    burp_rh if burp_rh is not None else DEFAULT_CURING_JAR_BURP_RH_PCT
+                ),
+            )
+        )
+    return tuple(snapshots)

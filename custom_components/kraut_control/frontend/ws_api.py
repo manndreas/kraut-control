@@ -56,6 +56,7 @@ from .const import (
     WS_TYPE_RESET_SETUP_RECOMMENDATIONS,
     WS_TYPE_RUN_OVERVIEW,
     WS_TYPE_SAVE_AI_CHECK_TO_JOURNAL,
+    WS_TYPE_SET_SENSOR_CALIBRATION,
     WS_TYPE_SETTINGS_CATALOG,
     WS_TYPE_SNOOZE_ACTION_HINT,
     WS_TYPE_STATUS_TELEMETRY,
@@ -96,6 +97,7 @@ from .subscriptions import (
 )
 from .widgets import (
     async_import_settings_action,
+    async_set_sensor_calibration_action,
     async_update_setting_action,
     build_actuator_overview_response,
     build_camera_overview_response,
@@ -1102,6 +1104,49 @@ async def _ws_handle_update_setting(
 
 
 @websocket_api.require_admin
+@websocket_api.async_response
+async def _ws_handle_set_sensor_calibration(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Validate and apply or clear a sensor calibration offset (admin-only)."""
+    if not connection_is_admin(connection):
+        connection.send_error(msg["id"], websocket_api.ERR_UNAUTHORIZED, "Unauthorized")
+        return
+    lang = resolve_widget_language(hass, opt_str(msg.get("language")))
+    entity_id = opt_str(msg.get("entity_id"))
+    if entity_id is None:
+        connection.send_error(
+            msg["id"],
+            "unknown_sensor",
+            t(lang, "backend_widgets.errors.unknown_sensor", entity_id=""),
+        )
+        return
+    try:
+        payload = await async_set_sensor_calibration_action(
+            hass,
+            entity_id=entity_id,
+            offset=msg.get("offset"),
+            calibrated_at=msg.get("calibrated_at"),
+            clear=msg.get("clear") is True,
+            entry_id=opt_str(msg.get("entry_id")),
+            growbox=opt_str(msg.get("growbox")),
+            language=lang,
+        )
+    except Exception as err:  # noqa: BLE001 - WS boundary maps unexpected errors safely
+        _send_ws_action_error(
+            connection,
+            msg["id"],
+            err,
+            command=WS_TYPE_SET_SENSOR_CALIBRATION,
+            lang=lang,
+        )
+        return
+    connection.send_result(msg["id"], payload)
+
+
+@websocket_api.require_admin
 @callback
 def _ws_handle_export_settings(
     hass: HomeAssistant,
@@ -1315,6 +1360,22 @@ _CUSTOM_COMMAND_SPECS: Final[tuple[_CustomCommandSpec, ...]] = (
                 vol.Optional("reset"): bool,
                 vol.Optional("entry_id"): _IDENTIFIER_SCHEMA,
                 vol.Optional("growbox"): _IDENTIFIER_SCHEMA,
+                vol.Optional("language"): _LANGUAGE_SCHEMA,
+            }
+        ),
+    ),
+    _CustomCommandSpec(
+        ws_type=WS_TYPE_SET_SENSOR_CALIBRATION,
+        handler=_ws_handle_set_sensor_calibration,
+        schema_fields=MappingProxyType(
+            {
+                vol.Required("type"): WS_TYPE_SET_SENSOR_CALIBRATION,
+                vol.Optional("entry_id"): _IDENTIFIER_SCHEMA,
+                vol.Optional("growbox"): _IDENTIFIER_SCHEMA,
+                vol.Required("entity_id"): _IDENTIFIER_SCHEMA,
+                vol.Optional("offset"): vol.Any(None, int, float),
+                vol.Optional("calibrated_at"): vol.Any(None, _SELECTOR_SCHEMA),
+                vol.Optional("clear", default=False): bool,
                 vol.Optional("language"): _LANGUAGE_SCHEMA,
             }
         ),

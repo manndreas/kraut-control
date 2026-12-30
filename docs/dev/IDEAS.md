@@ -7,7 +7,7 @@ and post-`v1.0` subsystems.
   [TECHNICAL_DEBT.md](./TECHNICAL_DEBT.md).
 - Durable architectural decisions live in [ADRS.md](./ADRS.md).
 - Implemented and closed ideas (`#1`, `#4`, `#6`, `#9`–`#19`, `#21`–`#35`,
-  `#37`–`#40`, `#43`–`#45`, `#47`–`#49`, `#52`–`#54`, `#62`–`#63`) live in
+  `#37`–`#40`, `#43`–`#45`, `#47`–`#49`, `#52`–`#54`, `#62`–`#63`, `#67`) live in
   [archive/IDEAS_ARCHIVE.md](./archive/IDEAS_ARCHIVE.md).
 
 ## How to Use This Backlog
@@ -41,7 +41,6 @@ and post-`v1.0` subsystems.
 | **P2** | **#56** | Runs / Analytics | Compare past runs side by side (yield, g/W, kWh/g, climate stability, phase lengths, strain) | `M` | `Low` | data exists (archived runs, `LastRunSummary`); synergy `#60` |
 | **P2** | **#58** | Safety / Hardware | Device-level fail-safe: integration keeps renewing an auto-off timer on supported plugs so heater/humidifier/pump switch off when HA is down | `M` | `Medium` | follow-up of `TD-49`; hardware-dependent (e.g. Shelly) |
 | **P2** | **#66** | Safety / Fire | Smoke/heat detector coupling: a bound HA smoke or heat detector triggers a `P0` shutdown of heater, light, and humidifier | `M` | `High` | proposal 2026-12-28; requires a dedicated `P0` safety plan; related `TD-49`, `#58`; meltem-ha `#35` |
-| **P2** | **#67** | Sensing | Temperature/RH calibration offsets per sensor with a guided salt test (NaCl ≈ 75 % RH, MgCl₂ ≈ 33 % RH) | `S`–`M` | `Medium` | proposal 2026-12-28; today only nominal PPFD can be calibrated |
 | **P2** | **#71** | Diagnostics / Setup | Actuator check: switch each bound actuator briefly and verify state feedback, power draw, and (qualitatively) the expected climate response; controller paused, `P0` guards respected | `M` | `Medium` | proposal 2026-12-28; meltem-ha `#33`; power check benefits from `#2` |
 | **P3** | **#20** | i18n | Additional community UI languages via local `locale/<lang>.json` assets + RTL polish | `M` | `Medium` | Per-user WS language already shipped in `v0.10.0` |
 | **P3** | **#41** | Camera / Journal | Timelapse viewer: progress feedback and playback controls (pause, play, restart) | `M` | `Low` | Today the GIF is built on demand per request |
@@ -635,32 +634,6 @@ and post-`v1.0` subsystems.
 - **Open questions:** Exhaust on or off on alarm? Also react to the HA core
   `binary_sensor` of a generic smoke detector group? Auto-recovery or
   manual-only?
-
-### 67. Temperature and Humidity Calibration Offsets with a Guided Salt Test
-
-- **Priority:** `P2` · **Effort:** `S`–`M` · **Risk:** `Medium` (affects all climate control) · **Status:** open (proposal 2026-12-28)
-- **Idea:**
-  - Per bound sensor (canopy, lower probe, Lung Room, leaf temperature) an
-    optional offset for temperature and relative humidity, applied before the
-    engine sees the value; shown transparently ("raw 62 %, corrected 58 %").
-  - A guided salt test in the Field Guide / Settings Hub: put the sensor with
-    saturated NaCl solution in a sealed container (≈ 75 % RH, MgCl₂ ≈ 33 %
-    for a second point), wait for equilibrium, and let KrautControl compute
-    and store the offset; remind yearly.
-- **Current state:** only the nominal PPFD can be calibrated
-  (`_calibrated_nominal_ppfd`); the existing day/night/VPD offsets shift
-  **targets**, not sensor readings. Users can build template sensors in HA,
-  which most do not.
-- **Assessment (score `B+`):**
-  - Pros: cheap hygrometers are often off by ±3–5 % RH, which shifts VPD by
-    about 0.1–0.2 kPa and moves the whole control loop; one calibration
-    improves every downstream number (VPD, dew point, mold rules).
-  - Cons / risks: a wrong offset silently degrades control (hence limits,
-    visibility, and an audit entry); offsets must apply consistently in
-    engine, charts, exports, and AI context; the salt test needs a stable
-    temperature and patience (hours).
-- **Open questions:** Single-point offset only, or two-point (offset + slope)?
-  Store per entity or per binding?
 
 ### 68. Battery and Signal Warnings for Bound Wireless Sensors
 

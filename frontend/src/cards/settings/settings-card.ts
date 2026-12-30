@@ -28,6 +28,7 @@ import {
   readSettingsViewState,
   saveSettingsViewState,
 } from "../../shared/nav_handoff.ts";
+import { formatSignedOffset } from "../../shared/salt_test.ts";
 import {
   KC_ALERT_STYLES,
   KC_BUTTON_STYLES,
@@ -42,9 +43,11 @@ import {
 } from "../../styles/tokens.ts";
 import { showToast } from "../../toast.ts";
 import type {
+  CalibrationSensorInfo,
   HassEntityState,
   HomeAssistant,
   IssueReportPayload,
+  SensorCalibrationUpdatePayload,
   SettingsCatalogPayload,
   SettingsGroupPayload,
   SettingsGrowboxPayload,
@@ -89,6 +92,7 @@ import {
   searchCatalogAcrossScopes,
 } from "./helpers.ts";
 import { SettingsPortabilityController } from "./portability_controller.ts";
+import { renderSensorCalibrationSection } from "./render_calibration.ts";
 import type {
   PendingOptionConfirm,
   SettingsLightsOnShiftContext,
@@ -308,6 +312,9 @@ export class KrautControlSettingsCard extends KrautWidgetCard<
     _shiftTargetTime: { state: true },
     _shiftStepMinutes: { state: true },
     _shiftBusy: { state: true },
+    _calSaltTestOpen: { state: true },
+    _calDrafts: { state: true },
+    _calBusyIds: { state: true },
   };
 
   private get _rawHass(): HomeAssistant | null {
@@ -348,6 +355,9 @@ export class KrautControlSettingsCard extends KrautWidgetCard<
   declare private _shiftTargetTime: string;
   declare private _shiftStepMinutes: string;
   declare private _shiftBusy: boolean;
+  declare private _calSaltTestOpen: boolean;
+  declare private _calDrafts: Map<string, string>;
+  declare private _calBusyIds: Set<string>;
 
   constructor() {
     super({
@@ -370,6 +380,9 @@ export class KrautControlSettingsCard extends KrautWidgetCard<
     this._shiftTargetTime = "";
     this._shiftStepMinutes = String(DEFAULT_LIGHTS_ON_SHIFT_STEP_MINUTES);
     this._shiftBusy = false;
+    this._calSaltTestOpen = false;
+    this._calDrafts = new Map();
+    this._calBusyIds = new Set();
     this._portability = new SettingsPortabilityController(this, {
       getHass: () => this._rawHass,
       getLang: () => this._lang(),
@@ -470,6 +483,9 @@ export class KrautControlSettingsCard extends KrautWidgetCard<
     if (this._busyIds.size > 0) {
       this._busyIds = new Set();
     }
+    if (this._calBusyIds.size > 0) {
+      this._calBusyIds = new Set();
+    }
     this._resetLightsOnShiftState();
   }
 
@@ -480,6 +496,8 @@ export class KrautControlSettingsCard extends KrautWidgetCard<
     this._reportingIssue = false;
     this._actionError = null;
     this._confirm.close(false);
+    this._calSaltTestOpen = false;
+    this._calDrafts = new Map();
     this._portability.reset();
     this._lastLiveWatchKey = "";
   }
@@ -1662,7 +1680,126 @@ export class KrautControlSettingsCard extends KrautWidgetCard<
       : { navId: "changed", kind: "changed" };
   }
 
+  private _setCalBusy(entityId: string, busy: boolean): void {
+    const next = new Set(this._calBusyIds);
+    if (busy) {
+      next.add(entityId);
+    } else {
+      next.delete(entityId);
+    }
+    this._calBusyIds = next;
+  }
+
+  private _handleCalDraftInput = (entityId: string, raw: string): void => {
+    const next = new Map(this._calDrafts);
+    next.set(entityId, raw);
+    this._calDrafts = next;
+  };
+
+  private _handleCalSaltTestApplied = (): void => {
+    if (!this._widget.isSubscribed) {
+      void this._widget.refresh();
+    }
+  };
+
+  private async _saveSensorCalibration(
+    entryId: string,
+    sensor: CalibrationSensorInfo,
+    offset: number | null,
+    clear: boolean,
+  ): Promise<void> {
+    const hass = this._rawHass;
+    if (
+      !hass ||
+      !this.isConnected ||
+      isAdminAccessBlocked(hass, null) ||
+      this._calBusyIds.has(sensor.entity_id)
+    ) {
+      return;
+    }
+    const gen = this._actionGen;
+    this._actionError = null;
+    this._setCalBusy(sensor.entity_id, true);
+
+    const msg: Record<string, unknown> = {
+      type: "kraut_control/set_sensor_calibration",
+      entry_id: entryId,
+      entity_id: sensor.entity_id,
+      clear,
+      language: this._lang(),
+    };
+    if (!clear && offset !== null) {
+      msg.offset = offset;
+    }
+
+    const timed = _callWsWithTimeout(
+      hass.callWS<SensorCalibrationUpdatePayload>(msg),
+      UPDATE_SETTING_TIMEOUT_MS,
+    );
+    this._pendingTimeouts.add(timed.cancel);
+    try {
+      const res = await timed.promise;
+      if (!this.isConnected || gen !== this._actionGen) return;
+      const nextDrafts = new Map(this._calDrafts);
+      nextDrafts.delete(sensor.entity_id);
+      this._calDrafts = nextDrafts;
+
+      let toastMsg = clear
+        ? this._t("cal_cleared_toast", { name: sensor.name })
+        : this._t("cal_saved_toast", {
+            name: sensor.name,
+            offset: formatSignedOffset(offset ?? 0, sensor.unit, this._lang(), 1),
+          });
+      if (res && typeof res.synced_entries === "number" && res.synced_entries > 1) {
+        const tents = sensor.shared_tents?.join(", ") || String(res.synced_entries);
+        toastMsg = `${toastMsg} ${this._t("cal_shared_room_note", { tents })}`;
+      }
+      showToast(toastMsg, { host: this, kind: "success", lang: this._lang() });
+      if (!this._widget.isSubscribed) {
+        void this._widget.refresh();
+      }
+    } catch (err) {
+      if (!this.isConnected || gen !== this._actionGen) return;
+      this._actionError = `${this._t("cal_error")} ${extractHaErrorMessage(err, undefined, this._lang())}`;
+    } finally {
+      timed.cancel();
+      this._pendingTimeouts.delete(timed.cancel);
+      if (gen === this._actionGen) {
+        this._setCalBusy(sensor.entity_id, false);
+      }
+    }
+  }
+
+  private _renderCalibrationForGroup(
+    box: SettingsGrowboxPayload | null,
+    groupKey: string,
+  ): TemplateResult | typeof nothing {
+    if (!box || groupKey !== "sensors_placement") return nothing;
+    const sensors = box.sensor_calibrations;
+    if (!Array.isArray(sensors) || sensors.length === 0) return nothing;
+    return renderSensorCalibrationSection({
+      hass: this._rawHass,
+      lang: this._lang(),
+      entryId: box.entry_id,
+      sensors,
+      drafts: this._calDrafts,
+      busyEntityIds: this._calBusyIds,
+      saltTestOpen: this._calSaltTestOpen,
+      t: this._t,
+      onToggleSaltTest: () => {
+        this._calSaltTestOpen = !this._calSaltTestOpen;
+      },
+      onDraftInput: this._handleCalDraftInput,
+      onSave: (sensor, offset) =>
+        void this._saveSensorCalibration(box.entry_id, sensor, offset, false),
+      onClear: (sensor) => void this._saveSensorCalibration(box.entry_id, sensor, null, true),
+      onSaltTestApplied: this._handleCalSaltTestApplied,
+      onOpenMoreInfo: (entityId) => dispatchMoreInfo(this, entityId),
+    });
+  }
+
   private _renderGrowboxDetailContent(
+    box: SettingsGrowboxPayload,
     ownGroups: readonly SettingsGroupPayload[],
     resolvedNav: ResolvedGrowboxNav,
     rowCtx: SettingsRowRenderContext,
@@ -1736,12 +1873,16 @@ export class KrautControlSettingsCard extends KrautWidgetCard<
     const selectedGroup = resolvedNav.group;
     const visibleRows = filterRowsByExpertVisibility(selectedGroup.rows, this._showExpert);
     const hiddenExpert = countHiddenExpertRows(selectedGroup.rows);
+    const calibrationTpl = this._renderCalibrationForGroup(box, selectedGroup.key);
     return {
       shownCount: visibleRows.length,
-      content: renderSettingsGroup(selectedGroup, visibleRows, rowCtx, {
-        hiddenExpertCount: this._showExpert ? 0 : hiddenExpert,
-        onEnableExpert: this._enableExpert,
-      }),
+      content: html`
+        ${renderSettingsGroup(selectedGroup, visibleRows, rowCtx, {
+          hiddenExpertCount: this._showExpert ? 0 : hiddenExpert,
+          onEnableExpert: this._enableExpert,
+        })}
+        ${calibrationTpl}
+      `,
     };
   }
 
@@ -1988,7 +2129,12 @@ export class KrautControlSettingsCard extends KrautWidgetCard<
         onSelectScope: this._selectScope,
         onDeepLinkClick: this._handleDeepLinkClick,
       };
-      const detail = this._renderGrowboxDetailContent(ownGroups, resolvedNav, rowCtx);
+      const detail = this._renderGrowboxDetailContent(
+        activeGrowbox,
+        ownGroups,
+        resolvedNav,
+        rowCtx,
+      );
       shownCount = detail.shownCount;
       const activeTabDomId = navTabDomId(activeNavId);
       const hideLimitsBanner = activeNavId === "limits";
@@ -2064,11 +2210,14 @@ export class KrautControlSettingsCard extends KrautWidgetCard<
       mainBody = html`
         <div class="sh-single-pane" data-tier-section=${activeGrowbox.entry_id}>
           ${renderPortabilityDrawer(activeGrowbox, this._portability, this._t)}
-          ${renderedGroups.map(({ grp, rows }) =>
-            renderSettingsGroup(grp, rows, rowCtx, {
-              hiddenExpertCount: this._showExpert ? 0 : countHiddenExpertRows(grp.rows),
-              onEnableExpert: this._enableExpert,
-            }),
+          ${renderedGroups.map(
+            ({ grp, rows }) => html`
+              ${renderSettingsGroup(grp, rows, rowCtx, {
+                hiddenExpertCount: this._showExpert ? 0 : countHiddenExpertRows(grp.rows),
+                onEnableExpert: this._enableExpert,
+              })}
+              ${this._renderCalibrationForGroup(activeGrowbox, grp.key)}
+            `,
           )}
           ${renderHardwareWiringOverview(activeGrowbox.hardware_wiring, {
             lang: this._lang(),

@@ -9,6 +9,7 @@ from homeassistant.config_entries import ConfigSubentry
 from homeassistant.core import HomeAssistant
 from homeassistant.util import dt as dt_util
 
+from ...calibration import is_calibration_due, resolve_sensor_calibration
 from ...coercion import days_since as _days_since
 from ...coercion import ensure_utc as _ensure_utc
 from ...coercion import opt_str as _opt_str
@@ -18,8 +19,10 @@ from ...const import (
     CONF_CONTAINER_NAME,
     CONF_CONTAINER_TEMP_SENSOR,
     CONF_GENETICS_TYPE,
+    CONF_SENSOR_CALIBRATIONS,
     DEFAULT_CURING_JAR_BURP_RH_PCT,
     DEFAULT_CURING_JAR_MIN_RH_PCT,
+    DEFAULT_CURING_SENSOR_STALENESS_SECONDS,
     DEFAULT_DRYING_EQUILIBRIUM_MAX_RH_PCT,
     DEFAULT_DRYING_EQUILIBRIUM_MIN_RH_PCT,
     MAX_VALID_RH_PCT,
@@ -41,6 +44,7 @@ from ...engine import (
 )
 from ...engine.counters import drying_equilibrium_state
 from ...i18n import t_or
+from ...telemetry import read_numeric, read_temperature_c
 from ..schemas import (
     CuringClimateCheck,
     CuringContainerPayload,
@@ -285,6 +289,7 @@ def _serialize_container(
     target_low: float,
     target_high: float,
     last_burped_at: str | None,
+    now_utc: datetime | None = None,
 ) -> CuringContainerPayload:
     """Serialize one curing jar or Grove Bag subentry row."""
     sid = sub.subentry_id
@@ -303,10 +308,9 @@ def _serialize_container(
     )
     # Keep burp_needed false when humidity is unavailable/non-finite so pill and banner agree.
     effective_burp_needed = bool(burp_needed) and safe_hum is not None
+    raw_rh_eid = _opt_str(sub.data.get(CONF_CONTAINER_HUMIDITY_SENSOR))
     temp_eid = _opt_str(sub.data.get(CONF_CONTAINER_TEMP_SENSOR))
-    hum_eid = _opt_str(ctx.entity_id("curing_jar_humidity", subentry_id=sid)) or _opt_str(
-        sub.data.get(CONF_CONTAINER_HUMIDITY_SENSOR)
-    )
+    hum_eid = _opt_str(ctx.entity_id("curing_jar_humidity", subentry_id=sid)) or raw_rh_eid
     burp_eid = _opt_str(ctx.entity_id("curing_burp_needed", subentry_id=sid))
     name = (
         _opt_str(snap.name)
@@ -323,7 +327,7 @@ def _serialize_container(
         burp_needed=effective_burp_needed,
     )
 
-    return {
+    payload: CuringContainerPayload = {
         "container_id": sid,
         "name": name,
         "humidity_pct": _opt_round1(safe_hum),
@@ -340,6 +344,40 @@ def _serialize_container(
             "temperature": temp_eid,
         },
     }
+    raw_cals = ctx.entry.options.get(CONF_SENSOR_CALIBRATIONS)
+    rh_cal = resolve_sensor_calibration(raw_cals, raw_rh_eid, metric="rh")
+    temp_cal = resolve_sensor_calibration(raw_cals, temp_eid, metric="temp")
+    if rh_cal is not None or temp_cal is not None:
+        ref_utc = _ensure_utc(now_utc) if now_utc is not None else _ensure_utc(dt_util.utcnow())
+        today = dt_util.as_local(ref_utc).date()
+        due = False
+        if rh_cal is not None:
+            raw_rh = read_numeric(
+                ctx.hass,
+                raw_rh_eid,
+                now_utc=ref_utc,
+                max_staleness_seconds=DEFAULT_CURING_SENSOR_STALENESS_SECONDS,
+            )
+            plausible_raw_rh = (
+                raw_rh
+                if (raw_rh is not None and MIN_VALID_RH_PCT <= raw_rh <= MAX_VALID_RH_PCT)
+                else None
+            )
+            payload["rh_raw_pct"] = _opt_round1(plausible_raw_rh)
+            payload["rh_calibration_offset"] = rh_cal.offset
+            due = due or is_calibration_due(rh_cal.calibrated_at, today=today)
+        if temp_cal is not None:
+            raw_temp = read_temperature_c(
+                ctx.hass,
+                temp_eid,
+                now_utc=ref_utc,
+                max_staleness_seconds=DEFAULT_CURING_SENSOR_STALENESS_SECONDS,
+            )
+            payload["temp_raw_c"] = _opt_round1(raw_temp)
+            payload["temp_calibration_offset"] = temp_cal.offset
+            due = due or is_calibration_due(temp_cal.calibrated_at, today=today)
+        payload["calibration_due"] = due
+    return payload
 
 
 def build_curing_overview_response(
@@ -407,6 +445,7 @@ def build_curing_overview_response(
             target_low=curing_low,
             target_high=curing_high,
             last_burped_at=_format_utc_iso(stored.curing_last_burped.get(sub.subentry_id)),
+            now_utc=now_utc,
         )
         for sub, snap, burp_needed in container_rows
     ]

@@ -29,6 +29,7 @@ import { CURING_CARD_I18N, type CuringCardI18nKey } from "../../generated/i18n/c
 import { defineElementOnce, registerCustomCard } from "../../registry.ts";
 import { formatDashSep } from "../../shared/format.ts";
 import { rememberActiveGrowbox, requestRunHandoff } from "../../shared/nav_handoff.ts";
+import { formatSignedOffset } from "../../shared/salt_test.ts";
 import {
   KC_ALERT_STYLES,
   KC_BULLET_GAUGE_STYLES,
@@ -975,6 +976,58 @@ export class KrautControlCuringCard extends KrautWidgetCard<
             })
         : `${jarName}: ${this._t("jar_temp_unavailable")}${tempEntity ? `${formatDashSep(lang)}${openDetails}` : ""}`;
 
+    const rhCalOffset =
+      typeof jar.rh_calibration_offset === "number" &&
+      Number.isFinite(jar.rh_calibration_offset) &&
+      jar.rh_calibration_offset !== 0
+        ? jar.rh_calibration_offset
+        : null;
+    const tempCalOffset =
+      typeof jar.temp_calibration_offset === "number" &&
+      Number.isFinite(jar.temp_calibration_offset) &&
+      jar.temp_calibration_offset !== 0
+        ? jar.temp_calibration_offset
+        : null;
+    const calDue = jar.calibration_due === true;
+    const hasCalInfo = rhCalOffset !== null || tempCalOffset !== null || calDue;
+    const calBadgeParts: string[] = [];
+    const calTipParts: string[] = [];
+    if (rhCalOffset !== null) {
+      const rhOffStr = formatSignedOffset(rhCalOffset, "%", lang, 1);
+      calBadgeParts.push(rhOffStr);
+      if (typeof jar.rh_raw_pct === "number" && Number.isFinite(jar.rh_raw_pct)) {
+        calTipParts.push(
+          this._t("jar_cal_tooltip", {
+            raw: formatPercent(jar.rh_raw_pct, 1, lang),
+            corrected: rhText,
+            offset: rhOffStr,
+          }),
+        );
+      } else {
+        calTipParts.push(this._t("jar_cal_offset_badge", { offset: rhOffStr }));
+      }
+    }
+    if (tempCalOffset !== null) {
+      const tempOffStr = formatSignedOffset(tempCalOffset, "°C", lang, 1);
+      calBadgeParts.push(tempOffStr);
+      if (typeof jar.temp_raw_c === "number" && Number.isFinite(jar.temp_raw_c)) {
+        calTipParts.push(
+          this._t("jar_cal_tooltip", {
+            raw: formatTemp(jar.temp_raw_c, lang),
+            corrected: tempValText,
+            offset: tempOffStr,
+          }),
+        );
+      } else {
+        calTipParts.push(this._t("jar_cal_offset_badge", { offset: tempOffStr }));
+      }
+    }
+    const calBadgeLabel =
+      calBadgeParts.length > 0
+        ? this._t("jar_cal_offset_badge", { offset: calBadgeParts.join(" · ") })
+        : "";
+    const calTooltipText = calTipParts.join(" · ");
+
     return html`
       <div
         class="cur-jar ${burpDue ? "is-burp-needed" : ""}"
@@ -1096,6 +1149,38 @@ export class KrautControlCuringCard extends KrautWidgetCard<
                 <div class="cur-jar-meta kc-tabular" data-jar-last-burped=${jar.container_id}>
                   <ha-icon icon="mdi:history" aria-hidden="true"></ha-icon>
                   <span>${this._t("jar_last_burped", { age: lastBurpedAge })}</span>
+                </div>
+              `
+            : nothing
+        }
+
+        ${
+          hasCalInfo
+            ? html`
+                <div class="cur-jar-cal-row" data-jar-cal=${jar.container_id}>
+                  ${
+                    calBadgeLabel
+                      ? html`
+                          <span class="kc-chip is-compact is-info cur-cal-chip" data-jar-cal-offset=${jar.container_id}>
+                            <span>${calBadgeLabel}</span>
+                          </span>
+                          <kc-tooltip
+                            .text=${calTooltipText}
+                            .label=${`${jarName}: ${calBadgeLabel}`}
+                          ></kc-tooltip>
+                        `
+                      : nothing
+                  }
+                  ${
+                    calDue
+                      ? html`
+                          <span class="kc-chip is-compact is-warn cur-cal-due-chip" data-jar-cal-due=${jar.container_id}>
+                            <ha-icon icon="mdi:calendar-alert" aria-hidden="true"></ha-icon>
+                            <span>${this._t("jar_cal_due_badge")}</span>
+                          </span>
+                        `
+                      : nothing
+                  }
                 </div>
               `
             : nothing

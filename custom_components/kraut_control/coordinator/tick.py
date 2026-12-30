@@ -19,7 +19,7 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.util import dt as dt_util
 
 from ..coercion import clamp_finite_float, ensure_utc, is_finite_number
-from ..const import DEFAULT_TICK_INTERVAL_SECONDS
+from ..const import CONF_SENSOR_CALIBRATIONS, DEFAULT_TICK_INTERVAL_SECONDS
 from ..engine import (
     IrrigationHintZone,
     LungRoomArbitrationResult,
@@ -215,10 +215,22 @@ def read_tick_inputs(
         minutes_into_period=photo_win.minutes_into_period,
         now_utc=safe_now_utc,
     )
-    lung_env = read_lung_room_zone(coord.hass, coord.lung_room_subentry, now_utc=safe_now_utc)
+    raw_calibrations = coord.entry.options.get(CONF_SENSOR_CALIBRATIONS)
+    calibrations: Mapping[str, object] | None = (
+        raw_calibrations if isinstance(raw_calibrations, Mapping) else None
+    )
+    lung_env = read_lung_room_zone(
+        coord.hass,
+        coord.lung_room_subentry,
+        now_utc=safe_now_utc,
+        sensor_calibrations=calibrations,
+    )
     outdoor_env = read_outdoor_zone(coord.hass, coord.entry.options, now_utc=safe_now_utc)
     jars = read_curing_containers(
-        coord.hass, coord.curing_container_subentries, now_utc=safe_now_utc
+        coord.hass,
+        coord.curing_container_subentries,
+        now_utc=safe_now_utc,
+        sensor_calibrations=calibrations,
     )
     actuator_snaps = tuple(
         adapter.read_snapshot(now_utc=safe_now_utc) for adapter in coord.adapters.values()

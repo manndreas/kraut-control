@@ -23,6 +23,13 @@ MAX_VALID_TEMP_C: Final = 70.0
 MIN_VALID_RH_PCT: Final = 1.0
 MAX_VALID_RH_PCT: Final = 100.0
 
+# Sensor calibration offset bounds and yearly recalibration reminder
+SENSOR_CALIBRATION_MIN_TEMP_OFFSET_C: Final = -5.0
+SENSOR_CALIBRATION_MAX_TEMP_OFFSET_C: Final = 5.0
+SENSOR_CALIBRATION_MIN_RH_OFFSET_PCT: Final = -15.0
+SENSOR_CALIBRATION_MAX_RH_OFFSET_PCT: Final = 15.0
+SENSOR_CALIBRATION_REMINDER_DAYS: Final = 365
+
 # Dynamic leaf-temperature & sensor fusion defaults
 DEFAULT_DAY_LEAF_TEMP_OFFSET_C: Final = -1.5
 DEFAULT_NIGHT_LEAF_TEMP_OFFSET_C: Final = 0.0
@@ -285,6 +292,7 @@ SECTION_DASHBOARD_EXPORT: Final = "dashboard_export"
 SECTION_POWER_AND_LUX: Final = "power_and_lux"
 CONF_FUSION_STRATEGY: Final = "fusion_strategy"
 CONF_SENSOR_PLACEMENTS: Final = "sensor_placements"
+CONF_SENSOR_CALIBRATIONS: Final = "sensor_calibrations"
 CONF_IR_LEAF_TEMP_SENSOR: Final = "ir_leaf_temp_sensor"
 CONF_DAY_LEAF_TEMP_OFFSET_C: Final = "day_leaf_temp_offset_c"
 CONF_NIGHT_LEAF_TEMP_OFFSET_C: Final = "night_leaf_temp_offset_c"

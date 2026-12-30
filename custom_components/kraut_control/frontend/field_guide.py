@@ -885,6 +885,7 @@ def build_field_guide_card_config(
     tent_contexts: Sequence[Mapping[str, object]] | None = None,
     setup_advisor: Sequence[Mapping[str, object]] | None = None,
     settings_view_path: str | None = None,
+    is_admin: bool | None = None,
 ) -> dict[str, Any]:
     """Build configuration for ``custom:kraut-control-field-guide-card``."""
     lang = normalize_language(language)
@@ -926,6 +927,8 @@ def build_field_guide_card_config(
         card["hardware_recipes_url"] = docs_hardware_recipes_url()
     if (clean_settings_path := opt_str(settings_view_path)) is not None:
         card["settings_view_path"] = clean_settings_path
+    if is_admin is not None:
+        card["is_admin"] = bool(is_admin)
     return card
 
 

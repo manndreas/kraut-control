@@ -22,6 +22,28 @@ export type SensorPlacementKind = "canopy" | "upper" | "lower" | "controller_pro
 
 export type ClimateProbeMetric = "temp" | "rh";
 
+export type CalibrationSensorScope = "tent" | "ir_leaf" | "lung_room" | "curing";
+
+export interface CalibrationSensorInfo {
+  entity_id: string;
+  name: string;
+  metric: ClimateProbeMetric;
+  scope: CalibrationSensorScope;
+  scope_label: string;
+  raw_value: number | null;
+  calibrated_value: number | null;
+  offset: number | null;
+  calibrated_at: string | null;
+  calibration_due: boolean;
+  age_days: number | null;
+  is_unavailable: boolean;
+  is_stale: boolean;
+  unit: string;
+  min_offset: number;
+  max_offset: number;
+  shared_tents?: string[];
+}
+
 export type ClimateTargetsScope = "growbox" | "lung_room";
 
 export type JournalMediaSource = "camera" | "upload";
@@ -199,6 +221,7 @@ export interface TentContext {
   targets?: TentTargets;
   entities?: TentEntities;
   snapshot?: LiveTelemetrySnapshot;
+  calibration_sensors?: CalibrationSensorInfo[];
 }
 
 export interface DeviationLocaleItem {
@@ -271,6 +294,7 @@ export interface FieldGuideConfig {
   docs_base_url?: string;
   hardware_recipes_url?: string;
   settings_view_path?: string | null;
+  is_admin?: boolean;
   initial_tab?: FieldGuideTabKey;
   growbox?: string;
   active_phase?: string;
@@ -462,6 +486,12 @@ export interface ActuatorOverviewSensor {
   value_label: string;
   is_unavailable: boolean;
   is_stale?: boolean;
+  raw_value_label?: string | null;
+  calibration_offset_label?: string | null;
+  calibrated_at?: string | null;
+  calibration_due?: boolean;
+  scope?: CalibrationSensorScope;
+  scope_label?: string;
 }
 
 export interface ActuatorOverviewPayload {
@@ -886,6 +916,11 @@ export interface CuringContainerPayload {
   burp_needed: boolean;
   rh_status: CuringJarRhStatus;
   last_burped_at?: string | null;
+  rh_raw_pct?: number | null;
+  rh_calibration_offset?: number | null;
+  temp_raw_c?: number | null;
+  temp_calibration_offset?: number | null;
+  calibration_due?: boolean;
   entities: CuringContainerEntities;
 }
 
@@ -1392,6 +1427,7 @@ export interface SettingsGrowboxPayload {
   modified_count: number;
   groups: SettingsGroupPayload[];
   hardware_wiring?: SettingsHardwareWiringSummary;
+  sensor_calibrations?: CalibrationSensorInfo[];
 }
 
 export interface SettingsCatalogPayload {
@@ -1413,6 +1449,16 @@ export interface SettingsUpdateResultPayload {
   key: string;
   value: number | boolean | string;
   reloaded: boolean;
+}
+
+export interface SensorCalibrationUpdatePayload {
+  ok: boolean;
+  entry_id: string;
+  entity_id: string;
+  metric: ClimateProbeMetric;
+  offset: number | null;
+  calibrated_at: string | null;
+  synced_entries: number;
 }
 
 export interface SettingsExportPayload {

@@ -76,7 +76,11 @@ export const ACTUATORS_CARD_I18N = {
     "sensor_monitor_only_note": "Non-control",
     "open_settings": "Settings",
     "open_settings_title": "Open Settings Hub",
-    "capacity_open_guide": "Check setup in Field Guide"
+    "capacity_open_guide": "Check setup in Field Guide",
+    "sensor_cal_offset_badge": "Cal {offset}",
+    "sensor_cal_tooltip": "Raw {raw} → {corrected} ({offset})",
+    "sensor_cal_due_badge": "Recalibration due",
+    "sensor_cal_due_tooltip": "Last calibrated on {date} — yearly check recommended."
   },
   "de": {
     "heading": "Geregelte Geräte",
@@ -149,7 +153,11 @@ export const ACTUATORS_CARD_I18N = {
     "sensor_monitor_only_note": "Ohne Regelung",
     "open_settings": "Einstellungen",
     "open_settings_title": "Einstellungs-Hub öffnen",
-    "capacity_open_guide": "Setup im Kraut-Guide prüfen"
+    "capacity_open_guide": "Setup im Kraut-Guide prüfen",
+    "sensor_cal_offset_badge": "Kal {offset}",
+    "sensor_cal_tooltip": "Roh {raw} → {corrected} ({offset})",
+    "sensor_cal_due_badge": "Neukalibrierung fällig",
+    "sensor_cal_due_tooltip": "Zuletzt kalibriert am {date} – jährliche Prüfung empfohlen."
   }
 } as const;
 export type ActuatorsCardI18nKey = keyof typeof ACTUATORS_CARD_I18N.en;

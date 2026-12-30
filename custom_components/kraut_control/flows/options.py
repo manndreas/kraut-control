@@ -42,6 +42,7 @@ from ..const import (
     CONF_QUIET_MAX_CIRCULATION_PCT,
     CONF_QUIET_MAX_FAN_PCT,
     CONF_REGISTER_SIDEBAR_DASHBOARD,
+    CONF_SENSOR_CALIBRATIONS,
     CONF_SENSOR_PLACEMENTS,
     CONF_SHOW_FIELD_GUIDE,
     CONF_TENT_CAMERA_LABEL,
@@ -226,12 +227,30 @@ def _apply_auxiliary_sensors_input(
     flat = flatten_sections(user_input, (SECTION_POWER_AND_LUX,))
     errors: dict[str, str] = {}
 
+    old_ir_leaf = opt_str(existing_options.get(CONF_IR_LEAF_TEMP_SENSOR))
     # Cleared optional selectors are omitted by HA; prune absent or whitespace-only keys.
     for key in _AUX_ENTITY_KEYS:
         if (entity_id := opt_str(flat.get(key))) is not None:
             cleaned[key] = entity_id
         else:
             cleaned.pop(key, None)
+
+    new_ir_leaf = opt_str(cleaned.get(CONF_IR_LEAF_TEMP_SENSOR))
+    if (
+        old_ir_leaf is not None
+        and (new_ir_leaf is None or new_ir_leaf.lower() != old_ir_leaf.lower())
+        and isinstance(raw_cals := cleaned.get(CONF_SENSOR_CALIBRATIONS), Mapping)
+    ):
+        old_lower = old_ir_leaf.lower()
+        remaining_cals = {
+            k: v
+            for k, v in raw_cals.items()
+            if not (isinstance(k, str) and k.strip().lower() == old_lower)
+        }
+        if remaining_cals:
+            cleaned[CONF_SENSOR_CALIBRATIONS] = remaining_cals
+        else:
+            cleaned.pop(CONF_SENSOR_CALIBRATIONS, None)
 
     for setting_key, option_key, is_section in _AUX_SCALAR_FIELDS:
         if option_key not in flat:

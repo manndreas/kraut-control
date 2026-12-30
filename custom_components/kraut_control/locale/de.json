@@ -201,7 +201,9 @@
       "standby_baseline": "Standby-Grundstufe",
       "restore_transient_snapshot": "vorheriger Zustand wiederhergestellt",
       "ac_infinity_mode_takeover": "UIS-Modus auf manuelle Steuerung umgestellt",
-      "setup_recommendations_reset": "Setup-Berater-Zähler zurückgesetzt"
+      "setup_recommendations_reset": "Setup-Berater-Zähler zurückgesetzt",
+      "sensor_calibration_updated": "Sensorkalibrierung aktualisiert",
+      "sensor_calibration_cleared": "Sensorkalibrierung zurückgesetzt"
     },
     "templates": {
       "on": "eingeschaltet",
@@ -232,7 +234,9 @@
       "lights_on_shift_cancelled": "Schrittweise Verschiebung der Einschaltzeit abgebrochen (bei {to_state} belassen statt {from_state})",
       "command_adjusted": "{subject} angepasst",
       "command_adjusted_reason": "{subject} angepasst ({reason})",
-      "command_sent": "Steuerbefehl gesendet"
+      "command_sent": "Steuerbefehl gesendet",
+      "sensor_calibration_updated": "Sensorkalibrierung aktualisiert: {detail}",
+      "sensor_calibration_cleared": "Sensorkalibrierung zurückgesetzt: {detail}"
     }
   },
   "dashboard": {
@@ -435,7 +439,11 @@
     "sensor_monitor_only_note": "Ohne Regelung",
     "open_settings": "Einstellungen",
     "open_settings_title": "Einstellungs-Hub öffnen",
-    "capacity_open_guide": "Setup im Kraut-Guide prüfen"
+    "capacity_open_guide": "Setup im Kraut-Guide prüfen",
+    "sensor_cal_offset_badge": "Kal {offset}",
+    "sensor_cal_tooltip": "Roh {raw} → {corrected} ({offset})",
+    "sensor_cal_due_badge": "Neukalibrierung fällig",
+    "sensor_cal_due_tooltip": "Zuletzt kalibriert am {date} – jährliche Prüfung empfohlen."
   },
   "sensor_placements": {
     "canopy": "Blätterdach",
@@ -1350,7 +1358,7 @@
     "burp_banner_multi": "Lüften nötig ({count}): {names}",
     "drying_title": "60/60-Gleichgewicht",
     "drying_tooltip_label": "Über das 60/60-Gleichgewicht",
-    "drying_tooltip": "Zählt 24 durchgehende Stunden passiv bei {low}–{high}\u00a0% rF (aktives Trocknungsziel {rh_low}–{rh_high}\u00a0%). Pausiert bei aktiver Feuchteregelung (Be-/Entfeuchter oder entfeuchtender Abluft) und setzt nach 15\u00a0Min. oder sofort über {limit}\u00a0% rF auf 0\u00a0Std. zurück.",
+    "drying_tooltip": "Zählt 24 durchgehende Stunden passiv bei {low}–{high} % rF (aktives Trocknungsziel {rh_low}–{rh_high} %). Pausiert bei aktiver Feuchteregelung (Be-/Entfeuchter oder entfeuchtender Abluft) und setzt nach 15 Min. oder sofort über {limit} % rF auf 0 Std. zurück.",
     "drying_day": "Tag {day}",
     "drying_day_target": "{min}–{max} Tage",
     "eq_hours_progress": "{hours} / {target} Std.",
@@ -1416,7 +1424,10 @@
     "log_burp_too_dry_warn": "Warnung: Mindestens ein gewählter Behälter liegt unter 55 % rF – Lüften trocknet den Inhalt weiter aus.",
     "drying_day_planned": "Plan: {days} T.",
     "add_container_btn": "Curing-Behälter hinzufügen",
-    "empty_drying_containers_hint": "Noch keine Curing-Behälter eingerichtet – Gläser in der Integration hinzufügen, um Curing-rF und Lüften zu verfolgen."
+    "empty_drying_containers_hint": "Noch keine Curing-Behälter eingerichtet – Gläser in der Integration hinzufügen, um Curing-rF und Lüften zu verfolgen.",
+    "jar_cal_offset_badge": "Kal {offset}",
+    "jar_cal_tooltip": "Roh {raw} → {corrected} ({offset})",
+    "jar_cal_due_badge": "Neukalibrierung fällig"
   },
   "run_card": {
     "title": "Durchgang & Wartung",
@@ -1790,7 +1801,31 @@
     "lights_on_shift_active_summary": "Aktive Verschiebung: {current} → {target} ({done}/{total} Schritte · {step} Min./Tag)",
     "lights_on_shift_cancel_btn": "Verschiebung abbrechen",
     "lights_on_shift_cancelled_toast": "Schrittweise Lichtverschiebung abgebrochen.",
-    "lights_on_shift_error": "Lichtverschiebung fehlgeschlagen:"
+    "lights_on_shift_error": "Lichtverschiebung fehlgeschlagen:",
+    "cal_section_title": "Sensorkalibrierung",
+    "cal_section_subtitle": "Software-Offsets für Temperatur- und Feuchtigkeitssensoren anwenden – sofort wirksam ohne Neustart.",
+    "cal_open_salt_test": "Salztest-Assistent",
+    "cal_col_sensor": "Sensor",
+    "cal_col_reading": "Roh → korrigiert",
+    "cal_col_offset": "Offset",
+    "cal_col_date": "Kalibriert",
+    "cal_offset_placeholder": "0,0",
+    "cal_save_btn": "Speichern",
+    "cal_clear_btn": "Zurücksetzen",
+    "cal_saving": "Speichern…",
+    "cal_saved_toast": "Kalibrierung für {name} gespeichert ({offset}).",
+    "cal_cleared_toast": "Kalibrierung für {name} zurückgesetzt.",
+    "cal_error": "Kalibrierung konnte nicht gespeichert werden:",
+    "cal_due_badge": "Neukalibrierung fällig ({days} T.)",
+    "cal_verified_zero": "Geprüft (0)",
+    "cal_not_calibrated": "Unkalibriert",
+    "cal_shared_room_note": "Geteilter Lungenraum ({tents}): gilt für alle verknüpften Growboxen.",
+    "cal_bounds_hint": "Bereich {min} bis {max}",
+    "cal_unavailable": "Nicht verfügbar",
+    "cal_stale": "Veraltet",
+    "cal_date_label": "Kalibrierungsdatum",
+    "cal_offset_aria": "Kalibrierungs-Offset für {name}",
+    "cal_date_aria": "Kalibrierungsdatum für {name}"
   },
   "settings_hub": {
     "groups": {
@@ -2269,6 +2304,12 @@
         "label": "Auto-Export-Format",
         "desc": "Dateiformat beim automatischen Export eines abgeschlossenen Durchgangs (Markdown oder JSON)."
       }
+    },
+    "calibration": {
+      "scope_tent": "Zelt",
+      "scope_ir_leaf": "IR-Blatt",
+      "scope_lung_room": "Lungenraum",
+      "scope_curing": "Curing"
     }
   },
   "camera_card": {
@@ -2347,7 +2388,9 @@
       "state_target_rh": "(Ziel {pct} % rF)",
       "ventilation_composite_name": "Raumlüftung (Zu-/Abluft)",
       "vent_in_out": "Zu {supply} % · Ab {extract} %",
-      "state_stale": "Veraltet"
+      "state_stale": "Veraltet",
+      "calibration_raw_corrected": "Roh {raw} → {corrected} ({offset})",
+      "calibration_due_badge": "Neukalibrierung fällig"
     },
     "journal": {
       "cat_note": "Notiz",
@@ -2432,7 +2475,11 @@
       "unknown_error": "Unbekannter Fehler.",
       "missing_setting_key": "Einstellungsschlüssel fehlt.",
       "invalid_settings_payload": "Einstellungsdaten müssen eine Zuordnung sein.",
-      "unknown_setting": "Unbekannte Einstellung: {key}."
+      "unknown_setting": "Unbekannte Einstellung: {key}.",
+      "unknown_sensor": "Sensor {entity_id} ist nicht mit dieser Growbox verbunden.",
+      "invalid_calibration_offset": "Kalibrierungs-Offset muss zwischen {min} und {max} liegen.",
+      "invalid_calibration_date": "Kalibrierungsdatum muss ein gültiges Kalenderdatum sein (z. B. 2026-06-15).",
+      "offset_required": "Ein numerischer Kalibrierungs-Offset ist erforderlich."
     }
   }
 }

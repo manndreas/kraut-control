@@ -22,10 +22,12 @@ from ...adapters import (
     RoomVentilationAdapter,
     SwitchedPowerAdapter,
 )
+from ...calibration import is_calibration_due, resolve_sensor_calibration
 from ...coercion import ensure_utc, opt_float, opt_str, strict_finite_float
 from ...const import (
     CONF_IRRIGATION_ACTUATOR,
     CONF_ROOM_NAME,
+    CONF_SENSOR_CALIBRATIONS,
     CONF_ZONE_NAME,
 )
 from ...engine import (
@@ -42,6 +44,7 @@ from ...engine.capacity import lung_room_role_load_key
 from ...entity_state import is_missing_or_unavailable, live_state
 from ...i18n import format_percent, format_unit, t_or, t_section
 from ...identifiers import entity_unique_id, friendly_entity_name, strip_actuator_role_prefix
+from ..calibration_sensors import format_calibration_offset_label
 from ..schemas import (
     ActuatorCapacityState,
     ActuatorControlState,
@@ -1008,11 +1011,15 @@ def _build_tent_sensor_rows(
     labels: Mapping[str, str],
 ) -> list[ActuatorOverviewSensor]:
     """Serialize configured tent climate probes with placement badges for Devices & Control."""
+    utc_now = ensure_utc(now_utc)
+    today = dt_util.as_local(utc_now).date()
+    raw_cals = entry_options.get(CONF_SENSOR_CALIBRATIONS)
+    calibrations: Mapping[str, object] | None = raw_cals if isinstance(raw_cals, Mapping) else None
     temp_samples, rh_samples = read_tent_climate_probes(
         hass,
         entry_data=entry_data,
         entry_options=entry_options,
-        now_utc=ensure_utc(now_utc),
+        now_utc=utc_now,
     )
     rows: list[ActuatorOverviewSensor] = []
     metric_batches: tuple[tuple[ClimateProbeMetric, tuple[SensorSample, ...]], ...] = (
@@ -1038,19 +1045,36 @@ def _build_tent_sensor_rows(
             else:
                 is_unavail = False
                 val_label = format_percent(safe_val + 0.0, lang, decimals=0)
-            rows.append(
-                {
-                    "entity_id": sensor_id,
-                    "name": friendly_entity_name(hass, sensor_id),
-                    "metric": metric,
-                    "placement": p_val,
-                    "placement_label": t_or(lang, f"sensor_placements.{p_val}", p_val),
-                    "is_control": sample.placement is not SensorPlacement.MONITOR_ONLY,
-                    "value_label": val_label,
-                    "is_unavailable": is_unavail,
-                    "is_stale": bool(sample.is_stale),
-                }
-            )
+            row: ActuatorOverviewSensor = {
+                "entity_id": sensor_id,
+                "name": friendly_entity_name(hass, sensor_id),
+                "metric": metric,
+                "placement": p_val,
+                "placement_label": t_or(lang, f"sensor_placements.{p_val}", p_val),
+                "is_control": sample.placement is not SensorPlacement.MONITOR_ONLY,
+                "value_label": val_label,
+                "is_unavailable": is_unavail,
+                "is_stale": bool(sample.is_stale),
+            }
+            cal = resolve_sensor_calibration(calibrations, sensor_id, metric=metric)
+            if cal is not None:
+                safe_raw = strict_finite_float(sample.raw_value)
+                raw_label: str | None
+                if is_unavail or sample.is_stale or safe_raw is None:
+                    raw_label = None
+                elif metric == "temp":
+                    raw_label = format_unit(safe_raw + 0.0, "°C", lang, decimals=1)
+                else:
+                    raw_label = format_percent(safe_raw + 0.0, lang, decimals=0)
+                row["raw_value_label"] = raw_label
+                row["calibration_offset_label"] = format_calibration_offset_label(
+                    cal.offset, metric=metric, lang=lang
+                )
+                row["calibrated_at"] = cal.calibrated_at
+                row["calibration_due"] = is_calibration_due(cal.calibrated_at, today=today)
+                row["scope"] = "tent"
+                row["scope_label"] = labels["scope_tent"]
+            rows.append(row)
     return rows
 
 
