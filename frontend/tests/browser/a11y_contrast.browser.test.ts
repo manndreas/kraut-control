@@ -2631,40 +2631,49 @@ describe("Real-Chromium computed-style & interaction regressions", () => {
           const diagDetail = await waitForShadow<HTMLElement>(fg, ".diag-detail");
           assertTextContrast(diagDetail, cardBg, `${mode} field guide diagnostics detail`);
 
-          // Verify Actuators CLIMATE SENSORS grid column alignment at 720px and zero-overflow at 360px
+          // Verify Actuators CLIMATE SENSORS tonal tile alignment at 720px and zero-overflow at 360px
           await waitForShadow(ac, ".ac-sensor-row");
           const acRoot = requireShadow(ac, `${mode} actuators`);
           await nextFrame(ac);
+          const acRow = queryRequired<HTMLElement>(acRoot, ".ac-row", `${mode} actuators`);
+          const sensorList = queryRequired<HTMLElement>(
+            acRoot,
+            ".ac-sensor-list",
+            `${mode} actuators`,
+          );
           const sensorRow = queryRequired<HTMLElement>(
             acRoot,
             ".ac-sensor-row",
             `${mode} actuators`,
           );
-          expect(getComputedStyle(sensorRow).display).toBe("grid");
-          const tableCols = acRoot.querySelectorAll<HTMLElement>(".ac-table-head > div");
-          expect(tableCols.length).toBeGreaterThanOrEqual(4);
-          const actualHdr = requireElement(tableCols[1], `${mode} actuators actual header`);
-          const reasonHdr = requireElement(tableCols[3], `${mode} actuators reason header`);
+          expect(getComputedStyle(sensorList).display).toBe("grid");
+          expect(
+            Math.abs(acRow.getBoundingClientRect().left - sensorRow.getBoundingClientRect().left),
+          ).toBeLessThanOrEqual(1);
+          expect(
+            Math.abs(acRow.getBoundingClientRect().right - sensorRow.getBoundingClientRect().right),
+          ).toBeLessThanOrEqual(1);
+          const actIcon = queryRequired<HTMLElement>(
+            acRow,
+            ".ac-icon-wrap",
+            `${mode} actuators icon`,
+          );
+          const sensorIcon = queryRequired<HTMLElement>(
+            sensorRow,
+            ".ac-icon-wrap",
+            `${mode} actuators sensor icon`,
+          );
+          expect(
+            Math.abs(
+              actIcon.getBoundingClientRect().left - sensorIcon.getBoundingClientRect().left,
+            ),
+          ).toBeLessThanOrEqual(1);
           const sensorVal = queryRequired<HTMLElement>(
             sensorRow,
             ".ac-sensor-val",
             `${mode} actuators`,
           );
-          const sensorPlace = queryRequired<HTMLElement>(
-            sensorRow,
-            ".ac-sensor-placement",
-            `${mode} actuators`,
-          );
-          expect(
-            Math.abs(
-              sensorVal.getBoundingClientRect().left - actualHdr.getBoundingClientRect().left,
-            ),
-          ).toBeLessThanOrEqual(8);
-          expect(
-            Math.abs(
-              sensorPlace.getBoundingClientRect().left - reasonHdr.getBoundingClientRect().left,
-            ),
-          ).toBeLessThanOrEqual(8);
+          assertTextContrast(sensorVal, cardBg, `${mode} actuators sensor value`);
           mAc.wrapper.style.width = "360px";
           await nextFrame(ac);
           assertZeroOverflow(acRoot.querySelector("ha-card"));

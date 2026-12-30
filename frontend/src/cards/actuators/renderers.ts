@@ -438,7 +438,7 @@ function _renderDurationMenu(
                 actionOpts,
               )}
           >
-            ${ctx.lbl(isExtend ? preset.extendKey : preset.pauseKey)}
+            <span>${ctx.lbl(isExtend ? preset.extendKey : preset.pauseKey)}</span>
           </button>
         `,
       )}
@@ -447,7 +447,7 @@ function _renderDurationMenu(
         class="kc-btn-secondary ac-menu-btn is-cancel"
         @click=${ctx.onCancelMenu}
       >
-        ${ctx.lbl("cancel_btn")}
+        <span>${ctx.lbl("cancel_btn")}</span>
       </button>
     </div>
   `;
@@ -865,7 +865,7 @@ export function renderActuatorSensorsSection(
                     placementLabel
                       ? html`
                         <span class="kc-chip ac-placement-chip ${placementMod}">
-                          ${placementLabel}
+                          <span class="kc-chip-truncate">${placementLabel}</span>
                         </span>
                       `
                       : nothing

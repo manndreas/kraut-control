@@ -1,11 +1,13 @@
 /**
- * Scoped Home Assistant-native styles for `custom:kraut-control-actuators-card`.
+ * Scoped Home Assistant-native Material 3 styles for `custom:kraut-control-actuators-card`.
  *
  * Follows `docs/dev/UI_STYLE_GUIDE.md`:
  * - Block `ha-card` with `overflow: visible` & `@container` responsiveness
- * - WCAG 2.1 AA contrast in Light & Dark modes (`--primary-text-color` on tinted badges/pills)
- * - 34px circular HA-native role icon badges + shared `.kc-icon-btn` / `.kc-btn-secondary`
- * - Clean 2-level narrow/mobile layout (`< 680px`) & 6-column desktop table (`>= 680px`)
+ * - Borderless Material 3 tonal actuator tiles (`--kc-surface-tonal` / `--kc-surface-tonal-hover`)
+ *   aligned symmetrically with `status-card` outer padding (`10px` / `10px 12px`) and `36px` icon rhythm
+ * - Single-column stacked tiles on narrow/Lung Room containers (`< 680px`) expanding to a balanced
+ *   2-column tile grid on wide desktop containers (`>= 680px`)
+ * - WCAG 2.2 AA contrast in Light, HA Core Light, Dark, and Forced Colors modes
  */
 
 import { css } from "lit";
@@ -15,23 +17,10 @@ export const ACTUATORS_CARD_STYLES = css`
     container-name: ac-card;
   }
 
-  /* Compact chrome when mounted below a section heading card (show_header: false). */
+  /* Align compact no-header cards symmetrically with status-card above on the Lung Rooms view. */
   ha-card.no-header {
-    padding: 6px 16px 8px;
-  }
-
-  /* On < 680px .ac-table-head is display:none; when healthy, an empty .kc-live-region sits before it. */
-  ha-card.no-header .ac-wrap > .ac-table-head:first-child + .ac-scope-section .ac-list > .ac-row:first-child,
-  ha-card.no-header .ac-wrap > .ac-table-head:first-child + .ac-scope-section .ac-list > .ac-group:first-child > .ac-group-head,
-  ha-card.no-header .ac-wrap > .kc-live-region.is-empty:first-child + .ac-table-head + .ac-scope-section .ac-list > .ac-row:first-child,
-  ha-card.no-header .ac-wrap > .kc-live-region.is-empty:first-child + .ac-table-head + .ac-scope-section .ac-list > .ac-group:first-child > .ac-group-head {
-    padding-top: 4px;
-  }
-
-  ha-card.no-header .ac-wrap > .ac-scope-section:last-child .ac-list > .ac-row:last-child,
-  ha-card.no-header .ac-wrap > .ac-scope-section:last-child .ac-list > .ac-group:last-child > .ac-row:last-child,
-  ha-card.no-header .ac-wrap > .ac-sensors-section:last-child .ac-sensor-list > .ac-sensor-row:last-child {
-    padding-bottom: 4px;
+    padding-block: 10px;
+    padding-inline: 10px 12px;
   }
 
   .ac-wrap {
@@ -46,7 +35,7 @@ export const ACTUATORS_CARD_STYLES = css`
     flex-direction: column;
     gap: 8px;
     padding-bottom: 10px;
-    margin-bottom: 6px;
+    margin-bottom: 10px;
     border-bottom: 1px solid var(--kc-divider);
   }
 
@@ -68,8 +57,7 @@ export const ACTUATORS_CARD_STYLES = css`
 
   .ac-resume-all-btn {
     margin-inline-start: auto;
-    border-color: color-mix(in srgb, var(--warning-color, #f59e0b) 48%, transparent);
-    background: color-mix(in srgb, var(--warning-color, #f59e0b) 13%, transparent);
+    background: var(--kc-tint-warn);
     color: var(--primary-text-color);
   }
 
@@ -78,8 +66,7 @@ export const ACTUATORS_CARD_STYLES = css`
   }
 
   .ac-resume-all-btn:hover:not(:disabled) {
-    border-color: var(--kc-warn-accent);
-    background: color-mix(in srgb, var(--warning-color, #f59e0b) 22%, transparent);
+    background: color-mix(in srgb, var(--warning-color, #ffa600) 22%, var(--kc-surface-card, #fff));
     color: var(--primary-text-color);
   }
 
@@ -91,12 +78,18 @@ export const ACTUATORS_CARD_STYLES = css`
     min-width: 0;
     font-size: var(--kc-font-xs);
     line-height: var(--kc-lh-normal);
-    color: var(--secondary-text-color);
+    color: var(--kc-subtle-muted);
     overflow-wrap: anywhere;
   }
 
   .ac-safety-note ha-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 15px;
+    height: 15px;
     --mdc-icon-size: 15px;
+    line-height: 1;
     color: var(--kc-warn-accent);
     flex-shrink: 0;
     margin-top: 1px;
@@ -106,74 +99,101 @@ export const ACTUATORS_CARD_STYLES = css`
   .ac-action-alert,
   .ac-refresh-error {
     margin-top: 0;
-    margin-bottom: 8px;
+    margin-bottom: 10px;
   }
 
   /* Multi-scope headings */
+  .ac-scope-section + .ac-scope-section {
+    margin-top: 12px;
+  }
+
   .ac-scope-heading {
     font-size: var(--kc-font-xs);
     font-weight: 700;
     text-transform: uppercase;
     letter-spacing: 0.05em;
-    color: var(--secondary-text-color);
-    padding: 10px 4px 4px;
+    color: var(--kc-subtle-muted);
+    padding: 2px 2px 8px;
   }
 
-  .ac-table-head + .ac-scope-section .ac-scope-heading,
-  .ac-sensors-section.is-sensors-only .ac-scope-heading {
-    padding-top: 2px;
-  }
-
-  /* Desktop table header (hidden on narrow/mobile < 680px) */
-  .ac-table-head {
-    display: none;
-  }
-
+  /* Responsive Material 3 tonal tile container (1-col narrow, 2-col >= 680px) */
   .ac-list {
-    display: flex;
-    flex-direction: column;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+    min-width: 0;
   }
 
-  /* Narrow/mobile (< 680px): clean 2-level divider row with fixed 78px action track matching desktop 80px */
+  /* Borderless Material 3 tonal actuator tile */
   .ac-row {
     box-sizing: border-box;
     display: grid;
-    grid-template-columns: minmax(0, 1fr) 78px;
+    grid-template-columns: minmax(0, 1fr) auto;
     grid-template-areas:
       "ident actions"
       "meta meta"
       "menu menu";
-    align-items: center;
+    align-items: start;
+    align-content: start;
     column-gap: 8px;
     row-gap: 6px;
-    padding: 10px 4px;
-    border-top: 1px solid var(--kc-divider);
-    background: transparent;
-    transition: background-color 0.15s ease;
-  }
-
-  .ac-scope-section .ac-list > .ac-row:first-child,
-  .ac-scope-section .ac-list > .ac-group:first-child > .ac-group-head {
-    border-top: none;
+    min-width: 0;
+    padding: 10px 12px;
+    border: none;
+    border-radius: var(--kc-radius-m);
+    background: var(--kc-surface-tonal);
+    transition: background-color var(--kc-dur-normal, 160ms)
+      var(--kc-ease-standard, cubic-bezier(0.2, 0, 0, 1));
   }
 
   .ac-row:hover {
-    background: var(--kc-hover-bg);
+    background: var(--kc-surface-tonal-hover);
   }
 
+  /* Semantic state tiles: borderless tonal tint + 3px start accent (>= 3:1 in Light & Dark) */
   .ac-row.is-excluded {
-    background: color-mix(in srgb, var(--warning-color, #f59e0b) 9%, transparent);
+    padding-inline-start: 9px;
+    border-inline-start: 3px solid var(--kc-warn-accent);
+    background: var(--kc-tint-warn);
+  }
+
+  .ac-row.is-excluded:hover {
+    background: color-mix(in srgb, var(--warning-color, #ffa600) 20%, var(--kc-surface-card, #fff));
   }
 
   .ac-row.is-hold {
-    background: color-mix(in srgb, #fb8c00 8%, transparent);
+    padding-inline-start: 9px;
+    border-inline-start: 3px solid var(--kc-warn-accent);
+    background: var(--kc-tint-warn);
+  }
+
+  .ac-row.is-hold:hover {
+    background: color-mix(in srgb, var(--warning-color, #ffa600) 20%, var(--kc-surface-card, #fff));
   }
 
   .ac-row.is-fault {
-    background: color-mix(in srgb, var(--error-color, #e53935) 9%, transparent);
+    padding-inline-start: 9px;
+    border-inline-start: 3px solid var(--kc-error-accent);
+    background: var(--kc-tint-error);
   }
 
-  /* Role group header & subrows (aligned to exact 48px inline-start text edge on mobile) */
+  .ac-row.is-fault:hover {
+    background: color-mix(in srgb, var(--error-color, #e53935) 20%, var(--kc-surface-card, #fff));
+  }
+
+  /* Role group container tile with shared header & indented subrows */
+  .ac-group {
+    box-sizing: border-box;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 0;
+    padding: 10px 12px;
+    border: none;
+    border-radius: var(--kc-radius-m);
+    background: var(--kc-surface-tonal);
+  }
+
   .ac-group-head {
     box-sizing: border-box;
     display: grid;
@@ -183,9 +203,8 @@ export const ACTUATORS_CARD_STYLES = css`
       "reason reason";
     align-items: center;
     column-gap: 8px;
-    row-gap: 3px;
-    padding: 10px 4px 6px;
-    border-top: 1px solid var(--kc-divider);
+    row-gap: 4px;
+    min-width: 0;
     color: var(--primary-text-color);
   }
 
@@ -211,8 +230,8 @@ export const ACTUATORS_CARD_STYLES = css`
     min-width: 0;
     font-size: var(--kc-font-xs);
     line-height: var(--kc-lh-normal);
-    color: var(--secondary-text-color);
-    padding-inline-start: 44px;
+    color: var(--kc-subtle-muted);
+    padding-inline-start: 46px;
     overflow-wrap: anywhere;
   }
 
@@ -223,19 +242,35 @@ export const ACTUATORS_CARD_STYLES = css`
 
   .ac-row.is-subrow {
     padding-block: 8px;
-    padding-inline-start: 48px;
-    border-top: 1px solid
-      color-mix(in srgb, var(--kc-divider, rgba(127, 127, 127, 0.24)) 65%, transparent);
+    padding-inline: 14px 8px;
+    margin-inline-start: 32px;
+    border-radius: var(--kc-radius-s);
+    background: var(--kc-surface-card);
     position: relative;
   }
 
-  /* Vertical connector centered directly beneath the 34px group icon (4px + 17px = 21px) */
+  .ac-row.is-subrow:hover {
+    background: var(--kc-surface-tonal-hover);
+  }
+
+  .ac-row.is-subrow.is-excluded,
+  .ac-row.is-subrow.is-hold {
+    padding-inline-start: 11px;
+    background: var(--kc-tint-warn);
+  }
+
+  .ac-row.is-subrow.is-fault {
+    padding-inline-start: 11px;
+    background: var(--kc-tint-error);
+  }
+
+  /* Vertical connector centered directly beneath the 36px group icon (18px - 32px = -14px) */
   .ac-row.is-subrow::before {
     content: "";
     position: absolute;
-    inset-inline-start: 20px;
-    top: 6px;
-    bottom: 6px;
+    inset-inline-start: -15px;
+    top: 4px;
+    bottom: 4px;
     width: 2px;
     border-radius: 2px;
     background: var(--kc-border-strong);
@@ -251,7 +286,7 @@ export const ACTUATORS_CARD_STYLES = css`
     gap: 10px;
     min-width: 0;
     max-width: 100%;
-    min-height: 28px;
+    min-height: 36px;
     background: none;
     border: none;
     padding: 0;
@@ -263,11 +298,18 @@ export const ACTUATORS_CARD_STYLES = css`
     border-radius: var(--kc-radius-s);
   }
 
-  /* Circular 34px HA-native role icon container (extends KC_ICON_CIRCLE_STYLES) */
+  .ac-row.is-subrow .ac-ident {
+    min-height: 28px;
+  }
+
+  /* Circular 36px HA-native role icon container (extends KC_ICON_CIRCLE_STYLES) */
   .ac-icon-wrap {
-    --kc-icon-circle-size: 34px;
-    --kc-icon-circle-icon: 19px;
-    transition: background-color 0.18s ease, color 0.18s ease;
+    --kc-icon-circle-size: 36px;
+    --kc-icon-circle-icon: 20px;
+    transition:
+      background-color var(--kc-dur-normal, 160ms)
+        var(--kc-ease-standard, cubic-bezier(0.2, 0, 0, 1)),
+      color var(--kc-dur-normal, 160ms) var(--kc-ease-standard, cubic-bezier(0.2, 0, 0, 1));
   }
 
   /* Mix bright role accents toward primary text so active icons clear >= 3:1 in Light & Dark modes. */
@@ -280,8 +322,13 @@ export const ACTUATORS_CARD_STYLES = css`
     background: color-mix(
       in srgb,
       var(--ac-icon-color, var(--primary-color, #03a9f4)) 14%,
-      transparent
+      var(--kc-surface-card, #fff)
     );
+  }
+
+  /* Lift muted off-state circles off the tonal tile surface so their round silhouette stays legible. */
+  .ac-icon-wrap.is-off {
+    background: var(--kc-surface-card);
   }
 
   .ac-ident-text {
@@ -310,36 +357,34 @@ export const ACTUATORS_CARD_STYLES = css`
   }
 
   .ac-drill-icon {
-    --mdc-icon-size: 11px;
-    opacity: 0.8;
+    --mdc-icon-size: 12px;
   }
 
   .ac-ident:hover .ac-name {
-    color: var(--kc-primary-text);
+    color: var(--kc-primary-ink);
   }
 
   .ac-ident:hover .ac-drill-icon {
-    opacity: 1;
-    color: var(--kc-primary-icon);
+    color: var(--kc-primary-accent);
   }
 
   .ac-sub {
     display: block;
     font-size: var(--kc-font-xs);
-    color: var(--kc-text-muted);
+    color: var(--kc-subtle-muted);
     line-height: 16px;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
 
-  /* Narrow/mobile 2-level meta block (flattens via display:contents at >= 680px) */
+  /* Tile telemetry + reason body aligned beneath device title (36px icon + 10px gap = 46px) */
   .ac-meta {
     grid-area: meta;
     display: flex;
     flex-direction: column;
-    gap: 4px;
-    padding-inline-start: 44px;
+    gap: 5px;
+    padding-inline-start: 46px;
     min-width: 0;
   }
 
@@ -351,10 +396,10 @@ export const ACTUATORS_CARD_STYLES = css`
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 8px;
+    gap: 6px 8px;
     flex-wrap: wrap;
     min-width: 0;
-    min-height: 20px;
+    min-height: 22px;
   }
 
   .ac-telemetry-right {
@@ -382,19 +427,15 @@ export const ACTUATORS_CARD_STYLES = css`
     height: 8px;
     border-radius: 50%;
     flex: 0 0 auto;
-    background: var(--secondary-text-color, #727272);
+    background: var(--kc-subtle-muted);
   }
 
   .ac-dot.is-on {
-    background: color-mix(
-      in srgb,
-      var(--success-color, #22c55e) 66%,
-      var(--primary-text-color, #212121)
-    );
+    background: var(--kc-ok-accent);
   }
 
   .ac-dot.is-pulse {
-    box-shadow: 0 0 0 0 color-mix(in srgb, var(--success-color, #22c55e) 50%, transparent);
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--success-color, #43a047) 50%, transparent);
     animation: kc-dot-pulse 2.4s ease-out infinite;
   }
 
@@ -403,12 +444,12 @@ export const ACTUATORS_CARD_STYLES = css`
   }
 
   .ac-dot.is-fault {
-    background: var(--error-color, #e53935);
+    background: var(--kc-error-accent);
   }
 
   @keyframes kc-dot-pulse {
     0% {
-      box-shadow: 0 0 0 0 color-mix(in srgb, var(--success-color, #22c55e) 50%, transparent);
+      box-shadow: 0 0 0 0 color-mix(in srgb, var(--success-color, #43a047) 50%, transparent);
     }
     70% {
       box-shadow: 0 0 0 6px transparent;
@@ -432,7 +473,7 @@ export const ACTUATORS_CARD_STYLES = css`
   }
 
   .ac-arrow {
-    color: var(--kc-text-muted);
+    color: var(--kc-subtle-muted);
     font-weight: 600;
   }
 
@@ -446,27 +487,27 @@ export const ACTUATORS_CARD_STYLES = css`
   .ac-val-target {
     display: inline-flex;
     align-items: center;
-    gap: 3px;
+    gap: 4px;
     max-width: 100%;
-    padding: 1px 6px;
-    border-radius: var(--kc-radius-s);
+    padding: 2px 8px;
+    border-radius: var(--kc-radius-pill);
+    border: none;
     color: var(--primary-text-color);
     font-weight: 600;
     white-space: nowrap;
-    background: color-mix(in srgb, var(--primary-color, #03a9f4) 13%, transparent);
-    border: 1px solid color-mix(in srgb, var(--primary-color, #03a9f4) 38%, transparent);
+    background: var(--kc-active-fill);
   }
 
   .ac-val-target.is-held {
-    background: var(--kc-surface-subtle);
+    background: var(--kc-surface-card);
     border: 1px dashed var(--kc-border-strong);
-    color: var(--kc-text-muted);
+    color: var(--kc-subtle-muted);
     font-weight: 500;
   }
 
   .ac-val-target.is-advisory {
-    background: color-mix(in srgb, var(--info-color, #039be5) 10%, transparent);
-    border: 1px dashed color-mix(in srgb, var(--info-color, #039be5) 45%, transparent);
+    background: var(--kc-tint-info);
+    border: 1px dashed color-mix(in srgb, var(--info-color, #039be5) 48%, transparent);
     color: var(--primary-text-color);
     font-weight: 500;
   }
@@ -476,13 +517,18 @@ export const ACTUATORS_CARD_STYLES = css`
   }
 
   .ac-val-target.is-fault {
-    background: color-mix(in srgb, var(--warning-color, #f59e0b) 16%, transparent);
-    border: 1px solid color-mix(in srgb, var(--warning-color, #f59e0b) 48%, transparent);
+    background: var(--kc-tint-warn);
     color: var(--primary-text-color);
   }
 
   .ac-target-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 13px;
+    height: 13px;
     --mdc-icon-size: 13px;
+    line-height: 1;
     flex-shrink: 0;
   }
 
@@ -493,26 +539,25 @@ export const ACTUATORS_CARD_STYLES = css`
   .ac-target-prefix {
     font-size: var(--kc-font-xs);
     font-weight: 500;
-    color: var(--kc-text-muted);
+    color: var(--kc-subtle-muted);
   }
 
   .ac-val-tip {
-    --kc-tip-size: 15px;
+    --kc-tip-size: 16px;
     --kc-tip-font-size: 10px;
-    --kc-tip-gap: 1px;
-    --kc-tip-offset-y: -0.5px;
+    --kc-tip-gap: 0px;
   }
 
   .ac-val-hint {
     font-size: var(--kc-font-xs);
-    color: var(--kc-text-muted);
+    color: var(--kc-subtle-muted);
     font-weight: 400;
   }
 
   .ac-power-cell {
     font-size: var(--kc-font-xs);
     font-variant-numeric: tabular-nums;
-    color: var(--kc-text-muted);
+    color: var(--kc-subtle-muted);
     white-space: nowrap;
   }
 
@@ -524,10 +569,10 @@ export const ACTUATORS_CARD_STYLES = css`
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 8px 10px;
+    gap: 6px 8px;
     font-size: var(--kc-font-xs);
     line-height: var(--kc-lh-normal);
-    color: var(--kc-text-muted);
+    color: var(--kc-subtle-muted);
     min-width: 0;
     overflow-wrap: anywhere;
   }
@@ -546,11 +591,13 @@ export const ACTUATORS_CARD_STYLES = css`
     display: none;
   }
 
-  /* Row pause / manual-hold pill (MDI icon + WCAG AA primary text) */
+  /* Row pause / manual-hold pill lifted onto card surface when sitting on tinted excluded tile */
   .ac-ctrl-pill {
     min-width: 0;
     white-space: nowrap;
     overflow: hidden;
+    background: var(--kc-surface-card);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--warning-color, #ffa600) 45%, transparent);
   }
 
   .ac-ctrl-pill > span {
@@ -559,11 +606,11 @@ export const ACTUATORS_CARD_STYLES = css`
     text-overflow: ellipsis;
   }
 
-  /* Row user-limit transparency chip (tints come from KC_CHIP_STYLES .is-info / .is-warn) */
+  /* Row user-limit & capacity transparency chips (tints come from KC_CHIP_STYLES .is-info / .is-warn) */
   .ac-limit-wrap {
     display: inline-flex;
     align-items: center;
-    gap: 8px;
+    gap: 6px;
     min-width: 0;
     max-width: 100%;
   }
@@ -574,16 +621,14 @@ export const ACTUATORS_CARD_STYLES = css`
 
   .ac-limit-chip {
     --ac-limit-accent: var(--info-color, #039be5);
-    --ac-limit-border: var(--kc-info-accent);
     min-width: 0;
-    padding-inline: 7px;
+    padding-inline: 8px;
     line-height: var(--kc-lh-tight);
     --mdc-icon-size: 13px;
   }
 
   .ac-limit-chip.is-warning {
-    --ac-limit-accent: var(--warning-color, #f59e0b);
-    --ac-limit-border: var(--kc-warn-accent);
+    --ac-limit-accent: var(--warning-color, #ffa600);
   }
 
   .ac-limit-chip.is-interactive {
@@ -591,39 +636,50 @@ export const ACTUATORS_CARD_STYLES = css`
   }
 
   .ac-limit-chip.is-interactive:hover:not(:disabled) {
-    background: color-mix(in srgb, var(--ac-limit-accent, #039be5) 20%, transparent);
-    border-color: var(--ac-limit-border, var(--kc-info-accent));
+    background: color-mix(in srgb, var(--ac-limit-accent, #039be5) 22%, var(--kc-surface-card, #fff));
   }
 
   .ac-limit-chip ha-icon.ac-limit-drill {
-    --mdc-icon-size: 11px;
-    color: var(--kc-text-muted);
-    opacity: 0.82;
+    --mdc-icon-size: 12px;
+    color: var(--kc-subtle-muted);
   }
 
   .ac-limit-chip.is-interactive:hover:not(:disabled) ha-icon.ac-limit-drill {
-    opacity: 0.95;
+    color: var(--kc-primary-accent);
   }
 
-  /* Actions cell with shared 36x36 .kc-icon-btn controls */
+  /* Circular tonal action buttons lifted crisply off the tonal actuator tile */
   .ac-actions {
     grid-area: actions;
     display: inline-flex;
     align-items: center;
     justify-content: flex-end;
     gap: 6px;
+    flex-shrink: 0;
+  }
+
+  .ac-icon-btn {
+    background: var(--kc-surface-card);
+  }
+
+  .ac-icon-btn:hover:where(:not(:disabled)) {
+    background: color-mix(
+      in srgb,
+      var(--primary-text-color, #212121) 12%,
+      var(--kc-surface-card, #fff)
+    );
   }
 
   .ac-icon-btn[aria-expanded="true"] {
-    background: color-mix(in srgb, var(--primary-color, #03a9f4) 14%, transparent);
-    color: var(--kc-primary-icon);
-    border-color: var(--kc-primary-icon);
+    background: var(--kc-active-fill);
+    color: var(--kc-primary-accent);
+    box-shadow: inset 0 0 0 1.5px var(--kc-primary-accent);
   }
 
   .ac-icon-btn.is-resume {
-    background: color-mix(in srgb, var(--warning-color, #f59e0b) 16%, transparent);
+    background: var(--kc-surface-card);
     color: var(--primary-text-color);
-    border-color: color-mix(in srgb, var(--warning-color, #f59e0b) 48%, transparent);
+    box-shadow: inset 0 0 0 1.5px var(--kc-warn-accent);
   }
 
   .ac-icon-btn.is-resume ha-icon {
@@ -631,12 +687,11 @@ export const ACTUATORS_CARD_STYLES = css`
   }
 
   .ac-icon-btn.is-resume:hover:not(:disabled) {
-    background: color-mix(in srgb, var(--warning-color, #f59e0b) 26%, transparent);
-    border-color: var(--kc-warn-accent);
+    background: color-mix(in srgb, var(--warning-color, #ffa600) 22%, var(--kc-surface-card, #fff));
     color: var(--primary-text-color);
   }
 
-  /* Inline duration drawer */
+  /* Inline duration drawer tucked cleanly inside the tonal tile */
   .ac-menu {
     box-sizing: border-box;
     grid-area: menu;
@@ -647,107 +702,113 @@ export const ACTUATORS_CARD_STYLES = css`
     min-width: 0;
     max-width: 100%;
     padding: 8px 10px;
-    margin-top: 2px;
-    border-radius: var(--kc-radius-m);
-    background: var(--kc-surface-subtle);
-    border: 1px solid var(--kc-divider);
+    margin-top: 4px;
+    border: none;
+    border-radius: var(--kc-radius-s);
+    background: var(--kc-surface-card);
+    animation: kc-panel-in var(--kc-dur-enter, 180ms)
+      var(--kc-ease-out, cubic-bezier(0, 0, 0.2, 1)) backwards;
   }
 
   .ac-menu-label {
     font-size: var(--kc-font-xs);
     font-weight: 600;
-    color: var(--kc-text-muted);
+    color: var(--kc-subtle-muted);
     margin-inline-end: 2px;
     white-space: nowrap;
   }
 
   .ac-menu-btn {
-    border-color: color-mix(in srgb, var(--warning-color, #f59e0b) 46%, transparent);
-    background: color-mix(in srgb, var(--warning-color, #f59e0b) 13%, transparent);
+    background: var(--kc-tint-warn);
+    color: var(--primary-text-color);
     font-variant-numeric: tabular-nums;
   }
 
   .ac-menu-btn:hover:not(:disabled) {
-    background: color-mix(in srgb, var(--warning-color, #f59e0b) 24%, transparent);
-    border-color: var(--kc-warn-accent);
+    background: color-mix(in srgb, var(--warning-color, #ffa600) 24%, var(--kc-surface-card, #fff));
     color: var(--primary-text-color);
   }
 
   .ac-menu-btn.is-cancel {
-    border-color: var(--kc-border-strong);
-    background: var(--kc-surface-card);
-    color: var(--kc-text-muted);
+    margin-inline-start: auto;
+    background: var(--kc-surface-tonal);
+    color: var(--kc-subtle-muted);
   }
 
   .ac-menu-btn.is-cancel:hover:not(:disabled) {
-    border-color: var(--kc-primary-icon);
     color: var(--primary-text-color);
-    background: var(--kc-hover-bg);
+    background: var(--kc-surface-tonal-hover);
   }
 
-  /* Skeleton placeholder rows (zero CLS during initial fetch) */
+  /* Skeleton placeholder tiles (zero CLS during initial fetch) */
   .ac-skel-row {
     display: flex;
     align-items: center;
     gap: 10px;
-    padding: 8px 4px;
-    border-top: 1px solid var(--kc-divider);
-  }
-
-  .ac-skel-row:first-child {
-    border-top: none;
-    padding-top: 2px;
+    padding: 10px 12px;
+    border-radius: var(--kc-radius-m);
+    background: var(--kc-surface-tonal);
   }
 
   .ac-skel-circle {
-    width: 34px;
-    height: 34px;
+    width: 36px;
+    height: 36px;
   }
 
   .ac-skel-action {
     width: 36px;
     height: 36px;
-    border-radius: var(--kc-radius-m);
+    border-radius: 50%;
     flex-shrink: 0;
   }
 
-  /* Tent climate probes & placement list */
+  /* Tent climate probes & placement list (matching tonal tiles) */
   .ac-sensors-section {
-    margin-top: 6px;
+    margin-top: 12px;
   }
+
   .ac-sensors-section.is-sensors-only {
     margin-top: 0;
   }
+
   .ac-sensor-list {
-    display: flex;
-    flex-direction: column;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+    min-width: 0;
   }
+
   .ac-sensor-row {
     box-sizing: border-box;
     display: flex;
     align-items: center;
     justify-content: space-between;
     flex-wrap: wrap;
-    gap: 6px 12px;
-    padding: 8px 4px;
-    border-top: 1px solid var(--kc-divider);
-    transition: background-color 0.15s ease;
+    gap: 6px 10px;
+    min-width: 0;
+    padding: 10px 12px;
+    border: none;
+    border-radius: var(--kc-radius-m);
+    background: var(--kc-surface-tonal);
+    transition: background-color var(--kc-dur-normal, 160ms)
+      var(--kc-ease-standard, cubic-bezier(0.2, 0, 0, 1));
   }
-  .ac-sensor-row:first-child {
-    border-top: none;
-  }
+
   .ac-sensor-row:hover {
-    background: var(--kc-hover-bg);
+    background: var(--kc-surface-tonal-hover);
   }
+
   .ac-sensor-row.is-monitor .ac-name {
-    color: var(--kc-text-muted);
+    color: var(--kc-subtle-muted);
   }
+
   .ac-sensor-ident {
     display: inline-flex;
     align-items: center;
     min-width: 0;
-    flex: 1 1 160px;
+    flex: 1 1 150px;
   }
+
   .ac-name-btn {
     appearance: none;
     box-sizing: border-box;
@@ -756,7 +817,7 @@ export const ACTUATORS_CARD_STYLES = css`
     gap: 10px;
     min-width: 0;
     max-width: 100%;
-    min-height: 34px;
+    min-height: 36px;
     border: none;
     background: transparent;
     padding: 0;
@@ -767,23 +828,26 @@ export const ACTUATORS_CARD_STYLES = css`
     text-align: start;
     border-radius: var(--kc-radius-s);
   }
+
   .ac-name-btn:hover,
   .ac-name-btn:hover .ac-name {
-    color: var(--kc-primary-text);
+    color: var(--kc-primary-ink);
   }
+
   .ac-name-btn:hover .ac-drill-icon {
-    opacity: 1;
-    color: var(--kc-primary-icon);
+    color: var(--kc-primary-accent);
   }
+
   .ac-sensor-meta {
     display: inline-flex;
     align-items: center;
-    flex-wrap: nowrap;
+    flex-wrap: wrap;
     gap: 6px 8px;
     min-width: 0;
     max-width: 100%;
     margin-inline-start: auto;
   }
+
   .ac-sensor-placement {
     display: inline-flex;
     align-items: center;
@@ -791,292 +855,163 @@ export const ACTUATORS_CARD_STYLES = css`
     gap: 5px 6px;
     min-width: 0;
   }
+
   .ac-placement-chip {
     max-width: 140px;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
   }
+
   .ac-placement-chip.is-canopy {
-    border-color: color-mix(in srgb, var(--kc-placement-canopy, #10b981) 48%, transparent);
-    background: color-mix(in srgb, var(--kc-placement-canopy, #10b981) 12%, transparent);
-  }
-  .ac-placement-chip.is-upper {
-    border-color: color-mix(in srgb, var(--kc-placement-upper, #ef4444) 45%, transparent);
-    background: color-mix(in srgb, var(--kc-placement-upper, #ef4444) 10%, transparent);
-  }
-  .ac-placement-chip.is-lower {
-    border-color: color-mix(in srgb, var(--kc-placement-lower, #6366f1) 45%, transparent);
-    background: color-mix(in srgb, var(--kc-placement-lower, #6366f1) 10%, transparent);
-  }
-  .ac-placement-chip.is-controller_probe {
-    border-color: color-mix(
-      in srgb,
-      var(--kc-placement-controller-probe, #a855f7) 45%,
-      transparent
-    );
     background: color-mix(
       in srgb,
-      var(--kc-placement-controller-probe, #a855f7) 10%,
-      transparent
+      var(--kc-placement-canopy, #10b981) 14%,
+      var(--kc-surface-card, #fff)
     );
   }
-  .ac-placement-chip.is-monitor_only {
-    border-color: var(--kc-divider);
-    background: var(--kc-surface-recessed);
-    color: var(--kc-text-muted);
+
+  .ac-placement-chip.is-upper {
+    background: color-mix(
+      in srgb,
+      var(--kc-placement-upper, #ef4444) 14%,
+      var(--kc-surface-card, #fff)
+    );
   }
+
+  .ac-placement-chip.is-lower {
+    background: color-mix(
+      in srgb,
+      var(--kc-placement-lower, #6366f1) 14%,
+      var(--kc-surface-card, #fff)
+    );
+  }
+
+  .ac-placement-chip.is-controller_probe {
+    background: color-mix(
+      in srgb,
+      var(--kc-placement-controller-probe, #a855f7) 14%,
+      var(--kc-surface-card, #fff)
+    );
+  }
+
+  .ac-placement-chip.is-monitor_only {
+    background: var(--kc-surface-card);
+    color: var(--kc-subtle-muted);
+  }
+
   .ac-sensor-ui-note {
     font-size: var(--kc-font-xs);
-    color: var(--kc-text-muted);
+    color: var(--kc-subtle-muted);
   }
+
   .ac-sensor-val {
     font-size: var(--kc-font-s);
     font-weight: 600;
     font-variant-numeric: tabular-nums;
     color: var(--primary-text-color);
-    min-width: 56px;
+    min-width: 52px;
     white-space: nowrap;
     text-align: end;
   }
-  /* WCAG 2.1 AA fault readout: primary text on tinted pill + red icon (avoids low-contrast red text). */
+
+  /* WCAG 2.2 AA fault readout: primary text on tinted pill + error icon. */
   .ac-sensor-val.is-fault {
     min-width: 0;
   }
 
-  /* Calm admin-only Settings Hub return footer (especially on HA subviews without top tabs) */
+  /* Calm admin-only Settings Hub return footer */
   .ac-footer {
     justify-content: flex-end;
-    margin-top: 8px;
-    padding-top: 8px;
+    margin-top: 12px;
+    padding-top: 10px;
   }
 
   .ac-settings-btn {
-    padding-inline: 10px;
-    --mdc-icon-size: 14px;
+    padding-inline: 12px;
+    --mdc-icon-size: 15px;
   }
 
   .ac-settings-btn ha-icon:first-child {
-    color: var(--kc-primary-icon);
+    color: var(--kc-primary-accent);
   }
 
   .ac-settings-btn:hover:not(:disabled) .kc-drill-icon {
-    opacity: 1;
-    color: var(--kc-primary-icon);
+    color: var(--kc-primary-accent);
   }
 
-  /* Desktop 6-column table layout via Container Query (min tracks 614px + 50px gaps + 16px padding = 680px). */
-  @container ac-card (min-width: 680px) {
-    /* Fixed PRIO (76px) and ACTION (80px) tracks keep all rows aligned with the header. */
-    .ac-wrap {
-      --ac-table-cols:
-        minmax(142px, 2.05fr)
-        minmax(140px, 1.6fr)
-        minmax(72px, 0.55fr)
-        minmax(104px, 1.35fr)
-        76px
-        80px;
-    }
-
-    ha-card.no-header .ac-wrap > .ac-table-head:first-child,
-    ha-card.no-header .ac-wrap > .kc-live-region.is-empty:first-child + .ac-table-head {
-      padding-top: 2px;
-    }
-
-    ha-card.no-header .ac-wrap > .ac-table-head:first-child + .ac-scope-section .ac-list > .ac-row:first-child,
-    ha-card.no-header .ac-wrap > .kc-live-region.is-empty:first-child + .ac-table-head + .ac-scope-section .ac-list > .ac-row:first-child {
-      padding-top: 8px;
-    }
-
-    ha-card.no-header .ac-wrap > .ac-table-head:first-child + .ac-scope-section .ac-list > .ac-group:first-child > .ac-group-head,
-    ha-card.no-header .ac-wrap > .kc-live-region.is-empty:first-child + .ac-table-head + .ac-scope-section .ac-list > .ac-group:first-child > .ac-group-head {
-      padding-top: 9px;
-    }
-
-    .ac-scope-heading {
-      padding: 10px 8px 4px;
-    }
-
-    .ac-table-head {
-      box-sizing: border-box;
-      display: grid;
-      grid-template-columns: var(--ac-table-cols);
-      align-items: center;
-      column-gap: 10px;
-      padding: 4px 8px 8px;
-      border-bottom: 1px solid var(--kc-divider);
-      font-size: var(--kc-font-xs);
-      font-weight: 700;
-      text-transform: uppercase;
-      letter-spacing: 0.04em;
-      color: var(--secondary-text-color);
-    }
-
-    .ac-th-status {
-      display: inline-flex;
-      align-items: center;
-      gap: 4px;
-    }
-
-    .ac-th-status kc-tooltip {
-      --kc-tip-size: 14px;
-      --kc-tip-font-size: 9.5px;
-      --kc-tip-gap: 0px;
-      --kc-tip-offset-y: -0.5px;
-    }
-
-    .ac-th-power {
-      text-align: end;
-      padding-inline-end: 4px;
-    }
-
-    .ac-th-prio {
-      text-align: center;
-    }
-
-    .ac-th-action {
-      text-align: end;
-    }
-
-    .ac-row {
-      grid-template-columns: var(--ac-table-cols);
-      grid-template-areas:
-        "ident status power reason prio actions"
-        "menu menu menu menu menu menu";
-      column-gap: 10px;
-      row-gap: 0;
-      padding: 8px 8px;
-    }
-
-    .ac-sensors-section.is-sensors-only .ac-sensor-row {
-      padding: 8px 8px;
-    }
-
-    .ac-sensors-section:not(.is-sensors-only) .ac-sensor-row {
-      display: grid;
-      grid-template-columns: var(--ac-table-cols);
-      grid-template-areas: "ident status power reason prio actions";
-      align-items: center;
-      column-gap: 10px;
-      row-gap: 0;
-      padding: 8px 8px;
-    }
-
-    .ac-sensors-section:not(.is-sensors-only) .ac-sensor-ident {
-      grid-area: ident;
-      flex: initial;
-    }
-
-    .ac-sensors-section:not(.is-sensors-only) .ac-sensor-meta {
-      display: contents;
-    }
-
-    .ac-sensors-section:not(.is-sensors-only) .ac-sensor-val {
-      grid-area: status;
-      justify-self: start;
-      text-align: start;
-      min-width: 0;
-    }
-
-    .ac-sensors-section:not(.is-sensors-only) .ac-sensor-placement {
-      grid-area: reason;
-      display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      gap: 5px 6px;
-    }
-
+  /* Compact reflow on ultra-narrow (< 340px) containers so tiles stay legible down to 320px */
+  @container ac-card (max-width: 340px) {
     .ac-meta,
-    .ac-telemetry,
-    .ac-telemetry-right {
-      display: contents;
-    }
-
-    .ac-status-cell {
-      grid-area: status;
-    }
-
-    /* Desktop shows the "Actual / Target" column header, so hide narrow-only micro-prefix. */
-    .ac-target-prefix {
-      display: none;
-    }
-
-    .ac-power-cell {
-      grid-area: power;
-      text-align: end;
-      padding-inline-end: 4px;
-      display: block;
-    }
-
-    .ac-power-cell.is-empty {
-      display: block;
-    }
-
-    .ac-reason-cell {
-      grid-area: reason;
-      display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      gap: 5px 6px;
-    }
-
-    .ac-reason-cell:empty {
-      display: block;
-    }
-
-    .ac-prio-cell {
-      grid-area: prio;
-      display: inline-flex;
-      justify-content: center;
-    }
-
-    .ac-prio-cell:empty,
-    .ac-prio-cell.is-empty {
-      display: inline-flex;
-      color: var(--kc-text-muted);
-      font-size: var(--kc-font-xs);
-    }
-
-    .ac-group-head {
-      grid-template-columns: var(--ac-table-cols);
-      grid-template-areas: "ident . . reason prio .";
-      column-gap: 10px;
-      padding: 9px 8px 6px;
-    }
-
     .ac-group-reason {
       padding-inline-start: 0;
     }
 
-    .ac-group-prio {
-      justify-self: center;
-    }
-
     .ac-row.is-subrow {
-      padding-inline-start: 8px;
+      margin-inline-start: 16px;
     }
 
-    /* Align subrow name (8 + 44 = 52px) with group title (8 + 34 + 10 = 52px) */
-    .ac-row.is-subrow .ac-ident {
-      padding-inline-start: 44px;
-    }
-
-    /* Center connector under desktop 34px group icon (8 + 17 = 25px) */
     .ac-row.is-subrow::before {
-      inset-inline-start: 24px;
+      inset-inline-start: -10px;
+    }
+  }
+
+  /* Balanced 2-column responsive Material 3 tonal tile grid on wide desktop views (>= 680px) */
+  @container ac-card (min-width: 680px) {
+    .ac-list,
+    .ac-sensor-list {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 10px;
     }
 
-    .ac-menu {
-      margin-top: 8px;
+    /* Keep lone items full-width so a single actuator or sensor never sits half-empty. */
+    .ac-list:has(> :only-child),
+    .ac-sensor-list:has(> :only-child) {
+      grid-template-columns: minmax(0, 1fr);
     }
 
-    .ac-menu-btn.is-cancel {
-      margin-inline-start: auto;
+    .ac-group {
+      grid-column: 1 / -1;
+    }
+  }
+
+  @media (pointer: coarse) {
+    .ac-icon-btn {
+      width: 44px;
+      height: 44px;
+    }
+  }
+
+  @media (forced-colors: active) {
+    .ac-row,
+    .ac-group,
+    .ac-sensor-row,
+    .ac-menu,
+    .ac-val-target,
+    .ac-placement-chip,
+    .ac-ctrl-pill,
+    .ac-skel-row {
+      border: 1px solid CanvasText;
+    }
+
+    .ac-row:is(.is-excluded, .is-hold, .is-fault) {
+      border-inline-start-width: 3px;
+    }
+
+    .ac-dot {
+      border: 1px solid CanvasText;
+    }
+
+    .ac-icon-btn {
+      border: 1px solid ButtonBorder;
+    }
+
+    .ac-icon-btn[aria-expanded="true"],
+    .ac-icon-btn.is-resume {
+      border-color: Highlight;
     }
   }
 
   @media (prefers-reduced-motion: reduce) {
-    .ac-dot.is-pulse {
+    .ac-dot.is-pulse,
+    .ac-menu {
       animation: none;
     }
     .ac-row,

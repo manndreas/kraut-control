@@ -1,9 +1,11 @@
 /**
- * Styles for `custom:kraut-control-irrigation-card`.
+ * Material 3 styles for `custom:kraut-control-irrigation-card`.
  *
  * Follows `docs/dev/UI_STYLE_GUIDE.md` (`KC_TOKENS`, `KC_CARD_CHROME_STYLES`,
- * `KC_BUTTON_STYLES`, `KC_ALERT_STYLES`, MDI-only icons, WCAG 2.1 AA contrast
- * in Light & Dark themes, and zero-overflow responsiveness down to `360px`).
+ * `KC_BUTTON_STYLES`, `KC_ALERT_STYLES`, borderless Material 3 tonal zone cards,
+ * hybrid tonal alert rows with 3px inline-start accent, MDI-only icons, WCAG 2.2 AA
+ * contrast in Light, HA Core Light, Dark, and Forced Colors themes, and zero-overflow
+ * responsiveness down to `320px`/`360px`).
  */
 
 import { css } from "lit";
@@ -19,23 +21,21 @@ export const IRRIGATION_CARD_STYLES = css`
   .irr-zones {
     display: flex;
     flex-direction: column;
-    min-width: 0;
-  }
-
-  .irr-zone {
-    display: flex;
-    flex-direction: column;
     gap: 10px;
     min-width: 0;
   }
 
-  .irr-zone:not(:first-child) {
-    padding-block-start: 12px;
-    border-block-start: 1px solid var(--kc-divider);
-  }
-
-  .irr-zone:not(:last-child) {
-    padding-block-end: 12px;
+  /* Borderless Material 3 tonal zone card */
+  .irr-zone {
+    box-sizing: border-box;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    min-width: 0;
+    padding: 12px;
+    border: none;
+    border-radius: var(--kc-radius-m);
+    background: var(--kc-surface-tonal);
   }
 
   /* ── Zone Header Row ───────────────────────────────────────────────────── */
@@ -52,7 +52,7 @@ export const IRRIGATION_CARD_STYLES = css`
     box-sizing: border-box;
     display: flex;
     align-items: center;
-    gap: 9px;
+    gap: 10px;
     min-width: 0;
     min-height: 40px;
     flex: 1 1 0%;
@@ -66,11 +66,12 @@ export const IRRIGATION_CARD_STYLES = css`
     font: inherit;
     text-align: start;
     cursor: pointer;
-    transition: background-color 0.15s ease;
+    transition: background-color var(--kc-dur-normal, 160ms)
+      var(--kc-ease-standard, cubic-bezier(0.2, 0, 0, 1));
   }
 
   .irr-zone-ident:hover:not(:disabled) {
-    background: var(--kc-hover-bg);
+    background: var(--kc-state-hover);
   }
 
   .irr-zone-ident:disabled {
@@ -83,13 +84,13 @@ export const IRRIGATION_CARD_STYLES = css`
   .irr-chip:is(:hover, :focus-visible):not(:disabled) .irr-drill-icon,
   .irr-water-btn.is-running:is(:hover, :focus-visible):not(:disabled) .irr-drill-icon {
     opacity: 1;
-    color: var(--kc-primary-icon);
+    color: var(--kc-primary-accent);
   }
 
   .irr-status-badge.is-active {
-    background: color-mix(in srgb, #0284c7 20%, transparent);
+    background: color-mix(in srgb, #0284c7 18%, var(--kc-surface-card, #fff));
     color: color-mix(in srgb, #0284c7 80%, var(--primary-text-color, #212121));
-    box-shadow: 0 0 0 3px color-mix(in srgb, #0ea5e9 20%, transparent);
+    box-shadow: 0 0 0 3px color-mix(in srgb, #0ea5e9 22%, transparent);
     animation: irr-pulse-ring 1.8s ease-in-out infinite;
   }
 
@@ -104,8 +105,13 @@ export const IRRIGATION_CARD_STYLES = css`
   }
 
   .irr-status-badge.is-info {
-    background: color-mix(in srgb, #14b8a6 18%, transparent);
+    background: color-mix(in srgb, #14b8a6 18%, var(--kc-surface-card, #fff));
     color: color-mix(in srgb, #0d9488 78%, var(--primary-text-color, #212121));
+  }
+
+  /* Lift muted status circles off the tonal zone surface so their circular outline stays distinct. */
+  .irr-status-badge.is-muted {
+    background: var(--kc-surface-card);
   }
 
   .irr-zone-titles {
@@ -136,8 +142,8 @@ export const IRRIGATION_CARD_STYLES = css`
   .irr-zone-sub {
     font-size: var(--kc-font-xs);
     line-height: 1.3;
-    /* AA-mixed muted text keeps >= 4.5:1 over --kc-hover-bg in HA Light mode. */
-    color: var(--kc-text-muted);
+    /* AA-mixed muted ink clears >= 4.5:1 over tonal zone cards and hover state layers in Light mode. */
+    color: var(--kc-subtle-muted);
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -145,21 +151,20 @@ export const IRRIGATION_CARD_STYLES = css`
 
   .irr-water-btn {
     min-width: 112px;
-    padding-inline: 11px;
+    padding-inline: 12px;
     gap: 5px;
     white-space: nowrap;
     flex-shrink: 0;
   }
 
   .irr-water-btn.is-running {
-    border-color: color-mix(in srgb, #0ea5e9 58%, transparent);
-    background: color-mix(in srgb, #0ea5e9 18%, transparent);
+    background: var(--kc-active-fill-hover);
+    box-shadow: inset 0 0 0 1.5px var(--kc-primary-accent);
     color: var(--primary-text-color);
   }
 
   .irr-water-btn.is-running:hover:not(:disabled) {
-    border-color: var(--kc-primary-icon);
-    background: color-mix(in srgb, #0ea5e9 24%, transparent);
+    background: color-mix(in srgb, var(--primary-color, #03a9f4) 28%, var(--kc-surface-card, #fff));
   }
 
   /* Keep active watering status crisp rather than dimmed when no actuator drill-down exists. */
@@ -190,29 +195,38 @@ export const IRRIGATION_CARD_STYLES = css`
     --mdc-icon-size: 18px;
   }
 
+  /* Lift admin lockout reset pill off the tinted error alert surface for clear contrast. */
   .irr-banner-reset {
     margin-inline-start: auto;
     flex-shrink: 0;
+    background: var(--kc-surface-card);
+    color: var(--primary-text-color);
+  }
+
+  .irr-banner-reset:hover:not(:disabled) {
+    background: var(--kc-surface-tonal-hover);
   }
 
   .irr-lockout-active-hint {
     display: block;
     margin-block-start: 3px;
     font-size: var(--kc-font-xs);
-    /* Raw --secondary-text-color dips below 4.5:1 on tinted .kc-alert.is-error in Light mode. */
-    color: var(--kc-text-muted);
+    /* AA-mixed muted text clears >= 4.5:1 on tinted .kc-alert.is-error in Light & Dark modes. */
+    color: var(--kc-subtle-muted);
   }
 
+  /* Hybrid Material 3 tonal info alert row (borderless fill + 3px start accent) */
   .irr-advisor-note {
     box-sizing: border-box;
     display: flex;
     align-items: flex-start;
     gap: 7px;
     min-width: 0;
-    padding: 7px 10px;
+    padding: 8px 10px;
+    border: none;
+    border-inline-start: 3px solid var(--kc-info-accent);
     border-radius: var(--kc-radius-s);
-    border: 1px solid color-mix(in srgb, var(--primary-color, #03a9f4) 30%, transparent);
-    background: color-mix(in srgb, var(--primary-color, #03a9f4) 8%, transparent);
+    background: var(--kc-tint-info);
     font-size: var(--kc-font-xs);
     line-height: 1.4;
     color: var(--primary-text-color);
@@ -220,8 +234,14 @@ export const IRRIGATION_CARD_STYLES = css`
   }
 
   .irr-advisor-note ha-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 16px;
+    height: 16px;
     --mdc-icon-size: 16px;
-    color: var(--kc-primary-icon);
+    line-height: 1;
+    color: var(--kc-info-accent);
     flex-shrink: 0;
     margin-block-start: 1px;
   }
@@ -233,12 +253,18 @@ export const IRRIGATION_CARD_STYLES = css`
     min-width: 0;
     font-size: var(--kc-font-xs);
     line-height: 1.35;
-    color: var(--secondary-text-color);
+    color: var(--kc-subtle-muted);
     overflow-wrap: anywhere;
   }
 
   .irr-disabled-hint ha-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 15px;
+    height: 15px;
     --mdc-icon-size: 15px;
+    line-height: 1;
     flex-shrink: 0;
     margin-block-start: 1px;
   }
@@ -282,6 +308,10 @@ export const IRRIGATION_CARD_STYLES = css`
     flex-shrink: 0;
   }
 
+  .irr-vwc-left .kc-chip.is-muted {
+    background: var(--kc-surface-card);
+  }
+
   .irr-vwc-btn {
     appearance: none;
     box-sizing: border-box;
@@ -298,11 +328,12 @@ export const IRRIGATION_CARD_STYLES = css`
     color: var(--primary-text-color);
     font: inherit;
     cursor: pointer;
-    transition: color 0.15s ease;
+    transition: color var(--kc-dur-normal, 160ms)
+      var(--kc-ease-standard, cubic-bezier(0.2, 0, 0, 1));
   }
 
   .irr-vwc-btn:hover:not(:disabled) {
-    color: var(--kc-primary-text);
+    color: var(--kc-primary-ink);
   }
 
   .irr-vwc-btn:disabled {
@@ -312,7 +343,7 @@ export const IRRIGATION_CARD_STYLES = css`
   .irr-vwc-lbl {
     font-size: var(--kc-font-xs);
     font-weight: 600;
-    color: var(--secondary-text-color);
+    color: var(--kc-subtle-muted);
   }
 
   .irr-vwc-val {
@@ -325,25 +356,24 @@ export const IRRIGATION_CARD_STYLES = css`
     display: inline-flex;
     align-items: center;
     min-width: 0;
-    min-height: 22px;
-    gap: 5px;
+    min-height: 24px;
+    gap: 4px;
   }
 
   .irr-vwc-target-wrap kc-tooltip,
   .irr-state-line kc-tooltip {
-    --kc-tip-size: 15px;
+    --kc-tip-size: 16px;
     --kc-tip-font-size: 10px;
     --kc-tip-gap: 0px;
-    --kc-tip-offset-y: -0.5px;
   }
 
   .irr-vwc-target {
     font-size: var(--kc-font-xs);
-    color: var(--secondary-text-color);
+    color: var(--kc-subtle-muted);
     line-height: 1.3;
   }
 
-  /* Horizontal Bullet-Gauge (matching climate-chart-card .cc-bullet) */
+  /* Horizontal Bullet-Gauge */
   .irr-gauge {
     appearance: none;
     box-sizing: border-box;
@@ -369,7 +399,7 @@ export const IRRIGATION_CARD_STYLES = css`
   }
 
   button.irr-gauge:hover .irr-gauge-track {
-    box-shadow: inset 0 0 0 1px var(--kc-primary-icon);
+    box-shadow: inset 0 0 0 1px var(--kc-primary-accent);
   }
 
   .irr-gauge.is-unavailable .irr-gauge-track {
@@ -377,7 +407,8 @@ export const IRRIGATION_CARD_STYLES = css`
   }
 
   .irr-gauge-track {
-    transition: box-shadow 0.15s ease;
+    transition: box-shadow var(--kc-dur-normal, 160ms)
+      var(--kc-ease-standard, cubic-bezier(0.2, 0, 0, 1));
   }
 
   .irr-gauge-zone {
@@ -394,21 +425,21 @@ export const IRRIGATION_CARD_STYLES = css`
     background: color-mix(in srgb, #3b82f6 18%, transparent);
   }
 
-  /* Mix needle fills toward --primary-text-color so they clear >= 3:1 over both the track and colored zone bands. */
+  /* Mix needle fills toward --primary-text-color so they clear >= 3:1 over both track and colored zone bands. */
   .irr-gauge-needle {
-    background: color-mix(in srgb, #10b981 58%, var(--primary-text-color, #212121));
+    background: color-mix(in srgb, #10b981 56%, var(--primary-text-color, #212121));
   }
 
   .irr-gauge-needle.is-dry {
     background: color-mix(
       in srgb,
-      var(--warning-color, #f59e0b) 58%,
+      var(--warning-color, #ffa600) 54%,
       var(--primary-text-color, #212121)
     );
   }
 
   .irr-gauge-needle.is-wet {
-    background: color-mix(in srgb, #3b82f6 72%, var(--primary-text-color, #212121));
+    background: color-mix(in srgb, #3b82f6 70%, var(--primary-text-color, #212121));
   }
 
   /* ── Status, Timer & Daily Runtime Budget Row ──────────────────────────── */
@@ -421,14 +452,14 @@ export const IRRIGATION_CARD_STYLES = css`
     min-width: 0;
     font-size: var(--kc-font-xs);
     line-height: 1.35;
-    color: var(--secondary-text-color);
+    color: var(--kc-subtle-muted);
   }
 
   .irr-state-line {
     display: inline-flex;
     align-items: center;
     flex-wrap: nowrap;
-    min-height: 22px;
+    min-height: 24px;
     gap: 5px;
     min-width: 0;
     max-width: 100%;
@@ -441,15 +472,15 @@ export const IRRIGATION_CARD_STYLES = css`
     height: 7px;
     border-radius: 50%;
     flex-shrink: 0;
-    background: var(--secondary-text-color);
+    background: var(--kc-subtle-muted);
   }
 
   .irr-state-dot.is-ok {
-    background: color-mix(in srgb, #10b981 74%, var(--primary-text-color, #212121));
+    background: var(--kc-ok-accent);
   }
 
   .irr-state-dot.is-active {
-    background: color-mix(in srgb, #0ea5e9 74%, var(--primary-text-color, #212121));
+    background: var(--kc-info-accent);
   }
 
   .irr-state-dot.is-info {
@@ -461,7 +492,7 @@ export const IRRIGATION_CARD_STYLES = css`
   }
 
   .irr-state-dot.is-error {
-    background: var(--error-color, #e53935);
+    background: var(--kc-error-accent);
   }
 
   .irr-state-label {
@@ -491,15 +522,18 @@ export const IRRIGATION_CARD_STYLES = css`
     border: none;
     border-radius: var(--kc-radius-s);
     background: transparent;
-    color: var(--secondary-text-color);
+    color: var(--kc-subtle-muted);
     font: inherit;
     font-size: var(--kc-font-xs);
     cursor: pointer;
-    transition: background-color 0.15s ease, color 0.15s ease;
+    transition:
+      background-color var(--kc-dur-normal, 160ms)
+        var(--kc-ease-standard, cubic-bezier(0.2, 0, 0, 1)),
+      color var(--kc-dur-normal, 160ms) var(--kc-ease-standard, cubic-bezier(0.2, 0, 0, 1));
   }
 
   .irr-budget-btn:hover:not(:disabled) {
-    background: var(--kc-hover-bg);
+    background: var(--kc-state-hover);
     color: var(--primary-text-color);
   }
 
@@ -522,7 +556,6 @@ export const IRRIGATION_CARD_STYLES = css`
     height: 6px;
     border-radius: var(--kc-radius-pill);
     background: var(--kc-surface-recessed);
-    box-shadow: inset 0 0 0 1px var(--kc-divider);
     overflow: hidden;
     flex-shrink: 0;
   }
@@ -531,8 +564,9 @@ export const IRRIGATION_CARD_STYLES = css`
     display: block;
     height: 100%;
     border-radius: var(--kc-radius-pill);
-    background: var(--kc-primary-icon);
-    transition: width 0.25s ease;
+    background: var(--kc-primary-accent);
+    transition: width var(--kc-dur-slow, 220ms)
+      var(--kc-ease-standard, cubic-bezier(0.2, 0, 0, 1));
   }
 
   .irr-budget-fill.has-usage {
@@ -544,11 +578,7 @@ export const IRRIGATION_CARD_STYLES = css`
   }
 
   .irr-budget-fill.is-error {
-    background: color-mix(
-      in srgb,
-      var(--error-color, #e53935) 80%,
-      var(--primary-text-color, #212121)
-    );
+    background: var(--kc-error-accent);
   }
 
   /* ── Reservoir Telemetry Chips (EC, pH, Water Temp) ────────────────────── */
@@ -559,22 +589,28 @@ export const IRRIGATION_CARD_STYLES = css`
     min-width: 0;
   }
 
+  /* Lift borderless reservoir pills off the tonal zone surface onto the card surface. */
   .irr-chip {
     flex-wrap: nowrap;
     white-space: nowrap;
     min-width: 0;
     min-height: 28px;
     padding-inline: 10px;
+    background: var(--kc-surface-card);
     font-weight: 400;
     line-height: 1.25;
   }
 
+  .irr-chip:hover:not(:disabled) {
+    background: var(--kc-surface-tonal-hover);
+  }
+
   .irr-chip ha-icon {
-    color: var(--kc-text-muted);
+    color: var(--kc-subtle-muted);
   }
 
   .irr-chip-lbl {
-    color: var(--kc-text-muted);
+    color: var(--kc-subtle-muted);
     font-weight: 500;
   }
 
@@ -583,32 +619,30 @@ export const IRRIGATION_CARD_STYLES = css`
   }
 
   .irr-chip-range {
-    color: var(--kc-text-muted);
+    color: var(--kc-subtle-muted);
     font-weight: 500;
   }
 
   .irr-chip.is-drift {
-    border-color: color-mix(in srgb, var(--warning-color, #f59e0b) 56%, transparent);
-    background: color-mix(in srgb, var(--warning-color, #f59e0b) 14%, transparent);
+    background: var(--kc-tint-warn);
   }
 
   .irr-chip.is-drift:hover:not(:disabled) {
-    border-color: var(--kc-warn-accent);
-    background: color-mix(in srgb, var(--warning-color, #f59e0b) 20%, transparent);
+    background: color-mix(in srgb, var(--warning-color, #ffa600) 22%, var(--kc-surface-card, #fff));
   }
 
   .irr-chip.is-drift ha-icon:first-child,
   .irr-chip.is-drift .irr-chip-arrow {
     color: color-mix(
       in srgb,
-      var(--warning-color, #d97706) 50%,
+      var(--warning-color, #d97706) 46%,
       var(--primary-text-color, #212121)
     );
     font-weight: 700;
   }
 
   .irr-chip.is-unavailable {
-    color: var(--kc-text-muted);
+    color: var(--kc-subtle-muted);
   }
 
   /* Compact 360px container polish */
@@ -624,7 +658,7 @@ export const IRRIGATION_CARD_STYLES = css`
     }
   }
 
-  /* Deterministic container stacks below 320px inner width prevent 1↔2 row bounces on narrow phones while keeping 3-col desktop single-row. */
+  /* Deterministic container stacks below 320px inner width prevent 1↔2 row bounces on narrow phones. */
   @container (max-width: 320px) {
     .irr-meta-row {
       flex-direction: column;
@@ -645,7 +679,6 @@ export const IRRIGATION_CARD_STYLES = css`
     .irr-vwc-head {
       flex-direction: column;
       align-items: flex-start;
-      /* Keep >= 9px vertical clearance so <kc-tooltip>'s -7px touch halo never overlaps .irr-vwc-btn. */
       gap: 6px;
     }
   }
@@ -675,8 +708,28 @@ export const IRRIGATION_CARD_STYLES = css`
     }
   }
 
-  /* Preserve borders, progress fills, and active pulse cue when Forced Colors strips box-shadow/backgrounds. */
+  @media (pointer: coarse) {
+    .irr-water-btn,
+    .irr-banner-reset {
+      min-height: 44px;
+    }
+  }
+
+  /* Preserve borders, progress fills, and active pulse cue when Forced Colors strips tonal fills/shadows. */
   @media (forced-colors: active) {
+    .irr-zone {
+      border: 1px solid CanvasText;
+    }
+
+    .irr-advisor-note {
+      border: 1px solid CanvasText;
+      border-inline-start-width: 3px;
+    }
+
+    .irr-banner-reset {
+      border: 1px solid ButtonBorder;
+    }
+
     .irr-status-badge.is-active {
       outline: 2px solid Highlight;
       outline-offset: 2px;

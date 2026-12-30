@@ -666,15 +666,24 @@ describe("irrigation/styles.ts RTL, native controls, optical pills, touch target
     }
   });
 
-  it("preserves optical pill padding-block by overriding padding-inline only and avoids .kc-chip duplication", () => {
+  it("uses borderless tonal zone cards, lifted reservoir pills, hybrid advisor alerts, and optical padding-inline", () => {
+    const zoneBody = getRuleBody(IRR_CSS, ".irr-zone");
+    expect(zoneBody).toContain("border: none");
+    expect(zoneBody).toContain("background: var(--kc-surface-tonal)");
+
+    const advisorBody = getRuleBody(IRR_CSS, ".irr-advisor-note");
+    expect(advisorBody).toContain("border: none");
+    expect(advisorBody).toContain("border-inline-start: 3px solid var(--kc-info-accent)");
+    expect(advisorBody).toContain("background: var(--kc-tint-info)");
+
     const chipBody = getRuleBody(IRR_CSS, ".irr-chip");
     expect(chipBody).toContain("padding-inline: 10px");
+    expect(chipBody).toContain("background: var(--kc-surface-card)");
     expect(chipBody).not.toMatch(/\bpadding\s*:/);
     expect(chipBody).not.toContain("border-radius:");
-    expect(chipBody).not.toContain("background:");
 
     const waterBtnBody = getRuleBody(IRR_CSS, ".irr-water-btn");
-    expect(waterBtnBody).toContain("padding-inline: 11px");
+    expect(waterBtnBody).toContain("padding-inline: 12px");
     expect(waterBtnBody).not.toMatch(/\bpadding\s*:/);
 
     const confirmBtnBody = getRuleBody(IRR_CSS, ".irr-confirm-actions .kc-btn-tonal");
@@ -729,10 +738,17 @@ describe("irrigation/styles.ts RTL, native controls, optical pills, touch target
     expect(block305).not.toContain(".is-pulsing");
     expect(getRuleBody(block305, ".irr-zone-ident")).toContain("flex-basis:");
 
+    const coarseBlock = extractAtRuleBlock(IRR_CSS, /@media\s*\(\s*pointer\s*:\s*coarse\s*\)\s*\{/);
+    expect(coarseBlock).toContain(".irr-water-btn");
+    expect(coarseBlock).toContain(".irr-banner-reset");
+    expect(coarseBlock).toContain("min-height: 44px");
+
     const forcedColors = extractAtRuleBlock(
       IRR_CSS,
       /@media\s*\(\s*forced-colors\s*:\s*active\s*\)\s*\{/,
     );
+    expect(forcedColors).toContain(".irr-zone");
+    expect(forcedColors).toContain(".irr-advisor-note");
     expect(forcedColors).toContain(".irr-status-badge.is-active");
     expect(forcedColors).toContain(".irr-budget-bar");
     expect(forcedColors).toContain(".irr-gauge-needle");

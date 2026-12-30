@@ -283,12 +283,12 @@ describe("rendering, divergence states, and exclusion actions", () => {
     const clipPowerCell = requireEl(root, '[data-actuator-id="switch.clip_fan"] .ac-power-cell');
     assert.equal(clipPowerCell.textContent?.trim(), "—");
 
-    const statusColTooltip = requireElement(root, ".ac-th-status kc-tooltip", KrautControlTooltip);
-    assert.equal(
-      statusColTooltip.text,
-      "Current measured state → Autopilot target (arrow shown only when they differ).",
-    );
-    assert.equal(statusColTooltip.label, "Actual / target");
+    // Material 3 header uses an <h2> landmark + 36px tinted semantic icon badge
+    const headerTitle = requireEl(root, ".kc-card-header h2.kc-card-title");
+    assert.equal(headerTitle.textContent?.trim(), "Regulated devices");
+    const headerBadge = requireEl(root, ".kc-card-header .kc-icon-badge");
+    assert.equal(headerBadge.classList.contains("is-warn"), true);
+    assert.equal(root.querySelector(".ac-table-head"), null);
 
     // Diverging pairs carry state-aware data-divergence, exact aria-label, and inline tooltip
     const rampingPair = requireEl(root, '[data-actuator-id="number.exhaust"] .ac-status-pair');
@@ -1539,8 +1539,12 @@ describe("push reconciliation, keyboard dismissal, busy locks, and German locali
     await vi.advanceTimersByTimeAsync(10);
     await el.updateComplete;
 
-    // Semantics & German localization
-    assert.equal(requireEl(root, ".ac-table-head").getAttribute("role"), null);
+    // Semantics & German localization (borderless M3 tonal tile layout, no table header)
+    assert.equal(root.querySelector(".ac-table-head"), null);
+    assert.equal(
+      requireEl(root, ".kc-card-header h2.kc-card-title").textContent?.trim(),
+      "Geregelte Geräte",
+    );
     assert.equal(root.querySelector(".ac-ident div"), null);
     assert.ok(normalizedText(root).includes("Geregelte Geräte"));
     assert.equal(requireEl(root, ".ac-ctrl-pill").textContent?.trim(), "Pausiert · 2\u00a0Std.");

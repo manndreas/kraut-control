@@ -309,7 +309,7 @@ describe("curing/styles.ts syntax, shadow-DOM hygiene, motion, and forced-colors
     expect(clean).not.toMatch(/outline\s*:\s*\d+px\s+solid\s+var\(--kc-focus-ring\)/);
 
     const mixCalls = extractColorMixCalls(clean);
-    expect(mixCalls.length).toBeGreaterThan(20);
+    expect(mixCalls.length).toBeGreaterThanOrEqual(12);
     for (const call of mixCalls) {
       expect(call.startsWith("color-mix(in srgb,") || call.startsWith("color-mix(\n")).toBe(true);
       const inner = call.slice("color-mix(".length, -1).trim();
@@ -362,6 +362,9 @@ describe("curing/styles.ts syntax, shadow-DOM hygiene, motion, and forced-colors
       cleanCss(),
       /@media\s*\(\s*forced-colors\s*:\s*active\s*\)\s*\{/,
     );
+    expect(fcBlock).toContain(".cur-jar");
+    expect(fcBlock).toContain(".cur-check-chip");
+    expect(fcBlock).toContain(".cur-burp-panel");
     expect(getPropertyValue(getRuleBody(fcBlock, ".cur-eq-track"), "border")).toContain(
       "CanvasText",
     );
@@ -402,7 +405,7 @@ describe("curing/styles.ts WCAG 2.1 AA contrast across Light, Core Light, Unthem
     return acc;
   }
 
-  it("clears >= 3.0:1 contrast for equilibrium fills, icons, and hover borders across all themes", () => {
+  it("clears >= 3.0:1 contrast for equilibrium fills, icons, and borderless tonal hover surfaces across all themes", () => {
     const fillSelectors = [
       ".cur-eq-fill",
       ".cur-eq-fill.is-ok",
@@ -410,7 +413,10 @@ describe("curing/styles.ts WCAG 2.1 AA contrast across Light, Core Light, Unthem
       ".cur-eq-fill.is-muted",
     ];
     const checkIcons: readonly [string, readonly string[]][] = [
-      [".cur-check-icon", ["var(--kc-surface-recessed)"]],
+      [
+        ".cur-check-icon",
+        [getPropertyValue(getRuleBody(CURING_CSS, ".cur-check-chip"), "background")],
+      ],
       [
         ".cur-check-chip.is-ok .cur-check-icon",
         [getPropertyValue(getRuleBody(CURING_CSS, ".cur-check-chip.is-ok"), "background")],
@@ -424,9 +430,9 @@ describe("curing/styles.ts WCAG 2.1 AA contrast across Light, Core Light, Unthem
         [getPropertyValue(getRuleBody(CURING_CSS, ".cur-check-chip.is-high"), "background")],
       ],
     ];
-    const hoverBorders = [
-      ".cur-check-chip:hover:not(:disabled)",
-      ".cur-jar-temp-btn:hover:not(:disabled)",
+    const hoverControls: readonly [string, string][] = [
+      [".cur-check-chip:hover:not(:disabled)", ".cur-check-chip"],
+      [".cur-jar-temp-btn:hover:not(:disabled)", ".cur-jar-temp-btn"],
     ];
 
     for (const theme of THEMES) {
@@ -462,13 +468,16 @@ describe("curing/styles.ts WCAG 2.1 AA contrast across Light, Core Light, Unthem
         `${theme.name}: .cur-eq-hours.is-ok ha-icon`,
       ).toBeGreaterThanOrEqual(3.0);
 
-      for (const sel of hoverBorders) {
-        const bg = layerBg(["var(--kc-hover-bg)"], env, theme.cardBg);
-        const border = compositeOver(
-          evalCssColor(getPropertyValue(getRuleBody(CURING_CSS, sel), "border-color"), env),
+      for (const [hoverSel, baseSel] of hoverControls) {
+        const hoverBgExpr = getPropertyValue(getRuleBody(CURING_CSS, hoverSel), "background");
+        const bg = layerBg([hoverBgExpr], env, theme.cardBg);
+        const fg = compositeOver(
+          evalCssColor(getPropertyValue(getRuleBody(CURING_CSS, baseSel), "color"), env),
           bg,
         );
-        expect(contrastRatio(border, bg), `${theme.name}: ${sel}`).toBeGreaterThanOrEqual(3.0);
+        expect(contrastRatio(fg, bg), `${theme.name}: ${hoverSel} text`).toBeGreaterThanOrEqual(
+          4.5,
+        );
       }
     }
   });
@@ -576,7 +585,7 @@ describe("curing/styles.ts WCAG 2.1 AA contrast across Light, Core Light, Unthem
     }
   });
 
-  it("preserves burp-picker chip specificity (32px target), selected hover tint, and AA border/icon contrast", () => {
+  it("preserves burp-picker chip specificity (32px target), selected hover tint, and AA ring/icon contrast", () => {
     const baseBody = getRuleBody(CURING_CSS, ".kc-chip.cur-burp-pick-chip");
     expect(getPropertyValue(baseBody, "min-height")).toBe("32px");
 
@@ -595,7 +604,8 @@ describe("curing/styles.ts WCAG 2.1 AA contrast across Light, Core Light, Unthem
     const selectedHoverBg = getPropertyValue(selectedHoverBody, "background");
     const unselectedHoverBg = getPropertyValue(unselectedHoverBody, "background");
     expect(selectedHoverBg).not.toBe(unselectedHoverBg);
-    expect(selectedHoverBg).toContain("20%");
+    expect(selectedHoverBg).toBe("var(--kc-active-fill-hover)");
+    expect(getPropertyValue(selectedBody, "box-shadow")).toContain("var(--kc-primary-accent)");
 
     const disabledBody = getRuleBody(CURING_CSS, ".kc-chip.cur-burp-pick-chip:disabled");
     expect(getPropertyValue(disabledBody, "cursor")).toBe("not-allowed");
@@ -606,18 +616,15 @@ describe("curing/styles.ts WCAG 2.1 AA contrast across Light, Core Light, Unthem
 
     for (const theme of THEMES) {
       const env = { ...theme.vars, ...hostTokens };
-      const recessedBg = layerBg(["var(--kc-surface-recessed)"], env, theme.cardBg);
-      const borderFg = compositeOver(
-        evalCssColor(getPropertyValue(selectedBody, "border-color"), env),
-        recessedBg,
-      );
+      const panelBg = layerBg(["var(--kc-surface-tonal)"], env, theme.cardBg);
+      const ringFg = compositeOver(evalCssColor("var(--kc-primary-accent)", env), panelBg);
       expect(
-        contrastRatio(borderFg, recessedBg),
-        `${theme.name}: selected pick-chip border`,
+        contrastRatio(ringFg, panelBg),
+        `${theme.name}: selected pick-chip inset ring`,
       ).toBeGreaterThanOrEqual(3.0);
 
       const hoverSurface = layerBg([selectedHoverBg], env, theme.cardBg);
-      const iconFg = compositeOver(evalCssColor("var(--kc-primary-icon)", env), hoverSurface);
+      const iconFg = compositeOver(evalCssColor("var(--kc-primary-accent)", env), hoverSurface);
       expect(
         contrastRatio(iconFg, hoverSurface),
         `${theme.name}: selected hover pick-chip icon`,
@@ -671,14 +678,31 @@ describe("curing/styles.ts RTL logical properties, native controls, optical pill
     }
   });
 
-  it("enforces optical pill padding-inline on .cur-status-pill and constrained icon boxes on .cur-jar-temp-btn", () => {
+  it("enforces symmetric pill padding, progressive text-box trim, and zero translateY(-1px) hacks on .cur-jar-temp-btn", () => {
     const statusPill = getRuleBody(CURING_CSS, ".cur-status-pill");
     expect(getPropertyValue(statusPill, "padding-inline")).toBe("10px");
     expect(statusPill).not.toMatch(/(?:^|;)\s*padding\s*:/);
 
+    const tempBtn = getRuleBody(CURING_CSS, ".cur-jar-temp-btn");
+    expect(getPropertyValue(tempBtn, "padding")).toBe("4px 10px");
+
     const tempIcon = getRuleBody(CURING_CSS, ".cur-jar-temp-btn ha-icon");
     expect(getPropertyValue(tempIcon, "display")).toBe("inline-flex");
-    expect(getPropertyValue(tempIcon, "transform")).toBe("translateY(-1px)");
+    expect(tempIcon).not.toContain("translateY");
+
+    const textBoxSupport = extractBalancedBlock(
+      cleanCss(),
+      /@supports\s*\(\s*text-box\s*:\s*trim-both\s+cap\s+alphabetic\s*\)\s*\{/,
+    );
+    expect(textBoxSupport).toContain(".cur-jar-temp-btn > span");
+    expect(textBoxSupport).toContain("text-box: trim-both cap alphabetic");
+
+    const coarseBlock = extractBalancedBlock(
+      cleanCss(),
+      /@media\s*\(\s*pointer\s*:\s*coarse\s*\)\s*\{/,
+    );
+    expect(coarseBlock).toContain(".cur-burp-log-btn");
+    expect(coarseBlock).toContain("min-height: 44px");
   });
 
   it("enforces >= 12px typography floor, >= 24px touch targets, and 360px overflow guards", () => {
