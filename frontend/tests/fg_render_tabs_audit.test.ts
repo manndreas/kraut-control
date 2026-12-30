@@ -1281,6 +1281,13 @@ describe("renderActiveTabPanel dispatch, error/loading states, and tab integrati
     expect(diagValid.spies.symStrip.scrollBy).toHaveBeenCalledWith(1);
     passed.callbacks.onSymptomScroll();
     expect(diagValid.spies.symStrip.updateHints).toHaveBeenCalledTimes(1);
+    const focusTarget = document.createElement("button");
+    passed.callbacks.onFocusSymptomItem?.(focusTarget);
+    expect(diagValid.spies.symStrip.scrollElementIntoView).toHaveBeenCalledWith(focusTarget, {
+      inline: "center",
+      requireOverflow: true,
+      centerViaRect: true,
+    });
   });
 
   test("ai_check tab resolves activeSymptom fallbacks, trims handoffs, and sanitizes settings_view_path", () => {

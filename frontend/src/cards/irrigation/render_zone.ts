@@ -385,7 +385,10 @@ function _renderMetricChip(
   const chipEid = _cleanText(reading.entity_id);
   const detailText = _joinNonEmpty([rangeHint, statusHint], " · ");
   const contextText = _joinNonEmpty([zoneLabel, detailText], ", ");
-  const ariaLabel = _withZoneScope(`${label} ${valStr}`, contextText);
+  // Keep visible drift range contiguous with label/value for WCAG 2.5.3 Label in Name.
+  const visibleCore =
+    isDrift && hasFiniteRange ? `${label} ${valStr} (${minStr}–${maxStr})` : `${label} ${valStr}`;
+  const ariaLabel = _withZoneScope(visibleCore, contextText);
 
   return html`
     <button

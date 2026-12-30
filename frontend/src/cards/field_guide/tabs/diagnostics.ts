@@ -37,6 +37,7 @@ export interface DiagnosticsTabCallbacks {
   onOpenChapter?: (chapterNum: string) => void;
   onScrollSymptoms: (direction: -1 | 1) => void;
   onSymptomScroll: () => void;
+  onFocusSymptomItem?: (target: HTMLElement) => void;
 }
 
 export interface DiagnosticsTabArgs {
@@ -624,6 +625,11 @@ export function renderDiagnosticsTab({
               role="group"
               aria-labelledby="diag-step2-label"
               @scroll=${() => callbacks.onSymptomScroll()}
+              @focusin=${(ev: FocusEvent) => {
+                const target = ev.target instanceof HTMLElement ? ev.target : null;
+                const item = target?.closest<HTMLElement>(".diag-sym-item");
+                if (item) callbacks.onFocusSymptomItem?.(item);
+              }}
             >
               ${symptoms.map((s) => {
                 const active = s.id === symptom.id;

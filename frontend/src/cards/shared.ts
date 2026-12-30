@@ -555,7 +555,7 @@ export function renderCardEmptyState(opts: CardEmptyStateOptions): TemplateResul
   const extraClass = opts.extraClass?.trim();
   const cls = extraClass ? `${base} ${extraClass}` : base;
   return html`
-    <div class=${cls} data-state=${opts.dataState || nothing}>
+    <div class=${cls} role="status" data-state=${opts.dataState || nothing}>
       <ha-icon icon=${opts.icon} aria-hidden="true"></ha-icon>
       <span>${opts.message}</span>
     </div>

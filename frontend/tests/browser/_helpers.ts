@@ -5,6 +5,7 @@
  */
 
 import { afterEach, expect } from "vitest";
+import { commands } from "vitest/browser";
 
 import enFieldGuideLocale from "../../../custom_components/kraut_control/locale/field_guide/en.json";
 import { dismissFallbackToast } from "../../src/toast.ts";
@@ -95,6 +96,33 @@ export function applyHaTheme(dark: boolean): RgbColor {
   return [cardBg[0], cardBg[1], cardBg[2]];
 }
 
+/**
+ * Apply Home Assistant Core theme overrides on top of `applyHaTheme(dark)`:
+ * `#e5e5e5` secondary background in Light mode and `#e5e5e5` primary text in Dark mode.
+ */
+export function applyHaCoreTheme(dark: boolean): RgbColor {
+  const cardBg = applyHaTheme(dark);
+  if (dark) {
+    document.documentElement.style.setProperty("--primary-text-color", "#e5e5e5");
+  } else {
+    document.documentElement.style.setProperty("--secondary-background-color", "#e5e5e5");
+  }
+  return cardBg;
+}
+
+export interface HaThemeCase {
+  readonly dark: boolean;
+  readonly mode: string;
+  readonly apply: () => RgbColor;
+}
+
+/** Three standard Home Assistant theme backgrounds: Light (#f0f0f0), HA Core Light (#e5e5e5), and Dark (#282828). */
+export const HA_CONTRAST_THEMES: readonly HaThemeCase[] = [
+  { dark: false, mode: "Light (#f0f0f0)", apply: () => applyHaTheme(false) },
+  { dark: false, mode: "HA Core Light (#e5e5e5)", apply: () => applyHaCoreTheme(false) },
+  { dark: true, mode: "Dark (#282828)", apply: () => applyHaTheme(true) },
+] as const;
+
 /** Remove all Home Assistant theme custom properties set on `document.documentElement`. */
 function resetHaTheme(): void {
   const root = document.documentElement;
@@ -114,7 +142,7 @@ function resetHaTheme(): void {
  * cannot leak fallback toasts, mounted DOM, fetch mocks, HA theme vars, or web storage.
  */
 export function setupBrowserSuite(): void {
-  afterEach(() => {
+  afterEach(async () => {
     resetFieldGuideLocaleFetchMocks();
     dismissFallbackToast();
     document.body.innerHTML = "";
@@ -122,6 +150,7 @@ export function setupBrowserSuite(): void {
     window.scrollTo(0, 0);
     window.localStorage?.clear();
     window.sessionStorage?.clear();
+    await commands.setReducedMotion("no-preference");
   });
 }
 
@@ -322,16 +351,17 @@ function getProbeCtx(): CanvasRenderingContext2D {
 }
 
 const CSS_NUM = String.raw`[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?`;
+const HEX_COLOR_RE = /^#(?:[\da-f]{3}|[\da-f]{4}|[\da-f]{6}|[\da-f]{8})$/i;
 const RGB_COMMA_RE = new RegExp(
-  `^rgba?\\(\\s*(${CSS_NUM})\\s*,\\s*(${CSS_NUM})\\s*,\\s*(${CSS_NUM})(?:\\s*,\\s*(${CSS_NUM}%?))?\\s*\\)$`,
+  `^rgba?\\(\\s*(${CSS_NUM}%?)\\s*,\\s*(${CSS_NUM}%?)\\s*,\\s*(${CSS_NUM}%?)(?:\\s*,\\s*(${CSS_NUM}%?))?\\s*\\)$`,
   "i",
 );
 const RGB_SPACE_RE = new RegExp(
-  `^rgba?\\(\\s*(${CSS_NUM})\\s+(${CSS_NUM})\\s+(${CSS_NUM})(?:\\s*\\/\\s*(${CSS_NUM}%?))?\\s*\\)$`,
+  `^rgba?\\(\\s*(${CSS_NUM}%?)\\s+(${CSS_NUM}%?)\\s+(${CSS_NUM}%?)(?:\\s*\\/\\s*(${CSS_NUM}%?))?\\s*\\)$`,
   "i",
 );
 const COLOR_SRGB_RE = new RegExp(
-  `^color\\(srgb\\s+(${CSS_NUM})\\s+(${CSS_NUM})\\s+(${CSS_NUM})(?:\\s*\\/\\s*(${CSS_NUM}%?))?\\s*\\)$`,
+  `^color\\(srgb\\s+(${CSS_NUM}%?)\\s+(${CSS_NUM}%?)\\s+(${CSS_NUM}%?)(?:\\s*\\/\\s*(${CSS_NUM}%?))?\\s*\\)$`,
   "i",
 );
 
@@ -351,22 +381,48 @@ function clampByte(n: number): number {
   return Math.max(0, Math.min(255, n));
 }
 
-/**
- * Parse any CSS Color Level 4 string (`rgb()`, `rgba()`, `color(srgb ...)`,
- * `color-mix(...)`, hex, hsl, named colors) into `[r, g, b, alpha]` (`r,g,b` in 0..255, `alpha` in 0..1).
- */
-export function parseCssColor(cssColor: string): RgbaColor {
-  const trimmed = cssColor.trim();
-  if (!trimmed || trimmed === "transparent" || trimmed === "none") {
+function parseRgbChannel(raw: string): number {
+  if (raw.endsWith("%")) {
+    return clampByte(Math.round(parseAlpha(raw) * 255));
+  }
+  return clampByte(Number.parseFloat(raw));
+}
+
+function parseSrgbChannel(raw: string): number {
+  return clampByte(parseAlpha(raw) * 255);
+}
+
+function tryParseHexColor(trimmed: string): RgbaColor | null {
+  if (!HEX_COLOR_RE.test(trimmed)) return null;
+  const hex = trimmed.slice(1);
+  if (hex.length === 3 || hex.length === 4) {
+    const r = Number.parseInt(hex[0], 16) * 17;
+    const g = Number.parseInt(hex[1], 16) * 17;
+    const b = Number.parseInt(hex[2], 16) * 17;
+    const a = hex.length === 4 ? (Number.parseInt(hex[3], 16) * 17) / 255 : 1;
+    return [r, g, b, a];
+  }
+  const r = Number.parseInt(hex.slice(0, 2), 16);
+  const g = Number.parseInt(hex.slice(2, 4), 16);
+  const b = Number.parseInt(hex.slice(4, 6), 16);
+  const a = hex.length === 8 ? Number.parseInt(hex.slice(6, 8), 16) / 255 : 1;
+  return [r, g, b, a];
+}
+
+function tryParseDirectCssColor(trimmed: string): RgbaColor | null {
+  if (!trimmed || trimmed.toLowerCase() === "transparent" || trimmed.toLowerCase() === "none") {
     return [0, 0, 0, 0];
   }
+
+  const hex = tryParseHexColor(trimmed);
+  if (hex) return hex;
 
   const rgbMatch = RGB_COMMA_RE.exec(trimmed) ?? RGB_SPACE_RE.exec(trimmed);
   if (rgbMatch) {
     return [
-      clampByte(Number.parseFloat(rgbMatch[1])),
-      clampByte(Number.parseFloat(rgbMatch[2])),
-      clampByte(Number.parseFloat(rgbMatch[3])),
+      parseRgbChannel(rgbMatch[1]),
+      parseRgbChannel(rgbMatch[2]),
+      parseRgbChannel(rgbMatch[3]),
       parseAlpha(rgbMatch[4]),
     ];
   }
@@ -374,30 +430,147 @@ export function parseCssColor(cssColor: string): RgbaColor {
   const srgbMatch = COLOR_SRGB_RE.exec(trimmed);
   if (srgbMatch) {
     return [
-      clampByte(Number.parseFloat(srgbMatch[1]) * 255),
-      clampByte(Number.parseFloat(srgbMatch[2]) * 255),
-      clampByte(Number.parseFloat(srgbMatch[3]) * 255),
+      parseSrgbChannel(srgbMatch[1]),
+      parseSrgbChannel(srgbMatch[2]),
+      parseSrgbChannel(srgbMatch[3]),
       parseAlpha(srgbMatch[4]),
     ];
   }
 
+  return null;
+}
+
+/**
+ * Parse any CSS Color Level 4 string (`rgb()`, `rgba()`, `color(srgb ...)`,
+ * `color-mix(...)`, hex, hsl, named colors) into `[r, g, b, alpha]` (`r,g,b` in 0..255, `alpha` in 0..1).
+ */
+export function parseCssColor(cssColor: string): RgbaColor {
+  const trimmed = cssColor.trim();
+  const direct = tryParseDirectCssColor(trimmed);
+  if (direct) return direct;
+
   const ctx = getProbeCtx();
-  ctx.clearRect(0, 0, 1, 1);
   ctx.fillStyle = "rgba(0,0,0,0)";
   ctx.fillStyle = trimmed;
+  const serialized = ctx.fillStyle;
+  if (typeof serialized === "string") {
+    const parsed = tryParseDirectCssColor(serialized);
+    if (parsed) return parsed;
+  }
+
+  ctx.clearRect(0, 0, 1, 1);
   ctx.fillRect(0, 0, 1, 1);
   const d = ctx.getImageData(0, 0, 1, 1).data;
   return [d[0], d[1], d[2], d[3] / 255];
 }
 
+/** Parse a CSS `opacity` value into `[0, 1]`, defaulting to `1` for non-finite values. */
+export function parseOpacity(raw: string): number {
+  const value = Number.parseFloat(raw);
+  if (!Number.isFinite(value)) return 1;
+  return clampUnit(value);
+}
+
+/** Walk up one parent step, crossing ShadowRoot host boundaries. */
+export function parentAcrossShadow(el: Element): Element | null {
+  if (el.parentElement) return el.parentElement;
+  const root = el.getRootNode();
+  return root instanceof ShadowRoot ? root.host : null;
+}
+
+/** Porter-Duff `source-over` of straight (non-premultiplied) RGBA `src` over `dst`. */
+export function sourceOver(src: Readonly<RgbaColor>, dst: Readonly<RgbaColor>): RgbaColor {
+  const sa = clampUnit(src[3]);
+  const da = clampUnit(dst[3]);
+  if (sa <= 0) return [dst[0], dst[1], dst[2], da];
+  if (sa >= 1 || da <= 0) return [src[0], src[1], src[2], sa];
+  const outA = sa + da * (1 - sa);
+  return [
+    (src[0] * sa + dst[0] * da * (1 - sa)) / outA,
+    (src[1] * sa + dst[1] * da * (1 - sa)) / outA,
+    (src[2] * sa + dst[2] * da * (1 - sa)) / outA,
+    outA,
+  ];
+}
+
 /** Alpha-composite a foreground RGBA color over an opaque background RGB color. */
-export function compositeOver(fg: RgbaColor, bg: RgbColor): RgbColor {
-  const a = clampUnit(fg[3]);
+export function compositeOver(
+  fg: Readonly<RgbaColor>,
+  bg: Readonly<RgbColor>,
+  extraAlpha = 1,
+): RgbColor {
+  const opacity = Number.isFinite(extraAlpha) ? extraAlpha : 1;
+  const a = clampUnit(fg[3] * opacity);
   return [
     clampByte(Math.round(fg[0] * a + bg[0] * (1 - a))),
     clampByte(Math.round(fg[1] * a + bg[1] * (1 - a))),
     clampByte(Math.round(fg[2] * a + bg[2] * (1 - a))),
   ];
+}
+
+/**
+ * Composite an element-local RGBA sample bottom-up through `startEl` and all
+ * ancestors up to `stopAt` (crossing Shadow DOM), faithfully applying each
+ * element's background fill via Porter-Duff `source-over` and isolated CSS
+ * `opacity` group before flattening over `baseBg`.
+ */
+export function compositeThroughAncestors(
+  leaf: Readonly<RgbaColor>,
+  startEl: Element | null,
+  baseBg: Readonly<RgbColor>,
+  stopAt?: Element,
+): RgbColor {
+  let pixel: RgbaColor = [leaf[0], leaf[1], leaf[2], leaf[3]];
+  let cur = startEl;
+  while (cur && cur !== document.body && cur !== document.documentElement) {
+    const style = getComputedStyle(cur);
+    pixel = sourceOver(pixel, parseCssColor(style.backgroundColor));
+    const opacity = parseOpacity(style.opacity);
+    pixel = [pixel[0], pixel[1], pixel[2], pixel[3] * opacity];
+    if (cur === stopAt) break;
+    cur = parentAcrossShadow(cur);
+  }
+  return compositeOver(pixel, baseBg);
+}
+
+/** Compute the effective opaque RGB background rendered behind `el`'s content. */
+export function renderedBackground(
+  el: Element,
+  baseBg: Readonly<RgbColor>,
+  stopAt?: Element,
+): RgbColor {
+  return compositeThroughAncestors([0, 0, 0, 0], el, baseBg, stopAt);
+}
+
+/** Compute the effective opaque RGB backdrop rendered strictly behind `el`'s own box. */
+export function renderedBackdrop(
+  el: Element,
+  baseBg: Readonly<RgbColor>,
+  stopAt?: Element,
+): RgbColor {
+  if (el === stopAt) {
+    return [baseBg[0], baseBg[1], baseBg[2]];
+  }
+  return compositeThroughAncestors([0, 0, 0, 0], parentAcrossShadow(el), baseBg, stopAt);
+}
+
+/** Compute the effective opaque RGB foreground color of `el` composited through its ancestors. */
+export function renderedForeground(
+  el: Element,
+  baseBg: Readonly<RgbColor>,
+  stopAt?: Element,
+): RgbColor {
+  return compositeThroughAncestors(parseCssColor(getComputedStyle(el).color), el, baseBg, stopAt);
+}
+
+/** Compute the effective opaque RGB color of a border/stroke on `el` composited through its ancestors. */
+export function renderedBorderColor(
+  el: Element,
+  cssColor: string,
+  baseBg: Readonly<RgbColor>,
+  stopAt?: Element,
+): RgbColor {
+  return compositeThroughAncestors(parseCssColor(cssColor), el, baseBg, stopAt);
 }
 
 // Normative WCAG 2.1 / IEC 61966-2-1 sRGB transfer threshold (replaces WCAG 2.0's 0.03928 erratum).
@@ -409,7 +582,7 @@ function linearizeSrgbChannel(channel: number): number {
 }
 
 /** Compute WCAG 2.1 relative luminance for an sRGB `[r, g, b]` tuple (0..255). */
-export function relativeLuminance([r, g, b]: RgbColor): number {
+export function relativeLuminance([r, g, b]: Readonly<RgbColor>): number {
   return (
     0.2126 * linearizeSrgbChannel(r) +
     0.7152 * linearizeSrgbChannel(g) +
@@ -418,47 +591,18 @@ export function relativeLuminance([r, g, b]: RgbColor): number {
 }
 
 /** Compute the WCAG 2.1 contrast ratio (`1.0` to `21.0`) between two opaque sRGB colors. */
-export function contrastRatio(a: RgbColor, b: RgbColor): number {
+export function contrastRatio(a: Readonly<RgbColor>, b: Readonly<RgbColor>): number {
   const l1 = relativeLuminance(a);
   const l2 = relativeLuminance(b);
   return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
 }
 
 /**
- * Resolve the effective opaque RGB background color behind `el` by walking up
- * through DOM and Shadow DOM ancestors and compositing translucent layers bottom-up.
+ * Resolve the effective opaque RGB background color behind `el` by compositing
+ * translucent ancestor layers bottom-up across DOM and Shadow DOM boundaries.
  */
-export function effectiveBackgroundColor(el: Element, fallbackBg: RgbColor): RgbColor {
-  const layers: RgbaColor[] = [];
-  let cur: Element | null = el;
-  let base: RgbColor = [fallbackBg[0], fallbackBg[1], fallbackBg[2]];
-
-  while (cur) {
-    const bg = parseCssColor(getComputedStyle(cur).backgroundColor);
-    if (bg[3] >= 0.999) {
-      base = [
-        clampByte(Math.round(bg[0])),
-        clampByte(Math.round(bg[1])),
-        clampByte(Math.round(bg[2])),
-      ];
-      break;
-    }
-    if (bg[3] > 0) {
-      layers.push(bg);
-    }
-    if (cur.parentElement) {
-      cur = cur.parentElement;
-    } else {
-      const root = cur.getRootNode();
-      cur = root instanceof ShadowRoot ? root.host : null;
-    }
-  }
-
-  let rgb: RgbColor = base;
-  for (let i = layers.length - 1; i >= 0; i -= 1) {
-    rgb = compositeOver(layers[i], rgb);
-  }
-  return rgb;
+export function effectiveBackgroundColor(el: Element, fallbackBg: Readonly<RgbColor>): RgbColor {
+  return renderedBackground(el, fallbackBg);
 }
 
 /** Mount a card inside a fixed-width wrapper div appended to `document.body`. */

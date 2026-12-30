@@ -1059,14 +1059,14 @@ describe("climate KPIs, status row, context chips, and EN/DE formatting", () => 
     expect(rhTile.textContent).toContain("40–50%");
     expect(rhTile.textContent).toContain("max 52%");
     expect(rhTile.getAttribute("aria-label")).toBe(
-      "Humidity 54.0%, Above mold / carbon ceiling, 40–50%, max 52%",
+      "Humidity 54.0%, 40–50%, max 52%, Above mold / carbon ceiling",
     );
 
     const vpdTile = queryRequired<HTMLButtonElement>(card, '[data-kpi="vpd"]');
     expect(vpdTile.textContent).toContain("1.45 kPa");
     expect(vpdTile.textContent).toContain("1.30–1.60 kPa");
     expect(vpdTile.getAttribute("aria-label")).toBe(
-      "Leaf VPD 1.45 kPa, In target band, 1.30–1.60 kPa",
+      "Leaf VPD 1.45 kPa, 1.30–1.60 kPa, In target band",
     );
 
     rhTile.click();

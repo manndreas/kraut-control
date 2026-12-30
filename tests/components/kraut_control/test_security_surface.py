@@ -27,6 +27,7 @@ from homeassistant.const import CONF_NAME
 from homeassistant.core import Context, HomeAssistant
 from homeassistant.exceptions import HomeAssistantError, Unauthorized
 from homeassistant.helpers import entity_registry as er
+from homeassistant.util import dt as dt_util
 
 from custom_components.kraut_control.auth import async_require_admin_if_user, connection_is_admin
 from custom_components.kraut_control.const import (
@@ -514,11 +515,16 @@ async def test_domain_services_admin_vs_non_admin_matrix_and_text_bounds(
     assert isinstance(export_resp, dict) and export_resp.get("format") == "json"
 
     # 5) capture_snapshot allowed for non-admin while STILL enforcing dark-period guard!
+    coord = entry.runtime_data.coordinator
+    local_tz = dt_util.get_default_time_zone()
+    dark_dt = datetime(2026, 6, 15, 22, 0, tzinfo=local_tz).astimezone(UTC)
+    day_dt = datetime(2026, 6, 15, 10, 0, tzinfo=local_tz).astimezone(UTC)
     hass.states.async_set("light.journal_lamp", "off")
-    with patch(
-        "homeassistant.util.dt.now",
-        return_value=datetime(2026, 6, 15, 22, 0, tzinfo=UTC),
+    with (
+        patch("homeassistant.util.dt.utcnow", return_value=dark_dt),
+        patch("homeassistant.util.dt.now", return_value=dark_dt),
     ):
+        await coord.async_refresh()
         with pytest.raises(HomeAssistantError):
             await hass.services.async_call(
                 DOMAIN,
@@ -531,11 +537,10 @@ async def test_domain_services_admin_vs_non_admin_matrix_and_text_bounds(
     hass.states.async_set("light.journal_lamp", "on", {"brightness": 200})
     with (
         patch_camera_fetch(make_jpeg_bytes()),
-        patch(
-            "homeassistant.util.dt.now",
-            return_value=datetime(2026, 6, 15, 10, 0, tzinfo=UTC),
-        ),
+        patch("homeassistant.util.dt.utcnow", return_value=day_dt),
+        patch("homeassistant.util.dt.now", return_value=day_dt),
     ):
+        await coord.async_refresh()
         snap_resp = await hass.services.async_call(
             DOMAIN,
             SERVICE_CAPTURE_SNAPSHOT,
