@@ -1846,22 +1846,43 @@ test("enriched status-card telemetry and compact run-card render with zero overf
               active_priority: "P3_AGRONOMIC_TARGET",
             },
           },
+          "sensor.browser_tent_leaf_vpd": { state: "1.14" },
+          "sensor.browser_tent_canopy_temperature": { state: "24.8" },
+          "sensor.browser_tent_canopy_humidity": { state: "54.2" },
         },
         payload: makeStatusTelemetryPayload({
           language: "de",
           quiet_hours_active: true,
           door_open: true,
+          devices_path: "/kraut-control/flower_tent_1-devices",
+          devices_nav: {
+            total_count: 4,
+            active_count: 3,
+            paused_count: 1,
+            fault_count: 0,
+            path: "/kraut-control/flower_tent_1-devices",
+          },
           actuators: [
             makeStatusActuatorChip({ role_label: "Abluft", actual_label: "25\u00a0%" }),
             makeStatusActuatorChip({
-              actuator_id: "fan.circ",
-              entity_id: "fan.circ",
+              actuator_id: "fan.circ_1",
+              entity_id: "fan.circ_1",
               role: "circulation_fan",
               role_label: "Umluft",
+              name: "Umluft 1",
               icon: "mdi:fan-auto",
               actual_is_on: true,
-              actual_label: "30\u00a0%",
-              is_limited: true,
+              actual_label: "20\u00a0%",
+            }),
+            makeStatusActuatorChip({
+              actuator_id: "fan.circ_2",
+              entity_id: "fan.circ_2",
+              role: "circulation_fan",
+              role_label: "Umluft",
+              name: "Umluft 2",
+              icon: "mdi:fan-auto",
+              actual_is_on: true,
+              actual_label: "20\u00a0%",
             }),
             makeStatusActuatorChip({
               actuator_id: "switch.dehum",
@@ -1890,11 +1911,29 @@ test("enriched status-card telemetry and compact run-card render with zero overf
         statusCard,
         '[data-telemetry-block="true"]',
       );
+      // Identical healthy circulation fans merge into a single 2× Umluft pill.
       expect(telBlock.querySelectorAll(".st-act-chip").length).toBe(3);
-      const telButtons = Array.from(
-        telBlock.querySelectorAll<HTMLButtonElement>("button.kc-chip, button.st-lung-row"),
+      expect(telBlock.querySelector('[data-actuator-count="2"]')?.textContent).toContain(
+        "2× Umluft",
       );
-      expect(telButtons.length).toBeGreaterThanOrEqual(4);
+      // Folded Devices & Control tonal footer row renders inside status-card.
+      const navFooter = telBlock.querySelector<HTMLButtonElement>('[data-telemetry="devices-nav"]');
+      expect(navFooter).not.toBeNull();
+      expect(navFooter!.getBoundingClientRect().height).toBeGreaterThanOrEqual(36);
+      // Mobile live climate strip is visible at <= 520px and hidden at > 520px.
+      const climateStrip = requireShadow<HTMLElement>(statusCard, ".st-mobile-climate");
+      expect(getComputedStyle(climateStrip).display).toBe("grid");
+      mountedStatus.wrapper.style.width = "560px";
+      await nextFrame(statusCard);
+      expect(getComputedStyle(climateStrip).display).toBe("none");
+      mountedStatus.wrapper.style.width = `${width}px`;
+      await nextFrame(statusCard);
+      const telButtons = Array.from(
+        telBlock.querySelectorAll<HTMLButtonElement>(
+          "button.kc-chip, button.st-lung-row, button.st-devices-nav-row",
+        ),
+      );
+      expect(telButtons.length).toBeGreaterThanOrEqual(5);
       for (const btn of telButtons) {
         expect(btn.getBoundingClientRect().height).toBeGreaterThanOrEqual(24);
       }

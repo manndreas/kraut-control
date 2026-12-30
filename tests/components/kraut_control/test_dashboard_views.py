@@ -51,7 +51,6 @@ from custom_components.kraut_control.frontend.dashboard.views import (
     _build_growbox_journal_subview,
     _build_growbox_view,
     _build_multi_tent_overview_view,
-    _build_nav_card,
     _build_overview_card,
     _build_settings_card,
     _build_settings_view,
@@ -415,17 +414,6 @@ def test_card_and_fallback_builders_normalize_strings_bools_and_fresh_dicts() ->
     assert settings_view["path"] == SETTINGS_VIEW_PATH
     assert settings_view["show_icon_and_title"] is False
     assert settings_view["sections"][0]["cards"][0]["growbox"] == "Tent A"
-
-    assert _build_nav_card(growbox="Tent A", language="en", devices_path=None) is None
-    assert _build_nav_card(growbox="Tent A", language="en", devices_path="   ") is None
-    assert _build_nav_card(growbox="Tent A", language="en", devices_path="  tent_a-devices  ") == {
-        "type": "custom:kraut-control-nav-card",
-        "growbox": "Tent A",
-        "language": "en",
-        "devices_path": "tent_a-devices",
-        "show_journal": False,
-        "grid_options": {"columns": "full", "rows": "auto"},
-    }
 
     fb_default = _fallback_view("Notice", title="   ", path="   ")
     assert fb_default["title"] == "KrautControl"

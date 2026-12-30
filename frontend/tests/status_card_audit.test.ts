@@ -1412,4 +1412,267 @@ describe("KrautControlStatusCard lifecycle, disconnect/reconnect, concurrency, a
       dismiss: false,
     });
   });
+
+  it("renders merged actuator pills, mobile live climate strip, folded devices_nav footer, localized advisor summary, startup grace, and localized HA errors", async () => {
+    const pushedPaths: string[] = [];
+    const moreInfoIds: string[] = [];
+    const onMoreInfo = (ev: Event): void => {
+      const id = (ev as CustomEvent<{ entityId?: string }>).detail?.entityId;
+      if (id) moreInfoIds.push(id);
+    };
+    window.addEventListener("hass-more-info", onMoreInfo);
+    vi.spyOn(window.history, "pushState").mockImplementation((_s, _t, url) => {
+      if (typeof url === "string") pushedPaths.push(url);
+    });
+
+    try {
+      const telemetry = makeStatusTelemetryPayload({
+        entry_id: "entry_m3",
+        growbox: "Blütezelt 1",
+        language: "de",
+        advisor_recommendation: "Luftfeuchte leicht zu hoch — Abluft erhöhen empfohlen",
+        devices_path: "/kraut-control/bluetezelt-devices",
+        devices_nav: {
+          total_count: 4,
+          active_count: 3,
+          paused_count: 1,
+          fault_count: 2,
+          path: "/kraut-control/bluetezelt-devices",
+        },
+        actuators: [
+          makeStatusActuatorChip({
+            actuator_id: "fan.circ_1",
+            entity_id: "fan.circ_1",
+            role: "circulation_fan",
+            name: "Umluft 1",
+            role_label: "Umluft",
+            actual_is_on: true,
+            actual_label: "10\u00a0%",
+          }),
+          makeStatusActuatorChip({
+            actuator_id: "fan.circ_2",
+            entity_id: "fan.circ_2",
+            role: "circulation_fan",
+            name: "Umluft 2",
+            role_label: "Umluft",
+            actual_is_on: true,
+            actual_label: "10\u00a0%",
+          }),
+          makeStatusActuatorChip({
+            actuator_id: "fan.circ_3",
+            entity_id: "fan.circ_3",
+            role: "circulation_fan",
+            name: "Umluft 3",
+            role_label: "Umluft",
+            actual_is_on: true,
+            actual_label: "10\u00a0%",
+            is_unavailable: true,
+          }),
+        ],
+      });
+
+      const el = await mountCard(KrautControlStatusCard, {
+        config: {
+          entity: "sensor.bluetezelt_controller_status",
+          growbox: "Blütezelt 1",
+          show_telemetry: true,
+          language: "de",
+        },
+        hass: createMockHass({
+          language: "de",
+          states: {
+            "sensor.bluetezelt_controller_status": {
+              state: "advisor_observing",
+              attributes: {
+                advisor_recommendation: "Fallback attr text",
+                startup_grace_active: true,
+              },
+            },
+            "sensor.bluetezelt_leaf_vpd": { state: "1.18" },
+            "sensor.bluetezelt_canopy_temperature": { state: "24.6" },
+            "sensor.bluetezelt_canopy_humidity": { state: "52.4" },
+          },
+          payload: telemetry,
+        }).hass,
+      });
+
+      const root = el.shadowRoot!;
+      expect(root.querySelector("ha-card.has-telemetry")).not.toBeNull();
+      // Prefers localized payload.advisor_recommendation over raw attribute fallback.
+      expect(root.querySelector(".st-reason")?.textContent?.trim()).toBe(
+        "Luftfeuchte leicht zu hoch — Abluft erhöhen empfohlen",
+      );
+      // Calm startup-grace context chip renders in German.
+      const graceChip = root.querySelector('[data-startup-grace="true"]');
+      expect(graceChip?.textContent).toContain("Anlaufphase");
+
+      // Mobile live climate strip renders all 3 readings and dispatches more-info on click.
+      const climateTiles = root.querySelectorAll<HTMLButtonElement>(".st-climate-tile");
+      expect(climateTiles).toHaveLength(3);
+      expect(climateTiles[0].textContent).toContain("1,18\u00a0kPa");
+      expect(climateTiles[1].textContent).toContain("24,6\u00a0°C");
+      expect(climateTiles[2].textContent).toContain("52,4\u00a0%");
+      climateTiles[0].click();
+      expect(moreInfoIds).toEqual(["sensor.bluetezelt_leaf_vpd"]);
+
+      // Identical healthy circulation fans merge into 2× Umluft while faulted 3rd fan stays separate.
+      const actChips = root.querySelectorAll<HTMLButtonElement>(".st-act-chip");
+      expect(actChips).toHaveLength(2);
+      expect(actChips[0].getAttribute("data-actuator-count")).toBe("2");
+      expect(actChips[0].textContent).toContain("2× Umluft");
+      expect(actChips[0].textContent).toContain("10\u00a0%");
+      expect(actChips[1].classList.contains("tone-error")).toBe(true);
+      expect(actChips[1].textContent).toContain("Umluft 3");
+
+      // Clicking merged multi-device pill navigates to devices_path and remembers growbox.
+      actChips[0].click();
+      expect(pushedPaths.at(-1)).toBe("/kraut-control/bluetezelt-devices");
+      expect(readLastActiveGrowbox()).toEqual({ entryId: "entry_m3", growbox: "Blütezelt 1" });
+
+      // Folded Devices & Control footer renders active/total + fault + paused badges and navigates.
+      const navFooter = root.querySelector<HTMLButtonElement>('[data-telemetry="devices-nav"]')!;
+      expect(navFooter).not.toBeNull();
+      expect(navFooter.textContent).toContain("Geräte & Regelung");
+      expect(navFooter.textContent).toContain("3 / 4 aktiv");
+      expect(navFooter.querySelector(".kc-chip.is-error")?.textContent).toContain("2 Störungen");
+      expect(navFooter.querySelector(".kc-chip.is-warn")?.textContent).toContain("1 pausiert");
+      navFooter.click();
+      expect(pushedPaths.at(-1)).toBe("/kraut-control/bluetezelt-devices");
+
+      // Single-fault / paused-only / 0-devices / unsafe-path variations via live subscription pushes.
+      const subMock = createMockHass<StatusTelemetryPayload>({
+        language: "en",
+        subscribe: "manual",
+        states: {
+          "sensor.bluetezelt_controller_status": { state: "optimal", attributes: {} },
+          "sensor.explicit_vpd": { state: "1.25" },
+          "sensor.explicit_temp": { state: "24.2" },
+          "sensor.explicit_rh": { state: "unavailable" },
+        },
+      });
+      el.setConfig({
+        entity: "sensor.bluetezelt_controller_status",
+        growbox: "Blütezelt 1",
+        show_telemetry: true,
+        vpd_entity: "sensor.explicit_vpd",
+        temp_entity: "sensor.explicit_temp",
+        rh_entity: "sensor.explicit_rh",
+        language: "en",
+      });
+      el.hass = subMock.hass;
+      await settle(el);
+
+      subMock.pushEvent(
+        makeStatusTelemetryPayload({
+          language: "en",
+          devices_path: null,
+          devices_nav: {
+            total_count: 0,
+            active_count: 0,
+            paused_count: 0,
+            fault_count: 1,
+            path: "tent-devices",
+          },
+          actuators: [],
+        }),
+      );
+      await settle(el);
+      const zeroNav = root.querySelector('[data-telemetry="devices-nav"]');
+      expect(zeroNav?.textContent).toContain("Climate sensors");
+      expect(zeroNav?.querySelector(".kc-chip.is-error")?.textContent).toContain("1 fault");
+
+      // Merged multi-device pill without devices_path falls back to first device more-info; null nav.path omits footer.
+      subMock.pushEvent(
+        makeStatusTelemetryPayload({
+          language: "en",
+          devices_path: null,
+          devices_nav: {
+            total_count: 4,
+            active_count: 3,
+            paused_count: 1,
+            fault_count: 0,
+            path: null,
+          },
+          actuators: [
+            makeStatusActuatorChip({
+              actuator_id: "fan.a",
+              entity_id: "fan.a",
+              role: "circulation_fan",
+              role_label: "Circulation",
+              name: "Fan A",
+              actual_is_on: true,
+              actual_label: "20%",
+            }),
+            makeStatusActuatorChip({
+              actuator_id: "fan.b",
+              entity_id: "fan.b",
+              role: "circulation_fan",
+              role_label: "Circulation",
+              name: "Fan B",
+              actual_is_on: true,
+              actual_label: "20%",
+            }),
+          ],
+        }),
+      );
+      await settle(el);
+      expect(root.querySelector('[data-telemetry="devices-nav"]')).toBeNull();
+      root.querySelector<HTMLButtonElement>('[data-actuator-count="2"]')?.click();
+      expect(moreInfoIds).toContain("fan.a");
+
+      // Paused-only devices_nav with valid path applies .is-warn icon class.
+      subMock.pushEvent(
+        makeStatusTelemetryPayload({
+          language: "en",
+          devices_nav: {
+            total_count: 4,
+            active_count: 3,
+            paused_count: 1,
+            fault_count: 0,
+            path: "tent-devices",
+          },
+        }),
+      );
+      await settle(el);
+      expect(root.querySelector(".st-devices-nav-icon.is-warn")).not.toBeNull();
+
+      // Unsafe devices_nav.path suppresses footer row cleanly (fail-closed).
+      subMock.pushEvent(
+        makeStatusTelemetryPayload({
+          language: "en",
+          devices_nav: {
+            total_count: 4,
+            active_count: 4,
+            paused_count: 0,
+            fault_count: 0,
+            path: "javascript:alert(1)",
+          },
+        }),
+      );
+      await settle(el);
+      expect(root.querySelector('[data-telemetry="devices-nav"]')).toBeNull();
+
+      // Localized HA error codes in German telemetry error box.
+      const errEl = await mountCard(KrautControlStatusCard, {
+        config: {
+          entity: "sensor.err_status",
+          growbox: "Err Tent",
+          show_telemetry: true,
+          language: "de",
+        },
+        hass: createMockHass({
+          language: "de",
+          states: { "sensor.err_status": { state: "optimal", attributes: {} } },
+          callWS: async () => {
+            throw { code: "unauthorized" };
+          },
+        }).hass,
+      });
+      expect(
+        errEl.shadowRoot?.querySelector(".st-telemetry-error-msg")?.getAttribute("title"),
+      ).toContain("Nicht autorisiert");
+    } finally {
+      window.removeEventListener("hass-more-info", onMoreInfo);
+    }
+  });
 });

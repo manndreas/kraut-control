@@ -1419,4 +1419,100 @@ describe("overview-card ARIA, keyboard semantics, and RTL parity", () => {
       ':host(:dir(rtl)) .ov-camera-badge ha-icon[icon="mdi:chevron-right"]',
     );
   });
+
+  it("renders circular 36px tinted header badge per tone, localized advisor summary, startup grace chip, and localized HA error codes", async () => {
+    const mock = createMockHass<GrowboxOverviewPayload>({
+      language: "de",
+      subscribe: "manual",
+    });
+    const card = await mountCard(KrautControlOverviewCard, {
+      config: { growbox: "M3 Tent", show_camera: false, language: "de" },
+      hass: mock.hass,
+      settle: false,
+    });
+    await settle(card);
+
+    for (const [state, alerts, expectedBadgeCls] of [
+      ["optimal", [], "is-ok"],
+      ["heating", [], "is-info"],
+      ["out_of_range", [], "is-warn"],
+      [
+        "optimal",
+        [
+          {
+            kind: "device_fault" as const,
+            severity: "error" as const,
+            title: "Fault",
+            detail: "",
+          },
+        ],
+        "is-error",
+      ],
+      ["standby", [], "is-muted"],
+    ] as const) {
+      mock.pushEvent(
+        makeOverviewPayload({
+          growbox: "M3 Tent",
+          language: "de",
+          camera_entity_id: null,
+          alerts: [...alerts],
+          status: {
+            state,
+            label: state,
+            reason: "",
+            advisor_recommendation: null,
+            startup_grace_active: state === "optimal" && alerts.length === 0,
+            excluded_actuators_count: 0,
+            excluded_actuator_names: [],
+            timers: [],
+          },
+        }),
+      );
+      await settle(card);
+      const badge = card.shadowRoot!.querySelector(".kc-icon-badge.ov-head-badge");
+      expect(badge).not.toBeNull();
+      expect(badge?.classList.contains(expectedBadgeCls)).toBe(true);
+    }
+
+    // Localized advisor_recommendation + startup_grace_active render cleanly in German.
+    mock.pushEvent(
+      makeOverviewPayload({
+        growbox: "M3 Tent",
+        language: "de",
+        camera_entity_id: null,
+        alerts: [],
+        status: {
+          state: "advisor_observing",
+          label: "Berater beobachtet",
+          reason: "raw_key",
+          advisor_recommendation: "Temperatur leicht senken empfohlen",
+          startup_grace_active: true,
+          excluded_actuators_count: 0,
+          excluded_actuator_names: [],
+          timers: [],
+        },
+      }),
+    );
+    await settle(card);
+    expect(card.shadowRoot!.querySelector(".ov-status-reason")?.textContent?.trim()).toBe(
+      "Temperatur leicht senken empfohlen",
+    );
+    expect(card.shadowRoot!.querySelector('[data-startup-grace="true"]')?.textContent).toContain(
+      "Anlaufphase",
+    );
+
+    // Localized HA error codes propagate via WidgetDataController + extractHaErrorMessage(..., lang).
+    const errCard = await mountCard(KrautControlOverviewCard, {
+      config: { growbox: "Err Tent", show_camera: false, language: "de" },
+      hass: createMockHass({
+        language: "de",
+        callWS: async () => {
+          throw { code: "unauthorized" };
+        },
+      }).hass,
+    });
+    expect(errCard.shadowRoot!.querySelector(".kc-error-box")?.textContent).toContain(
+      "Nicht autorisiert",
+    );
+  });
 });

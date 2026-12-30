@@ -1157,17 +1157,6 @@
                 'type': 'tile',
               }),
               dict({
-                'devices_path': 'snapshot_growbox-devices',
-                'grid_options': dict({
-                  'columns': 'full',
-                  'rows': 'auto',
-                }),
-                'growbox': 'Snapshot Growbox',
-                'language': 'en',
-                'show_journal': False,
-                'type': 'custom:kraut-control-nav-card',
-              }),
-              dict({
                 'heading': 'Run & journal',
                 'heading_style': 'title',
                 'icon': 'mdi:chart-box-outline',

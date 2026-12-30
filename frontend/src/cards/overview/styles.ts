@@ -1,10 +1,11 @@
 /**
- * Scoped Home Assistant-native styles for `custom:kraut-control-overview-card`.
+ * Scoped Home Assistant-native Material 3 styles for `custom:kraut-control-overview-card`.
  *
  * Follows `docs/dev/UI_STYLE_GUIDE.md`:
- * - Single outer `3px` status accent bar (`ha-card::before`) — never doubled inside alerts
- * - Decoupled `--kc-state-accent` for truthful controller status icon color
- * - Strict `>= 12px` (`--kc-font-xs`) text floor and WCAG 2.1 AA contrast in Light & Dark
+ * - Borderless Material 3 tonal surfaces with retired outer `3px` card-edge status stripes
+ * - Circular `36px` tinted header & controller status icon badges with decoupled state tones
+ * - Hybrid Tier-1 alert rows (`--kc-tint-*` + `3px` `border-inline-start` from `KC_ALERT_ROW_STYLES`)
+ * - Strict `>= 12px` (`--kc-font-xs`) text floor and WCAG 2.2 AA contrast in Light, Dark & Forced Colors
  * - Zero horizontal overflow down to `360px` container width
  */
 
@@ -18,30 +19,65 @@ export const OVERVIEW_CARD_STYLES = css`
 
   ha-card {
     container-type: normal;
-    padding: 12px 14px 13px;
-    --kc-accent-inset: 10px;
-    /* Theme-adaptive WCAG 2.1 AA tokens: darken accents on light cards, brighten on dark cards. */
-    --ov-text-secondary: var(--kc-text-muted);
-    --ov-surface-kpi: var(--kc-surface-recessed);
-    --ov-accent-primary: var(--kc-primary-icon);
-    --ov-accent-ok: color-mix(in srgb, #10b981 72%, var(--primary-text-color, #212121));
+    padding-block: 14px;
+    padding-inline: 14px;
+    /* Theme-adaptive WCAG 2.2 AA tokens: darken accents on light cards, brighten on dark cards. */
+    --ov-text-secondary: var(--kc-subtle-muted);
+    --ov-surface-kpi: var(--kc-surface-tonal);
+    --ov-accent-primary: var(--kc-primary-accent);
+    --ov-accent-ok: var(--kc-ok-accent);
     --ov-accent-info: var(--kc-info-accent);
     --ov-accent-warn: var(--kc-warn-accent);
-    --ov-accent-error: color-mix(
-      in srgb,
-      var(--error-color, #db4437) 85%,
-      var(--primary-text-color, #212121)
-    );
+    --ov-accent-error: var(--kc-error-accent);
+    --ov-status-bg: var(--kc-surface-card);
+    --ov-status-fg: var(--kc-subtle-muted);
+  }
+
+  /* Decoupled state-tone palette keeps the controller status icon circle truthful even when
+     an active Tier-1 problem escalates the header badge tone. */
+  ha-card.state-tone-green {
+    --ov-status-bg: var(--kc-tint-ok);
+    --ov-status-fg: var(--kc-ok-accent);
+  }
+
+  ha-card.state-tone-blue {
+    --ov-status-bg: var(--kc-tint-info);
+    --ov-status-fg: var(--kc-info-accent);
+  }
+
+  ha-card.state-tone-amber {
+    --ov-status-bg: var(--kc-tint-warn);
+    --ov-status-fg: var(--kc-warn-accent);
+  }
+
+  ha-card.state-tone-orange {
+    --ov-status-bg: color-mix(in srgb, #fb8c00 14%, var(--kc-surface-card, #fff));
+    --ov-status-fg: color-mix(in srgb, #fb8c00 72%, var(--primary-text-color, #212121));
+  }
+
+  ha-card.state-tone-red {
+    --ov-status-bg: var(--kc-tint-error);
+    --ov-status-fg: var(--kc-error-accent);
+  }
+
+  ha-card.state-tone-cyan {
+    --ov-status-bg: color-mix(in srgb, #00acc1 14%, var(--kc-surface-card, #fff));
+    --ov-status-fg: color-mix(in srgb, #00acc1 68%, var(--primary-text-color, #212121));
+  }
+
+  ha-card.state-tone-grey {
+    --ov-status-bg: var(--kc-surface-card);
+    --ov-status-fg: var(--kc-subtle-muted);
   }
 
   .ov-stack {
     --kc-stack-gap: 10px;
   }
 
-  /* ── Tier 0: Unified Clickable Growbox Header + Read-Only Context Pills ── */
+  /* ── Tier 0: Unified Clickable Growbox Header + Circular 36px Icon Badge + Context Pills ── */
   .ov-head-block {
-    padding-bottom: 10px;
-    border-bottom: 1px solid var(--kc-divider);
+    padding-block-end: 10px;
+    border-block-end: 1px solid var(--kc-divider);
   }
 
   .ov-head-heading {
@@ -58,8 +94,9 @@ export const OVERVIEW_CARD_STYLES = css`
     gap: 10px;
     width: calc(100% + 8px);
     min-height: 44px;
-    padding: 4px;
-    margin-block: -4px -3px;
+    padding-block: 4px;
+    padding-inline: 4px;
+    margin-block: -4px;
     margin-inline: -4px;
     border: none;
     border-radius: var(--kc-radius-m);
@@ -68,21 +105,26 @@ export const OVERVIEW_CARD_STYLES = css`
     font: inherit;
     text-align: start;
     cursor: pointer;
-    transition: background-color 0.15s ease;
+    transition: background-color var(--kc-dur-normal, 160ms)
+      var(--kc-ease-standard, cubic-bezier(0.2, 0, 0, 1));
   }
 
   .ov-head-btn:hover:not(:disabled) {
-    background: var(--kc-hover-bg);
+    background: var(--kc-state-hover);
   }
 
   .ov-head-btn:disabled {
     cursor: default;
   }
 
+  .ov-head-badge {
+    align-self: center;
+  }
+
   .ov-head-main {
     display: flex;
     flex-direction: column;
-    gap: 6px;
+    gap: 5px;
     min-width: 0;
     flex: 1 1 auto;
   }
@@ -90,13 +132,13 @@ export const OVERVIEW_CARD_STYLES = css`
   .ov-head-title-wrap {
     display: inline-flex;
     align-items: center;
-    gap: 8px;
+    gap: 6px;
     min-width: 0;
   }
 
   .ov-tent-icon {
     --mdc-icon-size: 20px;
-    color: var(--ov-accent-primary);
+    color: currentColor;
     flex-shrink: 0;
   }
 
@@ -114,7 +156,9 @@ export const OVERVIEW_CARD_STYLES = css`
     --mdc-icon-size: 20px;
     color: var(--ov-text-secondary);
     flex-shrink: 0;
-    transition: translate 0.15s ease, color 0.15s ease;
+    transition:
+      translate var(--kc-dur-normal, 160ms) var(--kc-ease-standard, cubic-bezier(0.2, 0, 0, 1)),
+      color var(--kc-dur-normal, 160ms) var(--kc-ease-standard, cubic-bezier(0.2, 0, 0, 1));
   }
 
   .ov-chevron.is-more-info {
@@ -145,7 +189,7 @@ export const OVERVIEW_CARD_STYLES = css`
   .ov-phase-pill,
   .ov-mode-pill {
     gap: 5px;
-    border-color: color-mix(in srgb, var(--kc-divider, rgba(127, 127, 127, 0.24)) 65%, transparent);
+    border: none;
     background: var(--ov-surface-kpi);
     font-weight: 500;
     min-width: 0;
@@ -157,7 +201,6 @@ export const OVERVIEW_CARD_STYLES = css`
     border-radius: 50%;
     background: var(--ov-phase-color, #10b981);
     box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--primary-text-color, #212121) 18%, transparent);
-    transform: translateY(-1px);
     flex-shrink: 0;
   }
 
@@ -194,7 +237,7 @@ export const OVERVIEW_CARD_STYLES = css`
     color: var(--ov-text-secondary);
   }
 
-  /* ── Tier 1: Compact Expandable Alert Strip (builds on KC_ALERT_ROW_STYLES .kc-alert-stack / .kc-alert-row) ── */
+  /* ── Tier 1: Compact Expandable Hybrid Alert Strip (builds on KC_ALERT_ROW_STYLES) ── */
   .ov-alert-wrap {
     display: flex;
     align-items: stretch;
@@ -204,8 +247,11 @@ export const OVERVIEW_CARD_STYLES = css`
   }
 
   .ov-alert-wrap:has(.ov-alert-main:hover:not(:disabled)) {
-    background: color-mix(in srgb, var(--kc-alert-color, var(--info-color, #039be5)) 17%, transparent);
-    border-color: color-mix(in srgb, var(--kc-alert-color, var(--info-color, #039be5)) 54%, transparent);
+    background: color-mix(
+      in srgb,
+      var(--kc-alert-color, var(--info-color, #039be5)) 20%,
+      var(--kc-surface-card, #fff)
+    );
   }
 
   .ov-alert-wrap.sev-error {
@@ -230,7 +276,8 @@ export const OVERVIEW_CARD_STYLES = css`
     display: flex;
     align-items: center;
     gap: 8px;
-    padding: 7px 9px;
+    padding-block: 7px;
+    padding-inline: 9px;
     border: none;
     border-radius: var(--kc-radius-s);
     background: transparent;
@@ -274,7 +321,7 @@ export const OVERVIEW_CARD_STYLES = css`
     flex-shrink: 0;
     margin-block: 4px;
     margin-inline: 0 9px;
-    border-color: color-mix(in srgb, var(--kc-alert-color, var(--info-color, #039be5)) 46%, transparent);
+    border: none;
     background: var(--kc-surface-card);
     color: var(--primary-text-color);
     font-weight: 600;
@@ -282,11 +329,10 @@ export const OVERVIEW_CARD_STYLES = css`
   }
 
   .kc-chip.ov-alert-more.has-error {
-    border-color: color-mix(in srgb, var(--error-color, #e53935) 56%, transparent);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--error-color, #e53935) 55%, transparent);
   }
 
   .kc-chip.ov-alert-more:hover:not(:disabled) {
-    border-color: var(--kc-alert-icon-color, var(--kc-alert-color, var(--info-color, #039be5)));
     background: color-mix(
       in srgb,
       var(--kc-alert-color, var(--info-color, #039be5)) 14%,
@@ -295,13 +341,17 @@ export const OVERVIEW_CARD_STYLES = css`
     color: var(--primary-text-color);
   }
 
-  /* ── Tier 2: Compact Controller Status Row + Override Chips ────────────── */
+  /* ── Tier 2: Material 3 Tonal Controller Status Panel + Override Chips ──── */
   .ov-status-row {
     display: flex;
     align-items: flex-start;
     justify-content: space-between;
     gap: 8px;
     min-width: 0;
+    padding-block: 8px;
+    padding-inline: 10px;
+    border-radius: var(--kc-radius-m);
+    background: var(--kc-surface-tonal);
   }
 
   .ov-status-row.is-single-line {
@@ -316,11 +366,11 @@ export const OVERVIEW_CARD_STYLES = css`
     min-height: 36px;
     display: flex;
     align-items: flex-start;
-    gap: 9px;
+    gap: 10px;
     padding-block: 2px;
-    padding-inline: 0 6px;
+    padding-inline: 2px 6px;
     margin-block: -2px;
-    margin-inline: 0;
+    margin-inline: -2px 0;
     border: none;
     border-radius: var(--kc-radius-s);
     background: transparent;
@@ -328,11 +378,12 @@ export const OVERVIEW_CARD_STYLES = css`
     font: inherit;
     text-align: start;
     cursor: pointer;
-    transition: background-color 0.15s ease;
+    transition: background-color var(--kc-dur-normal, 160ms)
+      var(--kc-ease-standard, cubic-bezier(0.2, 0, 0, 1));
   }
 
   .ov-status-btn:hover:not(:disabled) {
-    background: var(--kc-hover-bg);
+    background: var(--kc-surface-tonal-hover);
   }
 
   .ov-status-btn:disabled {
@@ -340,40 +391,32 @@ export const OVERVIEW_CARD_STYLES = css`
   }
 
   .ov-status-icon {
-    flex: 0 0 32px;
-    width: 32px;
-    height: 32px;
+    flex: 0 0 var(--kc-badge-size, 36px);
+    width: var(--kc-badge-size, 36px);
+    height: var(--kc-badge-size, 36px);
     border-radius: 50%;
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    /* 72% mix keeps every state-tone icon >= 3.0:1 over its 16% tinted circle in Light & Dark. */
-    color: color-mix(
-      in srgb,
-      var(--kc-state-accent, var(--kc-status-accent, var(--kc-text-muted, #595959))) 72%,
-      var(--primary-text-color, #212121)
-    );
-    background: color-mix(
-      in srgb,
-      var(--kc-state-accent, var(--kc-status-accent, var(--kc-text-muted, #595959))) 16%,
-      transparent
-    );
-    --mdc-icon-size: 19px;
+    color: var(--ov-status-fg);
+    background: var(--ov-status-bg);
+    --mdc-icon-size: 20px;
   }
 
-  /* Amber and grey standby icons need stronger primary-text contrast to stay >= 3.0:1 in Light Mode. */
-  ha-card.state-tone-amber .ov-status-icon {
-    color: var(--ov-accent-warn);
-  }
-
-  ha-card.state-tone-grey .ov-status-icon {
-    color: var(--ov-text-secondary);
+  .ov-status-icon ha-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: var(--mdc-icon-size, 20px);
+    height: var(--mdc-icon-size, 20px);
+    line-height: 1;
+    flex-shrink: 0;
   }
 
   .ov-status-text {
     flex: 1 1 auto;
     min-width: 0;
-    min-height: 32px;
+    min-height: 36px;
     display: flex;
     flex-direction: column;
     justify-content: center;
@@ -403,7 +446,7 @@ export const OVERVIEW_CARD_STYLES = css`
 
   .ov-status-btn .ov-drill-icon {
     margin-inline-start: 5px;
-    vertical-align: -1px;
+    vertical-align: middle;
   }
 
   .ov-status-btn:hover:not(:disabled) .ov-drill-icon,
@@ -426,11 +469,11 @@ export const OVERVIEW_CARD_STYLES = css`
 
   button.ov-chip {
     min-height: 28px;
-    padding-block: 5px 3px;
+    padding-block: 4px;
     padding-inline: 10px;
   }
 
-  /* ── Tier 3: Target-Band Colored Climate KPI Grid (builds on KC_KPI_TILE_STYLES) ── */
+  /* ── Tier 3: Borderless Target-Band Climate KPI Grid (builds on KC_KPI_TILE_STYLES) ── */
   .ov-kpi-grid {
     --kc-kpi-cols: 3;
     --kc-kpi-gap: 7px;
@@ -438,22 +481,20 @@ export const OVERVIEW_CARD_STYLES = css`
 
   .ov-kpi {
     --kc-kpi-bg: var(--ov-surface-kpi);
-    padding: 8px 9px 7px;
+    padding-block: 9px;
+    padding-inline: 10px;
   }
 
   .ov-kpi.is-below {
-    background: color-mix(in srgb, var(--info-color, #039be5) 10%, transparent);
-    border-color: color-mix(in srgb, var(--info-color, #039be5) 40%, transparent);
+    background: var(--kc-tint-info);
   }
 
   .ov-kpi.is-above {
-    background: color-mix(in srgb, var(--warning-color, #f59e0b) 11%, transparent);
-    border-color: color-mix(in srgb, var(--warning-color, #f59e0b) 44%, transparent);
+    background: var(--kc-tint-warn);
   }
 
   .ov-kpi.is-above_ceiling {
-    background: color-mix(in srgb, var(--error-color, #e53935) 10%, transparent);
-    border-color: color-mix(in srgb, var(--error-color, #e53935) 48%, transparent);
+    background: var(--kc-tint-error);
   }
 
   .ov-kpi-top {
@@ -531,8 +572,8 @@ export const OVERVIEW_CARD_STYLES = css`
     flex-wrap: nowrap;
     min-width: 0;
     min-height: 28px;
-    padding-top: 9px;
-    border-top: 1px solid var(--kc-divider);
+    padding-block-start: 9px;
+    border-block-start: 1px solid var(--kc-divider);
   }
 
   .ov-meta-btn {
@@ -543,7 +584,8 @@ export const OVERVIEW_CARD_STYLES = css`
     gap: 5px;
     min-width: 0;
     min-height: 28px;
-    padding: 4px 6px;
+    padding-block: 4px;
+    padding-inline: 6px;
     margin-block: -2px;
     margin-inline: -4px;
     border: none;
@@ -557,7 +599,10 @@ export const OVERVIEW_CARD_STYLES = css`
     white-space: nowrap;
     --mdc-icon-size: 15px;
     cursor: pointer;
-    transition: background-color 0.15s ease, color 0.15s ease;
+    transition:
+      background-color var(--kc-dur-normal, 160ms)
+        var(--kc-ease-standard, cubic-bezier(0.2, 0, 0, 1)),
+      color var(--kc-dur-normal, 160ms) var(--kc-ease-standard, cubic-bezier(0.2, 0, 0, 1));
   }
 
   .ov-meta-btn > span {
@@ -567,7 +612,7 @@ export const OVERVIEW_CARD_STYLES = css`
   }
 
   .ov-meta-btn:hover:not(:disabled) {
-    background: var(--kc-hover-bg);
+    background: var(--kc-state-hover);
     color: var(--primary-text-color);
   }
 
@@ -657,17 +702,18 @@ export const OVERVIEW_CARD_STYLES = css`
     margin: 0;
     padding: 0;
     border-radius: var(--kc-radius-m);
-    border: 1px solid var(--kc-divider);
+    border: none;
     background: #11161c;
     color: inherit;
     font: inherit;
     overflow: hidden;
     cursor: pointer;
-    transition: border-color 0.15s ease;
+    transition: box-shadow var(--kc-dur-normal, 160ms)
+      var(--kc-ease-standard, cubic-bezier(0.2, 0, 0, 1));
   }
 
   .ov-camera-btn:hover:not(:disabled) {
-    border-color: var(--ov-accent-primary);
+    box-shadow: inset 0 0 0 2px var(--ov-accent-primary);
   }
 
   .ov-camera-btn:disabled {
@@ -680,7 +726,8 @@ export const OVERVIEW_CARD_STYLES = css`
     height: 100%;
     object-fit: cover;
     object-position: center;
-    transition: transform 0.25s ease;
+    transition: transform var(--kc-dur-slow, 220ms)
+      var(--kc-ease-standard, cubic-bezier(0.2, 0, 0, 1));
   }
 
   .ov-camera-img.is-dark-snapshot {
@@ -697,7 +744,7 @@ export const OVERVIEW_CARD_STYLES = css`
     inset-inline-start: 8px;
     bottom: 8px;
     max-width: calc(100% - 16px);
-    border-color: rgba(255, 255, 255, 0.22);
+    border: 1px solid rgba(255, 255, 255, 0.22);
     background: rgba(10, 14, 20, 0.82);
     color: #fff;
     font-weight: 500;
@@ -744,7 +791,8 @@ export const OVERVIEW_CARD_STYLES = css`
     min-width: 0;
     min-height: 52px;
     margin: 0;
-    padding: 8px 10px;
+    padding-block: 8px;
+    padding-inline: 10px;
     border-radius: var(--kc-radius-m);
     border: 1px dashed var(--kc-divider);
     background: var(--ov-surface-kpi);
@@ -756,7 +804,11 @@ export const OVERVIEW_CARD_STYLES = css`
     overflow-wrap: break-word;
     --mdc-icon-size: 16px;
     cursor: pointer;
-    transition: border-color 0.15s ease, color 0.15s ease;
+    transition:
+      border-color var(--kc-dur-normal, 160ms) var(--kc-ease-standard, cubic-bezier(0.2, 0, 0, 1)),
+      background-color var(--kc-dur-normal, 160ms)
+        var(--kc-ease-standard, cubic-bezier(0.2, 0, 0, 1)),
+      color var(--kc-dur-normal, 160ms) var(--kc-ease-standard, cubic-bezier(0.2, 0, 0, 1));
   }
 
   .ov-camera-unavail ha-icon {
@@ -765,6 +817,7 @@ export const OVERVIEW_CARD_STYLES = css`
 
   .ov-camera-unavail:hover:not(:disabled) {
     border-color: var(--ov-accent-primary);
+    background: var(--kc-surface-tonal-hover);
     color: var(--primary-text-color);
   }
 
@@ -787,7 +840,8 @@ export const OVERVIEW_CARD_STYLES = css`
 
   @container (max-width: 360px) {
     ha-card {
-      padding: 11px 11px 12px;
+      padding-block: 11px 12px;
+      padding-inline: 11px;
     }
 
     .ov-kpi-grid {
@@ -795,7 +849,8 @@ export const OVERVIEW_CARD_STYLES = css`
     }
 
     .ov-kpi {
-      padding: 7px 7px 6px;
+      padding-block: 7px;
+      padding-inline: 7px;
     }
 
     .ov-kpi-val {
@@ -805,6 +860,25 @@ export const OVERVIEW_CARD_STYLES = css`
     /* Value line above already carries °C / % / kPa; omit duplicate unit to avoid ellipsis. */
     .ov-kpi-target-unit {
       display: none;
+    }
+  }
+
+  @media (forced-colors: active) {
+    .ov-status-row,
+    .ov-status-icon,
+    .ov-camera-btn,
+    .ov-camera-unavail {
+      border: 1px solid CanvasText;
+    }
+
+    .ov-camera-btn,
+    .ov-camera-unavail,
+    .kc-chip.ov-alert-more {
+      border: 1px solid ButtonBorder;
+    }
+
+    .ov-phase-dot {
+      border: 1px solid CanvasText;
     }
   }
 

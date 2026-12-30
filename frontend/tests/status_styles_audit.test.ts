@@ -6,6 +6,7 @@
 import { describe, expect, it } from "vitest";
 
 import { roleAccentColor } from "../src/cards/actuators/helpers.ts";
+import { KrautControlStatusCard } from "../src/cards/status/status-card.ts";
 import { STATUS_CARD_STYLES } from "../src/cards/status/styles.ts";
 import { KC_STATUS_TONE_STYLES, KC_TOKENS } from "../src/styles/tokens.ts";
 
@@ -318,12 +319,19 @@ describe("status/styles.ts structural, Modern Web Guidance, and reduced-motion i
     expect(cleanCss).not.toContain(":host-context");
     expect(cleanCss).not.toMatch(/outline\s*:\s*[^;]*\bsolid\s+var\(--kc-focus-ring/);
     expect(cleanCss).not.toMatch(/box-shadow\s*:[^;]*var\(--kc-focus-ring/);
+    // Material 3 redesign retires outer 3px ha-card::before stripes on status-card.
+    expect(Array.isArray(KrautControlStatusCard.styles)).toBe(true);
+    expect(KrautControlStatusCard.styles as readonly unknown[]).not.toContain(
+      KC_STATUS_TONE_STYLES,
+    );
+    expect(cleanCss).not.toContain("ha-card::before");
+    expect(cleanCss).toContain("@media (forced-colors: active)");
   });
 
   it("provides concrete fallbacks on every color-mix() call so unthemed rendering never drops colors", () => {
     const hostTokens = extractHostTokens();
     const mixes = extractBalancedCalls(cleanCss, "color-mix");
-    expect(mixes.length).toBeGreaterThanOrEqual(15);
+    expect(mixes.length).toBeGreaterThanOrEqual(8);
 
     for (const rawMix of mixes) {
       const mix = rawMix.replace(/\s+/g, " ");
@@ -400,19 +408,38 @@ describe("status/styles.ts tile-adjacent geometry, container queries, typography
     expect(getPropertyValue(narrowCard, "padding-inline")).toBe("10px");
     const narrowMain = getRuleBody(blocks[0], ".st-main");
     expect(getPropertyValue(narrowMain, "gap")).toBe("6px");
+
+    // Mobile-only live climate strip stays hidden by default and activates at <= 520px container width.
+    expect(getPropertyValue(getRuleBody(rawCss, ".st-mobile-climate"), "display")).toBe("none");
+    const { blocks: mobileClimateBlocks } = extractAtBlocks(
+      cleanCss,
+      /@container\s*\(\s*max-width\s*:\s*520px\s*\)\s*\{/g,
+    );
+    expect(mobileClimateBlocks.length).toBe(1);
+    expect(
+      getPropertyValue(getRuleBody(mobileClimateBlocks[0], ".st-mobile-climate"), "display"),
+    ).toBe("grid");
   });
 
-  it("sets font: inherit on native button controls, preserves optical padding, and keeps >= 12px text", () => {
-    for (const sel of [".st-alert-item", ".st-primary-btn", ".st-lung-row"]) {
+  it("sets font: inherit on native button controls, uses symmetric pill padding, and keeps >= 12px text", () => {
+    for (const sel of [
+      ".st-alert-item",
+      ".st-primary-btn",
+      ".st-climate-tile",
+      ".st-lung-row",
+      ".st-devices-nav-row",
+    ]) {
       const body = getRuleBody(rawCss, sel);
       expect(getPropertyValue(body, "font"), `${sel}: missing font: inherit`).toBe("inherit");
       expect(getPropertyValue(body, "box-sizing"), `${sel}: missing border-box`).toBe("border-box");
     }
 
     const retryBtn = getRuleBody(rawCss, ".st-telemetry-error .kc-retry-btn");
-    expect(getPropertyValue(retryBtn, "min-height")).toBe("26px");
-    expect(getPropertyValue(retryBtn, "padding-block")).toBe("4px 2px");
-    expect(getPropertyValue(retryBtn, "padding-inline")).toBe("9px");
+    expect(getPropertyValue(retryBtn, "min-height")).toBe("28px");
+    expect(getPropertyValue(retryBtn, "padding-block")).toBe("4px");
+    expect(getPropertyValue(retryBtn, "padding-inline")).toBe("10px");
+    expect(cleanCss).not.toMatch(/vertical-align\s*:\s*-1px/);
+    expect(cleanCss).not.toMatch(/translateY\(\s*-1px\s*\)/);
 
     // Verify no text font-size rule drops below 12px (custom --kc-tip-font-size is an icon glyph).
     for (const m of cleanCss.matchAll(/(?<![a-z0-9-])font-size\s*:\s*([^;]+);/g)) {
@@ -500,34 +527,40 @@ describe("status/styles.ts WCAG 2.1 AA contrast across Light, HA Core Light, Dar
     }
   });
 
-  it("clears >= 3.0:1 on .st-icon-wrap across all 7 state tones at rest and on hover", () => {
+  it("clears >= 3.0:1 on .st-icon-wrap across all 7 decoupled state tones at rest and inside tonal telemetry panel", () => {
     const tones = ["green", "blue", "amber", "orange", "red", "cyan", "grey"] as const;
     const iconWrapBody = getRuleBody(rawCss, ".st-icon-wrap");
     const baseIconColorExpr = getPropertyValue(iconWrapBody, "color");
     const iconBgExpr = getPropertyValue(iconWrapBody, "background");
-    const amberIconColorExpr = getPropertyValue(
-      getRuleBody(rawCss, "ha-card.state-tone-amber .st-icon-wrap"),
-      "color",
+    const greyTelemetryBgExpr = getPropertyValue(
+      getRuleBody(rawCss, "ha-card.has-telemetry.state-tone-grey"),
+      "--st-badge-bg",
     );
 
     for (const theme of THEMES) {
       const env = { ...theme.vars, ...hostTokens };
-      const hoverBg = compositeOver(evalCssColor("var(--kc-hover-bg)", env), theme.cardBg);
+      const hoverBg = compositeOver(evalCssColor("var(--kc-state-hover)", env), theme.cardBg);
+      const tonalBg = compositeOver(evalCssColor("var(--kc-surface-tonal)", env), theme.cardBg);
 
       for (const tone of tones) {
-        const stateAccent = getPropertyValue(
-          getRuleBody(KC_STATUS_TONE_STYLES.cssText, `ha-card.state-tone-${tone}`),
-          "--kc-state-accent",
-        );
-        const toneEnv = { ...env, "--kc-state-accent": stateAccent };
-        const colorExpr = tone === "amber" ? amberIconColorExpr : baseIconColorExpr;
+        const toneRule = getRuleBody(rawCss, `ha-card.state-tone-${tone}`);
+        const toneEnv = {
+          ...env,
+          "--st-badge-bg": getPropertyValue(toneRule, "--st-badge-bg"),
+          "--st-badge-fg": getPropertyValue(toneRule, "--st-badge-fg"),
+        };
 
-        for (const [surfaceName, baseBg] of [
-          ["rest", theme.cardBg],
-          ["hover", hoverBg],
+        for (const [surfaceName, baseBg, envOverride] of [
+          ["rest", theme.cardBg, toneEnv],
+          ["hover", hoverBg, toneEnv],
+          [
+            "telemetry-tonal",
+            tonalBg,
+            tone === "grey" ? { ...toneEnv, "--st-badge-bg": greyTelemetryBgExpr } : toneEnv,
+          ],
         ] as const) {
-          const circleBg = compositeOver(evalCssColor(iconBgExpr, toneEnv), baseBg);
-          const iconFg = compositeOver(evalCssColor(colorExpr, toneEnv), circleBg);
+          const circleBg = compositeOver(evalCssColor(iconBgExpr, envOverride), baseBg);
+          const iconFg = compositeOver(evalCssColor(baseIconColorExpr, envOverride), circleBg);
           expect(
             contrastRatio(iconFg, circleBg),
             `${theme.name}: .st-icon-wrap state-tone-${tone} (${surfaceName})`,
@@ -537,42 +570,110 @@ describe("status/styles.ts WCAG 2.1 AA contrast across Light, HA Core Light, Dar
     }
   });
 
-  it("clears >= 3.0:1 on .st-lung-chevron and .st-context-link-btn hover border", () => {
+  it("clears >= 3.0:1 on .st-lung-chevron, .st-context-link-btn tonal fills, mobile climate strip, and devices nav footer", () => {
     const chevBody = getRuleBody(rawCss, ".st-lung-chevron");
     const chevColorExpr = getPropertyValue(chevBody, "color");
     const chevOpacity = Number.parseFloat(getPropertyValue(chevBody, "opacity"));
-    const linkHoverBorderExpr = getPropertyValue(
+    const linkRestBgExpr = getPropertyValue(
+      getRuleBody(rawCss, ".kc-chip.st-context-link-btn"),
+      "background",
+    );
+    const linkHoverBgExpr = getPropertyValue(
       getRuleBody(rawCss, "button.kc-chip.st-context-link-btn:hover:where(:not(:disabled))"),
-      "border-color",
+      "background",
+    );
+    const linkIconExpr = getPropertyValue(
+      getRuleBody(rawCss, ".kc-chip.st-context-link-btn > ha-icon:not(.kc-drill-icon)"),
+      "color",
+    );
+    const climateBgExpr = getPropertyValue(getRuleBody(rawCss, ".st-climate-tile"), "background");
+    const devicesNavBgExpr = getPropertyValue(
+      getRuleBody(rawCss, ".st-devices-nav-row"),
+      "background",
+    );
+    const devicesNavMetaExpr = getPropertyValue(
+      getRuleBody(rawCss, ".st-devices-nav-meta"),
+      "color",
     );
 
     for (const theme of THEMES) {
       const env = { ...theme.vars, ...hostTokens };
-      const hoverBg = compositeOver(evalCssColor("var(--kc-hover-bg)", env), theme.cardBg);
+      const tonalBg = compositeOver(evalCssColor("var(--kc-surface-tonal)", env), theme.cardBg);
+      const tonalHoverBg = compositeOver(
+        evalCssColor("var(--kc-surface-tonal-hover)", env),
+        theme.cardBg,
+      );
       const rawChev = evalCssColor(chevColorExpr, env);
 
       const chevRest = compositeOver(
         [rawChev[0], rawChev[1], rawChev[2], rawChev[3] * chevOpacity],
-        theme.cardBg,
+        tonalBg,
       );
       const chevHover = compositeOver(
         [rawChev[0], rawChev[1], rawChev[2], rawChev[3] * chevOpacity],
-        hoverBg,
+        tonalHoverBg,
       );
       expect(
-        contrastRatio(chevRest, theme.cardBg),
+        contrastRatio(chevRest, tonalBg),
         `${theme.name}: .st-lung-chevron rest`,
       ).toBeGreaterThanOrEqual(3.0);
       expect(
-        contrastRatio(chevHover, hoverBg),
+        contrastRatio(chevHover, tonalHoverBg),
         `${theme.name}: .st-lung-chevron hover`,
       ).toBeGreaterThanOrEqual(3.0);
 
-      const borderRgb = compositeOver(evalCssColor(linkHoverBorderExpr, env), theme.cardBg);
+      for (const [label, bgExpr] of [
+        ["rest", linkRestBgExpr],
+        ["hover", linkHoverBgExpr],
+      ] as const) {
+        const bg = compositeOver(evalCssColor(bgExpr, env), theme.cardBg);
+        const iconFg = compositeOver(evalCssColor(linkIconExpr, env), bg);
+        const textFg = compositeOver(evalCssColor("var(--primary-text-color, #212121)", env), bg);
+        expect(
+          contrastRatio(iconFg, bg),
+          `${theme.name}: .st-context-link-btn ${label} icon`,
+        ).toBeGreaterThanOrEqual(3.0);
+        expect(
+          contrastRatio(textFg, bg),
+          `${theme.name}: .st-context-link-btn ${label} text`,
+        ).toBeGreaterThanOrEqual(4.5);
+      }
+
+      const climateBg = compositeOver(evalCssColor(climateBgExpr, env), theme.cardBg);
+      const climateMuted = compositeOver(evalCssColor("var(--kc-subtle-muted)", env), climateBg);
       expect(
-        contrastRatio(borderRgb, theme.cardBg),
-        `${theme.name}: .st-context-link-btn:hover border`,
-      ).toBeGreaterThanOrEqual(3.0);
+        contrastRatio(climateMuted, climateBg),
+        `${theme.name}: .st-climate-lbl text`,
+      ).toBeGreaterThanOrEqual(4.5);
+      for (const [kind, colorVar] of [
+        ["vpd", "--kc-ok-accent"],
+        ["temp", "--kc-warn-accent"],
+        ["rh", "--kc-info-accent"],
+      ] as const) {
+        const iconFg = compositeOver(evalCssColor(`var(${colorVar})`, env), climateBg);
+        expect(
+          contrastRatio(iconFg, climateBg),
+          `${theme.name}: .st-climate-tile.kind-${kind} icon`,
+        ).toBeGreaterThanOrEqual(3.0);
+      }
+
+      const navBg = compositeOver(evalCssColor(devicesNavBgExpr, env), theme.cardBg);
+      const navMeta = compositeOver(evalCssColor(devicesNavMetaExpr, env), navBg);
+      expect(
+        contrastRatio(navMeta, navBg),
+        `${theme.name}: .st-devices-nav-meta text`,
+      ).toBeGreaterThanOrEqual(4.5);
+      for (const [label, accent] of [
+        ["primary", "--kc-primary-accent"],
+        ["warn", "--kc-warn-accent"],
+        ["error", "--kc-error-accent"],
+      ] as const) {
+        const iconFg = compositeOver(evalCssColor(`var(${accent})`, env), navBg);
+        expect(
+          contrastRatio(iconFg, navBg),
+          `${theme.name}: .st-devices-nav-icon ${label}`,
+        ).toBeGreaterThanOrEqual(3.0);
+      }
     }
   });
 

@@ -3,7 +3,15 @@ import { test } from "vitest";
 import {
   collectActiveAlerts,
   collectActiveTimers,
+  groupActuatorChips,
+  hasTelemetryContent,
+  hasValidDevicesNav,
+  isActuatorChipMergeable,
+  resolveActuatorGroupLabel,
+  resolveActuatorGroupTooltip,
   resolveAlertTooltip,
+  resolveMobileClimateEntityIds,
+  resolveMobileClimateReadings,
   shouldShowResumeAction,
 } from "../src/cards/status/helpers.ts";
 import { STATUS_CARD_I18N } from "../src/generated/i18n/status_card.ts";
@@ -27,6 +35,8 @@ import type {
   ClimateConflictKind,
   OverviewAlertKind,
   OverviewAlertSeverity,
+  StatusActuatorChip,
+  StatusTelemetryPayload,
 } from "../src/types.ts";
 
 const EN = STATUS_CARD_I18N.en;
@@ -968,4 +978,327 @@ test("resolveAlertTooltip and splitTrailingWordForWrap handle navigation truthfu
   });
   assert.deepEqual(splitTrailingWordForWrap("Optimal"), { prefix: "", tail: "Optimal" });
   assert.deepEqual(splitTrailingWordForWrap("   "), { prefix: "", tail: "" });
+});
+
+test("groupActuatorChips merges identical healthy same-role pills and never hides faults, holds, conflicts, limits, or differing levels", () => {
+  const mk = (overrides: Partial<StatusActuatorChip>): StatusActuatorChip => ({
+    actuator_id: "fan.circ_1",
+    entity_id: "fan.circ_1",
+    role: "circulation_fan",
+    name: "Circulation 1",
+    role_label: "Circulation",
+    icon: "mdi:fan",
+    actual_is_on: true,
+    actual_label: "10%",
+    control_state: "active",
+    reason_label: "Airflow",
+    is_limited: false,
+    at_capacity: false,
+    safety_purge_capped: false,
+    is_unavailable: false,
+    ...overrides,
+  });
+
+  const circ1 = mk({ actuator_id: "fan.circ_1", entity_id: "fan.circ_1", name: "Circulation 1" });
+  const circ2 = mk({ actuator_id: "fan.circ_2", entity_id: "fan.circ_2", name: "Circulation 2" });
+  const circDiff = mk({
+    actuator_id: "fan.circ_3",
+    entity_id: "fan.circ_3",
+    name: "Circulation 3",
+    actual_label: "40%",
+  });
+  const circUnavail = mk({
+    actuator_id: "fan.circ_4",
+    entity_id: "fan.circ_4",
+    name: "Circulation 4",
+    is_unavailable: true,
+  });
+  const circConflict = mk({
+    actuator_id: "fan.circ_5",
+    entity_id: "fan.circ_5",
+    name: "Circulation 5",
+    control_state: "mode_conflict",
+  });
+  const circHold = mk({
+    actuator_id: "fan.circ_6",
+    entity_id: "fan.circ_6",
+    name: "Circulation 6",
+    control_state: "manual_hold",
+  });
+  const circPaused = mk({
+    actuator_id: "fan.circ_7",
+    entity_id: "fan.circ_7",
+    name: "Circulation 7",
+    control_state: "excluded",
+  });
+  const circLimited = mk({
+    actuator_id: "fan.circ_8",
+    entity_id: "fan.circ_8",
+    name: "Circulation 8",
+    is_limited: true,
+  });
+  const circSaturated = mk({
+    actuator_id: "fan.circ_9",
+    entity_id: "fan.circ_9",
+    name: "Circulation 9",
+    at_capacity: true,
+  });
+  const circCapped = mk({
+    actuator_id: "fan.circ_10",
+    entity_id: "fan.circ_10",
+    name: "Circulation 10",
+    safety_purge_capped: true,
+  });
+  const blankRole = mk({
+    actuator_id: "fan.blank",
+    entity_id: "fan.blank",
+    role: "   ",
+    name: "Custom Fan",
+    role_label: "",
+  });
+
+  assert.equal(isActuatorChipMergeable(circ1), true);
+  assert.equal(isActuatorChipMergeable(circUnavail), false);
+  assert.equal(isActuatorChipMergeable(circConflict), false);
+  assert.equal(isActuatorChipMergeable(circHold), false);
+  assert.equal(isActuatorChipMergeable(circPaused), false);
+  assert.equal(isActuatorChipMergeable(circLimited), false);
+  assert.equal(isActuatorChipMergeable(circSaturated), false);
+  assert.equal(isActuatorChipMergeable(circCapped), false);
+  assert.equal(isActuatorChipMergeable(blankRole), false);
+
+  const grouped = groupActuatorChips([
+    circ1,
+    circ2,
+    circDiff,
+    circUnavail,
+    circConflict,
+    circHold,
+    circPaused,
+    circLimited,
+    circSaturated,
+    circCapped,
+    blankRole,
+  ]);
+  const roleCounts = new Map<string, number>([["circulation_fan", 10]]);
+
+  // Only circ1 + circ2 merge into a single 2x group; all differing or flagged devices stay separate.
+  assert.equal(grouped.length, 10);
+  assert.equal(grouped[0].count, 2);
+  assert.deepEqual(
+    grouped[0].chips.map((c) => c.entity_id),
+    ["fan.circ_1", "fan.circ_2"],
+  );
+  assert.equal(resolveActuatorGroupLabel(grouped[0], roleCounts), "2× Circulation");
+  assert.equal(resolveActuatorGroupLabel(grouped[1], roleCounts), "Circulation 3");
+  assert.equal(
+    resolveActuatorGroupTooltip(grouped[0], EN, "en"),
+    "Circulation 1 10% · Circulation 2 10% — Airflow",
+  );
+  assert.equal(resolveActuatorGroupTooltip(grouped[1], EN, "en"), "Circulation 3 — Airflow");
+
+  // Fallback label & tooltip variations (missing role_label, missing actual_label, missing reason_label)
+  const noRoleLabelGroup = groupActuatorChips([
+    mk({
+      actuator_id: "fan.a",
+      entity_id: "fan.a",
+      role: "exhaust_fan",
+      role_label: "",
+      name: "Exhaust A",
+      actual_label: "",
+      reason_label: "",
+    }),
+    mk({
+      actuator_id: "fan.b",
+      entity_id: "fan.b",
+      role: "exhaust_fan",
+      role_label: "",
+      name: "Exhaust B",
+      actual_label: "",
+      reason_label: "",
+    }),
+  ])[0];
+  assert.equal(resolveActuatorGroupLabel(noRoleLabelGroup, new Map()), "2× Exhaust A");
+  assert.equal(resolveActuatorGroupTooltip(noRoleLabelGroup, EN, "en"), "Exhaust A · Exhaust B");
+
+  const bareRoleGroup = groupActuatorChips([
+    mk({
+      actuator_id: "fan.z",
+      entity_id: "fan.z",
+      role: "exhaust_fan",
+      role_label: "",
+      name: "   ",
+      actual_is_on: false,
+      actual_label: "Off",
+      reason_label: "Standby",
+    }),
+    mk({
+      actuator_id: "fan.y",
+      entity_id: "fan.y",
+      role: "exhaust_fan",
+      role_label: "",
+      name: "   ",
+      actual_is_on: false,
+      actual_label: "Off",
+      reason_label: "Standby",
+    }),
+  ])[0];
+  assert.equal(resolveActuatorGroupLabel(bareRoleGroup, new Map()), "2× exhaust_fan");
+  assert.equal(resolveActuatorGroupTooltip(bareRoleGroup, EN, "en"), "Standby");
+  assert.deepEqual(groupActuatorChips([]), []);
+});
+
+test("resolveMobileClimateEntityIds and resolveMobileClimateReadings discover siblings, honor overrides, and format locales", () => {
+  const fullStates = {
+    "sensor.flower_tent_leaf_vpd": { state: "1.15" },
+    "sensor.flower_tent_canopy_temperature": { state: "24.8" },
+    "sensor.flower_tent_canopy_humidity": { state: "unavailable" },
+  };
+  const discovered = resolveMobileClimateEntityIds(fullStates, {
+    statusEntityId: "sensor.flower_tent_controller_status",
+  });
+  assert.deepEqual(discovered, {
+    vpd: "sensor.flower_tent_leaf_vpd",
+    temp: "sensor.flower_tent_canopy_temperature",
+    rh: "sensor.flower_tent_canopy_humidity",
+  });
+
+  // Falls back to stability entity prefix & short suffixes when status entity does not match
+  const shortStates = {
+    "sensor.tent_b_vpd": { state: "1.05" },
+    "sensor.tent_b_temp": { state: "23.2" },
+    "sensor.tent_b_rh": { state: "55.0" },
+  };
+  assert.deepEqual(
+    resolveMobileClimateEntityIds(shortStates, {
+      statusEntityId: "sensor.custom_status",
+      stabilityEntityId: "sensor.tent_b_climate_stability_score",
+    }),
+    {
+      vpd: "sensor.tent_b_vpd",
+      temp: "sensor.tent_b_temp",
+      rh: "sensor.tent_b_rh",
+    },
+  );
+
+  // Explicit overrides take precedence over discovered siblings
+  const overrideStates = {
+    ...fullStates,
+    "sensor.override_vpd": { state: "1.30" },
+    "sensor.override_temp": { state: "25.0" },
+    "sensor.override_rh": { state: "50.0" },
+  };
+  assert.deepEqual(
+    resolveMobileClimateEntityIds(overrideStates, {
+      statusEntityId: "sensor.flower_tent_status",
+      vpdEntity: "sensor.override_vpd",
+      tempEntity: "sensor.override_temp",
+      rhEntity: "sensor.override_rh",
+    }),
+    {
+      vpd: "sensor.override_vpd",
+      temp: "sensor.override_temp",
+      rh: "sensor.override_rh",
+    },
+  );
+
+  // Missing states or unrecognized prefix yields nulls & empty readings
+  assert.deepEqual(resolveMobileClimateEntityIds(undefined, {}), {
+    vpd: null,
+    temp: null,
+    rh: null,
+  });
+  assert.deepEqual(
+    resolveMobileClimateEntityIds(fullStates, { statusEntityId: "sensor.unrecognized" }),
+    { vpd: null, temp: null, rh: null },
+  );
+  assert.deepEqual(resolveMobileClimateReadings(undefined, {}, "en"), []);
+  assert.deepEqual(
+    resolveMobileClimateReadings(fullStates, { statusEntityId: "sensor.unrecognized" }, "en"),
+    [],
+  );
+
+  // Formats finite readings in EN and DE, and shows "—" for unavailable sibling entities
+  assert.deepEqual(
+    resolveMobileClimateReadings(
+      fullStates,
+      { statusEntityId: "sensor.flower_tent_controller_status" },
+      "en",
+    ),
+    [
+      {
+        kind: "vpd",
+        icon: "mdi:leaf-circle-outline",
+        entityId: "sensor.flower_tent_leaf_vpd",
+        valueText: "1.15 kPa",
+        unavailable: false,
+      },
+      {
+        kind: "temp",
+        icon: "mdi:thermometer",
+        entityId: "sensor.flower_tent_canopy_temperature",
+        valueText: "24.8 °C",
+        unavailable: false,
+      },
+      {
+        kind: "rh",
+        icon: "mdi:water-percent",
+        entityId: "sensor.flower_tent_canopy_humidity",
+        valueText: "—",
+        unavailable: true,
+      },
+    ],
+  );
+
+  const deReadings = resolveMobileClimateReadings(
+    {
+      "sensor.flower_tent_leaf_vpd": { state: "1.15" },
+      "sensor.flower_tent_canopy_temperature": { state: "24.8" },
+      "sensor.flower_tent_canopy_humidity": { state: "56.2" },
+    },
+    { statusEntityId: "sensor.flower_tent_controller_status" },
+    "de",
+  );
+  assert.equal(deReadings[0].valueText, "1,15\u00a0kPa");
+  assert.equal(deReadings[1].valueText, "24,8\u00a0°C");
+  assert.equal(deReadings[2].valueText, "56,2\u00a0%");
+});
+
+test("hasValidDevicesNav and hasTelemetryContent handle folded devices_nav payloads", () => {
+  assert.equal(hasValidDevicesNav(null), false);
+  assert.equal(hasValidDevicesNav(undefined), false);
+  assert.equal(
+    hasValidDevicesNav({
+      total_count: 4,
+      active_count: 4,
+      paused_count: 0,
+      fault_count: 0,
+      path: "   ",
+    }),
+    false,
+  );
+  assert.equal(
+    hasValidDevicesNav({
+      total_count: 4,
+      active_count: 4,
+      paused_count: 0,
+      fault_count: 0,
+      path: "tent-devices",
+    }),
+    true,
+  );
+
+  const navOnlyPayload: StatusTelemetryPayload = {
+    found: true,
+    language: "en",
+    devices_nav: {
+      total_count: 4,
+      active_count: 3,
+      paused_count: 1,
+      fault_count: 0,
+      path: "tent-devices",
+    },
+  };
+  assert.equal(hasTelemetryContent(navOnlyPayload), true);
+  assert.equal(hasTelemetryContent({ found: true, language: "en", devices_nav: undefined }), false);
 });

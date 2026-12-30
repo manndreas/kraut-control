@@ -179,27 +179,6 @@ def _build_settings_card(*, language: str, growbox: str | None = None) -> dict[s
     return card
 
 
-def _build_nav_card(
-    *,
-    growbox: str,
-    language: str,
-    devices_path: str | None,
-) -> dict[str, Any] | None:
-    """Build the compact Devices & Control jump card for a growbox cockpit."""
-    if (clean_devices_path := opt_str(devices_path)) is None:
-        return None
-    # Compact Run & journal right below links directly to Run & Journal, so keep the
-    # Cockpit nav card focused on Devices & Control without duplicating the Journal jump row.
-    return {
-        "type": "custom:kraut-control-nav-card",
-        "growbox": growbox,
-        "language": language,
-        "devices_path": clean_devices_path,
-        "show_journal": False,
-        "grid_options": {"columns": "full", "rows": "auto"},
-    }
-
-
 def _resolve_settings_growbox(
     loaded_entries: Sequence[KrautControlConfigEntry],
     growbox: str | None,
@@ -569,11 +548,6 @@ def _build_growbox_view(
             labels=labels,
             language=resolved_lang,
             show_name=False,
-            nav_card=_build_nav_card(
-                growbox=name,
-                language=resolved_lang,
-                devices_path=devices_path,
-            ),
             journal_path=journal_path,
             devices_path=devices_path,
             lung_room_path=lung_room_path,

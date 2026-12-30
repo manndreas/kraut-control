@@ -50,7 +50,6 @@ import {
   KC_CARD_CHROME_STYLES,
   KC_CHIP_STYLES,
   KC_KPI_TILE_STYLES,
-  KC_STATUS_TONE_STYLES,
   KC_TOKENS,
 } from "../../styles/tokens.ts";
 import type {
@@ -64,6 +63,7 @@ import type {
   OverviewMetricStatus,
 } from "../../types.ts";
 import { type ConfigResetAction, KrautWidgetCard } from "../base_card.ts";
+import { type IconBadgeTone, iconBadgeToneClass } from "../chrome.ts";
 import { cardMeta } from "../meta.ts";
 import {
   dispatchMoreInfo,
@@ -308,6 +308,14 @@ function _normalizeOperatingMode(raw: unknown): string {
   return _OPERATING_MODE_CLASSES.has(normalized) ? normalized : "standby";
 }
 
+function _headBadgeToneFor(tone: string): IconBadgeTone {
+  if (tone === "green") return "ok";
+  if (tone === "blue" || tone === "cyan") return "info";
+  if (tone === "amber" || tone === "orange") return "warn";
+  if (tone === "red") return "error";
+  return "muted";
+}
+
 function _normalizeAlerts(rawAlerts: unknown): OverviewAlertItem[] {
   if (!Array.isArray(rawAlerts) || rawAlerts.length === 0) return [];
   const out: OverviewAlertItem[] = [];
@@ -346,7 +354,6 @@ export class KrautControlOverviewCard extends KrautWidgetCard<
   static override styles = [
     KC_TOKENS,
     KC_CARD_CHROME_STYLES,
-    KC_STATUS_TONE_STYLES,
     KC_ALERT_ROW_STYLES,
     KC_CHIP_STYLES,
     KC_STATUS_CHIPS_STYLES,
@@ -1429,6 +1436,7 @@ export class KrautControlOverviewCard extends KrautWidgetCard<
           : undefined;
     const { prefix: statusPrefix, tail: statusTail } = splitTrailingWordForWrap(statusTitle);
     const settingsPath = sanitizeOverviewNavPath(data.settings_path);
+    const headBadgeToneCls = iconBadgeToneClass(_headBadgeToneFor(effectiveTone));
 
     return html`
       <ha-card
@@ -1446,9 +1454,11 @@ export class KrautControlOverviewCard extends KrautWidgetCard<
                 title=${headerTitle ?? nothing}
                 @click=${this._handleOpenGrowbox}
               >
+                <span class="kc-icon-badge${headBadgeToneCls} ov-head-badge" aria-hidden="true">
+                  <ha-icon class="ov-tent-icon" icon="mdi:greenhouse" aria-hidden="true"></ha-icon>
+                </span>
                 <span class="ov-head-main">
                   <span class="ov-head-title-wrap">
-                    <ha-icon class="ov-tent-icon" icon="mdi:greenhouse" aria-hidden="true"></ha-icon>
                     <span class="ov-title">${growboxName}</span>
                   </span>
                   <span class="ov-context-row">
@@ -1531,6 +1541,8 @@ export class KrautControlOverviewCard extends KrautWidgetCard<
             timers,
             excludedCount,
             excludedNames,
+            startupGraceActive: data.status.startup_grace_active === true,
+            lang,
             labels: statusLabels,
             openDetailsTitle: this._t("open_details"),
             onOpenEntity: (entityId) => dispatchMoreInfo(this, entityId),

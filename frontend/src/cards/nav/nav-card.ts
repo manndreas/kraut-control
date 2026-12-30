@@ -320,7 +320,8 @@ export class KrautControlNavCard extends LitElement {
         font: inherit;
         text-align: start;
         cursor: pointer;
-        transition: background-color 0.14s ease;
+        transition: background-color var(--kc-dur-normal, 160ms)
+          var(--kc-ease-standard, cubic-bezier(0.2, 0, 0, 1));
       }
 
       .nav-row:last-child {
@@ -329,7 +330,7 @@ export class KrautControlNavCard extends LitElement {
 
       .nav-row[aria-current="page"] {
         background: rgba(3, 169, 244, 0.08);
-        background: color-mix(in srgb, var(--primary-color, #03a9f4) 8%, transparent);
+        background: color-mix(in srgb, var(--primary-color, #03a9f4) 9%, var(--kc-surface-card, #fff));
       }
 
       .nav-row[aria-current="page"] .nav-title {
@@ -337,34 +338,34 @@ export class KrautControlNavCard extends LitElement {
       }
 
       .nav-row:hover {
-        background: var(--kc-hover-bg);
+        background: var(--kc-state-hover);
       }
 
       .nav-row:active {
         background: rgba(3, 169, 244, 0.12);
-        background: color-mix(in srgb, var(--primary-color, #03a9f4) 12%, transparent);
+        background: var(--kc-state-pressed);
       }
 
       .nav-row[aria-current="page"] .nav-sub,
       .nav-row:hover .nav-sub,
       .nav-row:active .nav-sub {
-        color: var(--kc-text-muted);
+        color: var(--kc-subtle-muted);
       }
 
       /* Use valid inset box-shadow inside overflow:hidden ha-card so the AA ring never clips. */
       .nav-row:focus-visible {
         outline: none;
-        box-shadow: inset 0 0 0 2px var(--kc-primary-icon, #0d7db0);
+        box-shadow: inset 0 0 0 2px var(--kc-primary-accent, #0d7db0);
       }
 
       .nav-row:first-child:focus-visible {
-        border-start-start-radius: var(--ha-card-border-radius, 12px);
-        border-start-end-radius: var(--ha-card-border-radius, 12px);
+        border-start-start-radius: var(--kc-radius-card, 12px);
+        border-start-end-radius: var(--kc-radius-card, 12px);
       }
 
       .nav-row:last-child:focus-visible {
-        border-end-start-radius: var(--ha-card-border-radius, 12px);
-        border-end-end-radius: var(--ha-card-border-radius, 12px);
+        border-end-start-radius: var(--kc-radius-card, 12px);
+        border-end-end-radius: var(--kc-radius-card, 12px);
       }
 
       .nav-list.has-footer .nav-row:last-child:focus-visible {
@@ -373,46 +374,34 @@ export class KrautControlNavCard extends LitElement {
       }
 
       .nav-icon-wrap {
-        width: 36px;
-        height: 36px;
+        width: var(--kc-badge-size, 36px);
+        height: var(--kc-badge-size, 36px);
         border-radius: 50%;
         display: inline-flex;
         align-items: center;
         justify-content: center;
         flex-shrink: 0;
-        background: rgba(3, 169, 244, 0.16);
-        background: color-mix(
-          in srgb,
-          var(--primary-color, #03a9f4) 16%,
-          transparent
-        );
-        color: var(--kc-primary-icon, #0d7db0);
+        background: rgba(3, 169, 244, 0.15);
+        background: var(--kc-active-fill);
+        color: var(--kc-primary-accent, #0d7db0);
       }
 
       .nav-icon-wrap.is-journal {
-        background: rgba(38, 166, 154, 0.16);
-        background: color-mix(in srgb, #26a69a 16%, transparent);
+        background: rgba(38, 166, 154, 0.14);
+        background: color-mix(in srgb, #26a69a 14%, var(--kc-surface-card, #fff));
         color: var(--nav-journal-accent);
       }
 
       .nav-icon-wrap.is-warn {
-        background: rgba(245, 158, 11, 0.18);
-        background: color-mix(
-          in srgb,
-          var(--warning-color, #f59e0b) 18%,
-          transparent
-        );
+        background: rgba(245, 158, 11, 0.14);
+        background: var(--kc-tint-warn);
         color: var(--kc-warn-accent);
       }
 
       .nav-icon-wrap.is-danger {
-        background: rgba(229, 57, 53, 0.18);
-        background: color-mix(
-          in srgb,
-          var(--error-color, #e53935) 18%,
-          transparent
-        );
-        color: var(--error-color, #e53935);
+        background: rgba(229, 57, 53, 0.14);
+        background: var(--kc-tint-error);
+        color: var(--kc-error-accent);
       }
 
       .nav-icon-wrap ha-icon {
@@ -493,7 +482,7 @@ export class KrautControlNavCard extends LitElement {
         flex-shrink: 0;
       }
 
-      /* WCAG 2.1 AA pill badges layered on KC_CHIP_STYLES (.kc-chip.is-compact). */
+      /* WCAG 2.2 AA borderless tonal pill badges layered on KC_CHIP_STYLES (.kc-chip.is-compact). */
       .nav-badge {
         --mdc-icon-size: 14px;
         white-space: nowrap;
@@ -501,9 +490,13 @@ export class KrautControlNavCard extends LitElement {
 
       .nav-chevron {
         --mdc-icon-size: 20px;
-        color: var(--kc-text-muted);
+        color: var(--kc-subtle-muted);
         opacity: 0.85;
-        transition: opacity 0.14s ease, transform 0.14s ease, color 0.14s ease;
+        transition:
+          opacity var(--kc-dur-normal, 160ms) var(--kc-ease-standard, cubic-bezier(0.2, 0, 0, 1)),
+          transform var(--kc-dur-normal, 160ms)
+            var(--kc-ease-standard, cubic-bezier(0.2, 0, 0, 1)),
+          color var(--kc-dur-normal, 160ms) var(--kc-ease-standard, cubic-bezier(0.2, 0, 0, 1));
       }
 
       .nav-chevron:dir(rtl),
@@ -513,7 +506,7 @@ export class KrautControlNavCard extends LitElement {
 
       .nav-row:hover .nav-chevron {
         opacity: 1;
-        color: var(--kc-primary-icon, #0d7db0);
+        color: var(--kc-primary-accent, #0d7db0);
         transform: translateX(2px);
       }
 
@@ -537,10 +530,10 @@ export class KrautControlNavCard extends LitElement {
         padding-block: 7px;
         padding-inline: 14px 12px;
         border-block-start: 1px solid var(--kc-divider);
-        background: var(--kc-surface-subtle);
+        background: var(--kc-surface-tonal);
         font-size: var(--kc-font-xs);
         line-height: 1.3;
-        color: var(--kc-text-muted);
+        color: var(--kc-subtle-muted);
       }
 
       .nav-counter-msg {
@@ -556,8 +549,9 @@ export class KrautControlNavCard extends LitElement {
       }
 
       .nav-counter-fallback .kc-retry-btn {
-        min-height: 26px;
-        padding: 4px 9px 2px;
+        min-height: 28px;
+        padding-block: 4px;
+        padding-inline: 10px;
       }
 
       .nav-empty-wrap {
@@ -573,6 +567,15 @@ export class KrautControlNavCard extends LitElement {
       }
 
       @media (forced-colors: active) {
+        .nav-icon-wrap {
+          border: 1px solid CanvasText;
+        }
+
+        .nav-row[aria-current="page"] {
+          outline: 1px solid Highlight;
+          outline-offset: -1px;
+        }
+
         /* Forced Colors strips box-shadow, so provide an inset system outline fallback. */
         .nav-row:focus-visible {
           outline: 2px solid Highlight;

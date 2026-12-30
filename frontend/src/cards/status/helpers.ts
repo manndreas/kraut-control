@@ -22,6 +22,7 @@ import type {
   RunStabilityLevel,
   StatusActuatorChip,
   StatusCarbonFilterAlert,
+  StatusDevicesNavSummary,
   StatusLungRoomContext,
   StatusTelemetryPayload,
 } from "../../types.ts";
@@ -756,6 +757,250 @@ export function resolveActuatorChipTooltip(
   return base ? `${base} (${statusTag})` : statusTag;
 }
 
+export interface StatusActuatorGroup {
+  readonly chips: readonly StatusActuatorChip[];
+  readonly representative: StatusActuatorChip;
+  readonly count: number;
+  readonly tone: ActuatorChipTone;
+}
+
+/**
+ * Return true when an actuator chip is in a healthy, nominal state that can be
+ * merged with identical same-role siblings (never hiding faults, holds, pauses,
+ * conflicts, capacity saturation, or user limits).
+ */
+export function isActuatorChipMergeable(chip: StatusActuatorChip): boolean {
+  const role = typeof chip.role === "string" ? chip.role.trim() : "";
+  if (!role) return false;
+  const tone = resolveActuatorChipTone(chip);
+  return tone === "active" || tone === "idle";
+}
+
+/**
+ * Group identical healthy same-role actuator chips (e.g., two healthy
+ * circulation fans both at `10%` → `2× Circulation 10%`) while preserving
+ * first-seen display order and automatically splitting out any device that
+ * differs in level/state or has an active fault, pause, hold, conflict, or limit.
+ */
+export function groupActuatorChips(chips: readonly StatusActuatorChip[]): StatusActuatorGroup[] {
+  const groups: Array<{
+    chips: StatusActuatorChip[];
+    representative: StatusActuatorChip;
+    tone: ActuatorChipTone;
+  }> = [];
+  const mergeKeyToIndex = new Map<string, number>();
+
+  for (const chip of chips) {
+    const tone = resolveActuatorChipTone(chip);
+    if (!isActuatorChipMergeable(chip)) {
+      groups.push({ chips: [chip], representative: chip, tone });
+      continue;
+    }
+    const role = chip.role.trim();
+    const controlState = typeof chip.control_state === "string" ? chip.control_state.trim() : "";
+    const actualLabel = typeof chip.actual_label === "string" ? chip.actual_label.trim() : "";
+    const key = `${role}\u0000${controlState}\u0000${tone}\u0000${chip.actual_is_on ? "1" : "0"}\u0000${actualLabel}`;
+    const existingIdx = mergeKeyToIndex.get(key);
+    if (existingIdx !== undefined) {
+      groups[existingIdx].chips.push(chip);
+    } else {
+      mergeKeyToIndex.set(key, groups.length);
+      groups.push({ chips: [chip], representative: chip, tone });
+    }
+  }
+
+  return groups.map((entry) => ({
+    chips: entry.chips,
+    representative: entry.representative,
+    count: entry.chips.length,
+    tone: entry.tone,
+  }));
+}
+
+/** Resolve label for a single or merged actuator pill (`2× Circulation` vs. single device/role label). */
+export function resolveActuatorGroupLabel(
+  group: StatusActuatorGroup,
+  roleCounts: ReadonlyMap<string, number>,
+): string {
+  if (group.count > 1) {
+    const roleLabel =
+      group.representative.role_label.trim() ||
+      group.representative.name.trim() ||
+      group.representative.role.trim();
+    return `${group.count}× ${roleLabel}`;
+  }
+  return resolveActuatorChipLabel(group.representative, roleCounts);
+}
+
+/** Build tooltip copy for a single or merged actuator pill, listing every merged device name. */
+export function resolveActuatorGroupTooltip(
+  group: StatusActuatorGroup,
+  labels: StatusLocaleStrings,
+  lang: string | null | undefined,
+): string {
+  if (group.count <= 1) {
+    return resolveActuatorChipTooltip(group.representative, labels, lang);
+  }
+  const actualLabel =
+    typeof group.representative.actual_label === "string"
+      ? group.representative.actual_label.trim()
+      : "";
+  const memberParts = group.chips
+    .map((chip) => {
+      const name = chip.name.trim() || chip.role_label.trim();
+      return name && actualLabel ? `${name} ${actualLabel}` : name;
+    })
+    .filter(Boolean);
+  const reason =
+    typeof group.representative.reason_label === "string"
+      ? group.representative.reason_label.trim()
+      : "";
+  const base = memberParts.join(" · ");
+  if (!reason) return base;
+  return base ? `${base}${formatDashSep(lang)}${reason}` : reason;
+}
+
+export type MobileClimateKind = "vpd" | "temp" | "rh";
+
+export interface StatusMobileClimateReading {
+  readonly kind: MobileClimateKind;
+  readonly entityId: string;
+  readonly icon: string;
+  readonly valueText: string;
+  readonly unavailable: boolean;
+}
+
+const _STATUS_ENTITY_SUFFIX_RE = /^sensor\.(.+?)(?:_controller_status|_status)$/i;
+const _STABILITY_ENTITY_SUFFIX_RE = /^sensor\.(.+?)_climate_stability_score$/i;
+
+function _deriveGrowboxSensorPrefixes(
+  statusEntityId: string | null | undefined,
+  stabilityEntityId: string | null | undefined,
+): string[] {
+  const prefixes: string[] = [];
+  for (const [raw, re] of [
+    [statusEntityId, _STATUS_ENTITY_SUFFIX_RE],
+    [stabilityEntityId, _STABILITY_ENTITY_SUFFIX_RE],
+  ] as const) {
+    if (typeof raw !== "string") continue;
+    const match = re.exec(raw.trim());
+    if (match?.[1] && !prefixes.includes(match[1])) {
+      prefixes.push(match[1]);
+    }
+  }
+  return prefixes;
+}
+
+function _findFirstPresentEntity(
+  states: Readonly<Record<string, HassEntityState | undefined>>,
+  candidates: readonly (string | null | undefined)[],
+): { entityId: string; state: HassEntityState } | null {
+  for (const raw of candidates) {
+    if (typeof raw !== "string") continue;
+    const clean = raw.trim();
+    if (!clean) continue;
+    const st = _lookupOwnState(states, clean);
+    if (st && typeof st.state === "string") {
+      return { entityId: clean, state: st };
+    }
+  }
+  return null;
+}
+
+export interface MobileClimateEntityOverrides {
+  readonly vpdEntity?: string;
+  readonly tempEntity?: string;
+  readonly rhEntity?: string;
+  readonly statusEntityId?: string | null;
+  readonly stabilityEntityId?: string | null;
+}
+
+/** Resolve live mobile climate entity IDs (explicit overrides first, then growbox sibling sensors). */
+export function resolveMobileClimateEntityIds(
+  states: Readonly<Record<string, HassEntityState | undefined>> | undefined,
+  opts: MobileClimateEntityOverrides,
+): { vpd: string | null; temp: string | null; rh: string | null } {
+  if (!states) return { vpd: null, temp: null, rh: null };
+  const prefixes = _deriveGrowboxSensorPrefixes(opts.statusEntityId, opts.stabilityEntityId);
+  const vpd = _findFirstPresentEntity(states, [
+    opts.vpdEntity,
+    ...prefixes.flatMap((prefix) => [`sensor.${prefix}_leaf_vpd`, `sensor.${prefix}_vpd`]),
+  ]);
+  const temp = _findFirstPresentEntity(states, [
+    opts.tempEntity,
+    ...prefixes.flatMap((prefix) => [
+      `sensor.${prefix}_canopy_temperature`,
+      `sensor.${prefix}_temp`,
+    ]),
+  ]);
+  const rh = _findFirstPresentEntity(states, [
+    opts.rhEntity,
+    ...prefixes.flatMap((prefix) => [`sensor.${prefix}_canopy_humidity`, `sensor.${prefix}_rh`]),
+  ]);
+  return {
+    vpd: vpd?.entityId ?? null,
+    temp: temp?.entityId ?? null,
+    rh: rh?.entityId ?? null,
+  };
+}
+
+/** Read and format live Leaf VPD, Canopy Temp, and Canopy RH for the mobile `<= 520px` climate strip. */
+export function resolveMobileClimateReadings(
+  states: Readonly<Record<string, HassEntityState | undefined>> | undefined,
+  opts: MobileClimateEntityOverrides,
+  lang: string | null | undefined,
+): StatusMobileClimateReading[] {
+  if (!states) return [];
+  const ids = resolveMobileClimateEntityIds(states, opts);
+  const sp = isGermanLang(lang) ? "\u00a0" : " ";
+  const specs: ReadonlyArray<{
+    kind: MobileClimateKind;
+    entityId: string | null;
+    icon: string;
+    format: (val: number) => string;
+  }> = [
+    {
+      kind: "vpd",
+      entityId: ids.vpd,
+      icon: "mdi:leaf-circle-outline",
+      format: (val) => `${formatDecimal(val, 2, lang)}${sp}kPa`,
+    },
+    {
+      kind: "temp",
+      entityId: ids.temp,
+      icon: "mdi:thermometer",
+      format: (val) => `${formatDecimal(val, 1, lang)}${sp}°C`,
+    },
+    {
+      kind: "rh",
+      entityId: ids.rh,
+      icon: "mdi:water-percent",
+      format: (val) => formatPercent(val, 1, lang),
+    },
+  ];
+
+  const readings: StatusMobileClimateReading[] = [];
+  for (const spec of specs) {
+    if (!spec.entityId) continue;
+    const st = _lookupOwnState(states, spec.entityId);
+    if (!st || typeof st.state !== "string") continue;
+    const num = _parseFiniteNumber(st.state);
+    readings.push({
+      kind: spec.kind,
+      entityId: spec.entityId,
+      icon: spec.icon,
+      valueText: num !== null ? spec.format(num) : "—",
+      unavailable: num === null,
+    });
+  }
+  return readings;
+}
+
+/** Return true when `devices_nav` carries a valid safe Lovelace path. */
+export function hasValidDevicesNav(nav: StatusDevicesNavSummary | null | undefined): boolean {
+  return Boolean(nav && _sanitizeNavPath(nav.path));
+}
+
 /** Return true when a telemetry payload has at least one visible cockpit detail block. */
 export function hasTelemetryContent(
   data: StatusTelemetryPayload | null | undefined,
@@ -772,6 +1017,7 @@ export function hasTelemetryContent(
       data.quiet_hours_active ||
       (data.door_open && statusState !== "paused_door_open") ||
       data.lung_room ||
+      hasValidDevicesNav(data.devices_nav) ||
       (Array.isArray(data.actuators) && data.actuators.length > 0),
   );
 }
