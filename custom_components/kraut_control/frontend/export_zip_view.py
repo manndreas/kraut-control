@@ -467,13 +467,49 @@ def _pack_media_entries(
     return existing_map
 
 
+def _filter_snapshots_for_markdown(
+    raw_snapshots: object,
+    existing_map: Mapping[str, str],
+) -> list[dict[str, object]]:
+    """Keep only snapshot items whose normalized file path was packed into the ZIP."""
+    kept: list[dict[str, object]] = []
+    for snap in _extract_run_mappings(raw_snapshots):
+        raw_path = snap.get("file_path")
+        if (
+            isinstance(raw_path, str)
+            and (norm_p := _normalize_relative_path(raw_path)) is not None
+            and norm_p in existing_map
+        ):
+            kept.append({**snap, "file_path": norm_p})
+    return kept
+
+
+def _filter_journal_for_markdown(
+    raw_journal: object,
+    existing_map: Mapping[str, str],
+) -> list[dict[str, object]]:
+    """Keep all journal entries intact while filtering ``snapshot_paths`` to packed ZIP files."""
+    filtered: list[dict[str, object]] = []
+    for j_item in _extract_run_mappings(raw_journal):
+        j_copy: dict[str, object] = dict(j_item)
+        if "snapshot_paths" in j_copy:
+            j_copy["snapshot_paths"] = [
+                norm_p
+                for raw_p in _journal_item_snapshot_paths(j_item)
+                if (norm_p := _normalize_relative_path(raw_p)) is not None
+                and norm_p in existing_map
+            ]
+        filtered.append(j_copy)
+    return filtered
+
+
 def _build_filtered_runs_for_markdown(
     *,
     growbox_name: str,
     payload: ExportPayload | Mapping[str, object],
     existing_map: Mapping[str, str],
 ) -> list[dict[str, object]]:
-    """Sync timelapse links in Markdown strictly to GIFs actually packed into the ZIP."""
+    """Sync photo and timelapse links in Markdown strictly to files packed into the ZIP."""
     filtered_runs: list[dict[str, object]] = []
     for run in _extract_run_mappings(payload.get("runs")):
         run_copy: dict[str, object] = dict(run)
@@ -493,6 +529,14 @@ def _build_filtered_runs_for_markdown(
             run_copy["timelapse_paths"] = kept_tls
         else:
             run_copy.pop("timelapse_paths", None)
+        if "snapshots" in run_copy:
+            run_copy["snapshots"] = _filter_snapshots_for_markdown(
+                run_copy.get("snapshots"), existing_map
+            )
+        if "journal" in run_copy:
+            run_copy["journal"] = _filter_journal_for_markdown(
+                run_copy.get("journal"), existing_map
+            )
         filtered_runs.append(run_copy)
     return filtered_runs
 

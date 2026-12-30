@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import math
+import os
 import re
+import stat
 from collections.abc import Mapping
 from dataclasses import fields, is_dataclass
 from datetime import date, time
 from enum import Enum
-from pathlib import PurePath
+from pathlib import Path, PurePath, PurePosixPath
 from typing import Any, Final
 
 from homeassistant.components.diagnostics import REDACTED, async_redact_data
@@ -28,8 +30,13 @@ from .const import (
     CONF_RUN_NOTES,
     CONF_SUBSTRATE_NOTE,
     CONF_ZONE_NAME,
+    EXPORT_DIR_NAME,
+    EXPORT_STORAGE_WARNING_BYTES,
+    SNAPSHOTS_SUBDIR_NAME,
 )
+from .frontend.snapshots_view import _has_symlink_component, _normalize_relative_path
 from .models import KrautControlConfigEntry, KrautControlRuntimeData
+from .persistence import StoredGrowboxState
 
 __all__ = [
     "TO_REDACT",
@@ -207,12 +214,140 @@ def _build_runtime_payload(runtime_data: KrautControlRuntimeData) -> dict[str, A
     )
 
 
+def _collect_persisted_media_paths(state: StoredGrowboxState) -> frozenset[str]:
+    """Return unique normalized persisted photo & archived timelapse paths for one growbox."""
+    paths: set[str] = set()
+
+    def _add(raw_path: str) -> None:
+        if (norm := _normalize_relative_path(raw_path)) is not None:
+            paths.add(norm)
+
+    for j_entry in state.current_run_journal:
+        for media in j_entry.media:
+            _add(media.file_path)
+
+    for run in state.run_history:
+        for j_entry in run.journal:
+            for media in j_entry.media:
+                _add(media.file_path)
+        for _cam_id, tl_rel in run.timelapse_paths:
+            _add(tl_rel)
+
+    return frozenset(paths)
+
+
+def _is_regular_snapshot_file(
+    base_dir: Path,
+    snapshots_root: Path,
+    normalized_rel: str,
+) -> bool:
+    """Return True when ``normalized_rel`` is a regular file strictly inside ``snapshots_root``."""
+    pure = PurePosixPath(normalized_rel)
+    try:
+        if _has_symlink_component(base_dir, pure):
+            return False
+        target = (base_dir / pure.as_posix()).resolve()
+        if not target.is_relative_to(snapshots_root):
+            return False
+        st = target.stat(follow_symlinks=False)
+    except OSError:
+        return False
+    return stat.S_ISREG(st.st_mode)
+
+
+def _scan_export_dir_tree(export_dir: Path) -> tuple[bool, int, int, int, int]:
+    """Walk ``export_dir`` without following symlinks and tally regular file sizes and counts."""
+    try:
+        root_st = export_dir.stat(follow_symlinks=False)
+    except OSError:
+        return False, 0, 0, 0, 0
+    if not stat.S_ISDIR(root_st.st_mode):
+        return False, 0, 0, 0, 0
+
+    total_bytes = 0
+    total_files = 0
+    snapshots_bytes = 0
+    snapshots_files = 0
+    stack: list[tuple[Path, bool, bool]] = [(export_dir, True, False)]
+
+    while stack:
+        current_dir, is_root, in_snapshots = stack.pop()
+        try:
+            with os.scandir(current_dir) as it:
+                entries = list(it)
+        except OSError:
+            continue
+
+        for item in entries:
+            try:
+                st = item.stat(follow_symlinks=False)
+            except OSError:
+                continue
+            # With follow_symlinks=False, symlinks (S_IFLNK) and special files (FIFOs/sockets)
+            # are neither S_ISDIR nor S_ISREG and are skipped without traversal.
+            if stat.S_ISDIR(st.st_mode):
+                child_in_snapshots = in_snapshots or (
+                    is_root and item.name == SNAPSHOTS_SUBDIR_NAME
+                )
+                stack.append((Path(item.path), False, child_in_snapshots))
+            elif stat.S_ISREG(st.st_mode):
+                size = max(0, st.st_size)
+                total_bytes += size
+                total_files += 1
+                if in_snapshots:
+                    snapshots_bytes += size
+                    snapshots_files += 1
+
+    return True, total_bytes, total_files, snapshots_bytes, snapshots_files
+
+
+def _audit_export_storage(
+    export_dir: Path,
+    referenced_media: frozenset[str] | None,
+) -> dict[str, Any]:
+    """Measure non-PII export storage usage and missing referenced media counts off the loop."""
+    (
+        export_dir_exists,
+        total_bytes,
+        total_files,
+        snapshots_bytes,
+        snapshots_files,
+    ) = _scan_export_dir_tree(export_dir)
+
+    summary: dict[str, Any] = {
+        "export_dir_exists": export_dir_exists,
+        "export_total_bytes": total_bytes,
+        "export_total_mb": round(total_bytes / (1024 * 1024), 2),
+        "export_file_count": total_files,
+        "snapshots_bytes": snapshots_bytes,
+        "snapshots_file_count": snapshots_files,
+        "large_export_warning": total_bytes >= EXPORT_STORAGE_WARNING_BYTES,
+        "large_export_warning_threshold_mb": EXPORT_STORAGE_WARNING_BYTES // (1024 * 1024),
+    }
+
+    if referenced_media is not None:
+        if not export_dir_exists:
+            missing_count = len(referenced_media)
+        else:
+            base_dir = export_dir.resolve()
+            # Keep snapshots_root un-resolved so a symlinked snapshots/ root cannot escape.
+            snapshots_root = base_dir / SNAPSHOTS_SUBDIR_NAME
+            missing_count = sum(
+                1
+                for rel in referenced_media
+                if not _is_regular_snapshot_file(base_dir, snapshots_root, rel)
+            )
+        summary["referenced_media_count"] = len(referenced_media)
+        summary["missing_media_count"] = missing_count
+
+    return summary
+
+
 async def async_get_config_entry_diagnostics(
     hass: HomeAssistant,
     entry: KrautControlConfigEntry,
 ) -> dict[str, Any]:
     """Return a redacted diagnostics bundle for a KrautControl growbox."""
-    del hass
     # Preserve HA's canonical subentry order while redacting user-chosen entry/subentry titles.
     subentries = [
         {
@@ -238,5 +373,19 @@ async def async_get_config_entry_diagnostics(
     runtime_data = _loaded_runtime_data(entry)
     if runtime_data is not None and (runtime := _build_runtime_payload(runtime_data)) is not None:
         payload["runtime"] = runtime
+
+    config_obj: object = getattr(hass, "config", None)
+    if callable(getattr(config_obj, "path", None)) and callable(
+        getattr(hass, "async_add_executor_job", None)
+    ):
+        export_dir = Path(hass.config.path(EXPORT_DIR_NAME))
+        referenced_media = (
+            _collect_persisted_media_paths(runtime_data.state) if runtime_data is not None else None
+        )
+        payload["storage"] = await hass.async_add_executor_job(
+            _audit_export_storage,
+            export_dir,
+            referenced_media,
+        )
 
     return payload

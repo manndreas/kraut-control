@@ -833,6 +833,18 @@
         ]),
       }),
     }),
+    'storage': dict({
+      'export_dir_exists': False,
+      'export_file_count': 0,
+      'export_total_bytes': 0,
+      'export_total_mb': 0.0,
+      'large_export_warning': False,
+      'large_export_warning_threshold_mb': 500,
+      'missing_media_count': 0,
+      'referenced_media_count': 0,
+      'snapshots_bytes': 0,
+      'snapshots_file_count': 0,
+    }),
   })
 # ---
 # name: test_diagnostics_and_dashboard_snapshots.1

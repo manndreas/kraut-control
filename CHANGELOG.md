@@ -9,6 +9,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Native Home Assistant backup hook, export storage diagnostics & restore verification:**
+  - Added a native Home Assistant `backup` platform (`backup.py`) implementing
+    `async_pre_backup` / `async_post_backup` to flush pending debounced
+    `KrautControlStore` writes to `<config>/.storage/kraut_control.<entry_id>`
+    under `tick_lock` before Home Assistant archives `<config>`, with per-entry
+    error and timeout isolation.
+  - Added a non-PII `storage` summary to **Download diagnostics** measuring
+    `<config>/kraut_control_exports/` and `snapshots/` disk usage off the event
+    loop (without following symlinks), flagging `large_export_warning` at
+    `500 MiB`, and reporting `referenced_media_count` / `missing_media_count`
+    for loaded entries.
+  - Hardened ZIP export `report.md` generation to omit missing photo and
+    timelapse links cleanly after a store-only restore or manual photo pruning
+    while preserving all journal prose and full `report.json` metadata.
+  - Added end-to-end Home Assistant full, partial, DB-only, and store-only
+    backup/restore verification tests (`test_backup_restore.py`) and documented
+    backup coverage, disk footprint, pruning, and graceful degradation in
+    `docs/DIAGNOSTICS.md`.
 - **Material 3 dashboard redesign across all 14 custom cards & operational UX upgrades:**
   - Upgraded the shared frontend design system (`styles/tokens.ts`,
     `cards/chrome.ts`, `cards/base_card.ts`, `ADR-19`–`ADR-21`) with Home

@@ -93,7 +93,9 @@ manually if you no longer need them:
   (reports at the root, media and timelapses under `snapshots/`, and temporary
   ZIP staging files under `.tmp/`; nothing is written under `<config>/www/`).
   Delete `<config>/kraut_control_exports/` if you no longer want your archived
-  exports or photos.
+  exports or photos. To archive or prune photos while keeping KrautControl
+  installed, see
+  [Backup, Restore & Storage Management](./DIAGNOSTICS.md#backup-restore--storage-management).
 - **Imported Blueprints & Automations:** Delete any imported KrautControl
   blueprints (`critical_safety_alerts.yaml`, `ai_grow_check.yaml`) under
   **Settings → Automations & scenes → Blueprints** (on disk, My Home Assistant
