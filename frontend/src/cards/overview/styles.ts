@@ -208,6 +208,7 @@ export const OVERVIEW_CARD_STYLES = css`
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+    text-box: normal;
   }
 
   .ov-phase-day {
@@ -609,6 +610,7 @@ export const OVERVIEW_CARD_STYLES = css`
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
+    text-box: normal;
   }
 
   .ov-meta-btn:hover:not(:disabled) {
@@ -760,6 +762,7 @@ export const OVERVIEW_CARD_STYLES = css`
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+    text-box: normal;
   }
 
   .ov-camera-badge {

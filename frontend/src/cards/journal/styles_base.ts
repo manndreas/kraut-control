@@ -64,6 +64,7 @@ export const JOURNAL_BASE_STYLES = css`
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
+    text-box: normal;
   }
 
   .jr-toolbar-actions .kc-icon-btn {

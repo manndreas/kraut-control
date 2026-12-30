@@ -922,6 +922,7 @@ export const CURING_CARD_STYLES = css`
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+    text-box: normal;
   }
 
   .kc-chip.cur-burp-pick-chip:hover:not(:disabled) {

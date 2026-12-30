@@ -92,6 +92,7 @@ export const CALCULATORS_TAB_STYLES = css`
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+    text-box: normal;
   }
   .calc-live-dot {
     width: 7px;

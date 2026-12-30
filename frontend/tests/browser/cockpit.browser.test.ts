@@ -4,7 +4,7 @@
  */
 
 import { expect, test } from "vitest";
-import { commands } from "vitest/browser";
+import { commands, page } from "vitest/browser";
 
 import { KrautControlActuatorsCard } from "../../src/cards/actuators/actuators-card.ts";
 import { KrautControlClimateChartCard } from "../../src/cards/climate_chart/climate-chart-card.ts";
@@ -1940,14 +1940,21 @@ test("enriched status-card telemetry and compact run-card render with zero overf
       const navFooter = telBlock.querySelector<HTMLButtonElement>('[data-telemetry="devices-nav"]');
       expect(navFooter).not.toBeNull();
       expect(navFooter!.getBoundingClientRect().height).toBeGreaterThanOrEqual(36);
-      // Mobile live climate strip is visible at <= 520px and hidden at > 520px.
+      // Mobile live climate strip is visible at <= 640px viewport and hidden on wide multi-column viewports.
       const climateStrip = requireShadow<HTMLElement>(statusCard, ".st-mobile-climate");
-      expect(getComputedStyle(climateStrip).display).toBe("grid");
-      mountedStatus.wrapper.style.width = "560px";
-      await nextFrame(statusCard);
-      expect(getComputedStyle(climateStrip).display).toBe("none");
-      mountedStatus.wrapper.style.width = `${width}px`;
-      await nextFrame(statusCard);
+      const origW = window.innerWidth;
+      const origH = window.innerHeight;
+      try {
+        await page.viewport(width, 900);
+        await nextFrame(statusCard);
+        expect(getComputedStyle(climateStrip).display).toBe("grid");
+        await page.viewport(900, 900);
+        await nextFrame(statusCard);
+        expect(getComputedStyle(climateStrip).display).toBe("none");
+      } finally {
+        await page.viewport(origW, origH);
+        await nextFrame(statusCard);
+      }
       const telButtons = Array.from(
         telBlock.querySelectorAll<HTMLButtonElement>(
           "button.kc-chip, button.st-lung-row, button.st-devices-nav-row",

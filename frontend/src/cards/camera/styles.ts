@@ -452,6 +452,7 @@ export const CAMERA_CARD_STYLES = css`
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
+    text-box: normal;
   }
 
   .cam-actions .kc-btn-secondary ha-icon.cam-journal-chev {

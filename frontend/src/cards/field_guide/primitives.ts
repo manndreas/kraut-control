@@ -400,11 +400,11 @@ export function renderExternalLink(
         leadingIcon
           ? html`<ha-icon class="fg-link-icon" icon=${leadingIcon} aria-hidden="true"></ha-icon>`
           : nothing
-      }${head}<span class=${tailCls}><span>${tail}</span><ha-icon
+      }<span>${head}<span class=${tailCls}><span>${tail}</span><ha-icon
         class="kc-ext-link-icon"
         icon="mdi:open-in-new"
         aria-hidden="true"
-      ></ha-icon></span>
+      ></ha-icon></span></span>
     </a>
   `;
 }
@@ -460,11 +460,11 @@ export function renderInternalChapterLink(
         leadingIcon
           ? html`<ha-icon class="fg-link-icon" icon=${leadingIcon} aria-hidden="true"></ha-icon>`
           : nothing
-      }${head}<span class=${tailCls}><span>${tail}</span><ha-icon
+      }<span>${head}<span class=${tailCls}><span>${tail}</span><ha-icon
         class="kc-ext-link-icon"
         icon="mdi:chevron-right"
         aria-hidden="true"
-      ></ha-icon></span>
+      ></ha-icon></span></span>
     </button>
   `;
 }
