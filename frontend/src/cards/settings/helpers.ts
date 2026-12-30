@@ -194,7 +194,11 @@ export function isAdminAccessBlocked(
   }
   if (errorMessage) {
     const lower = errorMessage.toLowerCase();
-    if (lower.includes("unauthorized") || lower.includes("admin")) {
+    if (
+      lower.includes("unauthorized") ||
+      lower.includes("nicht autorisiert") ||
+      lower.includes("admin")
+    ) {
       return true;
     }
   }

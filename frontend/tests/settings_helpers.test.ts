@@ -62,6 +62,7 @@ describe("settings/helpers — admin guard, clamping, and live state readers", (
     [createMockHass({ user: { is_admin: true } }).hass, null, false],
     [createMockHass({ user: { is_admin: true } }).hass, "Unauthorized", true],
     [null, "Unauthorized", true],
+    [null, "Nicht autorisiert", true],
     [null, "Network timeout", false],
   ])("isAdminAccessBlocked(%o, %s) -> %s", (hass, error, expected) => {
     expect(isAdminAccessBlocked(hass, error)).toBe(expected);

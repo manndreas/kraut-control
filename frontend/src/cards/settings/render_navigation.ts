@@ -7,8 +7,14 @@
 import { html, nothing, type TemplateResult } from "lit";
 import { live } from "lit/directives/live.js";
 
+import { isGermanLang } from "../../shared/format.ts";
 import type { SettingsGroupPayload, SettingsGrowboxPayload } from "../../types.ts";
-import { handleRovingTabKeydown } from "../shared.ts";
+import {
+  handleRovingTabKeydown,
+  type MenuItemOption,
+  renderChromeCardHeader,
+  renderMenuPanel,
+} from "../shared.ts";
 import {
   type ActiveLimitJumpItem,
   findSharedLungRoomForGroup,
@@ -24,17 +30,24 @@ import { renderUnconfiguredGroups } from "./render_sections.ts";
 
 export interface TopChromeContext {
   showHeader: boolean;
+  lang?: string;
   integrationUrl?: string | null;
   scopeOptions: readonly SettingsScopeOption[];
   activeScopeId: string;
   activeGrowbox: SettingsGrowboxPayload | null;
   drawerOpen: boolean;
   reportingIssue?: boolean;
+  overflowOpen?: boolean;
+  hasResettableFilters?: boolean;
   t: SettingsTranslate;
   onSelectScope: (scopeId: string) => void;
   onTogglePortability: (box: SettingsGrowboxPayload) => void;
   onDeepLinkClick: (ev: MouseEvent, path: string) => void;
   onReportIssue?: () => void;
+  onToggleOverflow?: (focusFirstItem?: boolean) => void;
+  onCloseOverflow?: () => void;
+  onResetFilters?: () => void;
+  getOverflowTrigger?: () => HTMLElement | null;
 }
 
 export interface SearchToolbarContext {
@@ -204,6 +217,134 @@ function _renderPortabilityToggle(
   `;
 }
 
+function _buildOverflowMenuItems(
+  ctx: TopChromeContext,
+  safeIntegrationUrl: string | null,
+): (MenuItemOption | "divider")[] {
+  const {
+    activeGrowbox,
+    drawerOpen,
+    reportingIssue = false,
+    hasResettableFilters = false,
+    t,
+    onTogglePortability,
+    onDeepLinkClick,
+    onReportIssue,
+    onCloseOverflow,
+    onResetFilters,
+  } = ctx;
+  const items: (MenuItemOption | "divider")[] = [];
+
+  if (activeGrowbox) {
+    items.push({
+      label: drawerOpen ? t("export_import_close") : t("export_import_btn"),
+      icon: "mdi:swap-vertical",
+      role: "menuitem",
+      active: drawerOpen ? true : undefined,
+      onSelect: () => {
+        onCloseOverflow?.();
+        onTogglePortability(activeGrowbox);
+      },
+    });
+  }
+
+  if (hasResettableFilters && onResetFilters) {
+    items.push({
+      label: t("reset_filters"),
+      icon: "mdi:filter-remove-outline",
+      role: "menuitem",
+      onSelect: () => {
+        onCloseOverflow?.();
+        onResetFilters();
+      },
+    });
+  }
+
+  if (onReportIssue) {
+    items.push({
+      label: reportingIssue ? t("report_issue_loading") : t("report_issue_btn"),
+      icon: "mdi:bug-outline",
+      role: "menuitem",
+      disabled: reportingIssue,
+      onSelect: () => {
+        onCloseOverflow?.();
+        onReportIssue();
+      },
+    });
+  }
+
+  if (safeIntegrationUrl) {
+    if (items.length > 0) {
+      items.push("divider");
+    }
+    items.push({
+      label: t("open_integration_short"),
+      icon: "mdi:open-in-new",
+      role: "menuitem",
+      href: safeIntegrationUrl,
+      onSelect: (ev: Event) => {
+        onCloseOverflow?.();
+        onDeepLinkClick(ev as MouseEvent, safeIntegrationUrl);
+      },
+    });
+  }
+
+  return items;
+}
+
+function _renderOverflowMenu(
+  ctx: TopChromeContext,
+  safeIntegrationUrl: string | null,
+): TemplateResult | typeof nothing {
+  const items = _buildOverflowMenuItems(ctx, safeIntegrationUrl);
+  if (items.length === 0) return nothing;
+  const open = Boolean(ctx.overflowOpen);
+  const moreLabel = isGermanLang(ctx.lang) ? "Weitere Aktionen" : "More actions";
+  const handleTriggerKeydown = (ev: KeyboardEvent): void => {
+    if (ev.key === "ArrowDown" && !ev.altKey && !ev.ctrlKey && !ev.metaKey) {
+      ev.preventDefault();
+      ev.stopPropagation();
+      if (!open) {
+        ctx.onToggleOverflow?.(true);
+      } else {
+        const anchor = (ev.currentTarget as HTMLElement).closest(".kc-menu-anchor");
+        anchor?.querySelector<HTMLElement>(".kc-menu-item:not(:disabled)")?.focus();
+      }
+    } else if (ev.key === "Escape" && open) {
+      ev.preventDefault();
+      ev.stopPropagation();
+      ctx.onCloseOverflow?.();
+    }
+  };
+
+  return html`
+    <div class="kc-menu-anchor sh-overflow-anchor">
+      <button
+        type="button"
+        class="kc-icon-btn sh-overflow-btn ${open ? "is-active" : ""}"
+        aria-haspopup="menu"
+        aria-expanded=${open ? "true" : "false"}
+        aria-label=${moreLabel}
+        title=${moreLabel}
+        data-overflow-menu-toggle
+        @click=${(ev: MouseEvent) => ctx.onToggleOverflow?.(ev.detail === 0)}
+        @keydown=${handleTriggerKeydown}
+      >
+        <ha-icon icon="mdi:dots-horizontal" aria-hidden="true"></ha-icon>
+      </button>
+      ${renderMenuPanel({
+        open,
+        items,
+        ariaLabel: moreLabel,
+        align: "end",
+        extraClass: "sh-overflow-menu",
+        onClose: ctx.onCloseOverflow ?? null,
+        restoreFocusTo: ctx.getOverflowTrigger?.() ?? null,
+      })}
+    </div>
+  `;
+}
+
 function _renderScopeActions(
   ctx: TopChromeContext,
   scopeOptions: readonly SettingsScopeOption[],
@@ -220,6 +361,7 @@ function _renderScopeActions(
     onDeepLinkClick,
     onReportIssue,
   } = ctx;
+  const hasSecondary = Boolean(activeGrowbox || onReportIssue || safeIntegrationUrl);
   return html`
     <div class="sh-header-actions">
       ${
@@ -246,39 +388,48 @@ function _renderScopeActions(
           : nothing
       }
       ${
-        activeGrowbox
-          ? _renderPortabilityToggle(activeGrowbox, drawerOpen, t, onTogglePortability)
-          : nothing
-      }
-      ${
-        onReportIssue
+        hasSecondary
           ? html`
-              <button
-                type="button"
-                class="kc-btn-secondary sh-link-btn"
-                data-report-issue
-                aria-label=${t("report_issue_aria")}
-                aria-busy=${reportingIssue ? "true" : nothing}
-                ?disabled=${reportingIssue}
-                @click=${onReportIssue}
-              >
-                <ha-icon icon="mdi:bug-outline" aria-hidden="true"></ha-icon>
-                <span>${reportingIssue ? t("report_issue_loading") : t("report_issue_btn")}</span>
-              </button>
-            `
-          : nothing
-      }
-      ${
-        safeIntegrationUrl
-          ? html`
-              <a
-                class="kc-btn-secondary sh-link-btn"
-                href=${safeIntegrationUrl}
-                @click=${(ev: MouseEvent) => onDeepLinkClick(ev, safeIntegrationUrl)}
-              >
-                <ha-icon icon="mdi:open-in-new" aria-hidden="true"></ha-icon>
-                <span>${t("open_integration_short")}</span>
-              </a>
+              <div class="sh-header-secondary-actions">
+                ${
+                  activeGrowbox
+                    ? _renderPortabilityToggle(activeGrowbox, drawerOpen, t, onTogglePortability)
+                    : nothing
+                }
+                ${
+                  onReportIssue
+                    ? html`
+                        <button
+                          type="button"
+                          class="kc-btn-secondary sh-link-btn"
+                          data-report-issue
+                          aria-label=${reportingIssue ? nothing : t("report_issue_aria")}
+                          aria-busy=${reportingIssue ? "true" : nothing}
+                          ?disabled=${reportingIssue}
+                          @click=${onReportIssue}
+                        >
+                          <ha-icon icon="mdi:bug-outline" aria-hidden="true"></ha-icon>
+                          <span>${reportingIssue ? t("report_issue_loading") : t("report_issue_btn")}</span>
+                        </button>
+                      `
+                    : nothing
+                }
+                ${
+                  safeIntegrationUrl
+                    ? html`
+                        <a
+                          class="kc-btn-secondary sh-link-btn"
+                          href=${safeIntegrationUrl}
+                          @click=${(ev: MouseEvent) => onDeepLinkClick(ev, safeIntegrationUrl)}
+                        >
+                          <ha-icon icon="mdi:open-in-new" aria-hidden="true"></ha-icon>
+                          <span>${t("open_integration_short")}</span>
+                        </a>
+                      `
+                    : nothing
+                }
+              </div>
+              ${_renderOverflowMenu(ctx, safeIntegrationUrl)}
             `
           : nothing
       }
@@ -296,17 +447,12 @@ export function renderTopChrome(ctx: TopChromeContext): TemplateResult | typeof 
     return html`<div class="sh-compact-actions">${_renderScopeActions(ctx, scopeOptions, safeIntegrationUrl)}</div>`;
   }
   const hasActions = hasCompactControls || Boolean(safeIntegrationUrl);
-  return html`
-    <div class="kc-card-header sh-card-header">
-      <div class="sh-header-main">
-        <div class="kc-card-title" role="heading" aria-level="2">
-          <ha-icon icon="mdi:cog-outline" aria-hidden="true"></ha-icon>
-          <span>${ctx.t("heading")}</span>
-        </div>
-      </div>
-      ${hasActions ? _renderScopeActions(ctx, scopeOptions, safeIntegrationUrl) : nothing}
-    </div>
-  `;
+  return renderChromeCardHeader({
+    icon: "mdi:cog-outline",
+    badgeTone: "primary",
+    title: ctx.t("heading"),
+    trailing: hasActions ? _renderScopeActions(ctx, scopeOptions, safeIntegrationUrl) : nothing,
+  });
 }
 
 export function renderSearchAndExpertBar(ctx: SearchToolbarContext): TemplateResult {
@@ -384,7 +530,7 @@ export function renderSearchAndExpertBar(ctx: SearchToolbarContext): TemplateRes
             : nothing
         }
         <span
-          class="sh-count-pill"
+          class="sh-count-pill ${isSearching ? "is-searching" : ""}"
           role="status"
           aria-live="polite"
           aria-atomic="true"

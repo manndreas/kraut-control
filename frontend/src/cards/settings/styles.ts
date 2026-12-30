@@ -1,11 +1,13 @@
 /**
- * Home Assistant-native styles for `custom:kraut-control-settings-card`.
+ * Material 3 Home Assistant-native styles for `custom:kraut-control-settings-card`.
  *
- * Follows `docs/dev/UI_STYLE_GUIDE.md`: HA CSS tokens, calm Master-Detail
- * workspace (`@container kc-settings`), nested detail container queries
- * (`@container kc-settings-detail`), calm 400/500 typography hierarchy,
- * strict horizontal/vertical alignment grid, WCAG 2.1 AA Light/Dark contrast,
- * RTL completeness, and 360px zero-overflow.
+ * Follows `docs/dev/UI_STYLE_GUIDE.md`: HA Material 3 tonal surface ramp,
+ * isolated sticky stacking context respecting `--header-height`, compact
+ * mobile `360px` header + accessible overflow menu (`KC_MENU_STYLES`),
+ * bounded desktop row tracks with wrapped entity chips, side-by-side narrow
+ * `<select>` + more-info controls, calm metadata indicators, read-only
+ * Hardware Wiring Overview disclosure, WCAG 2.2 AA Light/Dark contrast,
+ * RTL completeness, Forced Colors fallbacks, and reduced-motion parity.
  */
 
 import { css } from "lit";
@@ -15,17 +17,7 @@ export const SETTINGS_CARD_STYLES = css`
     /* Define container on :host so @container kc-settings can adjust ha-card padding itself. */
     container-type: inline-size;
     container-name: kc-settings;
-    /* Settings-local semantic mixes (primary & muted mixes live in KC_TOKENS). */
-    --sh-info-icon: color-mix(
-      in srgb,
-      var(--info-color, #039be5) 68%,
-      var(--primary-text-color, #212121)
-    );
-    --sh-ok-icon: color-mix(
-      in srgb,
-      var(--success-color, #43a047) 72%,
-      var(--primary-text-color, #212121)
-    );
+    /* Settings-local switch ON fill clearing >= 3.0:1 across Light, Core Light, and Dark surfaces. */
     --sh-switch-on-bg: color-mix(
       in srgb,
       var(--primary-color, #03a9f4) 74%,
@@ -35,6 +27,7 @@ export const SETTINGS_CARD_STYLES = css`
 
   ha-card {
     container-type: normal;
+    isolation: isolate;
     overflow: visible;
     padding: 18px 20px;
   }
@@ -46,18 +39,11 @@ export const SETTINGS_CARD_STYLES = css`
     min-width: 0;
   }
 
-  /* Header & compact top actions */
-  .sh-card-header {
-    flex-wrap: wrap;
+  /* Header & top actions */
+  .sh-wrap > .kc-card-header {
+    margin-block-end: 0;
+    padding-block-end: 12px;
     gap: 8px 12px;
-    margin-bottom: 0;
-    padding-bottom: 12px;
-  }
-
-  .sh-header-main {
-    display: flex;
-    flex-direction: column;
-    min-width: 0;
   }
 
   .sh-header-actions {
@@ -67,6 +53,28 @@ export const SETTINGS_CARD_STYLES = css`
     gap: 8px;
     min-width: 0;
     max-width: 100%;
+  }
+
+  .sh-header-secondary-actions {
+    display: inline-flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .sh-overflow-anchor {
+    display: none;
+    flex-shrink: 0;
+  }
+
+  .sh-overflow-btn {
+    flex-shrink: 0;
+  }
+
+  .sh-overflow-menu {
+    min-width: 204px;
   }
 
   .sh-compact-actions {
@@ -152,21 +160,21 @@ export const SETTINGS_CARD_STYLES = css`
     width: 44%;
   }
 
-  /* Admin-only notice */
+  /* Admin-only notice (borderless Material 3 tonal surface) */
   .sh-admin-notice {
     display: flex;
     align-items: flex-start;
     gap: 12px;
     padding: 14px 16px;
     border-radius: var(--kc-radius-m);
-    border: 1px solid var(--kc-divider);
-    background: var(--kc-surface-recessed);
+    border: none;
+    background: var(--kc-surface-tonal);
     color: var(--primary-text-color);
     --mdc-icon-size: 24px;
   }
 
   .sh-admin-notice ha-icon {
-    color: var(--kc-primary-icon);
+    color: var(--kc-primary-accent);
     flex-shrink: 0;
     margin-top: 1px;
   }
@@ -177,7 +185,7 @@ export const SETTINGS_CARD_STYLES = css`
 
   .sh-admin-title {
     font-size: var(--kc-font-m);
-    font-weight: 500;
+    font-weight: 600;
     line-height: 1.3;
     margin-bottom: 3px;
     overflow-wrap: anywhere;
@@ -186,7 +194,7 @@ export const SETTINGS_CARD_STYLES = css`
   .sh-admin-body {
     font-size: var(--kc-font-s);
     font-weight: 400;
-    color: var(--kc-text-muted);
+    color: var(--kc-subtle-muted);
     line-height: 1.45;
     overflow-wrap: anywhere;
   }
@@ -223,7 +231,7 @@ export const SETTINGS_CARD_STYLES = css`
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    color: var(--kc-text-muted);
+    color: var(--kc-subtle-muted);
     pointer-events: none;
     --mdc-icon-size: 17px;
   }
@@ -264,25 +272,29 @@ export const SETTINGS_CARD_STYLES = css`
     margin: 0;
     padding: 0;
     border: none;
-    border-radius: 999px;
+    border-radius: var(--kc-radius-pill);
     background: transparent;
-    color: var(--kc-text-muted);
+    color: var(--kc-subtle-muted);
     font: inherit;
     cursor: pointer;
     --mdc-icon-size: 16px;
+    transition:
+      background-color var(--kc-dur-fast, 120ms)
+        var(--kc-ease-standard, cubic-bezier(0.2, 0, 0, 1)),
+      color var(--kc-dur-fast, 120ms) var(--kc-ease-standard, cubic-bezier(0.2, 0, 0, 1));
   }
 
   .sh-search-clear:hover:not(:disabled) {
-    background: var(--kc-hover-bg);
+    background: var(--kc-state-hover);
     color: var(--primary-text-color);
   }
 
-  /* Match .kc-chip.is-filter / .is-active specificity so padding-inline, min-height, and AA border take effect. */
   .kc-chip.sh-expert-toggle {
     min-height: 36px;
+    padding-block: 6px;
     padding-inline: 14px;
     border-radius: var(--kc-radius-pill);
-    background: transparent;
+    background: var(--kc-surface-tonal);
     font-size: var(--kc-font-s);
     font-weight: 500;
     gap: 6px;
@@ -290,17 +302,21 @@ export const SETTINGS_CARD_STYLES = css`
   }
 
   .kc-chip.sh-expert-toggle.is-active {
-    background: color-mix(in srgb, var(--primary-color, #03a9f4) 14%, var(--kc-surface-card));
-    border-color: var(--kc-primary-icon);
+    background: var(--kc-active-fill);
+    box-shadow: inset 0 0 0 1.5px var(--kc-primary-accent);
     color: var(--primary-text-color);
-    font-weight: 500;
+    font-weight: 600;
+  }
+
+  .kc-chip.sh-expert-toggle.is-active:hover:not(:disabled) {
+    background: var(--kc-active-fill);
   }
 
   .sh-count-pill {
     font-size: var(--kc-font-xs);
     font-weight: 400;
     font-variant-numeric: tabular-nums;
-    color: var(--kc-text-muted);
+    color: var(--kc-subtle-muted);
     line-height: 1.2;
     padding-inline-start: 2px;
     white-space: nowrap;
@@ -352,24 +368,30 @@ export const SETTINGS_CARD_STYLES = css`
     overflow-wrap: anywhere;
   }
 
+  .kc-chip.is-warn.sh-limit-jump:hover:not(:disabled) {
+    background: var(--kc-tint-warn);
+  }
+
   /* Master-Detail Workspace (Desktop >= 740px) */
   .sh-workspace {
     display: grid;
-    grid-template-columns: 276px minmax(0, 1fr);
+    grid-template-columns: 268px minmax(0, 1fr);
     gap: 16px 20px;
     align-items: start;
     min-width: 0;
   }
 
+  /* Sticky left navigation rail offset below Home Assistant's fixed header */
   .sh-rail {
     box-sizing: border-box;
     position: sticky;
-    top: 12px;
+    top: calc(var(--header-height, 56px) + 12px);
     display: flex;
     flex-direction: column;
     gap: 10px;
-    padding-inline-end: 20px;
-    border-inline-end: 1px solid var(--kc-divider);
+    padding: 10px;
+    border-radius: var(--kc-radius-m);
+    background: var(--kc-surface-tonal);
     min-width: 0;
   }
 
@@ -382,11 +404,11 @@ export const SETTINGS_CARD_STYLES = css`
 
   .sh-rail-section-label {
     font-size: var(--kc-font-xs);
-    font-weight: 500;
-    letter-spacing: 0.05em;
+    font-weight: 600;
+    letter-spacing: 0.04em;
     text-transform: uppercase;
-    color: var(--kc-text-muted);
-    padding: 14px 10px 4px;
+    color: var(--kc-subtle-muted);
+    padding: 12px 10px 4px;
     line-height: 1.2;
   }
 
@@ -406,17 +428,21 @@ export const SETTINGS_CARD_STYLES = css`
     margin: 0;
     padding: 6px 10px;
     border-radius: var(--kc-radius-s);
-    border: 1px solid transparent;
+    border: none;
     background: transparent;
     color: var(--primary-text-color);
     font: inherit;
     font-size: var(--kc-font-s);
-    font-weight: 400;
+    font-weight: 500;
     line-height: 1.3;
     text-align: start;
     cursor: pointer;
     --mdc-icon-size: 17px;
-    transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+    transition:
+      background-color var(--kc-dur-fast, 120ms)
+        var(--kc-ease-standard, cubic-bezier(0.2, 0, 0, 1)),
+      box-shadow var(--kc-dur-fast, 120ms) var(--kc-ease-standard, cubic-bezier(0.2, 0, 0, 1)),
+      color var(--kc-dur-fast, 120ms) var(--kc-ease-standard, cubic-bezier(0.2, 0, 0, 1));
   }
 
   .sh-rail-item ha-icon,
@@ -426,23 +452,27 @@ export const SETTINGS_CARD_STYLES = css`
     justify-content: center;
     width: 17px;
     height: 17px;
-    color: var(--kc-text-muted);
+    color: var(--kc-subtle-muted);
     flex-shrink: 0;
   }
 
   .sh-rail-item:hover:not(:disabled),
   .sh-rail-jump:hover:not(:disabled) {
-    background: var(--kc-hover-bg);
+    background: var(--kc-state-hover);
   }
 
   .sh-rail-item.is-active {
-    background: color-mix(in srgb, var(--primary-color, #03a9f4) 13%, var(--kc-surface-card));
-    border-color: color-mix(in srgb, var(--primary-color, #03a9f4) 36%, var(--kc-divider));
-    font-weight: 500;
+    background: var(--kc-active-fill);
+    box-shadow: inset 0 0 0 1.5px var(--kc-primary-accent);
+    font-weight: 600;
+  }
+
+  .sh-rail-item.is-active:hover:not(:disabled) {
+    background: var(--kc-active-fill-hover);
   }
 
   .sh-rail-item.is-active ha-icon {
-    color: var(--kc-primary-icon);
+    color: var(--kc-primary-accent);
   }
 
   .sh-rail-item.is-warn ha-icon {
@@ -459,9 +489,16 @@ export const SETTINGS_CARD_STYLES = css`
 
   .sh-rail-count {
     flex-shrink: 0;
-    font-weight: 500;
+    font-weight: 600;
     font-variant-numeric: tabular-nums;
-    padding-inline: 6px;
+    padding-inline: 7px;
+    background: var(--kc-surface-recessed);
+    color: var(--kc-subtle-muted);
+  }
+
+  .sh-rail-count.is-warn {
+    background: var(--kc-tint-warn);
+    color: var(--primary-text-color);
   }
 
   .sh-rail-related {
@@ -505,7 +542,7 @@ export const SETTINGS_CARD_STYLES = css`
     container-name: kc-settings-detail;
     display: flex;
     flex-direction: column;
-    gap: 8px;
+    gap: 10px;
     min-width: 0;
   }
 
@@ -516,7 +553,7 @@ export const SETTINGS_CARD_STYLES = css`
     container-name: kc-settings-detail;
     display: flex;
     flex-direction: column;
-    gap: 24px;
+    gap: 20px;
     min-width: 0;
   }
 
@@ -537,14 +574,14 @@ export const SETTINGS_CARD_STYLES = css`
     gap: 6px;
     font-size: var(--kc-font-xs);
     font-weight: 600;
-    color: var(--kc-text-muted);
+    color: var(--kc-subtle-muted);
     line-height: 1.25;
     --mdc-icon-size: 15px;
     min-width: 0;
   }
 
   .sh-context-scope ha-icon {
-    color: var(--kc-primary-icon);
+    color: var(--kc-primary-accent);
     flex-shrink: 0;
   }
 
@@ -557,14 +594,14 @@ export const SETTINGS_CARD_STYLES = css`
   }
 
   .sh-context-chips .kc-chip {
-    font-weight: 400;
+    font-weight: 500;
   }
 
   .sh-context-nav-btn {
     min-height: 28px;
     margin-inline-start: auto;
+    padding-block: 4px;
     padding-inline: 10px;
-    padding-block: 5px 3px;
     font-size: var(--kc-font-xs);
     gap: 4px;
     text-align: start;
@@ -574,10 +611,10 @@ export const SETTINGS_CARD_STYLES = css`
 
   .sh-context-nav-btn .kc-drill-icon {
     --mdc-icon-size: 14px;
-    color: var(--kc-primary-icon);
+    color: var(--kc-primary-accent);
   }
 
-  /* Topic Group rhythm: flush with row left/right edges, no heavy shaded bar */
+  /* Topic Group rhythm */
   .sh-group {
     display: flex;
     flex-direction: column;
@@ -610,7 +647,7 @@ export const SETTINGS_CARD_STYLES = css`
     justify-content: center;
     width: 18px;
     height: 18px;
-    color: var(--kc-primary-icon);
+    color: var(--kc-primary-accent);
     flex-shrink: 0;
   }
 
@@ -624,14 +661,14 @@ export const SETTINGS_CARD_STYLES = css`
   .sh-group-breadcrumb {
     font-size: var(--kc-font-xs);
     font-weight: 400;
-    color: var(--kc-text-muted);
+    color: var(--kc-subtle-muted);
     line-height: 1.2;
     overflow-wrap: anywhere;
   }
 
   .sh-group-title {
     font-size: var(--kc-font-subhead);
-    font-weight: 500;
+    font-weight: 600;
     color: var(--primary-text-color);
     line-height: 1.3;
     overflow-wrap: anywhere;
@@ -646,14 +683,15 @@ export const SETTINGS_CARD_STYLES = css`
   }
 
   .sh-group-head-right .kc-chip {
-    font-weight: 400;
+    font-weight: 500;
   }
 
   .sh-group-head-right .sh-link-btn,
   .sh-hardware-head .sh-link-btn,
-  .sh-unconfigured-item .sh-link-btn {
+  .sh-unconfigured-item .sh-link-btn,
+  .sh-wiring-intro-row .sh-link-btn {
     min-height: 32px;
-    padding-block: 6px 4px;
+    padding-block: 5px;
     padding-inline: 10px;
     font-size: var(--kc-font-xs);
     --mdc-icon-size: 14px;
@@ -668,10 +706,10 @@ export const SETTINGS_CARD_STYLES = css`
     margin-top: 12px;
     padding: 14px 16px;
     border-radius: var(--kc-radius-m);
-    border: 1px dashed var(--kc-divider);
+    background: var(--kc-surface-tonal);
     font-size: var(--kc-font-s);
     font-weight: 400;
-    color: var(--kc-text-muted);
+    color: var(--kc-subtle-muted);
     min-width: 0;
     overflow-wrap: anywhere;
   }
@@ -686,19 +724,19 @@ export const SETTINGS_CARD_STYLES = css`
     gap: 6px;
     padding: 14px 0 6px;
     font-size: var(--kc-font-xs);
-    font-weight: 500;
+    font-weight: 600;
     letter-spacing: 0.04em;
     text-transform: uppercase;
-    color: var(--kc-text-muted);
+    color: var(--kc-subtle-muted);
     --mdc-icon-size: 15px;
   }
 
-  /* Collapsed inactive contextual blocks (Manual targets, Leaf-temp offsets, Phase offsets) */
+  /* Collapsed inactive contextual blocks (borderless M3 tonal surface) */
   .sh-inactive-block {
     margin-top: 12px;
-    border: 1px solid var(--kc-divider);
+    border: none;
     border-radius: var(--kc-radius-m);
-    background: var(--kc-surface-recessed);
+    background: var(--kc-surface-tonal);
     overflow: visible;
   }
 
@@ -714,6 +752,8 @@ export const SETTINGS_CARD_STYLES = css`
     cursor: pointer;
     list-style: none;
     color: var(--primary-text-color);
+    transition: background-color var(--kc-dur-fast, 120ms)
+      var(--kc-ease-standard, cubic-bezier(0.2, 0, 0, 1));
   }
 
   .sh-inactive-summary::-webkit-details-marker {
@@ -721,7 +761,7 @@ export const SETTINGS_CARD_STYLES = css`
   }
 
   .sh-inactive-summary:hover {
-    background: var(--kc-hover-bg);
+    background: var(--kc-state-hover);
   }
 
   .sh-inactive-summary:focus-visible {
@@ -743,9 +783,10 @@ export const SETTINGS_CARD_STYLES = css`
     width: 17px;
     height: 17px;
     --mdc-icon-size: 17px;
-    color: var(--kc-text-muted);
+    color: var(--kc-subtle-muted);
     flex-shrink: 0;
-    transition: transform 0.16s ease;
+    transition: transform var(--kc-dur-normal, 160ms)
+      var(--kc-ease-standard, cubic-bezier(0.2, 0, 0, 1));
   }
 
   .sh-inactive-block[open] .sh-inactive-chevron {
@@ -763,7 +804,7 @@ export const SETTINGS_CARD_STYLES = css`
 
   .sh-inactive-title {
     font-size: var(--kc-font-s);
-    font-weight: 500;
+    font-weight: 600;
     line-height: 1.3;
     color: var(--primary-text-color);
     overflow-wrap: anywhere;
@@ -773,7 +814,7 @@ export const SETTINGS_CARD_STYLES = css`
     font-size: var(--kc-font-xs);
     font-weight: 400;
     line-height: 1.3;
-    color: var(--kc-text-muted);
+    color: var(--kc-subtle-muted);
     overflow-wrap: anywhere;
   }
 
@@ -807,34 +848,24 @@ export const SETTINGS_CARD_STYLES = css`
     align-items: center;
     gap: 6px;
     font-size: var(--kc-font-xs);
-    font-weight: 500;
-    letter-spacing: 0.05em;
+    font-weight: 600;
+    letter-spacing: 0.04em;
     text-transform: uppercase;
-    color: var(--kc-text-muted);
+    color: var(--kc-subtle-muted);
     --mdc-icon-size: 15px;
   }
 
-  /* Setting row anatomy: gutter ::before indicator prevents horizontal jump when modified/limited without indenting rows. */
+  /* Setting row anatomy: bounded right track prevents long linked-entity lists from squeezing labels. */
   .sh-row {
     position: relative;
     display: grid;
-    grid-template-columns: minmax(0, 1.35fr) minmax(276px, auto);
+    grid-template-columns: minmax(180px, 1fr) minmax(200px, min(48%, 360px));
     align-items: start;
     gap: 10px 20px;
     padding: 14px 0;
     border-bottom: 1px solid var(--kc-divider);
+    scroll-margin-top: calc(var(--header-height, 56px) + 16px);
     min-width: 0;
-  }
-
-  .sh-row::before {
-    content: "";
-    position: absolute;
-    inset-block: 10px;
-    inset-inline-start: -10px;
-    width: 3px;
-    border-radius: 2px;
-    background: transparent;
-    pointer-events: none;
   }
 
   .sh-row:last-child {
@@ -845,23 +876,19 @@ export const SETTINGS_CARD_STYLES = css`
     padding: 12px 0;
   }
 
-  .sh-row.is-modified::before {
-    background: var(--kc-primary-icon);
-  }
-
-  .sh-row.is-limited::before {
-    background: var(--kc-warn-accent);
-  }
-
   .sh-row.is-highlighted,
   .sh-pair-slot.is-highlighted {
     border-radius: var(--kc-radius-s);
-    background: color-mix(in srgb, var(--primary-color, #03a9f4) 11%, transparent);
-    transition: background-color 0.25s ease;
+    background: var(--kc-active-fill);
+    padding-inline: 10px;
+    margin-inline: -10px;
+    transition: background-color var(--kc-dur-slow, 220ms)
+      var(--kc-ease-standard, cubic-bezier(0.2, 0, 0, 1));
   }
 
-  .sh-row.is-highlighted::before {
-    background: var(--kc-primary-icon);
+  .sh-pair-slot.is-highlighted {
+    padding-inline: 14px;
+    margin-inline: 0;
   }
 
   .sh-row-info {
@@ -880,11 +907,11 @@ export const SETTINGS_CARD_STYLES = css`
   }
 
   .sh-row-label-line kc-tooltip,
-  .sh-pair-slot-head kc-tooltip {
-    --kc-tip-size: 15px;
+  .sh-pair-slot-head kc-tooltip,
+  .sh-meta-tag kc-tooltip {
+    --kc-tip-size: 16px;
     --kc-tip-font-size: 10px;
     --kc-tip-gap: 0px;
-    --kc-tip-offset-y: -0.5px;
   }
 
   .sh-row-label {
@@ -892,54 +919,64 @@ export const SETTINGS_CARD_STYLES = css`
     font-weight: 500;
     color: var(--primary-text-color);
     line-height: 1.38;
-    overflow-wrap: anywhere;
+    overflow-wrap: break-word;
   }
 
   .sh-row-desc {
     font-size: var(--kc-font-xs);
     font-weight: 400;
-    color: var(--kc-text-muted);
+    color: var(--kc-subtle-muted);
     line-height: 1.45;
     max-width: 68ch;
-    overflow-wrap: anywhere;
+    overflow-wrap: break-word;
+  }
+
+  /* Calm metadata row for subtle Reloads / Mid-run / Modified indicators */
+  .sh-row-meta {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px 10px;
+    margin-top: 3px;
+    min-width: 0;
+  }
+
+  .sh-meta-tag {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    min-width: 0;
+  }
+
+  .sh-changed-dot {
+    display: inline-block;
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--kc-primary-accent);
+    flex-shrink: 0;
   }
 
   .sh-badge {
-    gap: 3px;
+    gap: 4px;
     font-weight: 500;
     white-space: nowrap;
     flex-shrink: 0;
-    --mdc-icon-size: 12px;
-  }
-
-  .sh-badge.is-modified {
-    background: color-mix(in srgb, var(--primary-color, #03a9f4) 14%, var(--kc-surface-card));
-    border: 1px solid color-mix(in srgb, var(--primary-color, #03a9f4) 40%, var(--kc-divider));
-    color: var(--primary-text-color);
+    border: none;
+    --mdc-icon-size: 13px;
   }
 
   .sh-badge.is-limit {
-    background: color-mix(in srgb, var(--warning-color, #ffa600) 16%, var(--kc-surface-card));
-    border: 1px solid color-mix(in srgb, var(--warning-color, #ffa600) 46%, var(--kc-divider));
+    background: var(--kc-tint-warn);
     color: var(--primary-text-color);
+    font-weight: 600;
   }
 
-  .sh-badge.is-expert {
-    background: var(--kc-surface-recessed);
-    border: 1px solid var(--kc-divider);
-    color: var(--kc-text-muted);
-  }
-
-  .sh-badge.is-reload {
-    background: color-mix(in srgb, var(--warning-color, #ffa600) 13%, var(--kc-surface-card));
-    border: 1px solid color-mix(in srgb, var(--warning-color, #ffa600) 38%, var(--kc-divider));
-    color: var(--primary-text-color);
-  }
-
+  .sh-badge.is-expert,
+  .sh-badge.is-reload,
   .sh-badge.is-mid-run {
-    background: color-mix(in srgb, var(--warning-color, #ffa600) 11%, var(--kc-surface-card));
-    border: 1px solid color-mix(in srgb, var(--warning-color, #ffa600) 34%, var(--kc-divider));
-    color: var(--primary-text-color);
+    background: var(--kc-surface-tonal);
+    color: var(--kc-subtle-muted);
   }
 
   /* Calm inline note for passive info hints (no heavy blue callout box) */
@@ -951,13 +988,13 @@ export const SETTINGS_CARD_STYLES = css`
     font-size: var(--kc-font-xs);
     font-weight: 400;
     line-height: 1.4;
-    color: var(--kc-text-muted);
+    color: var(--kc-subtle-muted);
     --mdc-icon-size: 14px;
     overflow-wrap: anywhere;
   }
 
   .sh-note-info ha-icon {
-    color: var(--sh-info-icon);
+    color: var(--kc-info-accent);
     flex-shrink: 0;
     margin-top: 1px;
   }
@@ -986,7 +1023,7 @@ export const SETTINGS_CARD_STYLES = css`
   }
 
   .sh-hint.is-warn {
-    background: color-mix(in srgb, var(--warning-color, #ffa600) 13%, var(--kc-surface-card));
+    background: var(--kc-tint-warn);
     border-inline-start: 3px solid var(--kc-warn-accent);
   }
 
@@ -995,54 +1032,21 @@ export const SETTINGS_CARD_STYLES = css`
   }
 
   .sh-hint.is-ok {
-    background: color-mix(in srgb, var(--success-color, #43a047) 11%, var(--kc-surface-card));
-    border-inline-start: 3px solid var(--sh-ok-icon);
+    background: var(--kc-tint-ok);
+    border-inline-start: 3px solid var(--kc-ok-accent);
   }
 
   .sh-hint.is-ok ha-icon {
-    color: var(--sh-ok-icon);
+    color: var(--kc-ok-accent);
   }
 
   .sh-hint.is-info {
-    background: color-mix(in srgb, var(--info-color, #039be5) 10%, var(--kc-surface-card));
-    border-inline-start: 3px solid var(--sh-info-icon);
+    background: var(--kc-tint-info);
+    border-inline-start: 3px solid var(--kc-info-accent);
   }
 
   .sh-hint.is-info ha-icon {
-    color: var(--sh-info-icon);
-  }
-
-  /* Avoid parallel 3px vertical accent bars when a modified/limited/highlighted row also shows a hint. */
-  .sh-row.is-modified .sh-hint,
-  .sh-row.is-limited .sh-hint,
-  .sh-row.is-highlighted .sh-hint,
-  .sh-pair-row.is-modified .sh-hint,
-  .sh-pair-row.is-limited .sh-hint {
-    border: 1px solid var(--kc-divider);
-  }
-
-  .sh-row.is-modified .sh-hint.is-warn,
-  .sh-row.is-limited .sh-hint.is-warn,
-  .sh-row.is-highlighted .sh-hint.is-warn,
-  .sh-pair-row.is-modified .sh-hint.is-warn,
-  .sh-pair-row.is-limited .sh-hint.is-warn {
-    border-color: color-mix(in srgb, var(--warning-color, #ffa600) 42%, var(--kc-divider));
-  }
-
-  .sh-row.is-modified .sh-hint.is-ok,
-  .sh-row.is-limited .sh-hint.is-ok,
-  .sh-row.is-highlighted .sh-hint.is-ok,
-  .sh-pair-row.is-modified .sh-hint.is-ok,
-  .sh-pair-row.is-limited .sh-hint.is-ok {
-    border-color: color-mix(in srgb, var(--success-color, #43a047) 40%, var(--kc-divider));
-  }
-
-  .sh-row.is-modified .sh-hint.is-info,
-  .sh-row.is-limited .sh-hint.is-info,
-  .sh-row.is-highlighted .sh-hint.is-info,
-  .sh-pair-row.is-modified .sh-hint.is-info,
-  .sh-pair-row.is-limited .sh-hint.is-info {
-    border-color: color-mix(in srgb, var(--info-color, #039be5) 40%, var(--kc-divider));
+    color: var(--kc-info-accent);
   }
 
   /* Paired Min/Max & Start/End range row */
@@ -1053,30 +1057,12 @@ export const SETTINGS_CARD_STYLES = css`
     gap: 10px;
     padding: 14px 0;
     border-bottom: 1px solid var(--kc-divider);
+    scroll-margin-top: calc(var(--header-height, 56px) + 16px);
     min-width: 0;
-  }
-
-  .sh-pair-row::before {
-    content: "";
-    position: absolute;
-    inset-block: 10px;
-    inset-inline-start: -10px;
-    width: 3px;
-    border-radius: 2px;
-    background: transparent;
-    pointer-events: none;
   }
 
   .sh-pair-row:last-child {
     border-bottom: none;
-  }
-
-  .sh-pair-row.is-modified::before {
-    background: var(--kc-primary-icon);
-  }
-
-  .sh-pair-row.is-limited::before {
-    background: var(--kc-warn-accent);
   }
 
   .sh-pair-head {
@@ -1091,7 +1077,7 @@ export const SETTINGS_CARD_STYLES = css`
   .sh-pair-summary {
     font-size: var(--kc-font-xs);
     font-weight: 400;
-    color: var(--kc-text-muted);
+    color: var(--kc-subtle-muted);
     overflow-wrap: anywhere;
   }
 
@@ -1109,17 +1095,13 @@ export const SETTINGS_CARD_STYLES = css`
     gap: 7px;
     padding: 12px 14px;
     border-radius: var(--kc-radius-m);
-    border: 1px solid var(--kc-divider);
-    background: var(--kc-surface-recessed);
+    border: none;
+    background: var(--kc-surface-tonal);
     min-width: 0;
   }
 
-  .sh-pair-slot.is-modified {
-    border-color: color-mix(in srgb, var(--primary-color, #03a9f4) 40%, var(--kc-divider));
-  }
-
   .sh-pair-slot.is-limited {
-    border-color: color-mix(in srgb, var(--warning-color, #ffa600) 48%, var(--kc-divider));
+    background: var(--kc-tint-warn);
   }
 
   .sh-pair-slot-head {
@@ -1132,17 +1114,17 @@ export const SETTINGS_CARD_STYLES = css`
 
   .sh-pair-slot-label {
     font-size: var(--kc-font-xs);
-    font-weight: 500;
-    color: var(--kc-text-muted);
+    font-weight: 600;
+    color: var(--kc-subtle-muted);
     overflow-wrap: anywhere;
   }
 
   .sh-pair-slot-desc {
     font-size: var(--kc-font-xs);
     font-weight: 400;
-    color: var(--kc-text-muted);
+    color: var(--kc-subtle-muted);
     line-height: 1.4;
-    overflow-wrap: anywhere;
+    overflow-wrap: break-word;
   }
 
   .sh-pair-slot-ctrl {
@@ -1163,7 +1145,7 @@ export const SETTINGS_CARD_STYLES = css`
     min-width: auto;
   }
 
-  /* Right column: unified 36px vertical axis + aligned unit + modified default caption */
+  /* Right column: unified 36px vertical axis + aligned unit + calm modified default caption */
   .sh-row-control {
     display: flex;
     align-items: center;
@@ -1191,7 +1173,12 @@ export const SETTINGS_CARD_STYLES = css`
     flex-wrap: wrap;
     gap: 8px;
     min-height: 36px;
+    min-width: 0;
     max-width: 100%;
+  }
+
+  .sh-ctrl-line.is-select-line {
+    flex-wrap: nowrap;
   }
 
   /* Place Reset on the free side of right-aligned controls so steppers/switches never shift under the cursor. */
@@ -1211,9 +1198,11 @@ export const SETTINGS_CARD_STYLES = css`
     display: flex;
     flex-direction: column;
     align-items: flex-end;
-    gap: 2px;
+    gap: 4px;
     min-width: 0;
+    max-width: 100%;
     text-align: end;
+    overflow-wrap: break-word;
   }
 
   .sh-value-text {
@@ -1222,13 +1211,41 @@ export const SETTINGS_CARD_STYLES = css`
     font-variant-numeric: tabular-nums;
     color: var(--primary-text-color);
     line-height: 1.35;
+    min-width: 0;
+    max-width: 100%;
+    overflow-wrap: break-word;
+  }
+
+  .sh-entity-chips {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 5px;
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .sh-entity-chip {
+    box-sizing: border-box;
+    display: inline-flex;
+    align-items: center;
+    padding: 3px 8px;
+    border-radius: var(--kc-radius-pill);
+    background: var(--kc-surface-tonal);
+    color: var(--primary-text-color);
+    font-size: var(--kc-font-xs);
+    line-height: 1.3;
+    max-width: 100%;
     overflow-wrap: anywhere;
   }
 
   .sh-default-text {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
     font-size: var(--kc-font-xs);
     font-weight: 400;
-    color: var(--kc-text-muted);
+    color: var(--kc-subtle-muted);
     font-variant-numeric: tabular-nums;
     line-height: 1.25;
     overflow-wrap: anywhere;
@@ -1245,23 +1262,29 @@ export const SETTINGS_CARD_STYLES = css`
     color: var(--primary-text-color);
     text-decoration: none;
     text-align: end;
+    min-width: 0;
     max-width: 100%;
     min-height: 32px;
     box-sizing: border-box;
-    transition: background-color 0.14s ease, color 0.14s ease;
+    transition:
+      background-color var(--kc-dur-fast, 120ms)
+        var(--kc-ease-standard, cubic-bezier(0.2, 0, 0, 1)),
+      color var(--kc-dur-fast, 120ms) var(--kc-ease-standard, cubic-bezier(0.2, 0, 0, 1));
   }
 
   .sh-hw-link:hover {
-    background: var(--kc-hover-bg);
-    color: var(--kc-primary-text);
+    background: var(--kc-state-hover);
+    color: var(--kc-primary-ink);
   }
 
   .sh-hw-val-wrap {
     display: inline-flex;
     flex-direction: column;
     align-items: flex-end;
-    gap: 2px;
+    gap: 4px;
     min-width: 0;
+    max-width: 100%;
+    overflow-wrap: break-word;
   }
 
   /* Inline number stepper with uniform 36px height and clean unit alignment */
@@ -1283,21 +1306,21 @@ export const SETTINGS_CARD_STYLES = css`
     margin: 0;
     padding: 0;
     border-radius: var(--kc-radius-m);
-    border: 1px solid var(--kc-border-strong);
-    background: var(--kc-surface-input);
+    border: none;
+    background: var(--kc-surface-tonal);
     color: var(--primary-text-color);
     font: inherit;
     font-size: 17px;
-    font-weight: 400;
+    font-weight: 500;
     line-height: 1;
     cursor: pointer;
     flex-shrink: 0;
-    transition: border-color 0.14s ease, background-color 0.14s ease;
+    transition: background-color var(--kc-dur-fast, 120ms)
+      var(--kc-ease-standard, cubic-bezier(0.2, 0, 0, 1));
   }
 
   .sh-step-btn:hover:not(:disabled) {
-    border-color: var(--kc-primary-icon);
-    background: var(--kc-hover-bg);
+    background: var(--kc-surface-tonal-hover);
   }
 
   .sh-step-btn:disabled {
@@ -1325,7 +1348,7 @@ export const SETTINGS_CARD_STYLES = css`
     font-size: var(--kc-font-xs);
     font-weight: 400;
     line-height: 1;
-    color: var(--kc-text-muted);
+    color: var(--kc-subtle-muted);
     white-space: nowrap;
   }
 
@@ -1334,7 +1357,7 @@ export const SETTINGS_CARD_STYLES = css`
     font-size: var(--kc-font-xs);
     font-weight: 400;
     font-variant-numeric: tabular-nums;
-    color: var(--kc-text-muted);
+    color: var(--kc-subtle-muted);
   }
 
   .sh-switch-btn {
@@ -1347,13 +1370,16 @@ export const SETTINGS_CARD_STYLES = css`
     height: 26px;
     margin: 0;
     padding: 3px;
-    border-radius: 999px;
-    border: 1.5px solid var(--kc-text-muted);
+    border-radius: var(--kc-radius-pill);
+    border: 1.5px solid var(--kc-subtle-muted);
     background: var(--kc-surface-recessed);
     font: inherit;
     cursor: pointer;
     flex-shrink: 0;
-    transition: background-color 0.16s ease, border-color 0.16s ease;
+    transition:
+      background-color var(--kc-dur-normal, 160ms)
+        var(--kc-ease-standard, cubic-bezier(0.2, 0, 0, 1)),
+      border-color var(--kc-dur-normal, 160ms) var(--kc-ease-standard, cubic-bezier(0.2, 0, 0, 1));
   }
 
   .sh-switch-btn.is-on {
@@ -1369,10 +1395,13 @@ export const SETTINGS_CARD_STYLES = css`
   .sh-switch-thumb {
     width: 17px;
     height: 17px;
-    border-radius: 999px;
-    background: var(--kc-text-muted);
+    border-radius: var(--kc-radius-pill);
+    background: var(--kc-subtle-muted);
     transform: translateX(0);
-    transition: transform 0.16s ease, background-color 0.16s ease;
+    transition:
+      transform var(--kc-dur-normal, 160ms) var(--kc-ease-standard, cubic-bezier(0.2, 0, 0, 1)),
+      background-color var(--kc-dur-normal, 160ms)
+        var(--kc-ease-standard, cubic-bezier(0.2, 0, 0, 1));
   }
 
   .sh-switch-btn.is-on .sh-switch-thumb {
@@ -1397,7 +1426,9 @@ export const SETTINGS_CARD_STYLES = css`
   }
 
   .sh-select {
-    max-width: 210px;
+    flex: 0 1 auto;
+    min-width: 0;
+    max-width: 216px;
     min-height: 36px;
     height: 36px;
     margin: 0;
@@ -1419,9 +1450,9 @@ export const SETTINGS_CARD_STYLES = css`
   }
 
   .sh-icon-btn {
-    border-radius: var(--kc-radius-m);
-    background: transparent;
-    color: var(--kc-text-muted);
+    border-radius: var(--kc-radius-pill);
+    background: var(--kc-surface-tonal);
+    color: var(--kc-subtle-muted);
     font: inherit;
     --mdc-icon-size: 16px;
   }
@@ -1457,8 +1488,8 @@ export const SETTINGS_CARD_STYLES = css`
     gap: 8px 10px;
     padding: 8px 12px;
     border-radius: var(--kc-radius-m);
-    border: 1px solid color-mix(in srgb, var(--primary-color, #03a9f4) 36%, var(--kc-divider));
-    background: color-mix(in srgb, var(--primary-color, #03a9f4) 10%, var(--kc-surface-card));
+    border: none;
+    background: var(--kc-active-fill);
     min-width: 0;
   }
 
@@ -1476,7 +1507,7 @@ export const SETTINGS_CARD_STYLES = css`
   }
 
   .sh-shift-active-text ha-icon {
-    color: var(--kc-primary-icon);
+    color: var(--kc-primary-accent);
     flex-shrink: 0;
   }
 
@@ -1496,8 +1527,8 @@ export const SETTINGS_CARD_STYLES = css`
   }
 
   .sh-shift-toggle-btn.is-active {
-    border-color: var(--kc-primary-icon);
-    background: var(--kc-hover-bg);
+    background: var(--kc-active-fill);
+    box-shadow: inset 0 0 0 1.5px var(--kc-primary-accent);
   }
 
   .sh-shift-panel {
@@ -1508,8 +1539,8 @@ export const SETTINGS_CARD_STYLES = css`
     gap: 10px;
     padding: 12px 14px;
     border-radius: var(--kc-radius-m);
-    border: 1px solid var(--kc-divider);
-    background: var(--kc-surface-recessed);
+    border: none;
+    background: var(--kc-surface-tonal);
     min-width: 0;
   }
 
@@ -1523,7 +1554,7 @@ export const SETTINGS_CARD_STYLES = css`
     margin: 0;
     font-size: var(--kc-font-xs);
     line-height: 1.45;
-    color: var(--kc-text-muted);
+    color: var(--kc-subtle-muted);
     overflow-wrap: anywhere;
   }
 
@@ -1545,7 +1576,7 @@ export const SETTINGS_CARD_STYLES = css`
   .sh-shift-field-lbl {
     font-size: var(--kc-font-xs);
     font-weight: 500;
-    color: var(--kc-text-muted);
+    color: var(--kc-subtle-muted);
     line-height: 1.3;
     overflow-wrap: anywhere;
   }
@@ -1595,12 +1626,308 @@ export const SETTINGS_CARD_STYLES = css`
   .sh-confirm-note {
     font-size: var(--kc-font-xs);
     font-weight: 400;
-    color: var(--kc-text-muted);
+    color: var(--kc-subtle-muted);
     line-height: 1.35;
     overflow-wrap: anywhere;
   }
 
-  /* Export / Import drawer (0 px when collapsed) */
+  /* Read-only Hardware Wiring Overview disclosure (borderless M3 tonal surface) */
+  .sh-wiring-disclosure {
+    margin-top: 4px;
+    border: none;
+    border-radius: var(--kc-radius-m);
+    background: var(--kc-surface-tonal);
+    overflow: hidden;
+  }
+
+  .sh-wiring-summary {
+    box-sizing: border-box;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px 12px;
+    min-height: 44px;
+    padding: 10px 14px;
+    cursor: pointer;
+    list-style: none;
+    color: var(--primary-text-color);
+    transition: background-color var(--kc-dur-fast, 120ms)
+      var(--kc-ease-standard, cubic-bezier(0.2, 0, 0, 1));
+  }
+
+  .sh-wiring-summary::-webkit-details-marker {
+    display: none;
+  }
+
+  .sh-wiring-summary:hover {
+    background: var(--kc-state-hover);
+  }
+
+  .sh-wiring-summary:focus-visible {
+    outline: var(--kc-focus-ring);
+    outline-offset: -2px;
+  }
+
+  .sh-wiring-summary-start {
+    display: inline-flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+    min-width: 0;
+    --mdc-icon-size: 18px;
+  }
+
+  .sh-wiring-summary-start > ha-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 18px;
+    height: 18px;
+    color: var(--kc-primary-accent);
+    flex-shrink: 0;
+  }
+
+  .sh-wiring-title {
+    font-size: var(--kc-font-s);
+    font-weight: 600;
+    line-height: 1.3;
+    color: var(--primary-text-color);
+    overflow-wrap: break-word;
+  }
+
+  .sh-wiring-ro-chip {
+    background: var(--kc-surface-card);
+  }
+
+  .sh-wiring-summary-end {
+    display: inline-flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-inline-start: auto;
+    min-width: 0;
+  }
+
+  .sh-wiring-counts {
+    font-size: var(--kc-font-xs);
+    color: var(--kc-subtle-muted);
+    line-height: 1.25;
+  }
+
+  .sh-wiring-chevron {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 18px;
+    height: 18px;
+    --mdc-icon-size: 18px;
+    color: var(--kc-subtle-muted);
+    flex-shrink: 0;
+    transition: transform var(--kc-dur-normal, 160ms)
+      var(--kc-ease-standard, cubic-bezier(0.2, 0, 0, 1));
+  }
+
+  .sh-wiring-disclosure[open] .sh-wiring-chevron {
+    transform: rotate(180deg);
+  }
+
+  .sh-wiring-body {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding: 12px 14px 14px;
+    border-top: 1px solid var(--kc-divider);
+  }
+
+  .sh-wiring-intro-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px 12px;
+    min-width: 0;
+  }
+
+  .sh-wiring-intro {
+    flex: 1 1 200px;
+    min-width: 0;
+    font-size: var(--kc-font-xs);
+    line-height: 1.45;
+    color: var(--kc-subtle-muted);
+    overflow-wrap: break-word;
+  }
+
+  .sh-wiring-ambiguous {
+    margin-top: 0;
+  }
+
+  .sh-wiring-section {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 0;
+  }
+
+  .sh-wiring-section-label {
+    font-size: var(--kc-font-xs);
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--kc-subtle-muted);
+    line-height: 1.25;
+  }
+
+  .sh-wiring-list {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    min-width: 0;
+  }
+
+  .sh-wiring-item,
+  .sh-wiring-sensor-row {
+    box-sizing: border-box;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 10px 12px;
+    border-radius: var(--kc-radius-s);
+    background: var(--kc-surface-card);
+    min-width: 0;
+  }
+
+  .sh-wiring-sensor-row {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px 12px;
+  }
+
+  .sh-wiring-sensor-main {
+    display: inline-flex;
+    align-items: flex-start;
+    gap: 8px;
+    min-width: 0;
+    flex: 1 1 180px;
+  }
+
+  .sh-wiring-metric-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 17px;
+    height: 17px;
+    --mdc-icon-size: 17px;
+    color: var(--kc-info-accent);
+    flex-shrink: 0;
+    margin-top: 1px;
+  }
+
+  .sh-wiring-sensor-text {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+  }
+
+  .sh-wiring-item-head {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px 8px;
+    min-width: 0;
+  }
+
+  .sh-wiring-item-name {
+    font-size: var(--kc-font-s);
+    font-weight: 500;
+    color: var(--primary-text-color);
+    line-height: 1.3;
+    overflow-wrap: break-word;
+  }
+
+  .sh-wiring-entities {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .sh-wiring-entity-chip {
+    box-sizing: border-box;
+    display: inline-flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 4px 6px;
+    padding: 3px 8px;
+    border-radius: var(--kc-radius-s);
+    background: var(--kc-surface-tonal);
+    color: var(--primary-text-color);
+    font-size: var(--kc-font-xs);
+    line-height: 1.3;
+    max-width: 100%;
+    min-width: 0;
+  }
+
+  .sh-wiring-entity-role {
+    color: var(--kc-subtle-muted);
+    font-weight: 500;
+  }
+
+  .sh-wiring-entity-id {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: var(--kc-font-xs);
+    color: var(--primary-text-color);
+    overflow-wrap: anywhere;
+  }
+
+  .sh-wiring-entity-note {
+    color: var(--kc-primary-ink);
+    font-weight: 600;
+  }
+
+  .sh-placement-badge {
+    flex-shrink: 0;
+    background: var(--kc-surface-tonal);
+    color: var(--primary-text-color);
+  }
+
+  .sh-placement-dot {
+    display: inline-block;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    flex-shrink: 0;
+    background: var(--kc-placement-canopy);
+  }
+
+  .sh-placement-dot.is-placement-canopy {
+    background: var(--kc-placement-canopy);
+  }
+
+  .sh-placement-dot.is-placement-upper {
+    background: var(--kc-placement-upper);
+  }
+
+  .sh-placement-dot.is-placement-lower {
+    background: var(--kc-placement-lower);
+  }
+
+  .sh-placement-dot.is-placement-controller_probe {
+    background: var(--kc-placement-controller-probe);
+  }
+
+  .sh-placement-dot.is-placement-monitor_only {
+    background: var(--kc-placement-monitor-only);
+  }
+
+  /* Export / Import drawer (0 px when collapsed, borderless M3 tonal surface) */
   .sh-drawer {
     box-sizing: border-box;
     display: flex;
@@ -1608,8 +1935,8 @@ export const SETTINGS_CARD_STYLES = css`
     gap: 14px;
     padding: 14px 16px;
     border-radius: var(--kc-radius-m);
-    border: 1px solid var(--kc-divider);
-    background: var(--kc-surface-recessed);
+    border: none;
+    background: var(--kc-surface-tonal);
     min-width: 0;
   }
 
@@ -1630,7 +1957,7 @@ export const SETTINGS_CARD_STYLES = css`
     align-items: center;
     gap: 6px;
     font-size: var(--kc-font-s);
-    font-weight: 500;
+    font-weight: 600;
     color: var(--primary-text-color);
     --mdc-icon-size: 16px;
     min-width: 0;
@@ -1640,7 +1967,7 @@ export const SETTINGS_CARD_STYLES = css`
   .sh-drawer-hint {
     font-size: var(--kc-font-xs);
     font-weight: 400;
-    color: var(--kc-text-muted);
+    color: var(--kc-subtle-muted);
     line-height: 1.4;
     overflow-wrap: anywhere;
   }
@@ -1677,7 +2004,6 @@ export const SETTINGS_CARD_STYLES = css`
   .sh-file-label:focus-within {
     outline: var(--kc-focus-ring);
     outline-offset: 2px;
-    border-color: var(--kc-primary-icon);
   }
 
   .sh-diff-table-wrap {
@@ -1704,13 +2030,13 @@ export const SETTINGS_CARD_STYLES = css`
   }
 
   .sh-diff-table th {
-    color: var(--kc-text-muted);
-    font-weight: 500;
+    color: var(--kc-subtle-muted);
+    font-weight: 600;
   }
 
   .sh-diff-next {
-    font-weight: 500;
-    color: var(--kc-primary-text);
+    font-weight: 600;
+    color: var(--kc-primary-ink);
   }
 
   .sh-diff-badges {
@@ -1730,7 +2056,7 @@ export const SETTINGS_CARD_STYLES = css`
   .sh-link-btn {
     gap: 6px;
     min-height: 36px;
-    padding-block: 7px 5px;
+    padding-block: 6px;
     padding-inline: 14px;
     border-radius: var(--kc-radius-pill);
     text-decoration: none;
@@ -1749,9 +2075,13 @@ export const SETTINGS_CARD_STYLES = css`
     text-overflow: ellipsis;
   }
 
-  .sh-link-btn.is-active {
-    border-color: var(--kc-primary-icon);
-    background: var(--kc-hover-bg);
+  .kc-btn-secondary.sh-link-btn.is-active {
+    background: var(--kc-active-fill);
+    box-shadow: inset 0 0 0 1.5px var(--kc-primary-accent);
+  }
+
+  .kc-btn-secondary.sh-link-btn.is-active:hover:not(:disabled) {
+    background: var(--kc-active-fill);
   }
 
   /* Collapsed unconfigured optional modules (aligned flush with rail items) */
@@ -1773,10 +2103,14 @@ export const SETTINGS_CARD_STYLES = css`
     list-style: none;
     padding: 6px 10px;
     font-size: var(--kc-font-xs);
-    font-weight: 400;
+    font-weight: 500;
     line-height: 1.35;
-    color: var(--kc-text-muted);
+    color: var(--kc-subtle-muted);
     --mdc-icon-size: 17px;
+    transition:
+      background-color var(--kc-dur-fast, 120ms)
+        var(--kc-ease-standard, cubic-bezier(0.2, 0, 0, 1)),
+      color var(--kc-dur-fast, 120ms) var(--kc-ease-standard, cubic-bezier(0.2, 0, 0, 1));
   }
 
   .sh-unconfigured-summary::-webkit-details-marker {
@@ -1785,7 +2119,7 @@ export const SETTINGS_CARD_STYLES = css`
 
   .sh-unconfigured-summary:hover {
     color: var(--primary-text-color);
-    background: var(--kc-hover-bg);
+    background: var(--kc-state-hover);
   }
 
   .sh-unconfigured-summary:focus-visible {
@@ -1817,7 +2151,8 @@ export const SETTINGS_CARD_STYLES = css`
     height: 16px;
     --mdc-icon-size: 16px;
     flex-shrink: 0;
-    transition: transform 0.16s ease;
+    transition: transform var(--kc-dur-normal, 160ms)
+      var(--kc-ease-standard, cubic-bezier(0.2, 0, 0, 1));
   }
 
   .sh-unconfigured[open] .sh-unconfigured-chevron {
@@ -1863,14 +2198,14 @@ export const SETTINGS_CARD_STYLES = css`
   }
 
   .sh-unconfigured-title ha-icon {
-    color: var(--kc-text-muted);
+    color: var(--kc-subtle-muted);
     flex-shrink: 0;
   }
 
   .sh-unconfigured-hint {
     font-size: var(--kc-font-xs);
     font-weight: 400;
-    color: var(--kc-text-muted);
+    color: var(--kc-subtle-muted);
     line-height: 1.4;
     overflow-wrap: anywhere;
   }
@@ -1913,7 +2248,75 @@ export const SETTINGS_CARD_STYLES = css`
     }
   }
 
-  /* Breakpoint 2: Stack pair slots and setting rows cleanly inside narrow detail panes */
+  /* Breakpoint 2: Compact mobile header + overflow menu below 640px */
+  @container kc-settings (max-width: 640px) {
+    ha-card {
+      padding: 12px 14px;
+    }
+
+    .sh-wrap {
+      gap: 10px;
+    }
+
+    .sh-wrap > .kc-card-header {
+      padding-block-end: 8px;
+      gap: 6px 8px;
+    }
+
+    .sh-header-actions {
+      flex-wrap: nowrap;
+      width: auto;
+      margin-inline-start: auto;
+    }
+
+    .sh-compact-actions .sh-header-actions {
+      width: 100%;
+      justify-content: flex-end;
+    }
+
+    .sh-scope-select {
+      flex: 1 1 0;
+      min-width: 0;
+      max-width: 196px;
+    }
+
+    .sh-compact-actions .sh-scope-select {
+      max-width: 100%;
+    }
+
+    .sh-header-secondary-actions {
+      display: none;
+    }
+
+    .sh-overflow-anchor {
+      display: inline-flex;
+    }
+
+    .sh-toolbar {
+      padding-bottom: 10px;
+    }
+
+    .sh-search-row {
+      gap: 6px 8px;
+    }
+
+    .sh-search-wrap {
+      flex: 1 1 150px;
+    }
+
+    .sh-count-pill:not(.is-searching) {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      padding: 0;
+      margin: -1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      border: 0;
+    }
+  }
+
+  /* Breakpoint 3: Stack pair slots and setting rows cleanly inside narrow detail panes */
   @container kc-settings-detail (max-width: 560px) {
     .sh-pair-grid {
       grid-template-columns: minmax(0, 1fr);
@@ -1929,19 +2332,33 @@ export const SETTINGS_CARD_STYLES = css`
       padding-top: 0;
     }
 
+    .sh-ctrl-col {
+      width: 100%;
+      align-items: flex-start;
+    }
+
     .sh-ctrl-line {
       justify-content: flex-start;
+    }
+
+    .sh-ctrl-line.is-select-line {
+      display: flex;
+      flex-wrap: nowrap;
+      width: 100%;
     }
 
     .sh-reset-btn {
       order: 0;
     }
 
-    .sh-ctrl-col,
     .sh-value-stack,
     .sh-hw-val-wrap {
       align-items: flex-start;
       text-align: start;
+    }
+
+    .sh-entity-chips {
+      justify-content: flex-start;
     }
 
     .sh-hw-link {
@@ -1954,9 +2371,12 @@ export const SETTINGS_CARD_STYLES = css`
       min-width: auto;
     }
 
+    /* Keep select dropdown and trailing [↗] button side-by-side on the same row at 360px. */
     .sh-select {
+      flex: 1 1 0;
+      min-width: 0;
+      width: auto;
       max-width: 100%;
-      width: 100%;
     }
 
     .sh-time-input {
@@ -1970,22 +2390,67 @@ export const SETTINGS_CARD_STYLES = css`
   }
 
   @media (prefers-reduced-motion: reduce) {
+    .sh-search-clear,
     .sh-rail-item,
     .sh-rail-jump,
+    .sh-inactive-summary,
+    .sh-inactive-chevron,
+    .sh-row.is-highlighted,
+    .sh-pair-slot.is-highlighted,
+    .sh-hw-link,
     .sh-step-btn,
     .sh-switch-btn,
     .sh-switch-thumb,
-    .sh-hw-link,
-    .sh-row.is-highlighted,
-    .sh-pair-slot.is-highlighted,
-    .sh-inactive-chevron,
+    .sh-wiring-summary,
+    .sh-wiring-chevron,
+    .sh-unconfigured-summary,
     .sh-unconfigured-chevron {
       transition: none;
     }
   }
 
-  /* Keep custom switch thumbs and gutter indicators visible in Forced Colors (High Contrast) mode. */
+  /* Restore borders and system colors for borderless M3 tonal surfaces & switches in Forced Colors Mode. */
   @media (forced-colors: active) {
+    .sh-rail,
+    .sh-admin-notice,
+    .sh-pair-slot,
+    .sh-inactive-block,
+    .sh-drawer,
+    .sh-shift-panel,
+    .sh-shift-active,
+    .sh-wiring-disclosure,
+    .sh-wiring-item,
+    .sh-wiring-sensor-row,
+    .sh-wiring-entity-chip,
+    .sh-entity-chip,
+    .sh-expert-only-empty {
+      border: 1px solid CanvasText;
+    }
+
+    .sh-step-btn,
+    .sh-search-clear {
+      border: 1px solid ButtonBorder;
+    }
+
+    .sh-rail-item.is-active {
+      background: Highlight;
+      color: HighlightText;
+      border: 1px solid Highlight;
+    }
+
+    .sh-rail-item.is-active ha-icon {
+      color: HighlightText;
+    }
+
+    .sh-changed-dot {
+      background: Highlight;
+    }
+
+    .sh-placement-dot {
+      forced-color-adjust: none;
+      border: 1px solid CanvasText;
+    }
+
     .sh-switch-btn {
       border-color: ButtonText;
     }
@@ -2023,14 +2488,6 @@ export const SETTINGS_CARD_STYLES = css`
     .sh-switch-btn.is-on:disabled .sh-switch-thumb {
       background: Canvas;
       border-color: Canvas;
-    }
-
-    .sh-row.is-modified::before,
-    .sh-row.is-limited::before,
-    .sh-row.is-highlighted::before,
-    .sh-pair-row.is-modified::before,
-    .sh-pair-row.is-limited::before {
-      border-inline-start: 3px solid Highlight;
     }
   }
 `;
