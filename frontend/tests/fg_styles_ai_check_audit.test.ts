@@ -496,20 +496,17 @@ describe("field_guide/tabs/styles_ai_check.ts WCAG 2.1 AA contrast across Light,
   });
 
   it("clears >= 3.0:1 non-text contrast on icons, chips, active/open/hover/copied borders, dark-period badge, photo remove, and checkboxes", () => {
-    const chipRule = getRuleBody(AI_CSS, ".kc-chip.is-filter.ai-chip");
-    const chipRestBorder = getPropertyValue(chipRule, "border-color");
-    const chipHoverBorder = getPropertyValue(
-      getRuleBody(AI_CSS, ".kc-chip.is-filter.ai-chip:hover:where(:not(:disabled))"),
-      "border-color",
-    );
+    const extractRingColor = (body: string): string =>
+      getPropertyValue(body, "box-shadow").replace(/^inset\s+0\s+0\s+0\s+[\d.]+px\s+/, "");
+
     const chipActiveRule = getRuleBody(
       AI_CSS,
       '.kc-chip.is-filter.ai-chip:is(.active, [aria-pressed="true"])',
     );
-    const chipActiveBorder = getPropertyValue(chipActiveRule, "border-color");
+    const chipActiveRing = extractRingColor(chipActiveRule);
     const chipActiveBg = getPropertyValue(chipActiveRule, "background");
     const toolOpenRule = getRuleBody(AI_CSS, ".kc-btn-secondary.ai-tool-btn.is-open");
-    const toolOpenBorder = getPropertyValue(toolOpenRule, "border-color");
+    const toolOpenRing = extractRingColor(toolOpenRule);
     const toolOpenBg = getPropertyValue(toolOpenRule, "background");
     const okChipRule = getRuleBody(AI_CSS, ".ai-meta-chip.is-ok");
     const okChipBg = getPropertyValue(okChipRule, "background");
@@ -530,12 +527,11 @@ describe("field_guide/tabs/styles_ai_check.ts WCAG 2.1 AA contrast across Light,
     const focusClearColor = getPropertyValue(getRuleBody(AI_CSS, ".ai-focus-clear"), "color");
     const sourcesCloseColor = getPropertyValue(getRuleBody(AI_CSS, ".ai-sources-close"), "color");
     const actionBtnColor = getPropertyValue(getRuleBody(AI_CSS, ".ai-result-action-btn"), "color");
-    const actionHoverBorder = getPropertyValue(
+    const actionHoverRing = extractRingColor(
       getRuleBody(AI_CSS, ".ai-result-action-btn:hover:where(:not(:disabled))"),
-      "border-color",
     );
     const copiedRule = getRuleBody(AI_CSS, ".ai-result-action-btn.is-copied");
-    const copiedBorder = getPropertyValue(copiedRule, "border-color");
+    const copiedRing = extractRingColor(copiedRule);
     const copiedColor = getPropertyValue(copiedRule, "color");
     const photoRemoveRule = getRuleBody(AI_CSS, ".ai-photo-remove");
     const photoRemoveBg = getPropertyValue(photoRemoveRule, "background");
@@ -566,46 +562,44 @@ describe("field_guide/tabs/styles_ai_check.ts WCAG 2.1 AA contrast across Light,
     for (const theme of HA_THEMES) {
       const env = { ...theme.vars, ...hostTokens };
       const card = theme.cardBg;
-      const recessed = compositeOver(evalCssColor("var(--kc-surface-recessed)", env), card);
+      const tonal = compositeOver(evalCssColor("var(--kc-surface-tonal)", env), card);
       const inputBg = compositeOver(evalCssColor("var(--kc-surface-input)", env), card);
       const chipActBg = compositeOver(evalCssColor(chipActiveBg, env), card);
       const toolBg = compositeOver(evalCssColor(toolOpenBg, env), card);
-      const okBg = compositeOver(evalCssColor(okChipBg, env), recessed);
-      const nightBg = compositeOver(evalCssColor(nightChipBg, env), recessed);
-      const genBg = compositeOver(evalCssColor(genPillBg, env), recessed);
-      const quoteBg = compositeOver(evalCssColor(quoteBgExpr, env), recessed);
-      const hoverRec = compositeOver(evalCssColor("var(--kc-hover-bg)", env), recessed);
+      const okBg = compositeOver(evalCssColor(okChipBg, env), tonal);
+      const nightBg = compositeOver(evalCssColor(nightChipBg, env), tonal);
+      const genBg = compositeOver(evalCssColor(genPillBg, env), tonal);
+      const quoteBg = compositeOver(evalCssColor(quoteBgExpr, env), tonal);
+      const hoverTonal = compositeOver(evalCssColor("var(--kc-surface-tonal-hover)", env), card);
       const photoBg = compositeOver(evalCssColor(photoRemoveBg, env), card);
       const photoHoverBg = compositeOver(evalCssColor(photoRemoveHoverBg, env), card);
 
       for (const [label, fgExpr, bg] of [
-        [".ai-chip resting border on card", chipRestBorder, card],
-        [".ai-chip hover border on card", chipHoverBorder, card],
-        [".ai-chip active border on card", chipActiveBorder, card],
-        [".ai-chip active border vs active fill", chipActiveBorder, chipActBg],
-        [".ai-tool-btn.is-open border on card", toolOpenBorder, card],
-        [".ai-tool-btn.is-open border vs open fill", toolOpenBorder, toolBg],
+        [".ai-chip active ring on card", chipActiveRing, card],
+        [".ai-chip active ring vs active fill", chipActiveRing, chipActBg],
+        [".ai-tool-btn.is-open ring on card", toolOpenRing, card],
+        [".ai-tool-btn.is-open ring vs open fill", toolOpenRing, toolBg],
         [".ai-meta-chip.is-ok icon", okIcon, okBg],
         [".ai-meta-chip.is-night dark-period icon", nightIcon, nightBg],
         [".ai-general-pill icon", genIcon, genBg],
         [".ai-focus-clear icon on input", focusClearColor, inputBg],
-        [".ai-sources-close icon on recessed", sourcesCloseColor, recessed],
+        [".ai-sources-close icon on tonal", sourcesCloseColor, tonal],
         [".ai-result-action-btn icon on card", actionBtnColor, card],
-        [".ai-result-action-btn hover border on recessed", actionHoverBorder, recessed],
-        [".ai-result-action-btn.is-copied border on recessed", copiedBorder, recessed],
+        [".ai-result-action-btn hover ring on tonal", actionHoverRing, tonal],
+        [".ai-result-action-btn.is-copied ring on tonal", copiedRing, tonal],
         [".ai-result-action-btn.is-copied icon on card", copiedColor, card],
-        [".ai-result-action-btn.is-copied icon on hover", copiedColor, hoverRec],
+        [".ai-result-action-btn.is-copied icon on hover", copiedColor, hoverTonal],
         [".ai-photo-remove icon on dark badge", photoRemoveFg, photoBg],
         [".ai-photo-remove icon on error hover", photoRemoveFg, photoHoverBg],
         [".ai-md blockquote accent on quote bg", quoteAccent, quoteBg],
-        ["checkbox accent on recessed", saveAccent, recessed],
+        ["checkbox accent on tonal", saveAccent, tonal],
         ["checkbox accent on card", refreshAccent, card],
       ] as const) {
         const fg = compositeOver(evalCssColor(fgExpr, env), bg);
         expect(contrastRatio(fg, bg), `${theme.name}: ${label}`).toBeGreaterThanOrEqual(3.0);
       }
 
-      const checkBg = compositeOver(evalCssColor(saveAccent, env), recessed);
+      const checkBg = compositeOver(evalCssColor(saveAccent, env), tonal);
       expect(
         contrastRatio(theme.checkGlyph, checkBg),
         `${theme.name}: checkbox checkmark glyph contrast`,
@@ -646,12 +640,14 @@ describe("field_guide/tabs/styles_ai_check.ts specificity, RTL, touch targets, r
     expect(actHoverIdx).toBeGreaterThan(-1);
     expect(actCopiedIdx).toBeGreaterThan(actHoverIdx);
 
-    // Standalone .ai-general-pill renders a real pill and neutralizes inherited pre-wrap
+    // Standalone .ai-general-pill renders a borderless M3 pill and neutralizes inherited pre-wrap
     const generalPill = getRuleBody(clean, ".ai-general-pill");
     expect(getPropertyValue(generalPill, "display")).toBe("inline-flex");
     expect(getPropertyValue(generalPill, "border-radius")).toBe("var(--kc-radius-pill)");
-    expect(getPropertyValue(generalPill, "border")).toContain("1px solid");
+    expect(getPropertyValue(generalPill, "border")).toBe("none");
     expect(getPropertyValue(generalPill, "white-space")).toBe("normal");
+    expect(getPropertyValue(getRuleBody(clean, ".ai-bubble"), "user-select")).toBe("text");
+    expect(getPropertyValue(getRuleBody(clean, ".ai-md"), "user-select")).toBe("text");
 
     // .ai-md h3 stays at (0,1,1) so .kc-md > :first-child { margin-top: 0; } (0,2,0) keeps winning
     expect(getPropertyValue(getRuleBody(clean, ".ai-md h3"), "font-size")).toBe(
@@ -733,11 +729,11 @@ describe("field_guide/tabs/styles_ai_check.ts specificity, RTL, touch targets, r
     expect(getPropertyValue(removeFocus, "outline-offset")).toBe("0");
     expect(getPropertyValue(removeFocus, "box-shadow")).toContain("#fff");
 
-    // Chevron rotation and spinner preserve -1px optical icon offset from .kc-btn-secondary/.kc-btn-tonal
+    // Chevron rotation and spinner rotate cleanly without legacy translateY(-1px) optical hacks
     expect(
       getPropertyValue(getRuleBody(clean, ".ai-tool-btn.is-open .ai-chevron"), "transform"),
-    ).toBe("translateY(-1px) rotate(180deg)");
-    expect(clean).toMatch(/@keyframes\s+fg-spin[\s\S]*translateY\(-1px\)\s+rotate\(360deg\)/);
+    ).toBe("rotate(180deg)");
+    expect(clean).toMatch(/@keyframes\s+fg-spin[\s\S]*transform:\s*rotate\(360deg\)/);
 
     // File input stays hidden from tab order; disabled checkbox labels & source hover respect input:disabled
     expect(getPropertyValue(getRuleBody(clean, ".ai-file-input"), "display")).toBe("none");

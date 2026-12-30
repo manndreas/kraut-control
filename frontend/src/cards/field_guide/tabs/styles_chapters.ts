@@ -1,5 +1,5 @@
 /**
- * Lazy-loaded CSS for the Field Guide Handbook & Glossary tab.
+ * Lazy-loaded Material 3 CSS for the Field Guide Handbook & Glossary tab.
  */
 
 import { css } from "lit";
@@ -8,6 +8,8 @@ export const CHAPTERS_TAB_STYLES = css`
   /* Handbook & Glossary tab */
   .hb-workspace {
     min-width: 0;
+    user-select: text;
+    -webkit-user-select: text;
   }
   .hb-toolbar {
     display: flex;
@@ -26,11 +28,14 @@ export const CHAPTERS_TAB_STYLES = css`
     padding-inline: 11px;
     font-size: var(--kc-font-xs);
     white-space: nowrap;
+    user-select: none;
+    -webkit-user-select: none;
     --mdc-icon-size: 16px;
   }
   .hb-mode-btn ha-icon {
     color: var(--kc-text-muted);
-    transition: color 0.15s ease;
+    transition: color var(--kc-dur-fast, 120ms)
+      var(--kc-ease-standard, cubic-bezier(0.2, 0, 0, 1));
   }
   .hb-mode-btn:hover:where(:not(.is-active, [aria-pressed="true"], :disabled)) ha-icon {
     color: var(--primary-text-color, #212121);
@@ -75,16 +80,10 @@ export const CHAPTERS_TAB_STYLES = css`
     gap: 6px;
     min-width: 0;
   }
-  /* Match .kc-chip.is-filter / .is-active specificity so padding, height, and AA borders win. */
   .kc-chip.is-filter.hb-cat-chip {
     padding-inline: 11px;
-  }
-  .kc-chip.is-filter.hb-cat-chip:hover:where(:not(.is-active, [aria-pressed="true"], :disabled)) {
-    border-color: var(--kc-primary-icon);
-  }
-  .kc-chip.is-filter.hb-cat-chip.is-active,
-  .kc-chip.is-filter.hb-cat-chip[aria-pressed="true"] {
-    border-color: var(--kc-primary-icon);
+    user-select: none;
+    -webkit-user-select: none;
   }
   @container (max-width: 560px) {
     .hb-cat-strip-wrap {
@@ -126,22 +125,24 @@ export const CHAPTERS_TAB_STYLES = css`
     display: flex;
     flex-direction: column;
     border-block-start: 1px solid var(--kc-divider);
+    user-select: text;
+    -webkit-user-select: text;
   }
   .chapter-part-heading {
-    margin: 0;
-    padding-block: 9px 7px;
-    padding-inline: 6px;
+    margin-block: 6px 2px;
+    margin-inline: 0;
+    padding-block: 7px;
+    padding-inline: 10px;
+    border-radius: var(--kc-radius-s, 8px);
     font-size: var(--kc-font-xs);
     font-weight: 700;
     letter-spacing: 0.03em;
     text-transform: uppercase;
     color: var(--kc-text-muted);
-    background: color-mix(in srgb, var(--primary-color, #03a9f4) 5%, var(--kc-surface-card));
-    border-block-end: 1px solid var(--kc-divider);
+    background: var(--kc-surface-tonal);
   }
   .chapter-row + .chapter-part-heading {
-    margin-block-start: 6px;
-    border-block-start: 1px solid var(--kc-divider);
+    margin-block-start: 8px;
   }
   .chapter-row:has(+ .chapter-part-heading) {
     border-block-end: none;
@@ -151,7 +152,8 @@ export const CHAPTERS_TAB_STYLES = css`
     padding-block: 11px;
     padding-inline: 4px;
     border-block-end: 1px solid var(--kc-divider);
-    transition: background-color 0.12s ease;
+    transition: background-color var(--kc-dur-fast, 120ms)
+      var(--kc-ease-standard, cubic-bezier(0.2, 0, 0, 1));
   }
   .chapter-row:last-child,
   .glossary-row:last-child {
@@ -159,7 +161,7 @@ export const CHAPTERS_TAB_STYLES = css`
   }
   .chapter-row:hover,
   .glossary-row:hover {
-    background: color-mix(in srgb, var(--primary-text-color, #212121) 3.5%, transparent);
+    background: var(--kc-state-hover);
   }
   .chapter-row {
     display: grid;
@@ -181,8 +183,8 @@ export const CHAPTERS_TAB_STYLES = css`
     height: 32px;
     box-sizing: border-box;
     border-radius: 50%;
-    border: 1px solid color-mix(in srgb, var(--primary-color, #03a9f4) 24%, var(--kc-divider));
-    background: color-mix(in srgb, var(--primary-color, #03a9f4) 12%, var(--kc-surface-card));
+    border: none;
+    background: var(--kc-active-fill);
     color: var(--kc-primary-icon);
     flex-shrink: 0;
     --mdc-icon-size: 18px;
@@ -256,11 +258,6 @@ export const CHAPTERS_TAB_STYLES = css`
         "link link";
       column-gap: 10px;
       row-gap: 6px;
-    }
-    .chapter-part-heading {
-      background: Canvas;
-      color: CanvasText;
-      border-color: CanvasText;
     }
     .chapter-icon-wrap {
       width: 30px;
@@ -383,9 +380,6 @@ export const CHAPTERS_TAB_STYLES = css`
   .hb-reset-btn {
     flex-shrink: 0;
   }
-  .kc-btn-secondary.hb-reset-btn:hover:where(:not(:disabled)) {
-    border-color: var(--kc-primary-icon);
-  }
   .hb-footer {
     display: flex;
     flex-direction: column;
@@ -419,11 +413,9 @@ export const CHAPTERS_TAB_STYLES = css`
     --mdc-icon-size: 15px;
   }
 
-  /* Mirror directional list and external-link icons in RTL without overwriting transform: translateY(-1px). */
+  /* Mirror directional list icon in RTL (external-link icon mirroring is provided by KC_EXTERNAL_LINK_STYLES). */
   .hb-mode-btn ha-icon[icon="mdi:format-list-bulleted"]:dir(rtl),
-  :host(:dir(rtl)) .hb-mode-btn ha-icon[icon="mdi:format-list-bulleted"],
-  .hb-workspace .fg-ext-icon[icon="mdi:open-in-new"]:dir(rtl),
-  :host(:dir(rtl)) .hb-workspace .fg-ext-icon[icon="mdi:open-in-new"] {
+  :host(:dir(rtl)) .hb-mode-btn ha-icon[icon="mdi:format-list-bulleted"] {
     scale: -1 1;
   }
 
@@ -448,10 +440,10 @@ export const CHAPTERS_TAB_STYLES = css`
     .chapter-part-heading {
       background: Canvas;
       color: CanvasText;
-      border-color: CanvasText;
+      border: 1px solid CanvasText;
     }
     .chapter-icon-wrap {
-      border-color: CanvasText;
+      border: 1px solid CanvasText;
       color: CanvasText;
     }
     .chapter-sep {

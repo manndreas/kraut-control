@@ -6,8 +6,8 @@ import { html, nothing, type TemplateResult } from "lit";
 
 import { isSafeHttpUrl } from "../../../markdown.ts";
 import { formatDashSep, isGermanLang } from "../../../shared/format.ts";
-import { matchesSearchTokens } from "../../../shared/search.ts";
 import type { SetupAdvisorLocaleData, SetupAdvisorReport } from "../../../types.ts";
+import { renderDismissibleErrorBox, renderLiveRegion } from "../../chrome.ts";
 import { fmtNum, pctSuffix } from "../physics.ts";
 import {
   clamp,
@@ -15,21 +15,34 @@ import {
   findMatchingTent,
   renderExternalLink,
   renderInternalChapterLink,
-  renderSearchBox,
   sanitizeSafeHref,
 } from "../primitives.ts";
-import type { FieldGuideLocale, FieldGuideUiStrings, SettingsFinderSource } from "../types.ts";
+import type { FieldGuideLocale, FieldGuideUiStrings } from "../types.ts";
 
 export { SETUP_TAB_STYLES as TAB_STYLES } from "./styles_setup.ts";
 
+export interface SetupResetTargetPayload {
+  readonly key: string;
+  readonly entryId?: string;
+  readonly growbox?: string;
+  readonly statusEntityId?: string;
+}
+
+export interface SetupResetViewState {
+  readonly canReset: boolean;
+  readonly pendingKey: string | null;
+  readonly busy: boolean;
+  readonly error: string | null;
+}
+
 export interface SetupTabCallbacks {
   onScrollToRecommendation: (elementId: string) => void;
-  onToggleSettingsFinder: (open: boolean) => void;
-  onSettingsQueryInput: (value: string) => void;
-  onClearSettingsQuery: () => void;
-  onSelectSettingsSource: (source: SettingsFinderSource | null) => void;
   onOpenSettingsHub?: () => void;
   onOpenChapter?: (chapterNum: string) => void;
+  onRequestReset?: (targetKey: string, triggerId: string) => void;
+  onCancelReset?: () => void;
+  onConfirmReset?: (target: SetupResetTargetPayload) => void;
+  onDismissResetError?: () => void;
 }
 
 export interface SetupTabArgs {
@@ -40,18 +53,10 @@ export interface SetupTabArgs {
   activeStatusEntityId?: string | null;
   activeTentName?: string | null;
   highlightedRecId?: string | null;
-  settingsFinderOpen?: boolean;
-  settingsFinderQuery?: string;
-  settingsFinderSource?: SettingsFinderSource | null;
+  resetState?: SetupResetViewState;
   recipesUrl: string;
   docsUrl: (file: string) => string;
   callbacks: SetupTabCallbacks;
-}
-
-interface SettingsSourceMeta {
-  readonly cls: string;
-  readonly icon: string;
-  readonly fallbackLabel: string;
 }
 
 interface NormalizedCapability {
@@ -81,16 +86,6 @@ interface RecommendationMeta {
   readonly title: string;
 }
 
-interface NormalizedSettingsFinderItem {
-  readonly id: string;
-  readonly topic: string;
-  readonly source: SettingsFinderSource;
-  readonly path: string;
-  readonly examples: string;
-  readonly keywords: string;
-  readonly effect: string;
-}
-
 type TierKey = keyof FieldGuideUiStrings["setup_tiers"];
 
 const DEFAULT_WARMUP_HOURS = 72;
@@ -102,6 +97,33 @@ const DEFAULT_CH00_FILE = "00-planning-and-setup-basics.md";
 const SAFE_DOC_FILE_RE =
   /^[A-Za-z0-9][A-Za-z0-9._-]*(?:\/[A-Za-z0-9][A-Za-z0-9._-]*)*(?:#[A-Za-z0-9._-]+)?$/;
 const DOTDOT_SEGMENT_RE = /(?:^|\/)\.\.(?:\/|$|[?#])/;
+
+const SETUP_RESET_LABELS = Object.freeze({
+  en: Object.freeze({
+    btn: "Reset recommendations",
+    confirmMsg:
+      "Reset Setup Advisor observation counters for {growbox}? Climate-based recommendations will restart after the warmup period.",
+    confirmMsgGeneric:
+      "Reset Setup Advisor observation counters? Climate-based recommendations will restart after the warmup period.",
+    confirmYes: "Reset counters",
+    cancel: "Cancel",
+    resetting: "Resetting…",
+    closeError: "Close",
+  }),
+  de: Object.freeze({
+    btn: "Empfehlungen zurücksetzen",
+    confirmMsg:
+      "Beobachtungszähler des Setup-Beraters für {growbox} zurücksetzen? Klimabasierte Empfehlungen starten nach der Lernphase neu.",
+    confirmMsgGeneric:
+      "Beobachtungszähler des Setup-Beraters zurücksetzen? Klimabasierte Empfehlungen starten nach der Lernphase neu.",
+    confirmYes: "Zähler zurücksetzen",
+    cancel: "Abbrechen",
+    resetting: "Wird zurückgesetzt …",
+    closeError: "Schließen",
+  }),
+});
+
+type SetupResetLabels = (typeof SETUP_RESET_LABELS)["en" | "de"];
 
 const TIER_BADGE_CLASSES: Readonly<Record<string, string>> = {
   variable: "badge-tier-4",
@@ -153,23 +175,6 @@ const STAGE_BADGE_CLASSES: Readonly<Record<string, string>> = {
   full: "badge-tier-4",
   precision: "badge-tier-3",
   starter: "badge-tier-2",
-};
-
-const SETTINGS_SOURCE_META: Readonly<Record<SettingsFinderSource, SettingsSourceMeta>> = {
-  settings_hub: { cls: "src-hub", icon: "mdi:cog-outline", fallbackLabel: "Settings Hub" },
-  live_control: { cls: "src-live", icon: "mdi:tune-variant", fallbackLabel: "Live control" },
-  options: { cls: "src-options", icon: "mdi:tune", fallbackLabel: "Options" },
-  reconfigure: {
-    cls: "src-reconfigure",
-    icon: "mdi:wrench-cog-outline",
-    fallbackLabel: "Setup / Reconfigure",
-  },
-  subentry: { cls: "src-subentry", icon: "mdi:puzzle-outline", fallbackLabel: "Sub-entry" },
-  dashboard: {
-    cls: "src-dashboard",
-    icon: "mdi:view-dashboard-outline",
-    fallbackLabel: "Dashboard",
-  },
 };
 
 function cleanText(value: unknown): string {
@@ -224,22 +229,6 @@ function setupImportanceClass(importance: string): string {
 
 function setupStageBadgeClass(stage: string): string {
   return ownLookup(STAGE_BADGE_CLASSES, stage, "badge-tier-0");
-}
-
-function isValidSettingsSource(value: unknown): value is SettingsFinderSource {
-  return typeof value === "string" && Object.hasOwn(SETTINGS_SOURCE_META, value);
-}
-
-function settingsSourceMeta(source: SettingsFinderSource): SettingsSourceMeta {
-  return SETTINGS_SOURCE_META[source];
-}
-
-function resolveSourceLabel(sourceLabels: unknown, source: SettingsFinderSource): string {
-  if (isPlainRecord(sourceLabels) && Object.hasOwn(sourceLabels, source)) {
-    const custom = cleanText(sourceLabels[source]);
-    if (custom) return custom;
-  }
-  return settingsSourceMeta(source).fallbackLabel;
 }
 
 function resolveTierLabel(tierLabels: unknown, tier: TierKey): string {
@@ -325,28 +314,6 @@ function normalizeRecommendations(raw: unknown): NormalizedRecommendation[] {
   return out;
 }
 
-function normalizeSettingsMap(raw: unknown): NormalizedSettingsFinderItem[] {
-  if (!Array.isArray(raw)) return [];
-  const out: NormalizedSettingsFinderItem[] = [];
-  for (const item of raw) {
-    if (!isPlainRecord(item)) continue;
-    const topic = cleanText(item.topic);
-    const path = cleanText(item.path);
-    if (!topic && !path) continue;
-    const rawSource = cleanText(item.source);
-    out.push({
-      id: cleanText(item.id),
-      topic,
-      source: isValidSettingsSource(rawSource) ? rawSource : "dashboard",
-      path,
-      examples: cleanText(item.examples),
-      keywords: cleanText(item.keywords),
-      effect: cleanText(item.effect),
-    });
-  }
-  return out;
-}
-
 function resolveSafeExternalHttpHref(rawUrl: unknown): string | null {
   if (typeof rawUrl !== "string") return null;
   const safe = sanitizeSafeHref(rawUrl);
@@ -401,30 +368,6 @@ function resolveVisibleSetupReports(
   return match ? [match] : reports;
 }
 
-function filterSettingsFinderItems(
-  items: readonly NormalizedSettingsFinderItem[],
-  query: string,
-  sourceFilter: SettingsFinderSource | null,
-  sourceLabels: unknown,
-): NormalizedSettingsFinderItem[] {
-  const bySource = sourceFilter ? items.filter((item) => item.source === sourceFilter) : [...items];
-  if (!query.trim()) {
-    return bySource;
-  }
-  return bySource.filter((item) => {
-    const srcLabel = resolveSourceLabel(sourceLabels, item.source);
-    const haystack = [
-      item.topic,
-      item.path,
-      item.examples,
-      item.keywords,
-      item.effect,
-      srcLabel,
-    ].join(" ");
-    return matchesSearchTokens(haystack, query);
-  });
-}
-
 function buildRecLinkAriaLabel(
   seeRecLabel: string,
   subName: string,
@@ -439,19 +382,6 @@ function buildRecLinkAriaLabel(
   }
   // Keep visible link text as a prefix (WCAG 2.5.3 Label in Name) while disambiguating rows.
   return context ? `${seeRecLabel}${dashSep}${context}` : nothing;
-}
-
-function isWhereSearchEscape(ev: KeyboardEvent, hasQuery: boolean): boolean {
-  return (
-    hasQuery &&
-    ev.key === "Escape" &&
-    !ev.isComposing &&
-    !ev.altKey &&
-    !ev.ctrlKey &&
-    !ev.metaKey &&
-    ev.target instanceof Element &&
-    ev.target.closest(".setup-where-search-row") !== null
-  );
 }
 
 function renderImportanceIcon(importance: string): TemplateResult {
@@ -550,7 +480,7 @@ function renderRecommendationsBox(args: {
                     <span
                       class="kc-chip is-compact fg-tone-pill setup-prio-badge ${setupPriorityBadgeClass(r.priority)}"
                     >
-                      ${r.priority}
+                      <span>${r.priority}</span>
                     </span>
                   `
                   : nothing
@@ -775,6 +705,54 @@ function renderCapabilityTable(args: {
   `;
 }
 
+function renderResetConfirmBar(args: {
+  target: SetupResetTargetPayload;
+  growboxName: string;
+  busy: boolean;
+  resetLabels: SetupResetLabels;
+  onCancelReset?: () => void;
+  onConfirmReset?: (target: SetupResetTargetPayload) => void;
+}): TemplateResult {
+  const confirmText = args.growboxName
+    ? interpolate(args.resetLabels.confirmMsg, { growbox: args.growboxName })
+    : args.resetLabels.confirmMsgGeneric;
+  return html`
+    <div
+      class="kc-confirm-bar is-warn setup-reset-confirm"
+      role="region"
+      aria-label=${args.resetLabels.btn}
+      data-setup-reset-confirm-bar=${args.target.key}
+    >
+      <span class="kc-confirm-text">
+        <ha-icon icon="mdi:alert-outline" aria-hidden="true"></ha-icon>
+        <span>${confirmText}</span>
+      </span>
+      <span class="kc-confirm-actions">
+        <button
+          type="button"
+          class="kc-btn-secondary"
+          data-setup-reset-cancel
+          ?disabled=${args.busy}
+          @click=${() => args.onCancelReset?.()}
+        >
+          <span>${args.resetLabels.cancel}</span>
+        </button>
+        <button
+          type="button"
+          class="kc-btn-tonal"
+          data-setup-reset-confirm
+          aria-busy=${args.busy ? "true" : nothing}
+          ?disabled=${args.busy}
+          @click=${() => args.onConfirmReset?.(args.target)}
+        >
+          <ha-icon icon="mdi:restore" aria-hidden="true"></ha-icon>
+          <span>${args.busy ? args.resetLabels.resetting : args.resetLabels.confirmYes}</span>
+        </button>
+      </span>
+    </div>
+  `;
+}
+
 function renderSetupReport(args: {
   rep: SetupAdvisorReport;
   repIdx: number;
@@ -787,8 +765,10 @@ function renderSetupReport(args: {
   seeRecLabel: string;
   tierLabels: unknown;
   ui: Partial<FieldGuideUiStrings>;
+  resetLabels: SetupResetLabels;
+  resetState?: SetupResetViewState;
   highlightedRecId: string | null | undefined;
-  onScrollToRecommendation: (elementId: string) => void;
+  callbacks: SetupTabCallbacks;
 }): TemplateResult {
   const { rep, repIdx } = args;
   const i18nData = resolveReportLocaleData(rep, args.lang);
@@ -820,6 +800,8 @@ function renderSetupReport(args: {
   const hasP0 = recs.some((r) => r.priority === "P0");
   const hasP1 = recs.some((r) => r.priority === "P1");
   const growboxName = cleanText(rep.growbox);
+  const entryId = cleanText(rep.entry_id);
+  const statusEntityId = cleanText(rep.status_entity_id);
   const headingText = growboxName || args.setupTitle;
   const reportHeadingId = `setup-report-heading-${repIdx}`;
   const stageLabel = cleanText(i18nData.setup_stage_label);
@@ -828,6 +810,12 @@ function renderSetupReport(args: {
     growboxName && normalizeMatch(growboxName) !== normalizeMatch(args.setupTitle)
       ? `${growboxName}${args.dashSep}${args.setupTitle}`
       : args.setupTitle;
+
+  const resetTargetKey = entryId || statusEntityId || growboxName || `report-${repIdx}`;
+  const resetBtnId = `setup-reset-btn-${repIdx}`;
+  const canReset = Boolean(args.resetState?.canReset && args.callbacks.onRequestReset);
+  const isConfirmingReset = Boolean(canReset && args.resetState?.pendingKey === resetTargetKey);
+  const resetBusy = Boolean(args.resetState?.busy);
 
   // `role="heading"` avoids native heading UA margins incompatible with `styles_setup.ts`
   // `.setup-report-head` and `.setup-warmup-head` flex alignment.
@@ -858,8 +846,44 @@ function renderSetupReport(args: {
             warmStr,
             ui: args.ui,
           })}
+          ${
+            canReset
+              ? html`
+                <button
+                  type="button"
+                  id=${resetBtnId}
+                  class="kc-btn-secondary setup-reset-btn"
+                  data-setup-reset-btn=${resetTargetKey}
+                  aria-expanded=${isConfirmingReset ? "true" : "false"}
+                  ?disabled=${resetBusy}
+                  @click=${() => args.callbacks.onRequestReset?.(resetTargetKey, resetBtnId)}
+                >
+                  <ha-icon icon="mdi:restore" aria-hidden="true"></ha-icon>
+                  <span>${args.resetLabels.btn}</span>
+                </button>
+              `
+              : nothing
+          }
         </div>
       </div>
+
+      ${
+        isConfirmingReset
+          ? renderResetConfirmBar({
+              target: {
+                key: resetTargetKey,
+                ...(entryId ? { entryId } : {}),
+                ...(growboxName ? { growbox: growboxName } : {}),
+                ...(statusEntityId ? { statusEntityId } : {}),
+              },
+              growboxName,
+              busy: resetBusy,
+              resetLabels: args.resetLabels,
+              onCancelReset: args.callbacks.onCancelReset,
+              onConfirmReset: args.callbacks.onConfirmReset,
+            })
+          : nothing
+      }
 
       ${renderRecommendationsBox({
         recs,
@@ -890,224 +914,9 @@ function renderSetupReport(args: {
         seeRecLabel: args.seeRecLabel,
         dashSep: args.dashSep,
         ui: args.ui,
-        onScrollToRecommendation: args.onScrollToRecommendation,
+        onScrollToRecommendation: args.callbacks.onScrollToRecommendation,
       })}
     </article>
-  `;
-}
-
-function renderSettingsFinder(args: {
-  settingsMap: readonly NormalizedSettingsFinderItem[];
-  open: boolean;
-  query: string;
-  source: SettingsFinderSource | null;
-  ui: Partial<FieldGuideUiStrings>;
-  callbacks: SetupTabCallbacks;
-}): TemplateResult | typeof nothing {
-  if (args.settingsMap.length === 0) return nothing;
-
-  const sourceLabels = args.ui.setup_where_sources;
-  const hasQuery = args.query.length > 0;
-  const activeSource = args.source;
-  const openHub = args.callbacks.onOpenSettingsHub;
-  const presentSources = Array.from(new Set(args.settingsMap.map((item) => item.source)));
-  const filtered = filterSettingsFinderItems(
-    args.settingsMap,
-    args.query,
-    activeSource,
-    sourceLabels,
-  );
-  const title = uiText(args.ui.setup_where_title, "Where is each setting?");
-  const intro = cleanText(args.ui.setup_where_intro);
-  const placeholder = uiText(args.ui.setup_where_search_placeholder, "Search settings…");
-  const clearLabel = uiText(args.ui.setup_where_search_clear, "Clear settings search");
-  const emptyMsg = uiText(args.ui.setup_where_empty, "No matching settings found.");
-  const openHubLabel = uiText(args.ui.setup_where_open_hub, "Open Settings Hub");
-  const resetLabel = uiText(args.ui.setup_where_reset, "Reset search");
-  const allLabel = uiText(args.ui.glossary_cat_all, "All");
-
-  return html`
-    <details class="fg-disclosure setup-where-box" ?open=${args.open}>
-      <summary
-        class="fg-disclosure-summary setup-where-summary"
-        @click=${(ev: Event) => {
-          ev.preventDefault();
-          args.callbacks.onToggleSettingsFinder(!args.open);
-        }}
-      >
-        <span class="fg-disclosure-head setup-where-head">
-          <ha-icon
-            class="fg-disclosure-icon setup-where-icon"
-            icon="mdi:compass-outline"
-            aria-hidden="true"
-          ></ha-icon>
-          <span class="fg-disclosure-title setup-where-title">${title}</span>
-          <span class="kc-chip is-compact setup-where-badge">${args.settingsMap.length}</span>
-        </span>
-        <ha-icon
-          class="fg-disclosure-chevron setup-where-chevron"
-          icon="mdi:chevron-down"
-          aria-hidden="true"
-        ></ha-icon>
-      </summary>
-      <div class="fg-disclosure-body setup-where-body">
-        ${
-          intro || openHub
-            ? html`
-              <div class="setup-where-intro-row">
-                ${intro ? html`<p class="setup-where-intro">${intro}</p>` : nothing}
-                ${
-                  openHub
-                    ? html`
-                      <button
-                        type="button"
-                        class="kc-btn-secondary setup-where-hub-btn"
-                        data-where-open-hub
-                        @click=${() => openHub()}
-                      >
-                        <ha-icon icon="mdi:cog-outline" aria-hidden="true"></ha-icon>
-                        <span>${openHubLabel}</span>
-                      </button>
-                    `
-                    : nothing
-                }
-              </div>
-            `
-            : nothing
-        }
-        <search
-          aria-label=${title}
-          @keydown=${(ev: KeyboardEvent) => {
-            if (isWhereSearchEscape(ev, hasQuery)) {
-              ev.preventDefault();
-              ev.stopPropagation();
-              args.callbacks.onClearSettingsQuery();
-            }
-          }}
-        >
-          ${renderSearchBox({
-            id: "in-where-search",
-            value: args.query,
-            placeholder,
-            clearLabel,
-            rowClass: "setup-where-search-row",
-            clearDataAttr: "where",
-            countDataAttr: "where",
-            countText: `${filtered.length} / ${args.settingsMap.length}`,
-            onInput: (val) => args.callbacks.onSettingsQueryInput(val),
-            onClear: () => args.callbacks.onClearSettingsQuery(),
-          })}
-          ${
-            presentSources.length > 1
-              ? html`
-                <div class="setup-where-filters" role="group" aria-label=${title}>
-                  <button
-                    type="button"
-                    class="kc-chip is-filter setup-where-filter-chip ${activeSource === null ? "is-active" : ""}"
-                    aria-pressed=${activeSource === null ? "true" : "false"}
-                    data-where-source-filter="all"
-                    @click=${() => args.callbacks.onSelectSettingsSource(null)}
-                  >
-                    ${allLabel}
-                  </button>
-                  ${presentSources.map((src) => {
-                    const meta = settingsSourceMeta(src);
-                    const label = resolveSourceLabel(sourceLabels, src);
-                    const active = activeSource === src;
-                    return html`
-                      <button
-                        type="button"
-                        class="kc-chip is-filter setup-where-filter-chip ${meta.cls} ${active ? "is-active" : ""}"
-                        aria-pressed=${active ? "true" : "false"}
-                        data-where-source-filter=${src}
-                        @click=${() => args.callbacks.onSelectSettingsSource(active ? null : src)}
-                      >
-                        <ha-icon icon=${meta.icon} aria-hidden="true"></ha-icon>
-                        <span>${label}</span>
-                      </button>
-                    `;
-                  })}
-                </div>
-              `
-              : nothing
-          }
-        </search>
-
-        ${
-          filtered.length > 0
-            ? html`
-              <ul class="setup-where-list" role="list" data-where-results>
-                ${filtered.map((item) => {
-                  const meta = settingsSourceMeta(item.source);
-                  const srcLabel = resolveSourceLabel(sourceLabels, item.source);
-                  return html`
-                    <li class="setup-where-item" data-where-id=${item.id || nothing}>
-                      <div class="setup-where-item-head">
-                        <strong class="setup-where-topic">${item.topic}</strong>
-                        <span class="kc-chip is-compact setup-where-source ${meta.cls}">
-                          <ha-icon icon=${meta.icon} aria-hidden="true"></ha-icon>
-                          <span>${srcLabel}</span>
-                        </span>
-                      </div>
-                      ${
-                        item.path
-                          ? html`
-                            <div class="setup-where-path">
-                              <ha-icon
-                                icon="mdi:subdirectory-arrow-right"
-                                aria-hidden="true"
-                              ></ha-icon>
-                              <span>${item.path}</span>
-                            </div>
-                          `
-                          : nothing
-                      }
-                      ${
-                        item.examples || item.effect
-                          ? html`
-                            <div class="setup-where-meta">
-                              ${
-                                item.examples
-                                  ? html`<span class="setup-where-examples">${item.examples}</span>`
-                                  : nothing
-                              }
-                              ${
-                                item.effect
-                                  ? html`<span class="setup-where-effect">${item.effect}</span>`
-                                  : nothing
-                              }
-                            </div>
-                          `
-                          : nothing
-                      }
-                    </li>
-                  `;
-                })}
-              </ul>
-            `
-            : html`
-              <div class="kc-empty-state setup-where-empty">
-                <div class="setup-where-empty-msg" role="status">
-                  <ha-icon icon="mdi:text-box-search-outline" aria-hidden="true"></ha-icon>
-                  <span>${emptyMsg}</span>
-                </div>
-                <button
-                  type="button"
-                  class="kc-btn-secondary setup-where-reset-btn"
-                  data-where-reset
-                  @click=${() => {
-                    args.callbacks.onSelectSettingsSource(null);
-                    args.callbacks.onClearSettingsQuery();
-                  }}
-                >
-                  <ha-icon icon="mdi:filter-remove-outline" aria-hidden="true"></ha-icon>
-                  <span>${resetLabel}</span>
-                </button>
-              </div>
-            `
-        }
-      </div>
-    </details>
   `;
 }
 
@@ -1117,10 +926,12 @@ function renderSetupFooter(args: {
   docsUrl: ((file: string) => string) | undefined;
   ui: Partial<FieldGuideUiStrings>;
   onOpenChapter?: (chapterNum: string) => void;
+  onOpenSettingsHub?: () => void;
 }): TemplateResult | typeof nothing {
   const externalSuffix = cleanText(args.ui.external_link_suffix);
   const recipesLabel = uiText(args.ui.setup_recipes_link, "Brand-neutral Hardware Recipes");
   const ch00Label = uiText(args.ui.setup_ch00_link, "Chapter 00 — Planning & Setup Basics");
+  const openHubLabel = uiText(args.ui.setup_where_open_hub, "Open Settings Hub");
 
   const safeRecipesHref = resolveSafeExternalHttpHref(args.recipesUrl);
   const recipesLink = safeRecipesHref
@@ -1154,12 +965,27 @@ function renderSetupFooter(args: {
     }
   }
 
-  if (recipesLink === nothing && ch00Link === nothing) {
+  const openHub = args.onOpenSettingsHub;
+  const openHubBtn = openHub
+    ? html`
+      <button
+        type="button"
+        class="kc-btn-secondary setup-hub-btn"
+        data-open-settings-hub
+        @click=${() => openHub()}
+      >
+        <ha-icon icon="mdi:cog-outline" aria-hidden="true"></ha-icon>
+        <span>${openHubLabel}</span>
+      </button>
+    `
+    : nothing;
+
+  if (recipesLink === nothing && ch00Link === nothing && openHubBtn === nothing) {
     return nothing;
   }
 
   return html`
-    <footer class="result-footer setup-footer">${recipesLink}${ch00Link}</footer>
+    <footer class="result-footer setup-footer">${recipesLink}${ch00Link}${openHubBtn}</footer>
   `;
 }
 
@@ -1171,9 +997,7 @@ export function renderSetupTab({
   activeStatusEntityId,
   activeTentName,
   highlightedRecId,
-  settingsFinderOpen = false,
-  settingsFinderQuery = "",
-  settingsFinderSource = null,
+  resetState,
   recipesUrl,
   docsUrl,
   callbacks,
@@ -1203,18 +1027,26 @@ export function renderSetupTab({
   const setupEmpty = uiText(ui.setup_empty, "No setup analysis available yet.");
   const seeRecLabel = uiText(ui.setup_row_see_rec, "See recommendation");
   const legendTitle = uiText(ui.setup_legend_title, "Control tiers:");
-  const devicesHintTitle = uiText(
-    ui.setup_devices_hint_title,
-    "Reading Regulated devices (Actual → Target):",
-  );
-  const devicesHintBody = cleanText(ui.setup_devices_hint_body);
   const tierLabels = ui.setup_tiers;
-  const settingsMap = normalizeSettingsMap(safeLoc?.settings_map);
-  const query = typeof settingsFinderQuery === "string" ? settingsFinderQuery : "";
-  const validSource = isValidSettingsSource(settingsFinderSource) ? settingsFinderSource : null;
+  const resetLabels = isDe ? SETUP_RESET_LABELS.de : SETUP_RESET_LABELS.en;
+  const resetError = cleanText(resetState?.error);
 
   return html`
     <section class="section-block setup-workspace">
+      ${renderLiveRegion({
+        content: resetError
+          ? renderDismissibleErrorBox(
+              resetError,
+              resetLabels.closeError,
+              callbacks.onDismissResetError ?? null,
+              null,
+            )
+          : nothing,
+        role: "alert",
+        politeness: "assertive",
+        extraClass: "setup-reset-error-region",
+      })}
+
       ${
         list.length === 0
           ? html`
@@ -1236,8 +1068,10 @@ export function renderSetupTab({
                 seeRecLabel,
                 tierLabels,
                 ui,
+                resetLabels,
+                resetState,
                 highlightedRecId,
-                onScrollToRecommendation: callbacks.onScrollToRecommendation,
+                callbacks,
               }),
             )
       }
@@ -1258,32 +1092,13 @@ export function renderSetupTab({
         )}
       </div>
 
-      ${
-        devicesHintBody
-          ? html`
-            <div class="tier-legend setup-devices-hint">
-              <span class="tier-legend-title">${devicesHintTitle}</span>
-              <span>${devicesHintBody}</span>
-            </div>
-          `
-          : nothing
-      }
-
-      ${renderSettingsFinder({
-        settingsMap,
-        open: Boolean(settingsFinderOpen),
-        query,
-        source: validSource,
-        ui,
-        callbacks,
-      })}
-
       ${renderSetupFooter({
         recipesUrl,
         ch00File,
         docsUrl,
         ui,
         onOpenChapter: callbacks.onOpenChapter,
+        onOpenSettingsHub: callbacks.onOpenSettingsHub,
       })}
     </section>
   `;

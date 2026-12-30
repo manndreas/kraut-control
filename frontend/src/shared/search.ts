@@ -78,3 +78,122 @@ export function matchesSearchTokens(haystack: string, rawQuery: string): boolean
 
   return true;
 }
+
+/**
+ * Headline-first relevance tier returned by `rankSearchMatch`:
+ * - `0`: exact headline/title match (or empty query)
+ * - `1`: prefix headline/title match
+ * - `2`: contiguous substring match inside headline/title
+ * - `3`: all query tokens present in headline/title (non-contiguous / reordered)
+ * - `4`: match only in secondary keywords/body text
+ * - `-1`: no match
+ */
+export type SearchMatchRank = -1 | 0 | 1 | 2 | 3 | 4;
+
+interface NormalizedQueryForms {
+  readonly raw: string;
+  readonly norm: string;
+  readonly folded: string;
+  readonly stripped: string;
+}
+
+function _buildQueryForms(rawQuery: string): NormalizedQueryForms | null {
+  const norm = normalizeSearchText(rawQuery);
+  if (!norm) return null;
+  return {
+    raw: rawQuery,
+    norm,
+    folded: foldUmlautsAndDiacritics(norm),
+    stripped: stripDiacriticsAndSharpS(norm),
+  };
+}
+
+function _rankSingleTitle(rawTitle: string, q: NormalizedQueryForms): SearchMatchRank {
+  const normTitle = normalizeSearchText(rawTitle);
+  if (!normTitle) return -1;
+
+  const foldedTitle = q.folded ? foldUmlautsAndDiacritics(normTitle) : "";
+  const strippedTitle = q.stripped ? stripDiacriticsAndSharpS(normTitle) : "";
+
+  if (
+    normTitle === q.norm ||
+    (q.folded && foldedTitle === q.folded) ||
+    (q.stripped && strippedTitle === q.stripped)
+  ) {
+    return 0;
+  }
+  if (
+    normTitle.startsWith(q.norm) ||
+    (q.folded && foldedTitle.startsWith(q.folded)) ||
+    (q.stripped && strippedTitle.startsWith(q.stripped))
+  ) {
+    return 1;
+  }
+  if (
+    normTitle.includes(q.norm) ||
+    (q.folded && foldedTitle.includes(q.folded)) ||
+    (q.stripped && strippedTitle.includes(q.stripped))
+  ) {
+    return 2;
+  }
+  if (matchesSearchTokens(rawTitle, q.raw)) {
+    return 3;
+  }
+  return -1;
+}
+
+/**
+ * Score an item against `rawQuery` so headline/title matches always rank ahead
+ * of keyword/body matches (`0` exact -> `1` prefix -> `2` substring -> `3` all-tokens
+ * in headline -> `4` body/keyword match; `-1` when unmatched).
+ */
+export function rankSearchMatch(
+  titles: string | readonly string[],
+  body: string,
+  rawQuery: string,
+): SearchMatchRank {
+  const q = _buildQueryForms(rawQuery);
+  if (!q) return 0;
+
+  const titleList = typeof titles === "string" ? [titles] : titles;
+  let bestTitleRank: SearchMatchRank = -1;
+  for (const title of titleList) {
+    const rank = _rankSingleTitle(title, q);
+    if (rank !== -1 && (bestTitleRank === -1 || rank < bestTitleRank)) {
+      bestTitleRank = rank;
+      if (bestTitleRank === 0) return 0;
+    }
+  }
+  if (bestTitleRank !== -1) {
+    return bestTitleRank;
+  }
+
+  const combined = [...titleList, body].filter(Boolean).join(" ");
+  return matchesSearchTokens(combined, rawQuery) ? 4 : -1;
+}
+
+/**
+ * Filter and sort `items` by headline-first search relevance while preserving the
+ * caller's existing order as a deterministic tie-break within every tier.
+ */
+export function filterAndRankBySearch<T>(
+  items: readonly T[],
+  rawQuery: string,
+  getFields: (item: T) => { readonly titles: string | readonly string[]; readonly body: string },
+): T[] {
+  const q = _buildQueryForms(rawQuery);
+  if (!q) return [...items];
+
+  const scored: Array<{ readonly item: T; readonly rank: SearchMatchRank; readonly idx: number }> =
+    [];
+  for (let idx = 0; idx < items.length; idx += 1) {
+    const item = items[idx];
+    const { titles, body } = getFields(item);
+    const rank = rankSearchMatch(titles, body, rawQuery);
+    if (rank !== -1) {
+      scored.push({ item, rank, idx });
+    }
+  }
+  scored.sort((a, b) => a.rank - b.rank || a.idx - b.idx);
+  return scored.map((entry) => entry.item);
+}

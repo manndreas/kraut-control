@@ -686,4 +686,112 @@ describe("field_guide/tabs/chapters.ts resilience against null, stripped, and ma
       " – ",
     );
   });
+
+  it("ranks headline matches strictly ahead of body matches in both glossary and chapters while suppressing fragmented part headings", () => {
+    const rankedLoc: FieldGuideLocale = {
+      ...EN_LOCALE,
+      glossary: [
+        {
+          term: "Airflow",
+          cat: "Climate",
+          def: "Helps regulate VPD in the tent",
+          file: "glossary.md",
+        },
+        { term: "Canopy VPD", cat: "Climate", def: "Measured at leaf level", file: "glossary.md" },
+        { term: "VPD", cat: "Climate", def: "Vapor pressure deficit", file: "04-climate.md" },
+        {
+          term: "VPD Target Band",
+          cat: "Climate",
+          def: "Optimal operating zone",
+          file: "04-climate.md",
+        },
+      ],
+      chapters: [
+        {
+          num: "01",
+          part: "Part 1 — Basics",
+          part_short: "Basics",
+          title: "Tent Airflow",
+          file: "01-airflow.md",
+          keywords: "vpd climate",
+          points: ["Good airflow keeps VPD uniform"],
+        },
+        {
+          num: "04",
+          part: "Part 2 — Climate",
+          part_short: "Climate",
+          title: "VPD",
+          file: "04-vpd.md",
+          keywords: "humidity",
+          points: ["Leaf temperature offset"],
+        },
+        {
+          num: "05",
+          part: "Part 2 — Climate",
+          part_short: "Climate",
+          title: "VPD Control & Night Spikes",
+          file: "05-vpd-control.md",
+          keywords: "dewpoint",
+          points: ["Pre-dark purge"],
+        },
+        {
+          num: "06",
+          part: "Part 3 — Advanced",
+          part_short: "Advanced",
+          title: "Leaf VPD Tuning",
+          file: "06-leaf-vpd.md",
+          keywords: "ir sensor",
+          points: ["Canopy offset"],
+        },
+      ],
+    };
+
+    const { host: glHost } = renderTab({
+      loc: rankedLoc,
+      handbookMode: "glossary",
+      search: "vpd",
+    });
+    expect(
+      Array.from(glHost.querySelectorAll("[data-glossary-term]")).map((el) =>
+        el.getAttribute("data-glossary-term"),
+      ),
+    ).toEqual(["VPD", "VPD Target Band", "Canopy VPD", "Airflow"]);
+
+    const { host: chHost } = renderTab({
+      loc: rankedLoc,
+      handbookMode: "chapters",
+      search: "vpd",
+    });
+    expect(
+      Array.from(chHost.querySelectorAll("article.chapter-row")).map((el) =>
+        el.getAttribute("data-chapter-num"),
+      ),
+    ).toEqual(["04", "05", "06", "01"]);
+    // Part headings are suppressed during active search so ranked results never fragment parts.
+    expect(chHost.querySelectorAll("h3.chapter-part-heading").length).toBe(0);
+    expect(chHost.querySelector(".chapter-heading")?.getAttribute("aria-level")).toBe("3");
+
+    // Chapters missing `num` still rank cleanly without throwing and skip chapter-num anchors.
+    const numlessLoc: FieldGuideLocale = {
+      ...rankedLoc,
+      chapters: [
+        {
+          num: "",
+          part: "Part 1 — Basics",
+          part_short: "Basics",
+          title: "VPD Quick Reference",
+          file: "quick.md#top",
+          keywords: "climate",
+          points: ["Summary"],
+        },
+      ],
+    };
+    const { host: numlessHost } = renderTab({
+      loc: numlessLoc,
+      handbookMode: "chapters",
+      search: "vpd",
+      chapterAnchor: { chapterNum: "01", anchor: "section-a" },
+    });
+    expect(numlessHost.querySelectorAll("article.chapter-row").length).toBe(1);
+  });
 });

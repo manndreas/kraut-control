@@ -578,21 +578,10 @@ describe("field_guide/tabs/styles_calculators.ts WCAG 2.1 AA contrast across Lig
       getRuleBody(CALC_CSS, ".calc-basis-text ha-icon"),
       "color",
     );
-    const primaryTileBorder = getLastPropertyValue(
+    const primaryTileRing = getLastPropertyValue(
       getRuleBody(CALC_CSS, ".metric-tile.is-primary"),
-      "border-color",
-    );
-    const presetBorder = getLastPropertyValue(
-      getRuleBody(
-        CALC_CSS,
-        '.kc-chip.calc-preset-chip:hover:where(:not(:disabled)),\n  .kc-chip.is-filter.calc-preset-chip.is-active,\n  .kc-chip.is-filter.calc-preset-chip[aria-pressed="true"]',
-      ),
-      "border-color",
-    );
-    const resetHoverBorder = getLastPropertyValue(
-      getRuleBody(CALC_CSS, ".kc-btn-secondary.calc-reset-btn:hover:where(:not(:disabled))"),
-      "border-color",
-    );
+      "box-shadow",
+    ).replace(/^inset\s+0\s+0\s+0\s+[\d.]+px\s+/, "");
 
     const focusRing = hostTokens["--kc-focus-ring"].replace(/^2px\s+solid\s+/, "");
 
@@ -626,9 +615,7 @@ describe("field_guide/tabs/styles_calculators.ts WCAG 2.1 AA contrast across Lig
         ["subnav active icon on card", subnavActiveIcon, card],
         ["section head icon on card", sectionIcon, card],
         ["basis banner icon on recessed", basisIcon, recessed],
-        ["primary metric tile border on card", primaryTileBorder, card],
-        ["preset chip active/hover border on card", presetBorder, card],
-        ["reset button hover border on card", resetHoverBorder, card],
+        ["primary metric tile inset ring on card", primaryTileRing, card],
       ] as const) {
         const fg = compositeOver(evalCssColor(expr, env), surface);
         expect(contrastRatio(fg, surface), `${theme.name}: ${label}`).toBeGreaterThanOrEqual(3.0);
@@ -640,7 +627,7 @@ describe("field_guide/tabs/styles_calculators.ts WCAG 2.1 AA contrast across Lig
 describe("field_guide/tabs/styles_calculators.ts specificity, sliders, RTL, reflow, motion & Forced Colors", () => {
   const clean = stripCssComments(CALC_CSS);
 
-  it("overrides .kc-* primitives cleanly and enforces >= 24px touch targets with optical pill padding", () => {
+  it("overrides .kc-* primitives cleanly and enforces >= 24px touch targets with symmetric pill padding", () => {
     const subnav = getRuleBody(clean, ".kc-segmented.calc-subnav");
     expect(getLastPropertyValue(subnav, "display")).toBe("grid");
     expect(getLastPropertyValue(subnav, "grid-template-columns")).toBe("repeat(4, minmax(0, 1fr))");
@@ -649,7 +636,7 @@ describe("field_guide/tabs/styles_calculators.ts specificity, sliders, RTL, refl
     expect(Number.parseFloat(getLastPropertyValue(subnavBtn, "min-height"))).toBeGreaterThanOrEqual(
       36,
     );
-    expect(getLastPropertyValue(subnavBtn, "padding-block")).toBe("6px 4px");
+    expect(getLastPropertyValue(subnavBtn, "padding-block")).toBe("6px");
     expect(getLastPropertyValue(subnavBtn, "white-space")).toBe("normal");
     expect(getLastPropertyValue(subnavBtn, "min-width")).toBe("0");
 
@@ -658,7 +645,7 @@ describe("field_guide/tabs/styles_calculators.ts specificity, sliders, RTL, refl
     const resetBtn = getRuleBody(clean, ".calc-reset-btn");
     expect(getLastPropertyValue(liveBar, "min-height")).toBe("32px");
     expect(getLastPropertyValue(resetBtn, "min-height")).toBe("30px");
-    expect(getLastPropertyValue(resetBtn, "padding-block")).toBe("5px 3px");
+    expect(getLastPropertyValue(resetBtn, "padding-block")).toBe("5px");
 
     const modeSegBtn = getRuleBody(clean, ".calc-mode-seg .kc-seg-btn");
     expect(Number.parseFloat(getLastPropertyValue(modeSegBtn, "min-width"))).toBeGreaterThanOrEqual(
@@ -667,7 +654,7 @@ describe("field_guide/tabs/styles_calculators.ts specificity, sliders, RTL, refl
     expect(
       Number.parseFloat(getLastPropertyValue(modeSegBtn, "min-height")),
     ).toBeGreaterThanOrEqual(28);
-    expect(getLastPropertyValue(modeSegBtn, "padding-block")).toBe("4px 2px");
+    expect(getLastPropertyValue(modeSegBtn, "padding-block")).toBe("4px");
 
     const basisEdit = getRuleBody(clean, ".calc-basis-edit");
     expect(getLastPropertyValue(basisEdit, "appearance")).toBe("none");
@@ -686,9 +673,11 @@ describe("field_guide/tabs/styles_calculators.ts specificity, sliders, RTL, refl
     expect(presetChip).not.toMatch(/(?:^|;)\s*padding\s*:/m);
 
     const statusPill = getRuleBody(clean, ".calc-status-pill");
-    expect(getLastPropertyValue(statusPill, "padding-block")).toBe("6px 4px");
+    expect(getLastPropertyValue(statusPill, "padding-block")).toBe("5px");
     expect(getLastPropertyValue(statusPill, "min-width")).toBe("0");
     expect(getLastPropertyValue(statusPill, "overflow-wrap")).toBe("anywhere");
+    expect(getLastPropertyValue(statusPill, "user-select")).toBe("text");
+    expect(getLastPropertyValue(getRuleBody(clean, ".metric-tile"), "user-select")).toBe("text");
   });
 
   it("styles native range sliders with shared geometry tokens, keyboard focus rings, and coarse-pointer sizing", () => {

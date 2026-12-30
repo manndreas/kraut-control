@@ -18,7 +18,7 @@ import { describe, expect, it } from "vitest";
 import { FIELD_GUIDE_PRIMITIVE_STYLES } from "../src/cards/field_guide/styles_primitives.ts";
 import { CHAPTERS_TAB_STYLES } from "../src/cards/field_guide/tabs/styles_chapters.ts";
 import { DIAGNOSTICS_TAB_STYLES } from "../src/cards/field_guide/tabs/styles_diagnostics.ts";
-import { KC_CARD_CHROME_STYLES, KC_TOKENS } from "../src/styles/tokens.ts";
+import { KC_CARD_CHROME_STYLES, KC_EXTERNAL_LINK_STYLES, KC_TOKENS } from "../src/styles/tokens.ts";
 
 type Rgb = [number, number, number];
 type Rgba = [number, number, number, number];
@@ -577,7 +577,10 @@ describe("field_guide/styles_primitives.ts WCAG 2.1 AA contrast across Light, Co
 
     const extLinkColor = getLastPropertyValue(getRuleBody(baseCss, ".fg-ext-link"), "color");
     const extIconOpacity = Number.parseFloat(
-      getLastPropertyValue(getRuleBody(baseCss, ".fg-ext-icon"), "opacity"),
+      getLastPropertyValue(
+        getRuleBody(KC_EXTERNAL_LINK_STYLES.cssText, ".kc-ext-link-icon"),
+        "opacity",
+      ),
     );
     expect(extIconOpacity).toBeGreaterThanOrEqual(0.8);
 
@@ -611,26 +614,10 @@ describe("field_guide/styles_primitives.ts WCAG 2.1 AA contrast across Light, Co
       "color",
     );
 
-    const clickableBorder = getLastPropertyValue(
-      getRuleBody(baseCss, ".fg-live-chip.is-clickable"),
-      "border-color",
-    );
-    const hoverBorder = getLastPropertyValue(
+    const hoverRing = getLastPropertyValue(
       getRuleBody(baseCss, ".fg-live-chip.is-clickable:hover:not(:disabled)"),
-      "border-color",
-    );
-    const okBorder = getLastPropertyValue(
-      getRuleBody(baseCss, ".fg-live-chip.is-ok"),
-      "border-color",
-    );
-    const warnBorder = getLastPropertyValue(
-      getRuleBody(baseCss, ".fg-live-chip.is-warn"),
-      "border-color",
-    );
-    const dangerBorder = getLastPropertyValue(
-      getRuleBody(baseCss, ".fg-live-chip.is-danger"),
-      "border-color",
-    );
+      "box-shadow",
+    ).replace(/^inset\s+0\s+0\s+0\s+[\d.]+px\s+/, "");
 
     const chipOkBgExpr = getLastPropertyValue(
       getRuleBody(baseCss, ".fg-live-chip.is-ok"),
@@ -669,10 +656,6 @@ describe("field_guide/styles_primitives.ts WCAG 2.1 AA contrast across Light, Co
       const inputBg = compositeOver(evalCssColor("var(--kc-surface-input)", env), card);
       const hoverInput = compositeOver(evalCssColor("var(--kc-hover-bg)", env), inputBg);
       const hoverRecessed = compositeOver(evalCssColor("var(--kc-hover-bg)", env), recessed);
-      const rowActive = compositeOver(
-        evalCssColor("color-mix(in srgb, var(--primary-color, #03a9f4) 10%, transparent)", env),
-        card,
-      );
 
       const chipOkBg = compositeOver(evalCssColor(chipOkBgExpr, env), card);
       const chipWarnBg = compositeOver(evalCssColor(chipWarnBgExpr, env), card);
@@ -690,19 +673,14 @@ describe("field_guide/styles_primitives.ts WCAG 2.1 AA contrast across Light, Co
         [".fg-scroll-strip-btn on card", evalCssColor(stripBtnColor, env), card],
         [".fg-scroll-strip-btn:hover on card", evalCssColor(stripBtnHoverColor, env), card],
         [
-          ".fg-ext-icon on card",
+          ".kc-ext-link-icon on card",
           withOpacity(evalCssColor(extLinkColor, env), extIconOpacity),
           card,
         ],
         [
-          ".fg-ext-icon on recessed",
+          ".kc-ext-link-icon on recessed",
           withOpacity(evalCssColor(extLinkColor, env), extIconOpacity),
           recessed,
-        ],
-        [
-          ".fg-ext-icon inside footer-link on card",
-          withOpacity(evalCssColor("var(--secondary-text-color, #727272)", env), extIconOpacity),
-          card,
         ],
         [".fg-live-dot neutral on card", evalCssColor(liveDotBg, env), card],
         [".fg-live-dot neutral on recessed", evalCssColor(liveDotBg, env), recessed],
@@ -716,33 +694,9 @@ describe("field_guide/styles_primitives.ts WCAG 2.1 AA contrast across Light, Co
           chipDangerBg,
         ],
         [".fg-live-ext hover on hover bg", evalCssColor(liveExtHoverColor, env), chipHoverBg],
-        [".fg-live-chip.is-clickable border on card", evalCssColor(clickableBorder, env), card],
-        [
-          ".fg-live-chip.is-clickable border on recessed",
-          evalCssColor(clickableBorder, env),
-          recessed,
-        ],
-        [
-          ".fg-live-chip.is-clickable border on row-active",
-          evalCssColor(clickableBorder, env),
-          rowActive,
-        ],
-        [".fg-live-chip hover border on card", evalCssColor(hoverBorder, env), card],
-        [".fg-live-chip hover border on recessed", evalCssColor(hoverBorder, env), recessed],
-        [".fg-live-chip hover border on hover bg", evalCssColor(hoverBorder, env), chipHoverBg],
-        [".fg-live-chip.is-ok border on card", evalCssColor(okBorder, env), card],
-        [".fg-live-chip.is-ok border on recessed", evalCssColor(okBorder, env), recessed],
-        [".fg-live-chip.is-ok border on is-ok bg", evalCssColor(okBorder, env), chipOkBg],
-        [".fg-live-chip.is-warn border on card", evalCssColor(warnBorder, env), card],
-        [".fg-live-chip.is-warn border on recessed", evalCssColor(warnBorder, env), recessed],
-        [".fg-live-chip.is-warn border on is-warn bg", evalCssColor(warnBorder, env), chipWarnBg],
-        [".fg-live-chip.is-danger border on card", evalCssColor(dangerBorder, env), card],
-        [".fg-live-chip.is-danger border on recessed", evalCssColor(dangerBorder, env), recessed],
-        [
-          ".fg-live-chip.is-danger border on is-danger bg",
-          evalCssColor(dangerBorder, env),
-          chipDangerBg,
-        ],
+        [".fg-live-chip hover inset ring on card", evalCssColor(hoverRing, env), card],
+        [".fg-live-chip hover inset ring on recessed", evalCssColor(hoverRing, env), recessed],
+        [".fg-live-chip hover inset ring on hover bg", evalCssColor(hoverRing, env), chipHoverBg],
         [".fg-live-strip-head ha-icon on recessed", evalCssColor(stripHeadIcon, env), recessed],
         [".fg-disclosure-icon on recessed", evalCssColor(disclosureIcon, env), recessed],
         [".fg-disclosure-icon on hover recessed", evalCssColor(disclosureIcon, env), hoverRecessed],
@@ -762,17 +716,12 @@ describe("field_guide/styles_primitives.ts WCAG 2.1 AA contrast across Light, Co
   });
 
   it("uses Light+Dark accessible progressive-enhancement fallback colors before color-mix()", () => {
-    const borderFallbackRules: ReadonlyArray<[string, string]> = [
-      [".fg-live-chip.is-clickable", "border-color"],
-      [".fg-live-chip.is-ok", "border-color"],
-      [".fg-live-chip.is-warn", "border-color"],
-      [".fg-live-chip.is-danger", "border-color"],
-      [".fg-live-chip.is-clickable:hover:not(:disabled)", "border-color"],
+    const fallbackRules: ReadonlyArray<[string, string]> = [
       [".fg-live-chip.is-ok .fg-live-dot", "background"],
       [".fg-live-chip.is-ok .fg-live-status-icon", "color"],
     ];
 
-    for (const [selector, prop] of borderFallbackRules) {
+    for (const [selector, prop] of fallbackRules) {
       const vals = getPropertyValues(getRuleBody(baseCss, selector), prop);
       expect(vals.length, `${selector} ${prop} should have fallback + color-mix()`).toBe(2);
       const fallback = vals[0];
@@ -836,30 +785,33 @@ describe("field_guide/styles_primitives.ts specificity, RTL, container queries, 
     const chipBody = getRuleBody(baseCss, ".fg-live-chip");
     expect(getLastPropertyValue(chipBody, "margin")).toBe("0");
     expect(getLastPropertyValue(chipBody, "min-height")).toBe("30px");
-    expect(getLastPropertyValue(chipBody, "padding")).toBe("5px 10px 3px");
+    expect(getLastPropertyValue(chipBody, "padding")).toBe("4px 10px");
     expect(getLastPropertyValue(chipBody, "text-align")).toBe("start");
     expect(chipBody).not.toMatch(/(?:^|;)\s*height\s*:/m);
 
     const compactBody = getRuleBody(baseCss, ".fg-live-chip-compact");
     expect(getLastPropertyValue(compactBody, "min-height")).toBe("24px");
-    expect(getLastPropertyValue(compactBody, "padding")).toBe("3px 9px 1px");
+    expect(getLastPropertyValue(compactBody, "padding")).toBe("3px 9px");
     expect(compactBody).not.toMatch(/(?:^|;)\s*height\s*:/m);
 
     const statusIconBody = getRuleBody(baseCss, ".fg-live-status-icon");
     expect(getLastPropertyValue(statusIconBody, "display")).toBe("inline-flex");
-    expect(getLastPropertyValue(statusIconBody, "transform")).toBe("translateY(-1px)");
+    expect(statusIconBody).not.toContain("translateY(");
 
     const extIconBody = getRuleBody(baseCss, ".fg-live-ext");
     expect(getLastPropertyValue(extIconBody, "display")).toBe("inline-flex");
-    expect(getLastPropertyValue(extIconBody, "transform")).toBe("translateY(-1px)");
+    expect(extIconBody).not.toContain("translateY(");
 
     // Scoped disclosure chevron selector prevents nested <details> cross-rotation.
     expect(baseCss).toContain(
       ".fg-disclosure[open] > .fg-disclosure-summary .fg-disclosure-chevron",
     );
+    expect(getLastPropertyValue(getRuleBody(baseCss, ".fg-disclosure-body"), "user-select")).toBe(
+      "text",
+    );
   });
 
-  it("uses RTL logical properties everywhere except intentional physical scroll-strip arrows and mirrors chevrons", () => {
+  it("uses RTL logical properties everywhere except intentional physical scroll-strip arrows and mirrors external icons", () => {
     const searchIcon = getRuleBody(baseCss, ".fg-search-icon");
     expect(getLastPropertyValue(searchIcon, "inset-inline-start")).toBe("11px");
     expect(searchIcon).not.toMatch(/(?:^|;)\s*left\s*:/m);
@@ -887,9 +839,10 @@ describe("field_guide/styles_primitives.ts specificity, RTL, container queries, 
     // Zero physical text-align: left/right anywhere.
     expect(clean).not.toMatch(/\btext-align\s*:\s*(?:left|right)\b/);
 
-    // Dual :dir(rtl) + :host(:dir(rtl)) mirroring on internal link chevron.
-    expect(baseCss).toContain('.fg-ext-icon[icon="mdi:chevron-right"]:dir(rtl)');
-    expect(baseCss).toContain(':host(:dir(rtl)) .fg-ext-icon[icon="mdi:chevron-right"]');
+    // Dual :dir(rtl) + :host(:dir(rtl)) mirroring on live external icon (link icons inherit KC_EXTERNAL_LINK_STYLES).
+    expect(baseCss).toContain(".fg-live-ext:dir(rtl)");
+    expect(baseCss).toContain(":host(:dir(rtl)) .fg-live-ext");
+    expect(KC_EXTERNAL_LINK_STYLES.cssText).toContain(".kc-ext-link-icon:dir(rtl)");
   });
 
   it("queries ancestor ha-card container safely, enforces 360px/200% zoom reflow, and expands coarse touch targets", () => {

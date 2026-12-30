@@ -1,5 +1,5 @@
 /**
- * Lazy-loaded CSS for the Field Guide Leaf Diagnostics & Pest Triage tab.
+ * Lazy-loaded Material 3 CSS for the Field Guide Leaf Diagnostics & Pest Triage tab.
  */
 
 import { css } from "lit";
@@ -27,10 +27,10 @@ export const DIAGNOSTICS_TAB_STYLES = css`
     overflow-y: auto;
     overscroll-behavior: contain;
     padding: 6px;
-    border-radius: var(--kc-radius-m);
-    border: 1px solid var(--kc-border-strong);
+    border-radius: var(--kc-radius-m, 12px);
+    border: 1px solid var(--kc-divider);
     background: var(--kc-surface-card);
-    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.22);
+    box-shadow: var(--kc-shadow-popover, 0 4px 16px rgba(0, 0, 0, 0.22));
   }
   .diag-search-hit-item {
     min-width: 0;
@@ -46,20 +46,27 @@ export const DIAGNOSTICS_TAB_STYLES = css`
     height: 100%;
     margin: 0;
     padding: 6px 8px;
-    border-radius: var(--kc-radius-s);
-    border: 1px solid transparent;
+    border-radius: var(--kc-radius-s, 8px);
+    border: none;
     background: var(--kc-surface-card);
     color: var(--primary-text-color);
     font: inherit;
     text-align: start;
     cursor: pointer;
+    user-select: none;
+    -webkit-user-select: none;
     min-width: 0;
-    transition: background-color 0.15s ease, border-color 0.15s ease;
+    transition:
+      background-color var(--kc-dur-fast, 120ms)
+        var(--kc-ease-standard, cubic-bezier(0.2, 0, 0, 1)),
+      box-shadow var(--kc-dur-fast, 120ms) var(--kc-ease-standard, cubic-bezier(0.2, 0, 0, 1));
   }
-  .diag-search-hit:hover,
+  .diag-search-hit:hover:not(.is-active) {
+    background: var(--kc-surface-tonal);
+  }
   .diag-search-hit.is-active {
-    border-color: var(--kc-primary-icon);
-    background: color-mix(in srgb, var(--primary-color, #03a9f4) 10%, var(--kc-surface-card));
+    background: var(--kc-tint-ok);
+    box-shadow: inset 0 0 0 1.5px var(--kc-ok-accent);
   }
   /* Inset focus ring inside overflow-y: auto list so scrolled hits never clip the outline. */
   .diag-search-hit:focus-visible {
@@ -96,10 +103,10 @@ export const DIAGNOSTICS_TAB_STYLES = css`
     align-items: center;
     gap: 6px;
     padding: 8px 10px;
-    border-radius: var(--kc-radius-s);
-    border: 1px solid var(--kc-border-strong);
+    border-radius: var(--kc-radius-s, 8px);
+    border: 1px solid var(--kc-divider);
     background: var(--kc-surface-card);
-    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.22);
+    box-shadow: var(--kc-shadow-popover, 0 4px 16px rgba(0, 0, 0, 0.22));
     font-size: var(--kc-font-xs);
     line-height: 1.35;
     color: var(--kc-text-muted);
@@ -133,9 +140,9 @@ export const DIAGNOSTICS_TAB_STYLES = css`
     height: 54px;
     padding: 3px;
     box-sizing: border-box;
-    border-radius: var(--kc-radius-m);
-    border: 1px solid var(--kc-divider);
-    background: var(--kc-surface-recessed);
+    border-radius: var(--kc-radius-m, 12px);
+    border: none;
+    background: var(--kc-surface-tonal);
     display: flex;
     align-items: center;
     justify-content: center;
@@ -156,16 +163,20 @@ export const DIAGNOSTICS_TAB_STYLES = css`
   .kc-seg-btn.diag-zone-btn {
     flex: 1 1 auto;
     min-height: 36px;
-    padding-block: 6px 4px;
-    padding-inline: 8px;
+    padding-block: 6px;
+    padding-inline: 10px;
     font-size: var(--kc-font-xs);
     white-space: nowrap;
     text-align: center;
     overflow-wrap: break-word;
+    user-select: none;
+    -webkit-user-select: none;
   }
   .kc-seg-btn.diag-zone-btn.is-active,
   .kc-seg-btn.diag-zone-btn[aria-pressed="true"] {
-    border-color: var(--kc-primary-icon);
+    background: var(--kc-tint-ok);
+    color: var(--primary-text-color, #212121);
+    box-shadow: inset 0 0 0 1.5px var(--kc-ok-accent);
   }
   .kc-seg-btn.diag-zone-btn:focus-visible {
     position: relative;
@@ -179,7 +190,7 @@ export const DIAGNOSTICS_TAB_STYLES = css`
         "svg label"
         "seg seg";
       align-items: center;
-      gap: 6px 8px;
+      gap: 8px;
     }
     .diag-zone-section .diag-step-label {
       grid-area: label;
@@ -190,22 +201,40 @@ export const DIAGNOSTICS_TAB_STYLES = css`
     }
     .diag-zone-svg-wrap {
       grid-area: svg;
-      width: 32px;
-      height: 40px;
+      width: 34px;
+      height: 42px;
       padding: 2px;
-      border-radius: var(--kc-radius-s);
+      border-radius: var(--kc-radius-s, 8px);
     }
+    /* Convert the 5-zone selector from a recessed track into clean wrapping pill chips on narrow mobile. */
     .kc-segmented.diag-zone-seg {
       grid-area: seg;
       width: 100%;
       box-sizing: border-box;
+      padding: 0;
+      border-radius: 0;
+      background: transparent;
+      gap: 6px;
+      justify-content: flex-start;
     }
     .kc-seg-btn.diag-zone-btn {
+      flex: 0 1 auto;
       white-space: normal;
       min-height: 36px;
-      padding-block: 6px 4px;
-      padding-inline: 7px;
-      line-height: 1.25;
+      padding-block: 6px;
+      padding-inline: 11px;
+      border-radius: var(--kc-radius-pill, 9999px);
+      background: var(--kc-surface-tonal);
+      color: var(--primary-text-color, #212121);
+      line-height: 1.2;
+    }
+    .kc-seg-btn.diag-zone-btn:hover:where(:not(.is-active, [aria-pressed="true"], :disabled)) {
+      background: var(--kc-surface-tonal-hover);
+    }
+    .kc-seg-btn.diag-zone-btn.is-active,
+    .kc-seg-btn.diag-zone-btn[aria-pressed="true"] {
+      background: var(--kc-tint-ok);
+      box-shadow: inset 0 0 0 1.5px var(--kc-ok-accent);
     }
   }
   .diag-workspace {
@@ -240,9 +269,7 @@ export const DIAGNOSTICS_TAB_STYLES = css`
   .diag-sym-list {
     display: flex;
     flex-direction: column;
-    gap: 4px;
-    border-top: 1px solid var(--kc-divider);
-    padding-top: 6px;
+    gap: 6px;
   }
   .diag-sym-item {
     appearance: none;
@@ -251,25 +278,30 @@ export const DIAGNOSTICS_TAB_STYLES = css`
     align-items: center;
     gap: 10px;
     width: 100%;
-    min-height: 44px;
+    min-height: 48px;
     margin: 0;
-    padding: 7px 9px;
-    border-radius: var(--kc-radius-m);
-    border: 1px solid transparent;
-    background: transparent;
+    padding: 8px 10px;
+    border-radius: var(--kc-radius-m, 12px);
+    border: none;
+    background: var(--kc-surface-tonal);
     color: var(--primary-text-color);
     font: inherit;
     text-align: start;
     cursor: pointer;
-    transition: background-color 0.15s ease, border-color 0.15s ease;
+    user-select: none;
+    -webkit-user-select: none;
+    transition:
+      background-color var(--kc-dur-fast, 120ms)
+        var(--kc-ease-standard, cubic-bezier(0.2, 0, 0, 1)),
+      box-shadow var(--kc-dur-fast, 120ms) var(--kc-ease-standard, cubic-bezier(0.2, 0, 0, 1));
   }
   .diag-sym-item:hover:not(.active, [aria-pressed="true"]) {
-    background: var(--kc-hover-bg);
+    background: var(--kc-surface-tonal-hover);
   }
   .diag-sym-item.active,
   .diag-sym-item[aria-pressed="true"] {
-    border-color: var(--kc-primary-icon);
-    background: color-mix(in srgb, var(--primary-color, #03a9f4) 12%, transparent);
+    background: var(--kc-tint-ok);
+    box-shadow: inset 0 0 0 1.5px var(--kc-ok-accent);
   }
   /* Inset focus ring so horizontal overflow-x scrolling on narrow cards never clips the outline. */
   .diag-sym-item:focus-visible {
@@ -277,8 +309,12 @@ export const DIAGNOSTICS_TAB_STYLES = css`
     outline-offset: -2px;
   }
   .diag-sym-thumb {
+    box-sizing: border-box;
     width: 50px;
     height: 40px;
+    padding: 2px;
+    border-radius: var(--kc-radius-s, 8px);
+    background: var(--kc-surface-card);
     flex-shrink: 0;
     display: block;
   }
@@ -322,7 +358,6 @@ export const DIAGNOSTICS_TAB_STYLES = css`
       scrollbar-width: none;
       scroll-snap-type: x proximity;
       scroll-padding-inline: 28px;
-      border-top: none;
       padding: 2px 0 4px;
     }
     .diag-sym-list::-webkit-scrollbar {
@@ -332,14 +367,13 @@ export const DIAGNOSTICS_TAB_STYLES = css`
       flex: 0 0 auto;
       width: min(100%, clamp(210px, 74cqi, 252px));
       scroll-snap-align: center;
-      padding: 7px 10px;
-      border: 1px solid var(--kc-divider);
-      background: var(--kc-surface-recessed);
+      padding: 8px 10px;
+      background: var(--kc-surface-tonal);
     }
     .diag-sym-item.active,
     .diag-sym-item[aria-pressed="true"] {
-      border-color: var(--kc-primary-icon);
-      background: color-mix(in srgb, var(--primary-color, #03a9f4) 13%, var(--kc-surface-card));
+      background: var(--kc-tint-ok);
+      box-shadow: inset 0 0 0 1.5px var(--kc-ok-accent);
     }
     /* Match (0,3,0) specificity to override .fg-scroll-strip-mobile-only .fg-scroll-strip-btn (display: none). */
     .diag-sym-strip-wrap .fg-scroll-strip-btn.diag-sym-scroll {
@@ -352,10 +386,10 @@ export const DIAGNOSTICS_TAB_STYLES = css`
     }
     /* Physical outer radii match the physical left/right-pinned fade chevrons in both LTR and RTL. */
     .diag-sym-strip-wrap .diag-sym-scroll.fg-scroll-strip-btn-left {
-      border-radius: var(--kc-radius-m) 0 0 var(--kc-radius-m);
+      border-radius: var(--kc-radius-m, 12px) 0 0 var(--kc-radius-m, 12px);
     }
     .diag-sym-strip-wrap .diag-sym-scroll.fg-scroll-strip-btn-right {
-      border-radius: 0 var(--kc-radius-m) var(--kc-radius-m) 0;
+      border-radius: 0 var(--kc-radius-m, 12px) var(--kc-radius-m, 12px) 0;
     }
   }
   .diag-detail {
@@ -363,11 +397,13 @@ export const DIAGNOSTICS_TAB_STYLES = css`
     container-type: inline-size;
     container-name: diag-detail;
     margin-top: 0;
-    padding: 14px 16px;
-    border: 1px solid var(--kc-divider);
-    border-radius: var(--kc-radius-l);
-    background: var(--kc-surface-recessed);
+    padding: 16px;
+    border: none;
+    border-radius: var(--kc-radius-l, 16px);
+    background: var(--kc-surface-tonal);
     min-width: 0;
+    user-select: text;
+    -webkit-user-select: text;
   }
   @container (max-width: 520px) {
     .diag-detail {
@@ -480,11 +516,14 @@ export const DIAGNOSTICS_TAB_STYLES = css`
   .diag-action-box {
     box-sizing: border-box;
     margin-top: 12px;
-    padding: 10px 12px;
-    border-radius: var(--kc-radius-m);
-    border: 1px solid color-mix(in srgb, var(--primary-color, #03a9f4) 28%, var(--kc-divider));
-    border-inline-start: 3px solid var(--kc-primary-icon);
-    background: color-mix(in srgb, var(--primary-color, #03a9f4) 7%, var(--kc-surface-card));
+    padding: 11px 13px;
+    border-radius: var(--kc-radius-m, 12px);
+    border: none;
+    border-inline-start: 3px solid var(--kc-ok-accent);
+    background: var(--kc-tint-ok);
+  }
+  .diag-action-box .diag-section-head ha-icon {
+    color: var(--kc-ok-accent);
   }
   .diag-confused {
     margin-top: 10px;
@@ -521,7 +560,7 @@ export const DIAGNOSTICS_TAB_STYLES = css`
     overflow-wrap: break-word;
   }
   .diag-note-row ha-icon {
-    color: color-mix(in srgb, var(--success-color, #43a047) 72%, var(--primary-text-color, #212121));
+    color: var(--kc-ok-accent);
     flex-shrink: 0;
     margin-top: 1px;
   }
@@ -532,33 +571,53 @@ export const DIAGNOSTICS_TAB_STYLES = css`
     flex-wrap: wrap;
     gap: 8px 12px;
   }
-  .kc-btn-tonal.diag-ask-ai-btn {
+  .kc-btn-primary.diag-ask-ai-btn {
     max-width: 100%;
-    border-color: var(--kc-primary-icon);
     text-align: start;
     overflow-wrap: break-word;
   }
-  .kc-btn-tonal.diag-ask-ai-btn:hover:where(:not(:disabled)) {
-    border-color: var(--kc-primary-icon);
-  }
   .fg-ext-link.diag-chapter-link {
-    display: inline-block;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-wrap: wrap;
+    gap: 4px;
     box-sizing: border-box;
-    min-height: 28px;
+    min-height: 36px;
     margin: 0;
-    padding-block: 5px;
-    border-radius: var(--kc-radius-s);
-    line-height: 1.4;
-    color: var(--kc-primary-text);
+    padding-block: 7px;
+    padding-inline: 14px;
+    border: none;
+    border-radius: var(--kc-radius-pill, 9999px);
+    background: var(--kc-active-fill);
+    color: var(--primary-text-color, #212121);
+    font-size: var(--kc-font-s);
+    font-weight: 600;
+    line-height: 1.25;
+    text-decoration: none;
     max-width: 100%;
     overflow-wrap: break-word;
+    user-select: none;
+    -webkit-user-select: none;
+    transition: background-color var(--kc-dur-normal, 160ms)
+      var(--kc-ease-standard, cubic-bezier(0.2, 0, 0, 1));
   }
-  .diag-chapter-link:dir(rtl) .fg-ext-icon[icon="mdi:chevron-right"],
-  :host(:dir(rtl)) .diag-chapter-link .fg-ext-icon[icon="mdi:chevron-right"] {
-    scale: -1 1;
+  .fg-ext-link.diag-chapter-link:hover,
+  .fg-ext-link.diag-chapter-link:focus-visible {
+    background: var(--kc-active-fill-hover);
+    text-decoration: none;
+  }
+  .fg-ext-link.diag-chapter-link .fg-link-icon {
+    margin-inline-end: 2px;
+    color: var(--kc-primary-accent);
+  }
+  .fg-ext-link.diag-chapter-link .kc-ext-link-icon {
+    color: var(--kc-primary-accent);
+    opacity: 1;
   }
   .fg-live-strip.diag-live-strip {
     margin: 6px 0 8px;
+    background: var(--kc-surface-card);
   }
   .fg-live-strip-head.diag-live-head {
     align-items: flex-start;
@@ -570,9 +629,6 @@ export const DIAGNOSTICS_TAB_STYLES = css`
   }
   .diag-live-strip .fg-live-chip.diag-live-chip {
     text-align: start;
-  }
-  .diag-live-strip .fg-live-chip.diag-live-chip.is-clickable:hover {
-    border-color: var(--kc-primary-icon);
   }
   .diag-live-strip .fg-live-chip.diag-live-chip .fg-live-label,
   .diag-live-strip .fg-live-chip.diag-live-chip .fg-live-ext {
@@ -632,8 +688,7 @@ export const DIAGNOSTICS_TAB_STYLES = css`
       min-height: 40px;
     }
     .fg-ext-link.diag-chapter-link {
-      min-height: 36px;
-      padding-block: 9px;
+      min-height: 40px;
     }
     .diag-live-strip .fg-live-chip.diag-live-chip.is-clickable {
       min-height: 36px;
@@ -641,7 +696,8 @@ export const DIAGNOSTICS_TAB_STYLES = css`
   }
   @media (prefers-reduced-motion: reduce) {
     .diag-search-hit,
-    .diag-sym-item {
+    .diag-sym-item,
+    .fg-ext-link.diag-chapter-link {
       transition: none;
     }
   }
@@ -649,11 +705,17 @@ export const DIAGNOSTICS_TAB_STYLES = css`
   @media (forced-colors: active) {
     .diag-search-results,
     .diag-search-empty,
-    .diag-zone-svg-wrap {
-      border-color: CanvasText;
+    .diag-zone-svg-wrap,
+    .diag-detail {
+      border: 1px solid CanvasText;
+    }
+    .diag-sym-item,
+    .kc-seg-btn.diag-zone-btn,
+    .fg-ext-link.diag-chapter-link {
+      border: 1px solid ButtonBorder;
     }
     .diag-search-hit:hover {
-      border-color: Highlight;
+      outline: 1px solid Highlight;
     }
     .diag-search-hit.is-active,
     .kc-seg-btn.diag-zone-btn.is-active,
@@ -682,8 +744,8 @@ export const DIAGNOSTICS_TAB_STYLES = css`
       color: ButtonText;
     }
     .diag-action-box {
-      border-color: CanvasText;
-      border-inline-start-color: Highlight;
+      border: 1px solid CanvasText;
+      border-inline-start: 3px solid Highlight;
     }
     .diag-live-strip .fg-live-dot {
       background: CanvasText;

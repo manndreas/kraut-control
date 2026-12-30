@@ -406,7 +406,10 @@ describe("shell templates and constants", () => {
         onChange,
       ),
     );
-    expect(singleHost.querySelector(".fg-title")?.textContent?.trim()).toBe("Field Guide");
+    expect(singleHost.querySelector("h2.kc-card-title")?.textContent?.trim()).toBe("Field Guide");
+    expect(
+      singleHost.querySelector('.kc-icon-badge.is-ok ha-icon[icon="mdi:book-open-variant"]'),
+    ).not.toBeNull();
     expect(singleHost.querySelector("#sel-tent")).toBeNull();
 
     const tents: TentContext[] = [
@@ -1607,11 +1610,23 @@ describe("renderActiveTabPanel dispatch, error/loading states, and tab integrati
       { entry_id: "e_b", name: "Tent B", entities: { status: "sensor.tent_b_status" } },
     ];
 
+    const setupResetSpy = {
+      canReset: true,
+      pendingKey: null,
+      busy: false,
+      error: null,
+      onRequestReset: vi.fn(),
+      onCancelReset: vi.fn(),
+      onConfirmReset: vi.fn(),
+      onDismissError: vi.fn(),
+    };
+
     const multi = makePanelArgs({
       activeTab: "setup",
       shadowRoot: root,
       activeCtx: twoTents[0],
-      ui: { ...DEFAULT_FIELD_GUIDE_UI_STATE, settingsFinderQuery: "  quiet  " },
+      ui: { ...DEFAULT_FIELD_GUIDE_UI_STATE },
+      setupReset: setupResetSpy,
       hydration: makeHydrationStub({
         contexts: twoTents,
         config: { settings_view_path: "/kraut-control/settings", setup_advisor: [] },
@@ -1623,6 +1638,12 @@ describe("renderActiveTabPanel dispatch, error/loading states, and tab integrati
     expect(setupArgs.activeEntryId).toBe("e_a");
     expect(setupArgs.activeStatusEntityId).toBe("sensor.tent_a_status");
     expect(setupArgs.activeTentName).toBe("Tent A");
+    expect(setupArgs.resetState).toEqual({
+      canReset: true,
+      pendingKey: null,
+      busy: false,
+      error: null,
+    });
 
     // Standard motion scroll + focus on non-focusable <li>.
     stubReducedMotion(false);
@@ -1650,28 +1671,27 @@ describe("renderActiveTabPanel dispatch, error/loading states, and tab integrati
     setupArgs.callbacks.onScrollToRecommendation("rec-missing");
     expect(multi.spies.highlightRecommendation).toHaveBeenCalledWith("rec-missing");
 
-    // Settings Finder & Hub callbacks.
-    setupArgs.callbacks.onToggleSettingsFinder(true);
-    expect(multi.spies.patchUi).toHaveBeenLastCalledWith({ settingsFinderOpen: true });
-    setupArgs.callbacks.onSettingsQueryInput("vpd");
-    expect(multi.spies.patchUi).toHaveBeenLastCalledWith({ settingsFinderQuery: "vpd" });
-    setupArgs.callbacks.onClearSettingsQuery();
-    expect(multi.spies.patchUi).toHaveBeenLastCalledWith({ settingsFinderQuery: "" });
-    expect(multi.spies.focusId).toHaveBeenCalledWith("in-where-search");
-    setupArgs.callbacks.onSelectSettingsSource("options");
-    expect(multi.spies.patchUi).toHaveBeenLastCalledWith({ settingsFinderSource: "options" });
+    // Setup reset callbacks & Settings Hub shortcut.
+    setupArgs.callbacks.onRequestReset?.("e_a", "setup-reset-btn-0");
+    expect(setupResetSpy.onRequestReset).toHaveBeenCalledWith("e_a", "setup-reset-btn-0");
+    setupArgs.callbacks.onCancelReset?.();
+    expect(setupResetSpy.onCancelReset).toHaveBeenCalledTimes(1);
+    setupArgs.callbacks.onConfirmReset?.({ key: "e_a", entryId: "e_a" });
+    expect(setupResetSpy.onConfirmReset).toHaveBeenCalledWith({ key: "e_a", entryId: "e_a" });
+    setupArgs.callbacks.onDismissResetError?.();
+    expect(setupResetSpy.onDismissError).toHaveBeenCalledTimes(1);
 
     setupArgs.callbacks.onOpenSettingsHub?.();
-    expect(consumeSettingsHandoff()).toEqual({ scopeId: "e_a", query: "quiet" });
+    expect(consumeSettingsHandoff()).toEqual({ scopeId: "e_a" });
     expect(pushSpy).toHaveBeenLastCalledWith(null, "", "/kraut-control/settings");
 
     // Multi-tent with blank fields -> activeEntryId / activeStatusEntityId / activeTentName are null;
-    // blank query + blank scopeId omits both in handoff.
+    // blank scopeId omits handoff payload.
     const multiBlank = makePanelArgs({
       activeTab: "setup",
       shadowRoot: null,
       activeCtx: { entry_id: "   ", name: "   ", entities: { status: "   " } },
-      ui: { ...DEFAULT_FIELD_GUIDE_UI_STATE, settingsFinderQuery: "   " },
+      ui: { ...DEFAULT_FIELD_GUIDE_UI_STATE },
       hydration: makeHydrationStub({
         contexts: twoTents,
         config: { settings_view_path: "/kraut-control/settings" },

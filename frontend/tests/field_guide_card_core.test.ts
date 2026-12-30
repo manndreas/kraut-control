@@ -1340,7 +1340,8 @@ describe("Field Guide shell chrome, scroll strips, and lazy tab chunks", () => {
       mustEl<HTMLElement>(root.querySelector("ha-card"), "ha-card").getAttribute("lang"),
       "de",
     );
-    assert.ok(root.querySelector('.fg-title ha-icon[icon="mdi:book-open-variant"]'));
+    assert.ok(root.querySelector('.kc-icon-badge.is-ok ha-icon[icon="mdi:book-open-variant"]'));
+    assert.ok(root.querySelector("h2.kc-card-title"));
     assert.equal(root.querySelector(".subtitle"), null);
     assert.equal(root.querySelector(".lang-switch"), null);
 
@@ -1351,9 +1352,9 @@ describe("Field Guide shell chrome, scroll strips, and lazy tab chunks", () => {
       assert.ok(!tab.textContent?.includes("✨"), `unexpected raw emoji in ${tab.id}`);
     }
 
-    // Footer external links include mdi:open-in-new
+    // Footer external links adopt shared KC external-link primitive with mdi:open-in-new
     const footerIcons = root.querySelectorAll(
-      '.card-footer .footer-link ha-icon[icon="mdi:open-in-new"]',
+      '.card-footer .kc-ext-link.footer-link ha-icon.kc-ext-link-icon[icon="mdi:open-in-new"]',
     );
     assert.equal(footerIcons.length, 2);
 

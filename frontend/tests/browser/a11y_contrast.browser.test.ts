@@ -1609,7 +1609,11 @@ describe("WCAG 2.1 AA contrast across feature cards (Light & Dark)", () => {
           `${mode} field_guide`,
         ).click();
         await waitForShadow(fg, ".diag-live-chip");
-        assertTextContrast(fgRoot.querySelector(".fg-title"), cardBg, `${mode} field_guide title`);
+        assertTextContrast(
+          fgRoot.querySelector("h2.kc-card-title"),
+          cardBg,
+          `${mode} field_guide title`,
+        );
         assertTextContrast(
           fgRoot.querySelector('.tab-btn[aria-selected="true"]'),
           cardBg,

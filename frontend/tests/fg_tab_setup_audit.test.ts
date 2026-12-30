@@ -16,7 +16,7 @@ import {
   TAB_STYLES,
 } from "../src/cards/field_guide/tabs/setup.ts";
 import { SETUP_TAB_STYLES } from "../src/cards/field_guide/tabs/styles_setup.ts";
-import type { FieldGuideLocale, SettingsFinderSource } from "../src/cards/field_guide/types.ts";
+import type { FieldGuideLocale } from "../src/cards/field_guide/types.ts";
 import type { SetupAdvisorReport } from "../src/types.ts";
 
 const LOCALE_DIR = path.resolve(
@@ -36,12 +36,12 @@ const GITHUB_DOCS_BASE = "https://github.com/manndreas/kraut-control/blob/main/d
 function makeCallbacks(overrides: Partial<SetupTabCallbacks> = {}): SetupTabCallbacks {
   return {
     onScrollToRecommendation: vi.fn(),
-    onToggleSettingsFinder: vi.fn(),
-    onSettingsQueryInput: vi.fn(),
-    onClearSettingsQuery: vi.fn(),
-    onSelectSettingsSource: vi.fn(),
     onOpenSettingsHub: vi.fn(),
     onOpenChapter: vi.fn(),
+    onRequestReset: vi.fn(),
+    onCancelReset: vi.fn(),
+    onConfirmReset: vi.fn(),
+    onDismissResetError: vi.fn(),
     ...overrides,
   };
 }
@@ -211,7 +211,6 @@ describe("field_guide/tabs/setup.ts exports, semantic landmarks, headings, table
       loc: EN_LOCALE,
       lang: "en",
       reports: [makeSampleReport({ warmup_complete: false, observed_hours: 18, warmup_hours: 72 })],
-      settingsFinderOpen: true,
     });
 
     const section = host.querySelector("section.section-block.setup-workspace");
@@ -235,9 +234,10 @@ describe("field_guide/tabs/setup.ts exports, semantic landmarks, headings, table
       expect(head.getAttribute("aria-level")).toBe("4");
     }
 
-    // Safari list semantics preserved on list-style: none lists.
+    // Safari list semantics preserved on list-style: none lists; retired Settings Finder & devices hint stay absent.
     expect(article.querySelector("ul.setup-rec-list")?.getAttribute("role")).toBe("list");
-    expect(host.querySelector("ul.setup-where-list")?.getAttribute("role")).toBe("list");
+    expect(host.querySelector(".setup-where-box")).toBeNull();
+    expect(host.querySelector(".setup-devices-hint")).toBeNull();
 
     // Table caption, column header scope, and rowheader semantics.
     const table = article.querySelector<HTMLTableElement>("table.setup-table");
@@ -258,19 +258,12 @@ describe("field_guide/tabs/setup.ts exports, semantic landmarks, headings, table
       expect(cell.getAttribute("role")).toBe("rowheader");
     }
 
-    // Generic .tier-legend stays unnamed; Settings Finder <summary> has no nested heading role.
+    // Generic .tier-legend stays unnamed; retired Settings Finder & devices hint stay absent.
     const legend = host.querySelector(".tier-legend");
     assert.ok(legend);
     expect(legend.getAttribute("aria-label")).toBeNull();
-    expect(host.querySelector(".setup-devices-hint")).not.toBeNull();
-
-    const summary = host.querySelector("summary.setup-where-summary");
-    assert.ok(summary);
-    expect(summary.querySelector('[role="heading"], h1, h2, h3, h4, h5, h6')).toBeNull();
-
-    const searchLandmark = host.querySelector("search");
-    assert.ok(searchLandmark);
-    expect(searchLandmark.getAttribute("aria-label")).toBe("Where is each setting?");
+    expect(host.querySelector(".setup-devices-hint")).toBeNull();
+    expect(host.querySelector(".setup-where-box")).toBeNull();
 
     expect(host.querySelector("footer.result-footer.setup-footer")).not.toBeNull();
   });
@@ -654,20 +647,9 @@ describe("field_guide/tabs/setup.ts prototype safety, locale resolution, and num
             dashboard: "",
           },
         },
-        settings_map: [
-          {
-            id: "proto_src",
-            topic: "Proto Source Item",
-            source: "toString" as unknown as SettingsFinderSource,
-            path: "Path A",
-            examples: "Ex A",
-            effect: "Immediate",
-          },
-        ],
       },
       lang: "en",
       reports: [protoReport],
-      settingsFinderOpen: true,
     });
 
     expect(host.querySelector(".setup-stage-pill.badge-tier-0")).not.toBeNull();
@@ -680,10 +662,6 @@ describe("field_guide/tabs/setup.ts prototype safety, locale resolution, and num
       el.textContent?.trim(),
     );
     expect(badges).toEqual(["toString", "—", "Not configured"]);
-    // Corrupt source `"toString"` normalizes to dashboard with default fallback label.
-    expect(host.querySelector(".setup-where-source.src-dashboard")?.textContent?.trim()).toBe(
-      "Dashboard",
-    );
   });
 
   it("resolves regional/uppercase language tags (DE, de-DE, de_AT) and non-record i18n entries cleanly", () => {
@@ -891,6 +869,7 @@ describe("field_guide/tabs/setup.ts fail-closed URL sanitization and footer hand
           chapters: [{ num: "00", title: "Bad", file: badFile }],
         },
         recipesUrl: "javascript:alert(1)",
+        callbacks: makeCallbacks({ onOpenSettingsHub: undefined }),
       });
       expect(host.querySelector("footer.setup-footer")).toBeNull();
     }
@@ -946,207 +925,116 @@ describe("field_guide/tabs/setup.ts fail-closed URL sanitization and footer hand
       const { host } = renderTab({
         recipesUrl: "javascript:alert(1)",
         docsUrl: resolver as unknown as (file: string) => string,
-        callbacks: makeCallbacks({ onOpenChapter: undefined }),
+        callbacks: makeCallbacks({ onOpenChapter: undefined, onOpenSettingsHub: undefined }),
       });
       expect(host.querySelector("footer.setup-footer")).toBeNull();
     }
+
+    // Footer renders admin-gated Open Settings Hub shortcut when callback is provided.
+    const { host: hubHost, callbacks: hubCbs } = renderTab({
+      recipesUrl: "javascript:alert(1)",
+      loc: { ...EN_LOCALE, chapters: [{ num: "00", title: "Bad", file: "../evil.md" }] },
+    });
+    const hubBtn = hubHost.querySelector<HTMLButtonElement>(
+      "footer.setup-footer [data-open-settings-hub]",
+    );
+    assert.ok(hubBtn);
+    hubBtn.click();
+    expect(hubCbs.onOpenSettingsHub).toHaveBeenCalledTimes(1);
   });
 });
 
-describe("field_guide/tabs/setup.ts Settings Finder search, source filters, Escape UX, and callbacks", () => {
-  it("handles disclosure toggle, open hub CTA, search input/clear, source toggle, and empty reset", () => {
-    const { host, callbacks } = renderTab({
-      loc: EN_LOCALE,
-      settingsFinderOpen: true,
-      settingsFinderQuery: "   ",
-      settingsFinderSource: null,
+describe("field_guide/tabs/setup.ts admin-gated reset recommendations and inline confirmation", () => {
+  it("hides reset button when canReset is false or resetState is omitted", () => {
+    const { host: omittedHost } = renderTab();
+    expect(omittedHost.querySelector("[data-setup-reset-btn]")).toBeNull();
+
+    const { host: nonAdminHost } = renderTab({
+      resetState: { canReset: false, pendingKey: null, busy: false, error: null },
     });
-
-    // Whitespace-only query keeps all 15 entries while exposing clear button.
-    expect(host.querySelectorAll(".setup-where-item").length).toBe(15);
-    expect(host.querySelector("[data-where-clear]")).not.toBeNull();
-
-    // Summary click prevents native toggle and delegates to onToggleSettingsFinder(false).
-    const summary = host.querySelector<HTMLElement>(".setup-where-summary");
-    assert.ok(summary);
-    const clickEv = new MouseEvent("click", { bubbles: true, cancelable: true });
-    summary.dispatchEvent(clickEv);
-    expect(clickEv.defaultPrevented).toBe(true);
-    expect(callbacks.onToggleSettingsFinder).toHaveBeenCalledWith(false);
-
-    // Open Settings Hub button fires callback.
-    host.querySelector<HTMLButtonElement>("[data-where-open-hub]")?.click();
-    expect(callbacks.onOpenSettingsHub).toHaveBeenCalledTimes(1);
-
-    // Search input and clear callbacks.
-    const input = host.querySelector<HTMLInputElement>("#in-where-search");
-    assert.ok(input);
-    input.value = "exhaust";
-    input.dispatchEvent(new Event("input"));
-    expect(callbacks.onSettingsQueryInput).toHaveBeenCalledWith("exhaust");
-    host.querySelector<HTMLButtonElement>("[data-where-clear]")?.click();
-    expect(callbacks.onClearSettingsQuery).toHaveBeenCalledTimes(1);
-
-    // Source filter chips: All + toggling specific source on and off.
-    host.querySelector<HTMLButtonElement>('[data-where-source-filter="all"]')?.click();
-    expect(callbacks.onSelectSettingsSource).toHaveBeenNthCalledWith(1, null);
-    host.querySelector<HTMLButtonElement>('[data-where-source-filter="settings_hub"]')?.click();
-    expect(callbacks.onSelectSettingsSource).toHaveBeenNthCalledWith(2, "settings_hub");
-
-    // Active source chip toggles off to null on second click.
-    const { host: activeSrcHost, callbacks: activeSrcCbs } = renderTab({
-      loc: EN_LOCALE,
-      settingsFinderOpen: true,
-      settingsFinderQuery: "quiet",
-      settingsFinderSource: "settings_hub",
-    });
-    const activeChip = activeSrcHost.querySelector<HTMLButtonElement>(
-      '[data-where-source-filter="settings_hub"]',
-    );
-    assert.ok(activeChip);
-    expect(activeChip.getAttribute("aria-pressed")).toBe("true");
-    activeChip.click();
-    expect(activeSrcCbs.onSelectSettingsSource).toHaveBeenCalledWith(null);
-
-    // Unmatched filter shows role=status empty state + reset button clearing both source & query.
-    const { host: emptyMatchHost, callbacks: emptyMatchCbs } = renderTab({
-      loc: EN_LOCALE,
-      settingsFinderOpen: true,
-      settingsFinderQuery: "zzz_no_match",
-      settingsFinderSource: "subentry",
-    });
-    expect(emptyMatchHost.querySelector(".setup-where-empty-msg")?.getAttribute("role")).toBe(
-      "status",
-    );
-    emptyMatchHost.querySelector<HTMLButtonElement>("[data-where-reset]")?.click();
-    expect(emptyMatchCbs.onSelectSettingsSource).toHaveBeenCalledWith(null);
-    expect(emptyMatchCbs.onClearSettingsQuery).toHaveBeenCalledTimes(1);
+    expect(nonAdminHost.querySelector("[data-setup-reset-btn]")).toBeNull();
   });
 
-  it("clears search on unmodified Escape inside .setup-where-search-row and ignores empty/composing/modified/outside Escape", () => {
-    const { host, callbacks } = renderTab({
+  it("renders reset button, inline confirm bar, localized DE/EN copy, busy state, and dismissible error alert", () => {
+    const { host: idleHost, callbacks: idleCbs } = renderTab({
       loc: EN_LOCALE,
-      settingsFinderOpen: true,
-      settingsFinderQuery: "vpd",
+      lang: "en",
+      resetState: { canReset: true, pendingKey: null, busy: false, error: null },
     });
+    const resetBtn = idleHost.querySelector<HTMLButtonElement>("[data-setup-reset-btn]");
+    assert.ok(resetBtn);
+    expect(resetBtn.getAttribute("aria-expanded")).toBe("false");
+    expect(resetBtn.textContent).toContain("Reset recommendations");
+    expect(idleHost.querySelector("[data-setup-reset-confirm-bar]")).toBeNull();
+    resetBtn.click();
+    expect(idleCbs.onRequestReset).toHaveBeenCalledWith("entry_1", "setup-reset-btn-0");
 
-    const input = host.querySelector<HTMLInputElement>("#in-where-search");
-    const clearBtn = host.querySelector<HTMLButtonElement>("[data-where-clear]");
-    const filterChip = host.querySelector<HTMLButtonElement>('[data-where-source-filter="all"]');
-    assert.ok(input);
-    assert.ok(clearBtn);
-    assert.ok(filterChip);
-
-    // Ignored cases: non-Escape, IME composing, modifier keys, Escape outside .setup-where-search-row.
-    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
-    input.dispatchEvent(
-      new KeyboardEvent("keydown", { key: "Escape", isComposing: true, bubbles: true }),
-    );
-    input.dispatchEvent(
-      new KeyboardEvent("keydown", { key: "Escape", altKey: true, bubbles: true }),
-    );
-    input.dispatchEvent(
-      new KeyboardEvent("keydown", { key: "Escape", ctrlKey: true, bubbles: true }),
-    );
-    input.dispatchEvent(
-      new KeyboardEvent("keydown", { key: "Escape", metaKey: true, bubbles: true }),
-    );
-    filterChip.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
-    expect(callbacks.onClearSettingsQuery).not.toHaveBeenCalled();
-
-    // Valid Escape inside input prevents default and stops propagation.
-    let hostSawEscape = false;
-    host.addEventListener("keydown", () => {
-      hostSawEscape = true;
-    });
-    const escEv = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
-    input.dispatchEvent(escEv);
-    expect(escEv.defaultPrevented).toBe(true);
-    expect(hostSawEscape).toBe(false);
-    expect(callbacks.onClearSettingsQuery).toHaveBeenCalledTimes(1);
-
-    // Valid Escape from the clear button inside .setup-where-search-row also clears.
-    clearBtn.dispatchEvent(
-      new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),
-    );
-    expect(callbacks.onClearSettingsQuery).toHaveBeenCalledTimes(2);
-
-    // When query is empty, Escape does not call onClearSettingsQuery and bubbles normally.
-    const { host: emptyHost, callbacks: emptyCbs } = renderTab({
+    // Open confirmation bar in English with growbox name interpolation
+    const { host: confirmHost, callbacks: confirmCbs } = renderTab({
       loc: EN_LOCALE,
-      settingsFinderOpen: true,
-      settingsFinderQuery: "",
+      lang: "en",
+      resetState: { canReset: true, pendingKey: "entry_1", busy: false, error: null },
     });
-    let emptyBubbled = false;
-    emptyHost.addEventListener("keydown", () => {
-      emptyBubbled = true;
+    const bar = confirmHost.querySelector<HTMLElement>("[data-setup-reset-confirm-bar]");
+    assert.ok(bar);
+    expect(bar.textContent).toContain("Main Tent");
+    expect(confirmHost.querySelector("[data-setup-reset-btn]")?.getAttribute("aria-expanded")).toBe(
+      "true",
+    );
+    confirmHost.querySelector<HTMLButtonElement>("[data-setup-reset-cancel]")?.click();
+    expect(confirmCbs.onCancelReset).toHaveBeenCalledTimes(1);
+    confirmHost.querySelector<HTMLButtonElement>("[data-setup-reset-confirm]")?.click();
+    expect(confirmCbs.onConfirmReset).toHaveBeenCalledWith({
+      key: "entry_1",
+      entryId: "entry_1",
+      growbox: "Main Tent",
+      statusEntityId: "sensor.main_tent_status",
     });
-    emptyHost
-      .querySelector<HTMLInputElement>("#in-where-search")
-      ?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
-    expect(emptyCbs.onClearSettingsQuery).not.toHaveBeenCalled();
-    expect(emptyBubbled).toBe(true);
-  });
 
-  it("hides intro row and filter bar when single-source and omits optional item fields cleanly", () => {
-    const customLoc: FieldGuideLocale = {
-      ...EN_LOCALE,
-      ui: { ...EN_LOCALE.ui, setup_where_intro: "   " },
-      settings_map: [
-        {
-          id: "",
-          topic: "Topic Only",
-          source: "options",
-          path: "",
-          examples: "",
-          effect: "",
-        },
-        {
-          id: "path_only",
-          topic: "",
-          source: "options",
-          path: "Settings → Path Only",
-          examples: "Only examples",
-          effect: "",
-        },
-        {
-          id: "effect_only",
-          topic: "Effect Only",
-          source: "options",
-          path: "Settings → Effect",
-          examples: "",
-          effect: "Reloads",
-        },
+    // German generic copy (blank growbox), busy disabled state, and dismissible error banner
+    const { host: busyDeHost, callbacks: busyDeCbs } = renderTab({
+      loc: DE_LOCALE,
+      lang: "de",
+      reports: [
+        makeSampleReport({
+          entry_id: "",
+          status_entity_id: "",
+          growbox: "",
+        }),
       ],
-    };
-
-    const { host } = renderTab({
-      loc: customLoc,
-      settingsFinderOpen: true,
-      callbacks: makeCallbacks({ onOpenSettingsHub: undefined }),
+      resetState: {
+        canReset: true,
+        pendingKey: "report-0",
+        busy: true,
+        error: "Zugriff verweigert",
+      },
     });
-    expect(host.querySelector(".setup-where-intro-row")).toBeNull();
-    expect(host.querySelector(".setup-where-filters")).toBeNull();
-    const items = Array.from(host.querySelectorAll<HTMLElement>(".setup-where-item"));
-    expect(items.length).toBe(3);
-    expect(items[0].hasAttribute("data-where-id")).toBe(false);
-    expect(items[0].querySelector(".setup-where-path")).toBeNull();
-    expect(items[0].querySelector(".setup-where-meta")).toBeNull();
-    expect(items[1].querySelector(".setup-where-examples")?.textContent).toBe("Only examples");
-    expect(items[1].querySelector(".setup-where-effect")).toBeNull();
-    expect(items[2].querySelector(".setup-where-examples")).toBeNull();
-    expect(items[2].querySelector(".setup-where-effect")?.textContent).toBe("Reloads");
+    const deBar = busyDeHost.querySelector<HTMLElement>("[data-setup-reset-confirm-bar]");
+    assert.ok(deBar);
+    expect(deBar.textContent).toContain("Beobachtungszähler des Setup-Beraters zurücksetzen?");
+    const deConfirm = busyDeHost.querySelector<HTMLButtonElement>("[data-setup-reset-confirm]");
+    const deCancel = busyDeHost.querySelector<HTMLButtonElement>("[data-setup-reset-cancel]");
+    assert.ok(deConfirm && deCancel);
+    expect(deConfirm.disabled).toBe(true);
+    expect(deCancel.disabled).toBe(true);
+    expect(deConfirm.getAttribute("aria-busy")).toBe("true");
+    expect(deConfirm.textContent).toContain("Wird zurückgesetzt");
+
+    const errorRegion = busyDeHost.querySelector<HTMLElement>(".setup-reset-error-region");
+    assert.ok(errorRegion);
+    expect(errorRegion.getAttribute("role")).toBe("alert");
+    expect(errorRegion.textContent).toContain("Zugriff verweigert");
+    errorRegion.querySelector<HTMLButtonElement>(".kc-retry-btn")?.click();
+    expect(busyDeCbs.onDismissResetError).toHaveBeenCalledTimes(1);
   });
 });
 
 describe("field_guide/tabs/setup.ts resilience against null, stripped, and corrupt payloads", () => {
-  it("renders safe fallback labels and skips corrupt report, capability, recommendation, and settings_map items", () => {
+  it("renders safe fallback labels and skips corrupt report, capability, and recommendation items", () => {
     const { host: nullHost } = renderTab({
       loc: null as unknown as FieldGuideLocale,
       lang: "",
       reports: null as unknown as SetupAdvisorReport[],
-      settingsFinderQuery: null as unknown as string,
-      settingsFinderSource: "toString" as unknown as SettingsFinderSource,
     });
     expect(nullHost.querySelector(".kc-empty-state")?.textContent?.trim()).toBe(
       "No setup analysis available yet.",
@@ -1162,12 +1050,6 @@ describe("field_guide/tabs/setup.ts resilience against null, stripped, and corru
       decimal_sep: "",
       ui: null,
       chapters: [null],
-      settings_map: [
-        null,
-        42,
-        { id: "blank", topic: "  ", path: "  ", source: "options" },
-        { id: "ok", topic: "Clean Setting", source: "settings_hub", path: "Hub" },
-      ],
     } as unknown as FieldGuideLocale;
 
     const corruptReports = [
@@ -1197,7 +1079,6 @@ describe("field_guide/tabs/setup.ts resilience against null, stripped, and corru
       loc: corruptLoc,
       lang: "",
       reports: corruptReports,
-      settingsFinderOpen: true,
     });
     expect(corruptHost.querySelectorAll("article.setup-report").length).toBe(1);
     expect(corruptHost.querySelector(".setup-report-title")?.textContent?.trim()).toBe(
@@ -1206,7 +1087,6 @@ describe("field_guide/tabs/setup.ts resilience against null, stripped, and corru
     expect(corruptHost.querySelectorAll("tbody tr").length).toBe(1);
     expect(corruptHost.querySelector(".setup-sub-name")?.textContent?.trim()).toBe("exhaust");
     expect(corruptHost.querySelectorAll(".setup-rec-item").length).toBe(1);
-    expect(corruptHost.querySelectorAll(".setup-where-item").length).toBe(1);
     // German decimal separator & Std. inferred from number_locale when lang & docs_lang are empty.
     expect(corruptHost.querySelector(".setup-warmup-stat")?.textContent?.trim()).toBe(
       "10,0 / 72\u00a0Std. (14\u00a0%)",

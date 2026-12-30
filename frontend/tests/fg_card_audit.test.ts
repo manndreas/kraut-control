@@ -62,6 +62,17 @@ interface CardInternals {
   _restoreSessionState(): void;
   _persistSessionState(): void;
   _afterConnectedUpdate(cb: () => void): void;
+  _setupResetBusy: boolean;
+  _setupResetError: string | null;
+  _setupResetSeq: number;
+  _setupResetConfirm: { pending: string | null; close(restore?: boolean): void };
+  _requestSetupReset(targetKey: string, triggerId: string): void;
+  _confirmSetupReset(target: {
+    entryId?: string | null;
+    statusEntityId?: string | null;
+    growbox?: string | null;
+  }): Promise<void>;
+  _selectTab(tab: FieldGuideTabKey): void;
   performUpdate(): void;
 }
 
@@ -191,8 +202,6 @@ describe("Field Guide card static metadata, grid options, and scope resets", () 
       glossaryCategoryIdx: 3,
       genetics: "autoflower",
       phaseChartMetric: "rh",
-      settingsFinderOpen: true,
-      settingsFinderQuery: "vpd",
     };
     ci._geneticsManual = true;
     ci._selectedTentEntryId = "tent_a";
@@ -228,8 +237,6 @@ describe("Field Guide card static metadata, grid options, and scope resets", () 
     expect(ci._ui.chapterPartIdx).toBeNull();
     expect(ci._ui.glossaryCategoryIdx).toBeNull();
     expect(ci._ui.phaseChartMetric).toBe("vpd");
-    expect(ci._ui.settingsFinderOpen).toBe(false);
-    expect(ci._ui.settingsFinderQuery).toBe("");
     expect(ci._ui.highlightedRecId).toBeNull();
     expect(ci._pendingChapterNum).toBeNull();
     expect(ci._pendingSymptomId).toBeNull();
@@ -1045,5 +1052,100 @@ describe("Field Guide URL validation, focus safety, highlight timers, and malfor
     await waitForTabReady(card, { tab: "chapters" });
     expect(internals(card)._ui.handbookMode).toBe("glossary");
     expect(internals(card)._pendingChapterNum).toBeNull();
+  });
+
+  test("setup recommendations reset covers target fallbacks, German toast, guards, and stale/disconnect races", async () => {
+    const wsPayloads: Record<string, unknown>[] = [];
+    let nextResolver: Deferred<unknown> | null = null;
+    const hass = makeHass({
+      language: "de",
+      locale: { language: "de" },
+      user: { is_admin: true },
+      callWS: async <T = unknown>(msg: Record<string, unknown>): Promise<T> => {
+        wsPayloads.push(msg);
+        if (msg.type === "kraut_control/reset_setup_recommendations" && nextResolver) {
+          const d = nextResolver;
+          nextResolver = null;
+          return (await d.promise) as T;
+        }
+        return {} as T;
+      },
+    });
+    const card = await mountCard(KrautControlFieldGuideCard, {
+      config: makeBaseConfig({
+        language: "de",
+        initial_tab: "setup",
+        setup_advisor: [{ entry_id: "tent_1", growbox: "Tent Alpha", observed_hours: 48 }],
+      }),
+      hass,
+    });
+    await waitForTabReady(card, { tab: "setup" });
+    const ci = internals(card);
+
+    // 1. statusEntityId fallback when entryId is blank (plus German toast branch)
+    await ci._confirmSetupReset({ statusEntityId: "sensor.tent_alpha_status" });
+    expect(wsPayloads.find((p) => p.type === "kraut_control/reset_setup_recommendations")).toEqual({
+      type: "kraut_control/reset_setup_recommendations",
+      language: "de",
+      entity_id: "sensor.tent_alpha_status",
+    });
+
+    // 2. growbox fallback when entryId & statusEntityId are blank
+    wsPayloads.length = 0;
+    await ci._confirmSetupReset({ growbox: "Tent Alpha" });
+    expect(wsPayloads.find((p) => p.type === "kraut_control/reset_setup_recommendations")).toEqual({
+      type: "kraut_control/reset_setup_recommendations",
+      language: "de",
+      growbox: "Tent Alpha",
+    });
+
+    // 3. Empty target sends neither entry_id nor entity_id nor growbox
+    wsPayloads.length = 0;
+    await ci._confirmSetupReset({});
+    expect(wsPayloads.find((p) => p.type === "kraut_control/reset_setup_recommendations")).toEqual({
+      type: "kraut_control/reset_setup_recommendations",
+      language: "de",
+    });
+
+    // 4. _requestSetupReset with empty triggerId & _selectTab clearing confirmation/error state
+    ci._setupResetError = "old err";
+    ci._requestSetupReset("rep-0", "");
+    expect(ci._setupResetConfirm.pending).toBe("rep-0");
+    expect(ci._setupResetError).toBeNull();
+    ci._setupResetError = "transient";
+    ci._selectTab("diagnostics");
+    expect(ci._setupResetConfirm.pending).toBeNull();
+    expect(ci._setupResetError).toBeNull();
+
+    // 5. Busy guard blocks duplicate requests and confirms
+    const okDeferred = makeDeferred<unknown>();
+    nextResolver = okDeferred;
+    const pendingConfirm = ci._confirmSetupReset({ entryId: "tent_1" });
+    expect(ci._setupResetBusy).toBe(true);
+    ci._requestSetupReset("rep-1", "btn-1");
+    expect(ci._setupResetConfirm.pending).toBeNull();
+    await ci._confirmSetupReset({ entryId: "tent_1" });
+    // Advance seq to simulate stale response while connected
+    ci._setupResetSeq += 1;
+    okDeferred.resolve({});
+    await pendingConfirm;
+    ci._setupResetBusy = false;
+
+    // 6. Stale rejection is swallowed without setting error
+    const errDeferred = makeDeferred<unknown>();
+    nextResolver = errDeferred;
+    const failingConfirm = ci._confirmSetupReset({ entryId: "tent_1" });
+    ci._setupResetSeq += 1;
+    errDeferred.reject(new Error("late failure"));
+    await failingConfirm;
+    expect(ci._setupResetError).toBeNull();
+    ci._setupResetBusy = false;
+
+    // 7. Non-admin guard blocks both request & confirm
+    card.hass = makeHass({ user: { is_admin: false } });
+    ci._requestSetupReset("rep-2", "btn-2");
+    expect(ci._setupResetConfirm.pending).toBeNull();
+    await ci._confirmSetupReset({ entryId: "tent_1" });
+    expect(ci._setupResetBusy).toBe(false);
   });
 });

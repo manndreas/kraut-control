@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { matchesSearchTokens } from "../src/shared/search.ts";
+import {
+  filterAndRankBySearch,
+  matchesSearchTokens,
+  rankSearchMatch,
+  type SearchMatchRank,
+} from "../src/shared/search.ts";
 
 describe("shared/search — matchesSearchTokens", () => {
   it("treats empty, whitespace-only, and separator-only queries as match-all and rejects non-empty queries on empty haystacks", () => {
@@ -137,5 +142,75 @@ describe("shared/search — matchesSearchTokens", () => {
       false,
     );
     expect(matchesSearchTokens("VPD", "-–—_/ ".repeat(2000))).toBe(true);
+  });
+});
+
+describe("shared/search — rankSearchMatch and filterAndRankBySearch", () => {
+  it("ranks exact, prefix, substring, multi-token title, and body matches strictly in headline-first order", () => {
+    const emptyRank: SearchMatchRank = rankSearchMatch("VPD", "Vapor pressure deficit", "");
+    expect(emptyRank).toBe(0);
+    expect(rankSearchMatch("VPD", "Vapor pressure deficit", "   ---  ")).toBe(0);
+    expect(rankSearchMatch("VPD", "Vapor pressure deficit", "unrelated")).toBe(-1);
+
+    expect(rankSearchMatch("VPD", "Def", "vpd")).toBe(0);
+    expect(rankSearchMatch("VPD Target", "Def", "vpd")).toBe(1);
+    expect(rankSearchMatch("Leaf VPD", "Def", "vpd")).toBe(2);
+    expect(rankSearchMatch("Vapor Pressure Deficit", "Def", "deficit vapor")).toBe(3);
+    expect(rankSearchMatch("Climate Basics", "Controls VPD cleanly", "vpd")).toBe(4);
+
+    // Works with array of candidate headlines, picking the best rank across candidates.
+    expect(rankSearchMatch(["", "04", "04 Leaf VPD", "VPD"], "Body", "vpd")).toBe(0);
+    expect(rankSearchMatch(["04", "Climate & Leaf VPD"], "Body", "climate leaf")).toBe(3);
+    expect(rankSearchMatch(["", "   "], "Only body mentions VPD", "vpd")).toBe(4);
+
+    // Handles German umlauts/digraphs, Eszett, NFKC subscripts, and separators in title matching.
+    expect(rankSearchMatch("Lüftung", "Body", "lueftung")).toBe(0);
+    expect(rankSearchMatch("Blütenbildung", "Body", "bluten")).toBe(1);
+    expect(rankSearchMatch("CO₂-Sensor", "Body", "co2")).toBe(1);
+    expect(rankSearchMatch("Pre-Dark Purge", "Body", "dark")).toBe(2);
+    expect(rankSearchMatch("Zeltgröße & Lüftung", "Body", "luftung zeltgrosse")).toBe(3);
+
+    // Multi-token query split across title + body falls back to Body rank.
+    expect(rankSearchMatch("Climate Guide", "Target VPD range", "climate vpd")).toBe(4);
+
+    // Lone combining mark never matches via empty folded headline.
+    expect(rankSearchMatch("Leaf VPD", "Leaf VPD", "\u0308")).toBe(-1);
+  });
+
+  it("filterAndRankBySearch preserves original order on empty query and preserves deterministic tie-breaks per tier", () => {
+    const items = [
+      { id: "body_a", title: "Airflow Guide", body: "Explains VPD targets" },
+      { id: "substr_b", title: "Canopy VPD Band", body: "Details" },
+      { id: "body_b", title: "Dehumidifier", body: "Stabilizes VPD" },
+      { id: "prefix_a", title: "VPD Chart", body: "Details" },
+      { id: "exact_a", title: "VPD", body: "Vapor Pressure Deficit" },
+      { id: "tokens_a", title: "Target Leaf VPD", body: "Details" },
+      { id: "prefix_b", title: "VPD Sensor", body: "Details" },
+      { id: "none", title: "Substrate", body: "Coco and soil" },
+    ];
+
+    // Empty / separator-only query returns shallow copy in input order
+    const all = filterAndRankBySearch(items, "  --  ", (i) => ({ titles: i.title, body: i.body }));
+    expect(all).not.toBe(items);
+    expect(all.map((i) => i.id)).toEqual(items.map((i) => i.id));
+
+    // Single-token query: exact -> prefix (input order preserved) -> substring -> body (input order preserved)
+    const ranked = filterAndRankBySearch(items, "vpd", (i) => ({ titles: i.title, body: i.body }));
+    expect(ranked.map((i) => i.id)).toEqual([
+      "exact_a",
+      "prefix_a",
+      "prefix_b",
+      "substr_b",
+      "tokens_a",
+      "body_a",
+      "body_b",
+    ]);
+
+    // Multi-token query ranks all-tokens-in-title ahead of cross-field body matches
+    const multiRanked = filterAndRankBySearch(items, "vpd target", (i) => ({
+      titles: i.title,
+      body: i.body,
+    }));
+    expect(multiRanked.map((i) => i.id)).toEqual(["tokens_a", "body_a"]);
   });
 });

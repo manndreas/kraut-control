@@ -67,6 +67,7 @@ export interface RunAiAnalysisOptions {
   readonly refreshContext?: boolean;
   readonly timeoutMs?: number;
   readonly timeoutMessage?: string;
+  readonly language?: string;
   readonly signal?: AbortSignal;
 }
 
@@ -80,6 +81,7 @@ export interface SaveAiCheckJournalOptions {
   readonly uploadedPhotos?: readonly AiPhotoDraft[];
   readonly timeoutMs?: number;
   readonly timeoutMessage?: string;
+  readonly language?: string;
   readonly signal?: AbortSignal;
 }
 
@@ -140,10 +142,22 @@ function _resolveHassLang(hass: HomeAssistant | null | undefined): string | unde
   return directLang || undefined;
 }
 
-function _assertWsTransport(hass: HomeAssistant | null | undefined): HomeAssistant {
+function _resolveLang(
+  hass: HomeAssistant | null | undefined,
+  explicitLang?: string,
+): string | undefined {
+  const cleanExplicit = _trimStr(explicitLang);
+  if (cleanExplicit) return cleanExplicit;
+  return _resolveHassLang(hass);
+}
+
+function _assertWsTransport(
+  hass: HomeAssistant | null | undefined,
+  explicitLang?: string,
+): HomeAssistant {
   if (!hass || typeof hass.callWS !== "function") {
     throw new Error(
-      isGermanLang(_resolveHassLang(hass))
+      isGermanLang(_resolveLang(hass, explicitLang))
         ? "Home-Assistant-WebSocket-Verbindung nicht verfügbar."
         : "Home Assistant WebSocket connection unavailable.",
     );
@@ -151,9 +165,9 @@ function _assertWsTransport(hass: HomeAssistant | null | undefined): HomeAssista
   return hass;
 }
 
-function _normalizeAiError(err: unknown, hass: HomeAssistant): unknown {
+function _normalizeAiError(err: unknown, hass: HomeAssistant, explicitLang?: string): unknown {
   if (isAbortError(err)) return err;
-  const message = extractHaErrorMessage(err, undefined, _resolveHassLang(hass));
+  const message = extractHaErrorMessage(err, undefined, _resolveLang(hass, explicitLang));
   if (err instanceof Error && err.message === message) {
     return err;
   }
@@ -423,6 +437,7 @@ async function callWithTimeout<T>(
   timeoutMessage: string,
   hass: HomeAssistant,
   signal?: AbortSignal,
+  explicitLang?: string,
 ): Promise<T> {
   if (signal?.aborted) {
     throw new AiAbortError(signal.reason);
@@ -435,7 +450,9 @@ async function callWithTimeout<T>(
   try {
     requestPromise = Promise.resolve(invoke());
   } catch (err) {
-    throw signal?.aborted ? new AiAbortError(signal.reason) : _normalizeAiError(err, hass);
+    throw signal?.aborted
+      ? new AiAbortError(signal.reason)
+      : _normalizeAiError(err, hass, explicitLang);
   }
 
   // Catch signals aborted synchronously inside invoke() before attaching listeners, and suppress
@@ -467,7 +484,7 @@ async function callWithTimeout<T>(
       }
       requestPromise.then(
         (value) => finish(() => resolve(value)),
-        (err: unknown) => finish(() => reject(_normalizeAiError(err, hass))),
+        (err: unknown) => finish(() => reject(_normalizeAiError(err, hass, explicitLang))),
       );
     });
   } finally {
@@ -483,20 +500,19 @@ export async function runGrowboxAiAnalysis(
   if (opts.signal?.aborted) {
     throw new AiAbortError(opts.signal.reason);
   }
-  const safeHass = _assertWsTransport(hass);
+  const safeHass = _assertWsTransport(hass, opts.language);
+  const lang = _resolveLang(safeHass, opts.language);
   const statusEntityId = _trimStr(opts.statusEntityId);
   if (!statusEntityId) {
     throw new Error(
-      isGermanLang(_resolveHassLang(safeHass))
-        ? "Growbox-Statusentität fehlt."
-        : "Missing growbox status entity.",
+      isGermanLang(lang) ? "Growbox-Statusentität fehlt." : "Missing growbox status entity.",
     );
   }
 
   const validPhotos = _collectValidPhotos(opts.photos, safeHass);
   const timeoutMs = _resolveTimeoutMs(opts.timeoutMs, AI_ANALYSIS_TIMEOUT_MS);
   const deadline = _nowMs() + timeoutMs;
-  const defaultTimeoutMsg = isGermanLang(_resolveHassLang(safeHass))
+  const defaultTimeoutMsg = isGermanLang(lang)
     ? "KI-Analyse abgelaufen. Bitte erneut versuchen."
     : "AI analysis timed out. Please try again.";
   const timeoutMsg = _formatTimeoutMessage(opts.timeoutMessage, timeoutMs, defaultTimeoutMsg);
@@ -518,6 +534,7 @@ export async function runGrowboxAiAnalysis(
       timeoutMsg,
       safeHass,
       opts.signal,
+      lang,
     );
     const upRec = _asRecord(up);
     if (!upRec) continue;
@@ -591,6 +608,7 @@ export async function runGrowboxAiAnalysis(
     timeoutMsg,
     safeHass,
     opts.signal,
+    lang,
   );
   return _parseAnalysisResult(resp);
 }
@@ -602,12 +620,13 @@ export async function saveAiCheckToJournal(
   if (opts.signal?.aborted) {
     throw new AiAbortError(opts.signal.reason);
   }
-  const safeHass = _assertWsTransport(hass);
+  const safeHass = _assertWsTransport(hass, opts.language);
+  const lang = _resolveLang(safeHass, opts.language);
   const text = _trimStr(opts.text);
   const body = _trimStr(opts.body);
   if (!text && !body) {
     throw new Error(
-      isGermanLang(_resolveHassLang(safeHass))
+      isGermanLang(lang)
         ? "Journal-Eintrag darf nicht leer sein."
         : "Journal entry text and body cannot both be empty.",
     );
@@ -634,7 +653,7 @@ export async function saveAiCheckToJournal(
   }
 
   const timeoutMs = _resolveTimeoutMs(opts.timeoutMs, AI_SAVE_TIMEOUT_MS);
-  const defaultTimeoutMsg = isGermanLang(_resolveHassLang(safeHass))
+  const defaultTimeoutMsg = isGermanLang(lang)
     ? "Speichern ins Journal abgelaufen. Bitte erneut versuchen."
     : "Saving AI check to journal timed out. Please try again.";
   const timeoutMsg = _formatTimeoutMessage(opts.timeoutMessage, timeoutMs, defaultTimeoutMsg);
@@ -645,6 +664,7 @@ export async function saveAiCheckToJournal(
     timeoutMsg,
     safeHass,
     opts.signal,
+    lang,
   );
   return _parseSaveJournalResponse(resp, text, safeHass);
 }

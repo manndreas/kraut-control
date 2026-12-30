@@ -332,7 +332,7 @@ describe("field_guide/tabs/styles_targets.ts structural, fallback, and dead-clas
 
   it("provides explicit fallbacks on every var() reference inside every color-mix() call", () => {
     const colorMixCalls = cleanCss.match(/color-mix\([^;{}]+/g) ?? [];
-    expect(colorMixCalls.length).toBeGreaterThanOrEqual(9);
+    expect(colorMixCalls.length).toBeGreaterThanOrEqual(4);
     for (const call of colorMixCalls) {
       for (const m of call.matchAll(/var\(\s*(--[a-z0-9-]+)\s*\)/g)) {
         expect.fail(`${m[1]} inside ${call} lacks a fallback value`);
@@ -492,7 +492,10 @@ describe("field_guide/tabs/styles_targets.ts WCAG 2.1 AA contrast across Light, 
     }
   });
 
-  it("clears >= 3.0:1 on section/warning/AKF icons, accent stripes, active borders, RH cap polyline, and VWC corridor strokes", () => {
+  it("clears >= 3.0:1 on section/warning/AKF/day-night icons, accent stripes, active inset rings, RH cap polyline, and VWC corridor strokes", () => {
+    const extractRingColor = (body: string): string =>
+      getPropertyValue(body, "box-shadow").replace(/^inset\s+0\s+0\s+0\s+[\d.]+px\s+/, "");
+
     const secIconColor = getPropertyValue(
       getRuleBody(cleanCss, ".targets-sec-head ha-icon"),
       "color",
@@ -501,26 +504,27 @@ describe("field_guide/tabs/styles_targets.ts WCAG 2.1 AA contrast across Light, 
       getRuleBody(cleanCss, ".targets-dev-head ha-icon"),
       "color",
     );
+    const dayIconColor = getPropertyValue(
+      getRuleBody(cleanCss, ".targets-temp-icon.is-day"),
+      "color",
+    );
+    const nightIconColor = getPropertyValue(
+      getRuleBody(cleanCss, ".targets-temp-icon.is-night"),
+      "color",
+    );
     const akfIconOpacity = Number.parseFloat(
       getPropertyValue(getRuleBody(cleanCss, ".targets-akf-note ha-icon"), "opacity"),
     );
 
-    const activePillBorder = getPropertyValue(
-      getRuleBody(cleanCss, ".targets-active-pill"),
-      "border-color",
-    );
+    const activePillRing = extractRingColor(getRuleBody(cleanCss, ".targets-active-pill"));
     const checkRule = getRuleBody(cleanCss, ".targets-checklist.is-active");
-    const checkOuterBorder = getPropertyValue(checkRule, "border-color");
     const checkStripeBorder = extractBorderColorExpr(
       getPropertyValue(checkRule, "border-inline-start"),
     );
     const checkActiveBg = getPropertyValue(checkRule, "background");
-    const checkStepBorder = extractBorderColorExpr(
-      getPropertyValue(getRuleBody(cleanCss, ".targets-check-step"), "border"),
-    );
+    const checkStepRing = extractRingColor(getRuleBody(cleanCss, ".targets-check-step"));
 
     const devRule = getRuleBody(cleanCss, ".deviations-box");
-    const devOuterBorder = extractBorderColorExpr(getPropertyValue(devRule, "border"));
     const devStripeBorder = extractBorderColorExpr(
       getPropertyValue(devRule, "border-inline-start"),
     );
@@ -543,21 +547,15 @@ describe("field_guide/tabs/styles_targets.ts WCAG 2.1 AA contrast across Light, 
       cleanCss,
       /@container\s*\(\s*max-width:\s*640px\s*\)\s*\{/g,
     ).blocks[0];
-    const mobileRowActiveBorder = extractBorderColorExpr(
-      getPropertyValue(getRuleBody(mobile640, ".targets-table tbody tr.row-active"), "border"),
+    const mobileRowActiveRing = extractRingColor(
+      getRuleBody(mobile640, ".targets-table tbody tr.row-active"),
     );
 
     for (const theme of HA_THEMES) {
       const env = { ...theme.vars, ...combinedTokens };
       const card = theme.cardBg;
       const recessed = compositeOver(evalCssColor("var(--kc-surface-recessed)", env), card);
-      const rowAct = compositeOver(
-        evalCssColor(
-          "color-mix(in srgb, var(--primary-color, #03a9f4) 9%, var(--kc-surface-card, #fff))",
-          env,
-        ),
-        card,
-      );
+      const rowAct = compositeOver(evalCssColor("var(--kc-active-fill)", env), card);
       const rowHover = compositeOver(
         evalCssColor("color-mix(in srgb, var(--primary-color, #03a9f4) 16%, transparent)", env),
         card,
@@ -578,19 +576,20 @@ describe("field_guide/tabs/styles_targets.ts WCAG 2.1 AA contrast across Light, 
       for (const [label, expr, bg] of [
         ["section heading icon", secIconColor, card],
         ["deviations warning icon", devIconColor, devBg],
-        ["active pill border on card", activePillBorder, card],
-        ["active pill border on row-active", activePillBorder, rowAct],
-        ["active pill border on desktop row hover", activePillBorder, rowHover],
-        ["active checklist outer border", checkOuterBorder, card],
+        ["day temperature sun icon on card", dayIconColor, card],
+        ["day temperature sun icon on active row", dayIconColor, rowAct],
+        ["night temperature moon icon on card", nightIconColor, card],
+        ["night temperature moon icon on active row", nightIconColor, rowAct],
+        ["active pill ring on card", activePillRing, card],
+        ["active pill ring on row-active", activePillRing, rowAct],
+        ["active pill ring on desktop row hover", activePillRing, rowHover],
         ["active checklist 3px stripe on card", checkStripeBorder, card],
         ["active checklist 3px stripe on tint", checkStripeBorder, chkBg],
-        ["checklist step border on recessed", checkStepBorder, recessed],
-        ["checklist step border on active tint", checkStepBorder, chkBg],
-        ["deviations outer border on card", devOuterBorder, card],
-        ["deviations outer border on tint", devOuterBorder, devBg],
+        ["checklist step ring on recessed", checkStepRing, recessed],
+        ["checklist step ring on active tint", checkStepRing, chkBg],
         ["deviations 3px stripe on card", devStripeBorder, card],
         ["deviations 3px stripe on tint", devStripeBorder, devBg],
-        ["mobile active row border", mobileRowActiveBorder, card],
+        ["mobile active row inset ring", mobileRowActiveRing, card],
         ["phase chart RH max cap polyline", rhCapStroke, card],
         ["VWC veg corridor bar stroke", vegBarStroke, recessed],
         ["VWC flower corridor bar stroke", flowerBarStroke, recessed],
@@ -727,11 +726,14 @@ describe("field_guide/tabs/styles_targets.ts RTL, container queries, 360px/200% 
       24,
     );
 
-    // Optical +1/-1 pill padding preserved on .targets-light-pill, and .targets-active-pill defers padding to .kc-chip.
+    // Symmetric Material 3 pill padding on .targets-light-pill, and .targets-active-pill defers padding to .kc-chip.
     const lightPill = getRuleBody(cleanCss, ".targets-light-pill");
-    expect(getPropertyValue(lightPill, "padding-block")).toBe("3px 1px");
-    expect(getPropertyValue(lightPill, "padding-inline")).toBe("7px");
+    expect(getPropertyValue(lightPill, "padding-block")).toBe("3px");
+    expect(getPropertyValue(lightPill, "padding-inline")).toBe("8px");
     expect(getRuleBody(cleanCss, ".targets-active-pill")).not.toMatch(/\bpadding/);
+    expect(getPropertyValue(getRuleBody(cleanCss, ".targets-workspace"), "user-select")).toBe(
+      "text",
+    );
 
     // Relative zoom-safe sizing on VWC axis & checklist steps.
     const vwcAxis = getRuleBody(cleanCss, ".vwc-axis");

@@ -20,6 +20,7 @@ import { CHAPTERS_TAB_STYLES } from "../src/cards/field_guide/tabs/styles_chapte
 import {
   KC_BUTTON_STYLES,
   KC_CHIP_STYLES,
+  KC_EXTERNAL_LINK_STYLES,
   KC_SEGMENTED_STYLES,
   KC_TOKENS,
 } from "../src/styles/tokens.ts";
@@ -369,7 +370,6 @@ describe("field_guide/tabs/styles_chapters.ts structural integrity, hygiene & de
     expect(parens).toBe(0);
 
     const mixes = extractBalancedCalls(clean, "color-mix");
-    expect(mixes.length).toBeGreaterThanOrEqual(3);
     for (const rawMix of mixes) {
       const mix = rawMix.replace(/\s+/g, " ");
       expect(mix.startsWith("color-mix(in srgb,")).toBe(true);
@@ -444,10 +444,8 @@ describe("field_guide/tabs/styles_chapters.ts structural integrity, hygiene & de
 describe("field_guide/tabs/styles_chapters.ts selector specificity vs .kc-* and .fg-* primitives", () => {
   const clean = stripCssComments(CHAPTERS_CSS);
 
-  it("beats .kc-chip.is-filter / .is-active specificity so padding, mobile height, and AA borders win", () => {
+  it("beats .kc-chip.is-filter specificity for padding and defers active rings to Material 3 KC_CHIP_STYLES", () => {
     const baseChipSpec = selectorSpecificity(".kc-chip.is-filter");
-    const activeChipSpec = selectorSpecificity(".kc-chip.is-filter.is-active");
-    const hoverChipSpec = selectorSpecificity(".kc-chip:hover:where(button:not(:disabled))");
 
     // Verify source primitives still exist in tokens.ts with expected selectors.
     expect(KC_CHIP_STYLES.cssText).toContain(".kc-chip.is-filter");
@@ -457,25 +455,8 @@ describe("field_guide/tabs/styles_chapters.ts selector specificity vs .kc-* and 
     const catChipBody = getRuleBody(clean, catChipSel);
     expect(compareSpecificity(selectorSpecificity(catChipSel), baseChipSpec)).toBeGreaterThan(0);
     expect(getPropertyValue(catChipBody, "padding-inline")).toBe("11px");
-    // Must not reset shared optical padding-block from .kc-chip.is-filter.
+    // Must not reset shared padding-block from .kc-chip.is-filter.
     expect(catChipBody).not.toMatch(/(?:^|;)\s*padding\s*:/m);
-
-    const catHoverSel =
-      '.kc-chip.is-filter.hb-cat-chip:hover:where(:not(.is-active, [aria-pressed="true"], :disabled))';
-    const catHoverBody = getRuleBody(clean, catHoverSel);
-    expect(compareSpecificity(selectorSpecificity(catHoverSel), hoverChipSpec)).toBeGreaterThan(0);
-    expect(getPropertyValue(catHoverBody, "border-color")).toBe("var(--kc-primary-icon)");
-
-    const catActiveSel =
-      '.kc-chip.is-filter.hb-cat-chip.is-active,\n  .kc-chip.is-filter.hb-cat-chip[aria-pressed="true"]';
-    const catActiveBody = getRuleBody(clean, catActiveSel);
-    expect(
-      compareSpecificity(
-        selectorSpecificity(".kc-chip.is-filter.hb-cat-chip.is-active"),
-        activeChipSpec,
-      ),
-    ).toBeGreaterThan(0);
-    expect(getPropertyValue(catActiveBody, "border-color")).toBe("var(--kc-primary-icon)");
   });
 
   it("beats :where(.fg-scroll-strip-mobile-only) .fg-scroll-strip-btn so mobile glossary scroll chevrons display", () => {
@@ -495,7 +476,7 @@ describe("field_guide/tabs/styles_chapters.ts selector specificity vs .kc-* and 
     expect(getPropertyValue(mobileScrollBody, "color")).toBe("var(--kc-text-muted)");
   });
 
-  it("beats .kc-seg-btn, .kc-btn-secondary:hover, and .fg-ext-link while preserving optical pill padding", () => {
+  it("beats .kc-seg-btn and .fg-ext-link while keeping reset button borderless and text selectable", () => {
     expect(KC_SEGMENTED_STYLES.cssText).toContain(".kc-seg-btn");
     expect(KC_BUTTON_STYLES.cssText).toContain(".kc-btn-secondary:hover:where(:not(:disabled))");
     expect(FIELD_GUIDE_PRIMITIVE_STYLES.cssText).toContain(".fg-ext-link");
@@ -510,17 +491,7 @@ describe("field_guide/tabs/styles_chapters.ts selector specificity vs .kc-* and 
     expect(getPropertyValue(modeBtnBody, "min-height")).toBe("32px");
     expect(getPropertyValue(modeBtnBody, "padding-inline")).toBe("11px");
     expect(modeBtnBody).not.toMatch(/(?:^|;)\s*padding\s*:/m);
-
-    const resetHoverSel = ".kc-btn-secondary.hb-reset-btn:hover:where(:not(:disabled))";
-    expect(
-      compareSpecificity(
-        selectorSpecificity(resetHoverSel),
-        selectorSpecificity(".kc-btn-secondary:hover:where(:not(:disabled))"),
-      ),
-    ).toBeGreaterThan(0);
-    expect(getPropertyValue(getRuleBody(clean, resetHoverSel), "border-color")).toBe(
-      "var(--kc-primary-icon)",
-    );
+    expect(getPropertyValue(getRuleBody(clean, ".chapter-list"), "user-select")).toBe("text");
 
     for (const linkSel of [
       ".fg-ext-link.chapter-link",
@@ -621,7 +592,7 @@ describe("field_guide/tabs/styles_chapters.ts WCAG 2.1 AA contrast across Light,
 
     const extIconOpacity = Number.parseFloat(
       getPropertyValue(
-        getRuleBody(FIELD_GUIDE_PRIMITIVE_STYLES.cssText, ".fg-ext-icon"),
+        getRuleBody(KC_EXTERNAL_LINK_STYLES.cssText, ".kc-ext-link-icon"),
         "opacity",
       ),
     );
@@ -630,32 +601,12 @@ describe("field_guide/tabs/styles_chapters.ts WCAG 2.1 AA contrast across Light,
       "color",
     );
 
-    const catActiveBorderExpr = getPropertyValue(
-      getRuleBody(
-        CHAPTERS_CSS,
-        '.kc-chip.is-filter.hb-cat-chip.is-active,\n  .kc-chip.is-filter.hb-cat-chip[aria-pressed="true"]',
-      ),
-      "border-color",
-    );
-    const catActiveFillExpr = getPropertyValue(
-      getRuleBody(
-        KC_CHIP_STYLES.cssText,
-        '.kc-chip.is-filter.is-active,\n  .kc-chip.is-filter[aria-pressed="true"],\n  .kc-chip.is-filter[aria-selected="true"]',
-      ),
-      "background",
-    );
-    const resetHoverBorderExpr = getPropertyValue(
-      getRuleBody(CHAPTERS_CSS, ".kc-btn-secondary.hb-reset-btn:hover:where(:not(:disabled))"),
-      "border-color",
-    );
-
     for (const theme of HA_THEMES) {
       const env = { ...theme.vars, ...hostTokens };
       const card = theme.cardBg;
       const recessed = compositeOver(evalCssColor("var(--kc-surface-recessed)", env), card);
       const recessedHover = compositeOver(evalCssColor("var(--kc-hover-bg)", env), recessed);
       const rowHoverBg = compositeOver(evalCssColor(rowHoverBgExpr, env), card);
-      const catActiveFill = compositeOver(evalCssColor(catActiveFillExpr, env), card);
 
       // Chapter icon over its tinted circle fill.
       const circleBg = compositeOver(evalCssColor(iconWrapBgExpr, env), card);
@@ -665,7 +616,7 @@ describe("field_guide/tabs/styles_chapters.ts WCAG 2.1 AA contrast across Light,
         `${theme.name}: .chapter-icon-wrap icon`,
       ).toBeGreaterThanOrEqual(3.0);
 
-      // Mode switcher icons (inactive on recessed, hover on recessed hover, active on card).
+      // Mode switcher icons (inactive on recessed, hover on recessed hover, active on active fill).
       expect(
         contrastRatio(compositeOver(evalCssColor(modeIconRestExpr, env), recessed), recessed),
         `${theme.name}: .hb-mode-btn inactive icon`,
@@ -704,24 +655,7 @@ describe("field_guide/tabs/styles_chapters.ts WCAG 2.1 AA contrast across Light,
       const extIconRgba: Rgba = [rawLink[0], rawLink[1], rawLink[2], rawLink[3] * extIconOpacity];
       expect(
         contrastRatio(compositeOver(extIconRgba, rowHoverBg), rowHoverBg),
-        `${theme.name}: .fg-ext-icon on row hover`,
-      ).toBeGreaterThanOrEqual(3.0);
-
-      // Category chip active border (vs both card & active chip fill) and reset hover border.
-      const catBorderRgb = compositeOver(evalCssColor(catActiveBorderExpr, env), card);
-      expect(
-        contrastRatio(catBorderRgb, card),
-        `${theme.name}: active .hb-cat-chip border vs card`,
-      ).toBeGreaterThanOrEqual(3.0);
-      expect(
-        contrastRatio(catBorderRgb, catActiveFill),
-        `${theme.name}: active .hb-cat-chip border vs chip fill`,
-      ).toBeGreaterThanOrEqual(3.0);
-
-      const resetBorderRgb = compositeOver(evalCssColor(resetHoverBorderExpr, env), card);
-      expect(
-        contrastRatio(resetBorderRgb, card),
-        `${theme.name}: .hb-reset-btn:hover border`,
+        `${theme.name}: .kc-ext-link-icon on row hover`,
       ).toBeGreaterThanOrEqual(3.0);
     }
   });
@@ -804,12 +738,11 @@ describe("field_guide/tabs/styles_chapters.ts responsive container queries, 360p
     expect(clean).toContain(
       ':host(:dir(rtl)) .hb-mode-btn ha-icon[icon="mdi:format-list-bulleted"]',
     );
-    expect(clean).toContain('.hb-workspace .fg-ext-icon[icon="mdi:open-in-new"]:dir(rtl)');
-    expect(clean).toContain(':host(:dir(rtl)) .hb-workspace .fg-ext-icon[icon="mdi:open-in-new"]');
+    expect(KC_EXTERNAL_LINK_STYLES.cssText).toContain(".kc-ext-link-icon:dir(rtl)");
 
     const rtlRule = getRuleBody(
       clean,
-      '.hb-mode-btn ha-icon[icon="mdi:format-list-bulleted"]:dir(rtl),\n  :host(:dir(rtl)) .hb-mode-btn ha-icon[icon="mdi:format-list-bulleted"],\n  .hb-workspace .fg-ext-icon[icon="mdi:open-in-new"]:dir(rtl),\n  :host(:dir(rtl)) .hb-workspace .fg-ext-icon[icon="mdi:open-in-new"]',
+      '.hb-mode-btn ha-icon[icon="mdi:format-list-bulleted"]:dir(rtl),\n  :host(:dir(rtl)) .hb-mode-btn ha-icon[icon="mdi:format-list-bulleted"]',
     );
     expect(getPropertyValue(rtlRule, "scale")).toBe("-1 1");
 

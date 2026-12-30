@@ -946,6 +946,7 @@ export class FieldGuideAiController implements ReactiveController {
         aiMetadata,
         attachCameraSnapshot: effectiveSaveCamera,
         uploadedPhotos: uploadPhotos,
+        language: this._options.getLang?.() ?? this._options.getLocale()?.number_locale,
         signal: abortCtrl?.signal,
       });
       if (this._isStaleSave(key, saveSeq)) return;
@@ -1019,6 +1020,7 @@ export class FieldGuideAiController implements ReactiveController {
         frozenContext: opts.frozenContext,
         refreshContext: opts.refreshContext,
         timeoutMessage,
+        language: this._options.getLang?.() ?? this._options.getLocale()?.number_locale,
         signal: abortCtrl?.signal,
       });
       if (this._isStaleAnalyze(key, seq)) return;
