@@ -296,31 +296,33 @@ test("kraut-control-actuators-card desktop 820px grid, 412px narrow, and 360px m
   const { wrapper, cleanup } = mountInWrapper(820, card);
   try {
     card.hass = createMockHass({ language: "de", payload }).hass;
-    const head = await waitForShadow<HTMLElement>(card, ".ac-table-head");
+    const list = await waitForShadow<HTMLElement>(card, ".ac-list");
     const haCard = requireShadow<HTMLElement>(card, "ha-card");
+    const headerTitle = requireShadow<HTMLElement>(card, ".kc-card-header h2.kc-card-title");
+    expect(headerTitle.textContent?.trim()).toBe("Geregelte Geräte");
     expect(getComputedStyle(haCard).display).toBe("block");
     expect(getComputedStyle(haCard).overflow).toBe("visible");
-    expect(getComputedStyle(head).display).toBe("grid");
+    expect(getComputedStyle(list).display).toBe("grid");
     assertZeroOverflow(haCard);
 
-    const rowWithPrio = requireShadow<HTMLElement>(
-      card,
-      '[data-actuator-id="fan.exhaust"] .ac-reason-cell',
-    );
-    const rowWithoutPrio = requireShadow<HTMLElement>(
-      card,
-      '[data-actuator-id="switch.humidifier"] .ac-reason-cell',
+    // At >= 680px, borderless tonal tiles expand into a balanced 2-column grid
+    const exhaustTile = requireShadow<HTMLElement>(card, '[data-actuator-id="fan.exhaust"]');
+    const dehumTile = requireShadow<HTMLElement>(card, '[data-actuator-id="humidifier.dehum"]');
+    const humTile = requireShadow<HTMLElement>(card, '[data-actuator-id="switch.humidifier"]');
+    expect(dehumTile.getBoundingClientRect().left).toBeGreaterThan(
+      exhaustTile.getBoundingClientRect().right - 1,
     );
     expect(
-      Math.abs(
-        rowWithPrio.getBoundingClientRect().left - rowWithoutPrio.getBoundingClientRect().left,
-      ),
+      Math.abs(exhaustTile.getBoundingClientRect().left - humTile.getBoundingClientRect().left),
     ).toBeLessThanOrEqual(1);
+
+    // 36px circular role icons align symmetrically between actuator tiles and sensor tiles
     const actIcon = requireShadow<HTMLElement>(
       card,
       '[data-actuator-id="fan.exhaust"] .ac-icon-wrap',
     );
     const sensorIcon = requireShadow<HTMLElement>(card, ".ac-sensor-row .ac-icon-wrap");
+    expect(Math.round(actIcon.getBoundingClientRect().width)).toBe(36);
     expect(
       Math.abs(actIcon.getBoundingClientRect().left - sensorIcon.getBoundingClientRect().left),
     ).toBeLessThanOrEqual(1);
@@ -341,12 +343,27 @@ test("kraut-control-actuators-card desktop 820px grid, 412px narrow, and 360px m
       assertZeroOverflow(haCard);
     }
 
+    // Below 680px, tiles stack into a clean single column with zero overflow
     for (const w of ["412px", "360px"]) {
       wrapper.style.width = w;
       await nextFrame(card);
-      expect(getComputedStyle(head).display).toBe("none");
+      expect(
+        Math.abs(exhaustTile.getBoundingClientRect().left - dehumTile.getBoundingClientRect().left),
+      ).toBeLessThanOrEqual(1);
+      expect(dehumTile.getBoundingClientRect().top).toBeGreaterThanOrEqual(
+        exhaustTile.getBoundingClientRect().bottom - 1,
+      );
       assertZeroOverflow(haCard);
     }
+
+    // Compact no-header Lung Room padding aligns symmetrically with status-card above
+    card.setConfig({ growbox: "Browser Tent", show_header: false, language: "de" });
+    await nextFrame(card);
+    const compactStyle = getComputedStyle(haCard);
+    expect(compactStyle.paddingTop).toBe("10px");
+    expect(compactStyle.paddingLeft).toBe("10px");
+    expect(compactStyle.paddingRight).toBe("12px");
+    assertZeroOverflow(haCard);
   } finally {
     cleanup();
   }

@@ -48,6 +48,7 @@ import type {
   NumberBand,
 } from "../../types.ts";
 import { type ConfigResetAction, KrautWidgetCard } from "../base_card.ts";
+import { type IconBadgeTone, renderCardHeader } from "../chrome.ts";
 import { cardMeta } from "../meta.ts";
 import {
   callHaService,
@@ -57,7 +58,6 @@ import {
   navigateToLovelacePath,
   renderCardEmptyState,
   renderCardErrorBox,
-  renderCardHeader,
   renderDismissibleAlert,
   resolveCardLabels,
   resolveCardLang,
@@ -197,6 +197,23 @@ function _foundContainers(
   payload: CuringOverviewPayload | null | undefined,
 ): readonly CuringContainerPayload[] {
   return payload?.found && Array.isArray(payload.containers) ? payload.containers : [];
+}
+
+function _resolveHeaderBadgeTone(
+  drying: CuringDryingPayload | null,
+  containers: readonly CuringContainerPayload[],
+  burpCount: number,
+): IconBadgeTone {
+  if (
+    burpCount > 0 ||
+    containers.some((jar) => jarStatusTone(jar.rh_status) === "warn") ||
+    (drying !== null && equilibriumTone(drying.equilibrium_state) === "warn")
+  ) {
+    return "warn";
+  }
+  if (drying?.equilibrium_state === "holding") return "info";
+  if (drying?.equilibrium_ready || containers.length > 0) return "ok";
+  return "primary";
 }
 
 export class KrautControlCuringCard extends KrautWidgetCard<
@@ -1200,7 +1217,7 @@ export class KrautControlCuringCard extends KrautWidgetCard<
             ?disabled=${this._loggingBurp}
             @click=${this._burpConfirm.cancel}
           >
-            ${this._t("log_burp_cancel")}
+            <span>${this._t("log_burp_cancel")}</span>
           </button>
           <button
             type="button"
@@ -1242,12 +1259,19 @@ export class KrautControlCuringCard extends KrautWidgetCard<
     `;
   }
 
-  private _renderHeader(growboxName?: string): TemplateResult | typeof nothing {
+  private _renderHeader(
+    growboxName?: string,
+    badgeTone: IconBadgeTone = "primary",
+  ): TemplateResult | typeof nothing {
     if (this._config.show_header === false) return nothing;
+    const cleanGrowbox = _trimmedStr(growboxName);
     return renderCardHeader({
       icon: "mdi:bottle-tonic-outline",
+      badgeTone,
       title: this._t("title"),
-      growboxBadge: growboxName,
+      trailing: cleanGrowbox
+        ? html`<div class="kc-card-header-badges"><span class="kc-badge">${cleanGrowbox}</span></div>`
+        : nothing,
     });
   }
 
@@ -1271,7 +1295,7 @@ export class KrautControlCuringCard extends KrautWidgetCard<
     if (this._widget.error && !data) {
       return html`
         <ha-card>
-          ${this._renderHeader(this._config.growbox)}
+          ${this._renderHeader(this._config.growbox, "error")}
           ${renderCardErrorBox({
             message: `${this._t("load_error")} ${this._widget.error}`,
             retryLabel: this._t("retry"),
@@ -1325,7 +1349,7 @@ export class KrautControlCuringCard extends KrautWidgetCard<
         const addBtn = this._renderAddContainerButton();
         return html`
           <ha-card>
-            ${this._renderHeader(data.growbox)}
+            ${this._renderHeader(data.growbox, "ok")}
             <div class="kc-stack">
               ${this._renderCuringContextBlock(day, containers, lang)}
               ${renderCardEmptyState({
@@ -1367,9 +1391,11 @@ export class KrautControlCuringCard extends KrautWidgetCard<
         ? this._t("log_burp_btn_due", { count: burpCount })
         : this._t("log_burp_btn");
 
+    const headerBadgeTone = _resolveHeaderBadgeTone(drying, containers, burpCount);
+
     return html`
       <ha-card @keydown=${this._burpConfirm.handleKeydown}>
-        ${this._renderHeader(data.growbox)}
+        ${this._renderHeader(data.growbox, headerBadgeTone)}
         <div class="kc-stack">
           <div
             class="kc-live-region ${showBurpBanner ? "" : "is-empty"}"

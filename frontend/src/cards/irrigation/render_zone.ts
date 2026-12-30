@@ -208,7 +208,7 @@ function _renderConfirmBar(opts: {
           ?disabled=${opts.busy}
           @click=${opts.onCancel}
         >
-          ${opts.cancelLabel}
+          <span>${opts.cancelLabel}</span>
         </button>
         <button
           type="button"
@@ -219,7 +219,7 @@ function _renderConfirmBar(opts: {
           ?disabled=${opts.busy}
           @click=${opts.onConfirm}
         >
-          ${opts.confirmLabel}
+          <span>${opts.confirmLabel}</span>
         </button>
       </span>
     </div>

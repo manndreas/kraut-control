@@ -328,7 +328,7 @@ describe("actuators/styles.ts structural, fallback, focus, and motion guards", (
     expect(cleanCss).not.toMatch(/\bbox-shadow\s*:[^;]*--kc-focus-ring/i);
 
     const mixCalls = extractColorMixCalls(cleanCss);
-    expect(mixCalls.length).toBeGreaterThanOrEqual(15);
+    expect(mixCalls.length).toBeGreaterThanOrEqual(10);
     for (const call of mixCalls) {
       expect(call.startsWith("color-mix(in srgb,") || call.startsWith("color-mix(\n")).toBe(true);
       // Every var(--name) inside color-mix() must carry an inline fallback so unthemed hosts never invalidate it.
@@ -346,15 +346,24 @@ describe("actuators/styles.ts structural, fallback, focus, and motion guards", (
     }
 
     const limitChip = getRuleBody(cleanCss, ".ac-limit-chip");
-    expect(limitChip).toContain("padding-inline: 7px");
+    expect(limitChip).toContain("padding-inline: 8px");
     expect(limitChip).not.toMatch(/(?<![a-z-])padding\s*:/);
 
     const settingsBtn = getRuleBody(cleanCss, ".ac-settings-btn");
-    expect(settingsBtn).toContain("padding-inline: 10px");
+    expect(settingsBtn).toContain("padding-inline: 12px");
     expect(settingsBtn).not.toMatch(/(?<![a-z-])padding\s*:/);
 
     const haCardRule = getRuleBody(cleanCss, "ha-card");
     expect(haCardRule).not.toMatch(/\boverflow\s*:\s*hidden\b/);
+
+    // Compact no-header cards align symmetrically with status-card outer padding and 36px icon rhythm.
+    const noHeaderCard = getRuleBody(cleanCss, "ha-card.no-header");
+    expect(noHeaderCard).toContain("padding-block: 10px");
+    expect(noHeaderCard).toContain("padding-inline: 10px 12px");
+
+    const iconWrap = getRuleBody(cleanCss, ".ac-icon-wrap");
+    expect(iconWrap).toContain("--kc-icon-circle-size: 36px");
+    expect(iconWrap).toContain("--kc-icon-circle-icon: 20px");
   });
 
   it("guards every transition and animation with an exact selector match in prefers-reduced-motion", () => {
@@ -392,10 +401,6 @@ describe("actuators/styles.ts structural, fallback, focus, and motion guards", (
 
 describe("actuators/styles.ts WCAG 2.1 AA contrast in Light, HA Core Light, and Dark themes", () => {
   const cleanCss = stripCssComments(ACTUATORS_CARD_STYLES.cssText);
-  const { inner: desktopCss } = extractBalancedBlock(
-    cleanCss,
-    /@container\s+ac-card\s*\(\s*min-width:\s*680px\s*\)\s*\{/,
-  );
 
   it("clears >= 3.0:1 contrast on active .ac-icon-wrap across every actuator role color", () => {
     const iconRule = getRuleBody(
@@ -492,10 +497,11 @@ describe("actuators/styles.ts WCAG 2.1 AA contrast in Light, HA Core Light, and 
       [getPropertyValue(expandedBtn, "background")],
       3.0,
     );
+    expect(getPropertyValue(expandedBtn, "box-shadow")).toContain("var(--kc-primary-accent)");
     assertContrastAcrossThemes(
-      '.ac-icon-btn[aria-expanded="true"] border',
-      getPropertyValue(expandedBtn, "border-color"),
-      [],
+      '.ac-icon-btn[aria-expanded="true"] inset ring',
+      "var(--kc-primary-accent)",
+      [getPropertyValue(expandedBtn, "background")],
       3.0,
     );
 
@@ -534,7 +540,9 @@ describe("actuators/styles.ts WCAG 2.1 AA contrast in Light, HA Core Light, and 
     );
   });
 
-  it("clears >= 4.5:1 on muted labels/rows/menus and >= 3.0:1 on status dots and hover borders", () => {
+  it("clears >= 4.5:1 on muted labels/rows/menus and >= 3.0:1 on status dots, tonal tiles, and accent controls", () => {
+    const tonalTileBg = getPropertyValue(getRuleBody(cleanCss, ".ac-row"), "background");
+    const tonalHoverBg = getPropertyValue(getRuleBody(cleanCss, ".ac-row:hover"), "background");
     const faultRowBg = getPropertyValue(getRuleBody(cleanCss, ".ac-row.is-fault"), "background");
     const excludedRowBg = getPropertyValue(
       getRuleBody(cleanCss, ".ac-row.is-excluded"),
@@ -544,11 +552,14 @@ describe("actuators/styles.ts WCAG 2.1 AA contrast in Light, HA Core Light, and 
 
     for (const sel of [".ac-sub", ".ac-reason-cell", ".ac-power-cell", ".ac-val-hint"]) {
       const color = getPropertyValue(getRuleBody(cleanCss, sel), "color");
+      assertContrastAcrossThemes(`${sel} on tonal tile`, color, [tonalTileBg], 4.5);
+      assertContrastAcrossThemes(`${sel} on tonal tile hover`, color, [tonalHoverBg], 4.5);
       assertContrastAcrossThemes(`${sel} on fault row`, color, [faultRowBg], 4.5);
     }
 
-    const emptyPowerDesktop = getRuleBody(desktopCss, ".ac-power-cell.is-empty");
-    expect(emptyPowerDesktop).not.toMatch(/\bopacity\s*:/);
+    const emptyPower = getRuleBody(cleanCss, ".ac-power-cell.is-empty");
+    expect(emptyPower).toContain("display: none");
+    expect(emptyPower).not.toMatch(/\bopacity\s*:/);
 
     const menuLabelColor = getPropertyValue(getRuleBody(cleanCss, ".ac-menu-label"), "color");
     assertContrastAcrossThemes(".ac-menu-label on .ac-menu", menuLabelColor, [menuBg], 4.5);
@@ -558,22 +569,22 @@ describe("actuators/styles.ts WCAG 2.1 AA contrast in Light, HA Core Light, and 
       "color",
     );
     assertContrastAcrossThemes(
-      ".ac-sensor-row.is-monitor .ac-name on hover",
+      ".ac-sensor-row.is-monitor .ac-name on tonal hover",
       monitorName,
-      ["var(--kc-hover-bg)"],
+      [tonalHoverBg],
       4.5,
     );
 
     assertContrastAcrossThemes(
-      ".ac-dot (off)",
+      ".ac-dot (off) on tonal tile",
       getPropertyValue(getRuleBody(cleanCss, ".ac-dot"), "background"),
-      [],
+      [tonalTileBg],
       3.0,
     );
     assertContrastAcrossThemes(
-      ".ac-dot.is-on",
+      ".ac-dot.is-on on tonal tile",
       getPropertyValue(getRuleBody(cleanCss, ".ac-dot.is-on"), "background"),
-      [],
+      [tonalTileBg],
       3.0,
     );
     assertContrastAcrossThemes(
@@ -589,38 +600,38 @@ describe("actuators/styles.ts WCAG 2.1 AA contrast in Light, HA Core Light, and 
       3.0,
     );
 
+    const resumeAllHover = getRuleBody(cleanCss, ".ac-resume-all-btn:hover:not(:disabled)");
     assertContrastAcrossThemes(
-      ".ac-resume-all-btn:hover border",
-      getPropertyValue(
-        getRuleBody(cleanCss, ".ac-resume-all-btn:hover:not(:disabled)"),
-        "border-color",
-      ),
-      [],
+      ".ac-resume-all-btn:hover text",
+      getPropertyValue(resumeAllHover, "color"),
+      [getPropertyValue(resumeAllHover, "background")],
+      4.5,
+    );
+
+    const resumeBtnRule = getRuleBody(cleanCss, ".ac-icon-btn.is-resume");
+    expect(getPropertyValue(resumeBtnRule, "box-shadow")).toContain("var(--kc-warn-accent)");
+    const resumeBtnHover = getRuleBody(cleanCss, ".ac-icon-btn.is-resume:hover:not(:disabled)");
+    assertContrastAcrossThemes(
+      ".ac-icon-btn.is-resume:hover icon",
+      "var(--kc-warn-accent)",
+      [getPropertyValue(resumeBtnHover, "background")],
       3.0,
     );
+
+    const menuBtnHover = getRuleBody(cleanCss, ".ac-menu-btn:hover:not(:disabled)");
     assertContrastAcrossThemes(
-      ".ac-icon-btn.is-resume:hover border",
-      getPropertyValue(
-        getRuleBody(cleanCss, ".ac-icon-btn.is-resume:hover:not(:disabled)"),
-        "border-color",
-      ),
-      [excludedRowBg],
-      3.0,
+      ".ac-menu-btn:hover text",
+      getPropertyValue(menuBtnHover, "color"),
+      [getPropertyValue(menuBtnHover, "background")],
+      4.5,
     );
+
+    const cancelBtnHover = getRuleBody(cleanCss, ".ac-menu-btn.is-cancel:hover:not(:disabled)");
     assertContrastAcrossThemes(
-      ".ac-menu-btn:hover border on menu",
-      getPropertyValue(getRuleBody(cleanCss, ".ac-menu-btn:hover:not(:disabled)"), "border-color"),
-      [menuBg],
-      3.0,
-    );
-    assertContrastAcrossThemes(
-      ".ac-menu-btn.is-cancel:hover border on menu",
-      getPropertyValue(
-        getRuleBody(cleanCss, ".ac-menu-btn.is-cancel:hover:not(:disabled)"),
-        "border-color",
-      ),
-      [menuBg],
-      3.0,
+      ".ac-menu-btn.is-cancel:hover text",
+      getPropertyValue(cancelBtnHover, "color"),
+      [getPropertyValue(cancelBtnHover, "background")],
+      4.5,
     );
   });
 });
@@ -655,7 +666,7 @@ describe("actuators/styles.ts RTL, touch targets, and 360px/680px zero-overflow 
     expect(Number.parseFloat(getPropertyValue(nameBtn, "min-height"))).toBeGreaterThanOrEqual(24);
   });
 
-  it("prevents 360px wrapping overflow and fits desktop 6-column min tracks within 680px", () => {
+  it("prevents narrow overflow, expands tonal tiles to 2 columns at >= 680px, and guards coarse & Forced Colors", () => {
     const statusPair = getRuleBody(cleanCss, ".ac-status-pair");
     expect(statusPair).toContain("flex-wrap: wrap");
     expect(statusPair).toContain("max-width: 100%");
@@ -666,14 +677,41 @@ describe("actuators/styles.ts RTL, touch targets, and 360px/680px zero-overflow 
       expect(body).toContain("overflow-wrap: anywhere");
     }
 
-    const wrapDesktop = getRuleBody(desktopCss, ".ac-wrap");
-    const colsExpr = getPropertyValue(wrapDesktop, "--ac-table-cols");
-    const minPxValues = [...colsExpr.matchAll(/(?:minmax\(\s*(\d+)px|\b(\d+)px\b)/g)].map((m) =>
-      Number.parseInt(m[1] ?? m[2], 10),
+    // Narrow default: single-column full-width tonal tiles; wide >= 680px: balanced 2-column grid.
+    const listDefault = getRuleBody(cleanCss, ".ac-list");
+    expect(listDefault).toContain("grid-template-columns: minmax(0, 1fr)");
+    expect(getPropertyValue(getRuleBody(cleanCss, ".ac-row"), "border")).toBe("none");
+    expect(getPropertyValue(getRuleBody(cleanCss, ".ac-row"), "background")).toBe(
+      "var(--kc-surface-tonal)",
     );
-    expect(minPxValues).toHaveLength(6);
-    const minTracksSum = minPxValues.reduce((a, b) => a + b, 0);
-    // 5 column gaps (10px each) + inline row padding (8px * 2) must fit within the 680px container query.
-    expect(minTracksSum + 5 * 10 + 2 * 8).toBeLessThanOrEqual(680);
+
+    const desktopGrid = getRuleBody(desktopCss, ".ac-list,\n    .ac-sensor-list");
+    expect(desktopGrid).toContain("repeat(2, minmax(0, 1fr))");
+
+    const loneItem = getRuleBody(
+      desktopCss,
+      ".ac-list:has(> :only-child),\n    .ac-sensor-list:has(> :only-child)",
+    );
+    expect(loneItem).toContain("minmax(0, 1fr)");
+
+    const desktopGroup = getRuleBody(desktopCss, ".ac-group");
+    expect(desktopGroup).toContain("grid-column: 1 / -1");
+
+    const { inner: coarseCss } = extractBalancedBlock(
+      cleanCss,
+      /@media\s*\(\s*pointer\s*:\s*coarse\s*\)\s*\{/,
+    );
+    const coarseIconBtn = getRuleBody(coarseCss, ".ac-icon-btn");
+    expect(Number.parseFloat(getPropertyValue(coarseIconBtn, "width"))).toBeGreaterThanOrEqual(44);
+    expect(Number.parseFloat(getPropertyValue(coarseIconBtn, "height"))).toBeGreaterThanOrEqual(44);
+
+    const { inner: forcedColorsCss } = extractBalancedBlock(
+      cleanCss,
+      /@media\s*\(\s*forced-colors\s*:\s*active\s*\)\s*\{/,
+    );
+    expect(forcedColorsCss).toContain(".ac-row");
+    expect(forcedColorsCss).toContain(".ac-sensor-row");
+    expect(forcedColorsCss).toContain("border: 1px solid CanvasText");
+    expect(forcedColorsCss).toContain("border: 1px solid ButtonBorder");
   });
 });

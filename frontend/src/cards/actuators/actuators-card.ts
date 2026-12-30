@@ -2,14 +2,15 @@
  * Live Regulated Devices & Per-Device Exclusion Card
  * (`custom:kraut-control-actuators-card`).
  *
- * Home Assistant-native 4-tier layout following `docs/dev/UI_STYLE_GUIDE.md`:
- * - Tier 0: Optional `.kc-card-header` (`show_header !== false`) with MDI icon & growbox badge.
+ * Home Assistant-native Material 3 4-tier layout following `docs/dev/UI_STYLE_GUIDE.md`:
+ * - Tier 0: Optional `.kc-card-header` (`show_header !== false`) with 36px tinted icon badge & `<h2>` landmark.
  * - Tier 1: Unified fault / pause / manual-hold strip + scope-isolated "Resume all" button
  *   and compact P0 safety reminder (0 px when healthy).
- * - Tier 2/3: `@container`-responsive layout — 6-column desktop table (`>= 680px`) and clean
- *   2-level mobile/narrow list (`< 680px`) with 34px circular HA icon badges, WCAG 2.1 AA
- *   `P0`–`P4` pills and `Actual → Target` divergence pills, role grouping, and inline
- *   duration drawer.
+ * - Tier 2/3: `@container`-responsive borderless Material 3 tonal tiles — full-width single-column
+ *   stack on narrow/Lung Room containers (`< 680px`) and balanced 2-column tile grid on wide
+ *   desktop views (`>= 680px`), with 36px circular tinted role icon badges, hybrid `P0`–`P4`
+ *   badges, state-aware `Actual → Target` pills, circular tonal pause controls, role grouping,
+ *   and inline duration drawer.
  * - Resilient states: zero-CLS `.kc-skeleton`, `.kc-empty-state`, `.kc-error-box` with Retry,
  *   and dismissible `.kc-alert.is-error` for service errors.
  */
@@ -65,6 +66,7 @@ import type {
   HomeAssistant,
 } from "../../types.ts";
 import { type ConfigResetAction, KrautWidgetCard } from "../base_card.ts";
+import { type IconBadgeTone, renderCardHeader } from "../chrome.ts";
 import { cardMeta } from "../meta.ts";
 import {
   buildStandardWsParams,
@@ -76,7 +78,6 @@ import {
   quantizePowerState,
   renderCardEmptyState,
   renderCardErrorBox,
-  renderCardHeader,
   renderDismissibleAlert,
   resolveCardLang,
   resolveFieldGuidePath,
@@ -201,6 +202,18 @@ function _menuTriggerSelector(escapedId: string, mode: PendingActuatorMenu["mode
   return mode === "extend"
     ? `[data-actuator-id="${escapedId}"] .ac-extend-btn`
     : `[data-actuator-id="${escapedId}"] .ac-pause-btn`;
+}
+
+function _resolveHeaderBadgeTone(
+  faultCount: number,
+  pausedOrHeldCount: number,
+  isAdvisorOrStandby: boolean,
+  hasActiveDevice: boolean,
+): IconBadgeTone {
+  if (faultCount > 0) return "error";
+  if (pausedOrHeldCount > 0) return "warn";
+  if (isAdvisorOrStandby) return "info";
+  return hasActiveDevice ? "ok" : "primary";
 }
 
 export class KrautControlActuatorsCard extends KrautWidgetCard<
@@ -1027,6 +1040,21 @@ export class KrautControlActuatorsCard extends KrautWidgetCard<
     `;
   }
 
+  private _renderHeader(
+    growbox?: string | null,
+    badgeTone: IconBadgeTone = "primary",
+  ): TemplateResult {
+    const cleanGrowbox = _trimOrEmpty(growbox);
+    return renderCardHeader({
+      icon: "mdi:devices",
+      badgeTone,
+      title: this._lbl("heading"),
+      trailing: cleanGrowbox
+        ? html`<div class="kc-card-header-badges"><span class="kc-badge">${cleanGrowbox}</span></div>`
+        : nothing,
+    });
+  }
+
   private _renderDevicesSection(
     devices: readonly ActuatorOverviewDevice[],
     sensors: readonly ActuatorOverviewSensor[],
@@ -1040,22 +1068,6 @@ export class KrautControlActuatorsCard extends KrautWidgetCard<
     }
     const sections = groupActuatorDevices(devices);
     return html`
-      <div class="ac-table-head">
-        <div>${this._lbl("col_device")}</div>
-        <div class="ac-th-status">
-          <span>${this._lbl("col_status")}</span>
-          <kc-tooltip
-            .text=${this._lbl("col_status_tip")}
-            .label=${this._lbl("col_status")}
-            position="bottom"
-          ></kc-tooltip>
-        </div>
-        <div class="ac-th-power">${this._lbl("col_power")}</div>
-        <div>${this._lbl("col_reason")}</div>
-        <div class="ac-th-prio">${this._lbl("col_priority")}</div>
-        <div class="ac-th-action">${this._lbl("col_action")}</div>
-      </div>
-
       ${sections.map(
         (sec) => html`
           <div class="ac-scope-section" data-scope="${sec.scope}">
@@ -1096,12 +1108,7 @@ export class KrautControlActuatorsCard extends KrautWidgetCard<
         const showHeader = this._config.show_header !== false;
         return renderActuatorsSkeleton(this._lbl("loading"), {
           showHeader,
-          header: showHeader
-            ? renderCardHeader({
-                icon: "mdi:devices",
-                title: this._lbl("heading"),
-              })
-            : nothing,
+          header: showHeader ? this._renderHeader(this._config.growbox) : nothing,
         });
       }
       return html`
@@ -1132,6 +1139,12 @@ export class KrautControlActuatorsCard extends KrautWidgetCard<
     const operatingMode = _trimOrEmpty(d.operating_mode);
     const isAdvisorMode = operatingMode === "advisor";
     const isStandbyMode = operatingMode === "standby";
+    const headerBadgeTone = _resolveHeaderBadgeTone(
+      faultCount,
+      pausedOrHeldCount,
+      isAdvisorMode || isStandbyMode,
+      devices.some((dev) => dev.actual_is_on === true),
+    );
     const isAdmin = this._isAdmin();
     const canControl = isAdmin && Boolean(this._statusEntityId());
     const entryId = _trimOrEmpty(d.entry_id);
@@ -1169,15 +1182,7 @@ export class KrautControlActuatorsCard extends KrautWidgetCard<
     return html`
       <ha-card class=${showHeader ? nothing : "no-header"} @keydown=${this._menu.handleKeydown}>
         <div class="ac-wrap">
-          ${
-            showHeader
-              ? renderCardHeader({
-                  icon: "mdi:devices",
-                  title: this._lbl("heading"),
-                  growboxBadge: d.growbox,
-                })
-              : nothing
-          }
+          ${showHeader ? this._renderHeader(d.growbox, headerBadgeTone) : nothing}
 
           ${
             error

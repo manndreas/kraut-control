@@ -43,6 +43,7 @@ import type {
   IrrigationZonePayload,
 } from "../../types.ts";
 import { type ConfigResetAction, KrautWidgetCard } from "../base_card.ts";
+import { type IconBadgeTone, renderCardHeader } from "../chrome.ts";
 import { cardMeta } from "../meta.ts";
 import {
   callHaService,
@@ -51,7 +52,6 @@ import {
   focusFirstAvailable,
   renderCardEmptyState,
   renderCardErrorBox,
-  renderCardHeader,
   renderDismissibleAlert,
   resolveCardLabels,
   resolveCardLang,
@@ -62,6 +62,7 @@ import {
   hasActiveIrrigationTimer,
   hasRelativeWateringTimestamp,
   type IrrigationCardConfig,
+  zoneStatusTone,
 } from "./helpers.ts";
 import { type IrrigationConfirmAction, renderIrrigationZone } from "./render_zone.ts";
 import { IRRIGATION_CARD_STYLES } from "./styles.ts";
@@ -160,6 +161,20 @@ function _canExecuteZoneAction(
   return action === "water_now"
     ? _canWaterNow(zone, operatingMode)
     : isAdmin && _canResetLockout(zone);
+}
+
+function _resolveHeaderBadgeTone(zones: readonly IrrigationZonePayload[]): IconBadgeTone {
+  let hasWarn = false;
+  let hasInfo = false;
+  for (const z of zones) {
+    const tone = zoneStatusTone(z.severity, z.status, z.actuator_unavailable, z.actuator_excluded);
+    if (tone === "error" || z.leak_detected) return "error";
+    if (tone === "warn" || z.nutrient_drift || z.reservoir_empty) hasWarn = true;
+    else if (tone === "active" || tone === "info") hasInfo = true;
+  }
+  if (hasWarn) return "warn";
+  if (hasInfo) return "info";
+  return "ok";
 }
 
 export class KrautControlIrrigationCard extends KrautWidgetCard<
@@ -519,12 +534,19 @@ export class KrautControlIrrigationCard extends KrautWidgetCard<
     }
   }
 
-  private _renderHeader(growbox: string | undefined): TemplateResult | typeof nothing {
+  private _renderHeader(
+    growbox: string | undefined,
+    badgeTone: IconBadgeTone = "primary",
+  ): TemplateResult | typeof nothing {
     if (this._config.show_header === false) return nothing;
+    const cleanGrowbox = _cleanText(growbox);
     return renderCardHeader({
       icon: "mdi:watering-can-outline",
+      badgeTone,
       title: this._t("heading"),
-      growboxBadge: growbox,
+      trailing: cleanGrowbox
+        ? html`<div class="kc-card-header-badges"><span class="kc-badge">${cleanGrowbox}</span></div>`
+        : nothing,
     });
   }
 
@@ -643,7 +665,7 @@ export class KrautControlIrrigationCard extends KrautWidgetCard<
     if (this._widget.error && !data?.found) {
       return html`
         <ha-card>
-          ${this._renderHeader(this._config.growbox)}
+          ${this._renderHeader(this._config.growbox, "error")}
           ${this._renderErrorBox(this._widget.error)}
         </ha-card>
       `;
@@ -687,9 +709,11 @@ export class KrautControlIrrigationCard extends KrautWidgetCard<
     const labels = this._labels();
     const serverNowMs = this._serverNowMs();
 
+    const headerBadgeTone = _resolveHeaderBadgeTone(zones);
+
     return html`
       <ha-card @keydown=${this._confirm.handleKeydown}>
-        ${this._renderHeader(data.growbox)}
+        ${this._renderHeader(data.growbox, headerBadgeTone)}
         ${this._renderCardAlerts(data)}
         ${
           orphanError
