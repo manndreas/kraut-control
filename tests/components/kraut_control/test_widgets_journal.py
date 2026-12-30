@@ -1386,3 +1386,15 @@ async def test_journal_widget_cuttings_preset_mother_summary_and_archived_lineag
     assert arch_sel["source_mother_entry_id"] == "ext-mother-1"
     assert arch_sel["source_mother_run_id"] == "run-000"
     assert arch_sel["source_mother_label"] == "Original Mother"
+
+    # Post-harvest "current" view computes total_cuttings_taken over current_run_journal only
+    # (no ghost archived cuttings when drying current_run_journal is empty).
+    await coord.async_add_journal_entry(cuttings_count=5)
+    finished_run_id = coord.stored_state.current_run_id
+    await coord.async_finish_run(next_phase=GrowthPhase.DRYING, save_export=False)
+    cur_post = build_journal_response(hass, growbox="Mother Journal Tent", language="en")
+    assert "total_cuttings_taken" not in cur_post["selected_run"]
+    arch_post = build_journal_response(
+        hass, growbox="Mother Journal Tent", run_id=finished_run_id, language="en"
+    )
+    assert arch_post["selected_run"]["total_cuttings_taken"] == 5

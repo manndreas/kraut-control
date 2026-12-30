@@ -5,11 +5,14 @@ from __future__ import annotations
 import math
 from datetime import UTC, datetime
 from pathlib import Path
+from types import MappingProxyType
 from typing import Any, cast
 from unittest.mock import AsyncMock, patch
 
 import probatio as vol
 import pytest
+from freezegun.api import FrozenDateTimeFactory
+from homeassistant.config_entries import ConfigSubentry
 from homeassistant.core import HomeAssistant, ServiceCall
 from homeassistant.exceptions import ServiceValidationError
 from pytest_homeassistant.common import MockConfigEntry
@@ -1435,3 +1438,221 @@ async def test_mother_run_start_validation_lineage_enrichment_and_metadata_updat
     arch_run = cast(dict[str, Any], arch_resp["run"])
     assert arch_run["run_type"] == RunType.MOTHER.value
     assert arch_run["source_mother_label"] == "Archived Lineage Label"
+
+
+async def test_mother_lifecycle_guards_and_lineage_integrity(
+    hass: HomeAssistant,
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    """Enforce mother phase/finish/plan/metadata guards, self-link checks, and lineage resets."""
+    from custom_components.kraut_control.const import (
+        CONF_BASE_PHASE,
+        CONF_RECIPE_NAME,
+        MAX_LINEAGE_TEXT_LENGTH,
+        SUBENTRY_TYPE_PHASE_RECIPE,
+    )
+    from custom_components.kraut_control.engine import MOTHER_ALLOWED_PHASES
+    from custom_components.kraut_control.services.runs import (
+        START_NEW_RUN_SCHEMA,
+        UPDATE_RUN_METADATA_SCHEMA,
+    )
+
+    freezer.move_to("2026-06-20T12:00:00+00:00")
+    mother_entry = await _setup_growbox(
+        hass,
+        entry_id="01MOTHER_GUARD_01",
+        name="Mother Guard Tent",
+        suffix="mg1",
+        initial_phase=GrowthPhase.EARLY_VEG.value,
+    )
+    clone_entry = await _setup_growbox(
+        hass,
+        entry_id="01CLONE_GUARD_02",
+        name="Clone Guard Tent",
+        suffix="cg2",
+        initial_phase=GrowthPhase.EARLY_VEG.value,
+    )
+    # Add one vegetative and one flowering custom recipe to the mother tent.
+    hass.config_entries.async_add_subentry(
+        mother_entry,
+        ConfigSubentry(
+            data=MappingProxyType(
+                {
+                    CONF_RECIPE_NAME: "Mother Veg Recipe",
+                    CONF_BASE_PHASE: GrowthPhase.LATE_VEG.value,
+                }
+            ),
+            subentry_type=SUBENTRY_TYPE_PHASE_RECIPE,
+            title="Mother Veg Recipe",
+            unique_id="rec_veg_mother",
+            subentry_id="rec_veg_id",
+        ),
+    )
+    hass.config_entries.async_add_subentry(
+        mother_entry,
+        ConfigSubentry(
+            data=MappingProxyType(
+                {
+                    CONF_RECIPE_NAME: "Flower Recipe",
+                    CONF_BASE_PHASE: GrowthPhase.EARLY_FLOWER.value,
+                }
+            ),
+            subentry_type=SUBENTRY_TYPE_PHASE_RECIPE,
+            title="Flower Recipe",
+            unique_id="rec_flower_mother",
+            subentry_id="rec_flower_id",
+        ),
+    )
+    mother_coord = mother_entry.runtime_data.coordinator
+    clone_coord = clone_entry.runtime_data.coordinator
+    mother_status = status_entity_id(hass, mother_entry.entry_id)
+    clone_status = status_entity_id(hass, clone_entry.entry_id)
+
+    await mother_coord.async_start_new_run(run_type="mother", cultivar="White Widow")
+
+    # 1) available_phase_options filters to vegetative phases + veg custom recipes.
+    mother_opts = mother_coord.available_phase_options()
+    assert set(mother_opts) == {p.value for p in MOTHER_ALLOWED_PHASES} | {"recipe:rec_veg_id"}
+    assert "recipe:rec_flower_id" not in mother_opts
+
+    # 2) async_select_phase_option rejects non-vegetative phases and flowering recipes.
+    for bad_opt in (
+        GrowthPhase.EARLY_FLOWER.value,
+        GrowthPhase.DRYING.value,
+        "recipe:rec_flower_id",
+    ):
+        with pytest.raises(ServiceValidationError) as phase_err:
+            await mother_coord.async_select_phase_option(bad_opt)
+        assert phase_err.value.translation_key == "invalid_mother_phase_transition"
+    await mother_coord.async_select_phase_option("recipe:rec_veg_id")
+    assert mother_coord.stored_state.active_phase is GrowthPhase.LATE_VEG
+
+    # Non-vegetative forced state is still preserved in available_phase_options for HA stability.
+    mother_coord.stored_state.active_phase = GrowthPhase.EARLY_FLOWER
+    mother_coord.stored_state.custom_recipe_subentry_id = None
+    assert GrowthPhase.EARLY_FLOWER.value in mother_coord.available_phase_options()
+    mother_coord.stored_state.active_phase = GrowthPhase.LATE_VEG
+
+    # 3) finish_run and set_phase_plan are blocked on active mother runs.
+    with pytest.raises(ServiceValidationError) as finish_err:
+        await hass.services.async_call(
+            DOMAIN,
+            SERVICE_FINISH_RUN,
+            {"entity_id": mother_status},
+            blocking=True,
+        )
+    assert finish_err.value.translation_key == "cannot_finish_mother_run"
+
+    with pytest.raises(ServiceValidationError) as plan_err:
+        await hass.services.async_call(
+            DOMAIN,
+            SERVICE_SET_PHASE_PLAN,
+            {"entity_id": mother_status, "early_veg": 20},
+            blocking=True,
+        )
+    assert plan_err.value.translation_key == "cannot_set_phase_plan_mother"
+
+    # 4) update_run_metadata rejects converting active flowering or post-harvest run to mother.
+    await clone_coord.async_select_phase_option(GrowthPhase.EARLY_FLOWER.value)
+    with pytest.raises(ServiceValidationError) as flower_mom_err:
+        await clone_coord.async_update_run_metadata(run_type=RunType.MOTHER.value)
+    assert flower_mom_err.value.translation_key == "invalid_mother_initial_phase"
+
+    await clone_coord.async_finish_run(next_phase=GrowthPhase.DRYING, save_export=False)
+    with pytest.raises(ServiceValidationError) as drying_mom_err:
+        await clone_coord.async_update_run_metadata(run_type=RunType.MOTHER.value)
+    assert drying_mom_err.value.translation_key == "invalid_mother_initial_phase"
+
+    # Also reject if active_phase is vegetative but current_already_archived is True.
+    clone_coord.stored_state.active_phase = GrowthPhase.EARLY_VEG
+    with pytest.raises(ServiceValidationError) as archived_mom_err:
+        await clone_coord.async_update_run_metadata(run_type=RunType.MOTHER.value)
+    assert archived_mom_err.value.translation_key == "invalid_mother_initial_phase"
+
+    # 5) Self-linking is rejected on both start_new_run and update_run_metadata.
+    with pytest.raises(ServiceValidationError) as self_start_err:
+        await clone_coord.async_start_new_run(source_mother_entry_id=clone_entry.entry_id)
+    assert self_start_err.value.translation_key == "invalid_self_mother_lineage"
+
+    await clone_coord.async_start_new_run(initial_phase=GrowthPhase.PROPAGATION)
+    with pytest.raises(ServiceValidationError) as self_upd_err:
+        await clone_coord.async_update_run_metadata(source_mother_entry_id=clone_entry.entry_id)
+    assert self_upd_err.value.translation_key == "invalid_self_mother_lineage"
+
+    # 6) Auto-enrichment only fires when referenced loaded entry is actively a mother.
+    non_mother = await _setup_growbox(
+        hass,
+        entry_id="01STD_NOT_MOTHER",
+        name="Standard Flower Tent",
+        suffix="snm",
+        initial_phase=GrowthPhase.EARLY_FLOWER.value,
+    )
+    _, meta_non_mom, _ = await clone_coord.async_update_run_metadata(
+        source_mother_entry_id=non_mother.entry_id,
+    )
+    assert meta_non_mom.source_mother_entry_id == non_mother.entry_id
+    assert meta_non_mom.source_mother_run_id is None
+    assert meta_non_mom.source_mother_label is None
+
+    # Link to real active mother -> auto-enriches run_id and label.
+    _, meta_linked, _ = await clone_coord.async_update_run_metadata(
+        source_mother_entry_id=mother_entry.entry_id,
+    )
+    assert meta_linked.source_mother_run_id == mother_coord.stored_state.current_run_id
+    assert meta_linked.source_mother_label == "Mother Guard Tent · White Widow"
+
+    # Re-submitting unchanged entry_id with omitted run_id/label preserves existing metadata.
+    _, meta_same, _ = await clone_coord.async_update_run_metadata(
+        source_mother_entry_id=mother_entry.entry_id,
+    )
+    assert meta_same.source_mother_run_id == mother_coord.stored_state.current_run_id
+    assert meta_same.source_mother_label == "Mother Guard Tent · White Widow"
+
+    # Switching to an unloaded/external entry_id clears omitted run_id/label (no bleed-over).
+    _, meta_switched, _ = await clone_coord.async_update_run_metadata(
+        source_mother_entry_id="external_mother_xyz",
+    )
+    assert meta_switched.source_mother_entry_id == "external_mother_xyz"
+    assert meta_switched.source_mother_run_id is None
+    assert meta_switched.source_mother_label is None
+
+    # Re-submitting the same unloaded entry_id preserves explicit run_id/label without clearing.
+    await clone_coord.async_update_run_metadata(
+        source_mother_entry_id="external_mother_xyz",
+        source_mother_run_id="ext-run-1",
+        source_mother_label="Ext Mother",
+    )
+    _, meta_same_ext, _ = await clone_coord.async_update_run_metadata(
+        source_mother_entry_id="external_mother_xyz",
+    )
+    assert meta_same_ext.source_mother_run_id == "ext-run-1"
+    assert meta_same_ext.source_mother_label == "Ext Mother"
+
+    # Re-link then clear source_mother_entry_id=None -> clears omitted run_id & label too.
+    await clone_coord.async_update_run_metadata(source_mother_entry_id=mother_entry.entry_id)
+    _, meta_cleared, _ = await clone_coord.async_update_run_metadata(
+        source_mother_entry_id=None,
+    )
+    assert meta_cleared.source_mother_entry_id is None
+    assert meta_cleared.source_mother_run_id is None
+    assert meta_cleared.source_mother_label is None
+
+    # 7) Lineage 128-char cap is enforced consistently at schema and runtime boundaries.
+    too_long = "x" * (MAX_LINEAGE_TEXT_LENGTH + 1)
+    for field_key in (
+        CONF_SOURCE_MOTHER_ENTRY_ID,
+        CONF_SOURCE_MOTHER_RUN_ID,
+        CONF_SOURCE_MOTHER_LABEL,
+    ):
+        with pytest.raises(vol.Invalid):
+            START_NEW_RUN_SCHEMA({"entity_id": clone_status, field_key: too_long})
+        with pytest.raises(vol.Invalid):
+            UPDATE_RUN_METADATA_SCHEMA({"entity_id": clone_status, field_key: too_long})
+
+    # Runtime auto-enriched label truncates cleanly to MAX_LINEAGE_TEXT_LENGTH.
+    await mother_coord.async_update_run_metadata(cultivar="C" * 160)
+    _, meta_trunc, _ = await clone_coord.async_update_run_metadata(
+        source_mother_entry_id=mother_entry.entry_id,
+    )
+    assert meta_trunc.source_mother_label is not None
+    assert len(meta_trunc.source_mother_label) <= MAX_LINEAGE_TEXT_LENGTH

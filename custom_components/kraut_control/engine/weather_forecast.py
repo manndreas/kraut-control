@@ -13,6 +13,7 @@ from .models import (
     HeatWaveRecommendationCode,
     HeatWaveSeverity,
     OperatingMode,
+    RunType,
     TickResult,
     TickSnapshot,
 )
@@ -225,7 +226,7 @@ def _build_recommendations(
     ):
         recs.append("dim_grow_light")
 
-    if targets.phase in _TIMING_SENSITIVE_PHASES:
+    if targets.phase in _TIMING_SENSITIVE_PHASES and snapshot.run_type is not RunType.MOTHER:
         recs.append("plan_phase_or_harvest_timing")
 
     return tuple(recs), suggested_lights_on_time

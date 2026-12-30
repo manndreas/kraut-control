@@ -290,6 +290,7 @@ def is_note_journal_entry(entry: RunJournalEntry) -> bool:
         opt_str(entry.title) is not None
         or opt_str(entry.content) is not None
         or entry.trichome_reading is not None
+        or entry.cuttings_count is not None
         or entry.ai_metadata is not None
         or entry.burped_container_ids
         or not entry.media

@@ -1244,6 +1244,7 @@ def _resolve_simulation_targets(
             target_rh_pct=config.manual_target_rh_pct,
             target_vpd_kpa=config.manual_target_vpd_kpa,
             night_temp_drop_c=config.manual_night_temp_drop_c,
+            propagation_dome_used=config.propagation_dome_used,
         )
     return base_targets
 
@@ -1579,6 +1580,7 @@ def run_simulation_config(config: SimulationConfig) -> SimulationSummary:
         or config.extra_rh_probes
         or config.door_open_windows
         or config.propagation_dome_used
+        or config.phase is GrowthPhase.PROPAGATION
         or config.force_tent_rh_pct is not None
     )
     plausibility_state = SensorPlausibilityState()
@@ -2265,6 +2267,39 @@ def _build_scenario_registry() -> Mapping[str, ScenarioSpec]:
                 lung_rh_pct=65.0,
                 led_heat_c_min=0.25,
                 propagation_dome_used=True,
+            ),
+        ),
+        ScenarioSpec(
+            name="propagation_domed_high_rh_no_false_condensation",
+            description=(
+                "2h domed Propagation held at 84.5% RH lights-on verifying zero false "
+                "condensation_risk or 100% exhaust mold_guard_purge inside the target band."
+            ),
+            config=SimulationConfig(
+                phase=GrowthPhase.PROPAGATION,
+                hours=2,
+                step_seconds=60,
+                lung_temp_c=23.0,
+                lung_rh_pct=55.0,
+                led_heat_c_min=0.25,
+                propagation_dome_used=True,
+                force_tent_rh_pct=84.5,
+            ),
+        ),
+        ScenarioSpec(
+            name="propagation_undomed_akf_capped_stable",
+            description=(
+                "12h undomed Propagation with carbon-filter RH cap active verifying smooth "
+                "climate stabilization without P3 humidification vs P1 mold-guard chattering."
+            ),
+            config=SimulationConfig(
+                phase=GrowthPhase.PROPAGATION,
+                hours=12,
+                step_seconds=60,
+                lung_temp_c=22.0,
+                lung_rh_pct=50.0,
+                led_heat_c_min=0.25,
+                propagation_dome_used=False,
             ),
         ),
         ScenarioSpec(

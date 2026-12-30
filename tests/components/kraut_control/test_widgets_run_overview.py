@@ -42,6 +42,7 @@ from custom_components.kraut_control.engine import (
     EnergyCounters,
     GeneticsType,
     GrowthPhase,
+    OperatingMode,
     ProjectedRunCost,
     create_lights_on_shift,
 )
@@ -1152,3 +1153,26 @@ async def test_run_overview_mother_mode_available_mothers_and_propagation_phase_
     assert clone_phases[0] == "propagation"
     assert len(clone_phases) == 8
     assert clone_resp["phase_plan"]["total_planned_days"] == 112
+
+    # 4) Non-admin WS users never receive cross-tent available_mothers metadata.
+    non_admin_resp = build_run_overview_response(
+        hass, growbox="Clone Tent", language="en", is_admin=False
+    )
+    assert "available_mothers" not in non_admin_resp
+
+    # 5) Standby, post-harvest, and already-archived mother entries are excluded from available_mothers.
+    mz_coord.stored_state.operating_mode = OperatingMode.STANDBY
+    standby_filtered = build_run_overview_response(hass, growbox="Clone Tent", language="en")
+    assert [m["growbox"] for m in standby_filtered["available_mothers"]] == ["Alpha Mother"]
+
+    mz_coord.stored_state.operating_mode = OperatingMode.AUTOPILOT
+    mz_coord.stored_state.active_phase = GrowthPhase.DRYING
+    drying_filtered = build_run_overview_response(hass, growbox="Clone Tent", language="en")
+    assert [m["growbox"] for m in drying_filtered["available_mothers"]] == ["Alpha Mother"]
+
+    # 6) Post-harvest "current" view computes total_cuttings_taken over current_run_journal only
+    #    (no ghost archived cuttings from the completed cultivation run).
+    await cl_coord.async_add_journal_entry(cuttings_count=7)
+    await cl_coord.async_finish_run(next_phase=GrowthPhase.DRYING, save_export=False)
+    post_harvest_resp = build_run_overview_response(hass, growbox="Clone Tent", language="en")
+    assert "total_cuttings_taken" not in post_harvest_resp

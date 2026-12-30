@@ -56,7 +56,7 @@ export const FALLBACK_PHASES: readonly FallbackPhaseReference[] = [
     autoflower_h: 18,
     day_temp_c: [24.5, 26],
     night_temp_c: [22, 23.5],
-    target_rh_pct: [68, 68],
+    target_rh_pct: [63, 66],
     unclipped_rh_pct: [75, 85],
     akf_rh_cap_active: true,
     hard_max_rh_pct: 68,
@@ -65,7 +65,7 @@ export const FALLBACK_PHASES: readonly FallbackPhaseReference[] = [
     ppfd_18h: [93, 185],
     ppfd_auto: [93, 185],
     ppfd_12h: null,
-    dew_point_spread_c: 1.5,
+    dew_point_spread_c: 0.5,
     default_light_pct: 25,
   },
   {

@@ -28,9 +28,10 @@ from ..adapters import (
     ManualOverrideTracker,
     StartupGraceTracker,
 )
-from ..coercion import ensure_utc, is_finite_number
+from ..coercion import ensure_utc, is_finite_number, safe_enum
 from ..coercion import opt_str as _opt_str
 from ..const import (
+    CONF_BASE_PHASE,
     CONF_GENETICS_TYPE,
     CONF_LEAK_SENSOR,
     CONF_LIGHTS_ON_TIME,
@@ -48,6 +49,7 @@ from ..const import (
     SUBENTRY_TYPE_PHASE_RECIPE,
 )
 from ..engine import (
+    MOTHER_ALLOWED_PHASES,
     ControllerConfig,
     ControllerStatus,
     EffectivePhaseTargets,
@@ -59,12 +61,14 @@ from ..engine import (
     OutdoorWeatherForecast,
     PersistentCounters,
     PhotoperiodWindow,
+    RunType,
     SensorPlausibilityFault,
     SensorPlausibilityState,
     TickResult,
     TickSnapshot,
     advance_lights_on_shift,
     evaluate_effective_photoperiod,
+    normalize_run_type,
 )
 from ..frontend import async_notify_frontend_update, async_sync_sidebar_dashboard
 from ..identifiers import entry_display_name
@@ -448,7 +452,24 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
         )
 
     def available_phase_options(self) -> list[str]:
-        """Return all selectable built-in phases plus custom recipe tokens."""
+        """Return selectable built-in phases plus custom recipe tokens (vegetative-only for mothers)."""
+        if normalize_run_type(self.stored_state.current_run_metadata.run_type) is RunType.MOTHER:
+            built_in = [p.value for p in GrowthPhase if p in MOTHER_ALLOWED_PHASES]
+            custom = [
+                f"{_CUSTOM_PHASE_PREFIX}{sid}"
+                for sid in sorted(self.custom_recipe_subentries)
+                if safe_enum(
+                    GrowthPhase,
+                    self.custom_recipe_subentries[sid].data.get(CONF_BASE_PHASE),
+                    GrowthPhase.EARLY_FLOWER,
+                )
+                in MOTHER_ALLOWED_PHASES
+            ]
+            options = [*built_in, *custom]
+            current = self.active_phase_option()
+            if current and current not in options:
+                options.append(current)
+            return options
         built_in = [p.value for p in GrowthPhase]
         custom = [f"{_CUSTOM_PHASE_PREFIX}{sid}" for sid in sorted(self.custom_recipe_subentries)]
         return [*built_in, *custom]

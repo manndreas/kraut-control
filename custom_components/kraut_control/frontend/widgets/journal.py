@@ -61,6 +61,7 @@ from ...persistence.codec.primitives import (
     optional_positive_float,
     optional_positive_int,
 )
+from ...runs.lifecycle import POST_HARVEST_PHASES
 from ...runs.metrics import compute_run_summary_view, resolve_run_display_name
 from ...runs.repository import ACTIVE_RUN_SELECTOR, merged_active_run_journal, runs_of
 from ...runs.snapshot_service import find_persisted_archived_timelapse
@@ -524,7 +525,12 @@ def _build_active_run_summary(
     )
     run_type = normalize_run_type(cur_meta.run_type)
     run_type_kind: RunTypeKind = "mother" if run_type is RunType.MOTHER else "standard"
-    total_cuttings = sum_journal_cuttings(merged_active_run_journal(state))
+    cuttings_journal = (
+        state.current_run_journal
+        if state.active_phase in POST_HARVEST_PHASES
+        else merged_active_run_journal(state)
+    )
+    total_cuttings = sum_journal_cuttings(cuttings_journal)
     summary: JournalRunSummary = {
         "run_id": state.current_run_id,
         "selector": ACTIVE_RUN_SELECTOR,

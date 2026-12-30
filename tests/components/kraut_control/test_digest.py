@@ -1645,3 +1645,20 @@ async def test_digest_mother_mode_suppresses_harvest_and_phase_plan_todos_and_su
     assert "run_type" not in std_digest["run"]
     assert std_digest["run"]["total_cuttings_taken"] == 4
     assert "4 cuttings" in std_digest["message"]
+
+    # Cuttings-only entries (no title/content) count as manual grower notes and clear journal_entry_due.
+    from custom_components.kraut_control.runs.digest import _is_manual_grower_note
+
+    cuttings_only = RunJournalEntry(
+        entry_id="cut_only_note",
+        timestamp_utc=now_utc - timedelta(hours=2),
+        run_day=5,
+        phase="early_veg",
+        phase_day=5,
+        tags=("cuttings",),
+        content="",
+        cuttings_count=4,
+    )
+    assert _is_manual_grower_note(cuttings_only) is True
+    assert _is_manual_grower_note(replace(cuttings_only, tags=("snapshot",))) is True
+    assert _is_manual_grower_note(replace(cuttings_only, tags=("phase_change",))) is True

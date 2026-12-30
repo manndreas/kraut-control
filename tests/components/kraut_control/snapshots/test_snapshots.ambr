@@ -659,6 +659,7 @@
         'operating_mode': 'autopilot',
         'outdoor': None,
         'outdoor_forecast': None,
+        'run_type': 'standard',
         'targets': dict({
           'akf_rh_cap_active': False,
           'allow_circulation_humidity_boost': True,
@@ -1603,7 +1604,7 @@
                       26.0,
                     ]),
                     'default_light_pct': 25.0,
-                    'dew_point_spread_c': 1.5,
+                    'dew_point_spread_c': 0.5,
                     'dli_mol_m2_d': list([
                       6.0,
                       12.0,
@@ -1633,8 +1634,8 @@
                       185,
                     ]),
                     'target_rh_pct': list([
-                      68.0,
-                      68.0,
+                      63.0,
+                      66.0,
                     ]),
                     'unclipped_rh_pct': list([
                       75.0,
@@ -3082,7 +3083,6 @@
         'early_veg': 15,
         'late_flower': 7,
         'late_veg': 10,
-        'propagation': 10,
         'seedling': 15,
         'stretch': 20,
       }),
@@ -5867,7 +5867,6 @@
         'early_veg': 15,
         'late_flower': 7,
         'late_veg': 10,
-        'propagation': 10,
         'seedling': 15,
         'stretch': 20,
       }),

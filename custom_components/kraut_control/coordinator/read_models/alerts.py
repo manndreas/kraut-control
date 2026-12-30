@@ -22,6 +22,7 @@ from ...const import (
     CONF_ZONE_NAME,
     DEFAULT_CARBON_FILTER_INSTALLED,
     DEFAULT_CURING_JAR_BURP_RH_PCT,
+    DEFAULT_MIN_DEW_POINT_SPREAD_C,
 )
 from ...engine import (
     LIGHT_LEAK_EVENT_CODES,
@@ -311,8 +312,10 @@ def assess_lung_room_mold(data: GrowboxCoordinatorData) -> MoldAssessment | None
         if arb_max_rh is not None
         else _finite_float(data.snapshot.config.lung_room_max_rh_pct)
     )
-    min_spread = _finite_float(data.snapshot.targets.min_dew_point_spread_c)
-    if rh_pct is None or dew_point_spread_c is None or max_rh is None or min_spread is None:
+    # Match engine/controller.py, which always evaluates lung_room_metrics with the standard
+    # room dew-point spread rather than the active growbox phase margin (e.g. Propagation 0.5 °C).
+    min_spread = float(DEFAULT_MIN_DEW_POINT_SPREAD_C)
+    if rh_pct is None or dew_point_spread_c is None or max_rh is None:
         return None
     return MoldAssessment(
         rh_pct=rh_pct,

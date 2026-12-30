@@ -42,6 +42,7 @@ from ...engine import (
     ActuatorRole,
     GeneticsType,
     GrowthPhase,
+    OperatingMode,
     RunType,
     carbon_filter_wear_multiplier,
     default_phase_plan_days,
@@ -53,8 +54,9 @@ from ...entity_state import is_present_but_unavailable
 from ...i18n import t_or
 from ...identifiers import entry_display_name
 from ...persistence import sum_journal_cuttings
+from ...runs.lifecycle import POST_HARVEST_PHASES
 from ...runs.metrics import resolve_run_display_name
-from ...runs.repository import merged_active_run_journal
+from ...runs.repository import merged_active_run_journal, runs_of
 from ...runs.snapshots import unique_run_media
 from ..schemas import (
     RunCarbonFilterPayload,
@@ -562,7 +564,12 @@ def _collect_available_mothers(
             continue
         other_state = other.runtime_data.coordinator.stored_state
         other_meta = other_state.current_run_metadata
-        if normalize_run_type(other_meta.run_type) is not RunType.MOTHER:
+        if (
+            normalize_run_type(other_meta.run_type) is not RunType.MOTHER
+            or other_state.active_phase in POST_HARVEST_PHASES
+            or runs_of(other_state).current_already_archived
+            or other_state.operating_mode is OperatingMode.STANDBY
+        ):
             continue
         gb_name = entry_display_name(other)
         run_number = _optional_positive_int(other_state.run_counter) or 1
@@ -721,11 +728,20 @@ def build_run_overview_response(
         1 for item in stored.current_run_journal if is_note_journal_entry(item)
     )
     journal_photo_count = len(unique_run_media(stored.current_run_journal))
-    total_cuttings = sum_journal_cuttings(merged_active_run_journal(stored))
-    available_mothers = _collect_available_mothers(
-        hass,
-        exclude_entry_id=entry.entry_id,
-        lang=resolved_lang,
+    cuttings_journal = (
+        stored.current_run_journal
+        if active_phase in POST_HARVEST_PHASES
+        else merged_active_run_journal(stored)
+    )
+    total_cuttings = sum_journal_cuttings(cuttings_journal)
+    available_mothers = (
+        _collect_available_mothers(
+            hass,
+            exclude_entry_id=entry.entry_id,
+            lang=resolved_lang,
+        )
+        if is_admin is True
+        else []
     )
 
     payload: RunOverviewPayload = {

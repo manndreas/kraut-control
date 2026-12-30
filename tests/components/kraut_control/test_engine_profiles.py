@@ -480,7 +480,7 @@ def test_seedling_carbon_filter_moisture_protection_cap() -> None:
         akf_max_rh_pct=62.0,
     )
     assert strict_akf.akf_rh_cap_active is True
-    assert strict_akf.target_rh_pct == RangeBand(62.0, 62.0)
+    assert strict_akf.target_rh_pct == RangeBand(57.0, 60.0)
     zero_akf = resolve_effective_targets(
         GrowthPhase.SEEDLING,
         carbon_filter_installed=True,
@@ -794,7 +794,7 @@ def test_profile_tables_immutability_and_edge_case_sanitization() -> None:
     assert safe_auto.hours_off == 6.0
     assert safe_auto.day_temp_c == PHASE_PROFILES[GrowthPhase.SEEDLING].day_temp_c
     assert safe_auto.night_temp_c == PHASE_PROFILES[GrowthPhase.SEEDLING].night_temp_c
-    assert safe_auto.target_leaf_vpd_kpa == PHASE_PROFILES[GrowthPhase.SEEDLING].target_leaf_vpd_kpa
+    assert safe_auto.target_leaf_vpd_kpa == RangeBand(0.4, 0.85)
     assert safe_auto.akf_rh_cap_active is True
     assert safe_auto.effective_max_rh_pct == 68.0
     assert safe_auto.target_rh_pct == RangeBand(65.0, 68.0)
@@ -919,7 +919,7 @@ def test_resolve_manual_targets_all_modes_and_akf_ceilings() -> None:
     )
     assert capped_rh.akf_rh_cap_active is True
     assert capped_rh.effective_max_rh_pct == 68.0
-    assert capped_rh.target_rh_pct == RangeBand(68.0, 68.0)
+    assert capped_rh.target_rh_pct == RangeBand(63.0, 66.0)
 
     uncapped_rh = resolve_manual_targets(
         base_flower,
@@ -1036,7 +1036,7 @@ def test_resolve_manual_targets_all_modes_and_akf_ceilings() -> None:
     )
     assert flower_stale_dome_rh.akf_rh_cap_active is True
     assert flower_stale_dome_rh.effective_max_rh_pct == 68.0
-    assert flower_stale_dome_rh.target_rh_pct == RangeBand(68.0, 68.0)
+    assert flower_stale_dome_rh.target_rh_pct == RangeBand(63.0, 66.0)
 
 
 @pytest.mark.parametrize(
@@ -1116,7 +1116,8 @@ def test_propagation_profile_and_dome_carbon_filter_interaction() -> None:
     assert prof.min_dew_point_spread_c == PROPAGATION_MIN_DEW_POINT_SPREAD_C
     assert prof.default_light_intensity_pct == 25.0
 
-    # With carbon filter and no dome: RH target & ceiling clamp to 68%.
+    # With carbon filter and no dome: RH target preserves 2% headroom below 68% cap
+    # and upper VPD widens so a feasible daytime operating corridor exists.
     capped = resolve_effective_targets(
         GrowthPhase.PROPAGATION,
         carbon_filter_installed=True,
@@ -1124,9 +1125,10 @@ def test_propagation_profile_and_dome_carbon_filter_interaction() -> None:
     )
     assert capped.akf_rh_cap_active is True
     assert capped.effective_max_rh_pct == 68.0
-    assert capped.target_rh_pct == RangeBand(68.0, 68.0)
+    assert capped.target_rh_pct == RangeBand(63.0, 66.0)
+    assert capped.target_leaf_vpd_kpa == RangeBand(0.3, 0.9)
 
-    # With propagation dome active: full 75-85% RH target and 88% ceiling apply.
+    # With propagation dome active: full 75-85% RH target, 0.3-0.6 kPa VPD, and 88% ceiling apply.
     with_dome = resolve_effective_targets(
         GrowthPhase.PROPAGATION,
         carbon_filter_installed=True,
@@ -1135,6 +1137,7 @@ def test_propagation_profile_and_dome_carbon_filter_interaction() -> None:
     assert with_dome.akf_rh_cap_active is False
     assert with_dome.effective_max_rh_pct == 88.0
     assert with_dome.target_rh_pct == RangeBand(75.0, 85.0)
+    assert with_dome.target_leaf_vpd_kpa == RangeBand(0.3, 0.6)
 
     # Without carbon filter: full 75-85% RH target and 88% ceiling apply even without dome.
     no_filter = resolve_effective_targets(

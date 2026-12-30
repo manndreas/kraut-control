@@ -596,3 +596,41 @@ async def test_config_select_empty_and_custom_dynamic_options_edge_cases(
     assert dynamic_entity.current_option is None
     hass.config_entries.async_update_entry(entry, options={"custom_opt": "opt_b"})
     assert dynamic_entity.current_option == "opt_b"
+
+
+def test_growth_phase_select_filters_mother_options_and_keeps_current(
+    hass: HomeAssistant,
+) -> None:
+    """Mother-mode growth phase select exposes only vegetative phases/recipes plus current state."""
+    from types import SimpleNamespace
+
+    from custom_components.kraut_control.const import CONF_BASE_PHASE
+    from custom_components.kraut_control.engine import MOTHER_ALLOWED_PHASES, RunType
+    from custom_components.kraut_control.persistence import RunMetadata
+
+    entry = _make_entry(name="Mother Select Tent")
+    entry.add_to_hass(hass)
+    stored = StoredGrowboxState(
+        active_phase=GrowthPhase.EARLY_VEG,
+        current_run_metadata=RunMetadata(run_type=RunType.MOTHER.value),
+    )
+    fake = _FakeCoordinator(
+        hass,
+        entry,
+        stored_state=stored,
+        custom_recipes=("veg_rec", "flower_rec"),
+    )
+    fake.custom_recipe_subentries = {  # type: ignore[attr-defined]
+        "veg_rec": SimpleNamespace(data={CONF_BASE_PHASE: GrowthPhase.LATE_VEG.value}),
+        "flower_rec": SimpleNamespace(data={CONF_BASE_PHASE: GrowthPhase.EARLY_FLOWER.value}),
+    }
+    entity = KrautControlGrowthPhaseSelect(_as_coordinator(fake))
+
+    opts = entity.options
+    assert set(opts) == {p.value for p in MOTHER_ALLOWED_PHASES} | {"recipe:veg_rec"}
+    assert GrowthPhase.EARLY_FLOWER.value not in opts
+    assert "recipe:flower_rec" not in opts
+
+    # If state somehow holds a non-vegetative current option, keep it in options so HA stays valid.
+    stored.active_phase = GrowthPhase.EARLY_FLOWER
+    assert GrowthPhase.EARLY_FLOWER.value in entity.options

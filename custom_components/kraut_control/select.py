@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Final
 
@@ -14,10 +14,18 @@ from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from .advisors.capabilities import has_dimmable_grow_light
-from .coercion import opt_str
-from .const import CONF_PPFD_SENSOR, DOMAIN
+from .coercion import opt_str, safe_enum
+from .const import CONF_BASE_PHASE, CONF_PPFD_SENSOR, DOMAIN
 from .coordinator import KrautControlCoordinator
-from .engine import LightIntensityMode, OperatingMode
+from .coordinator.run_actions import CUSTOM_PHASE_PREFIX
+from .engine import (
+    MOTHER_ALLOWED_PHASES,
+    GrowthPhase,
+    LightIntensityMode,
+    OperatingMode,
+    RunType,
+    normalize_run_type,
+)
 from .entity import KrautControlEntity, KrautControlOptionEntity
 from .models import KrautControlConfigEntry
 from .settings_catalog import get_setting_spec
@@ -209,7 +217,36 @@ class KrautControlGrowthPhaseSelect(KrautControlEntity, SelectEntity):
     @property
     def options(self) -> list[str]:
         """Return built-in phases plus any configured custom phase recipes."""
-        return self.coordinator.available_phase_options()
+        raw_options = list(self.coordinator.available_phase_options())
+        if (
+            normalize_run_type(self.coordinator.stored_state.current_run_metadata.run_type)
+            is not RunType.MOTHER
+        ):
+            return raw_options
+        allowed_values = {phase.value for phase in MOTHER_ALLOWED_PHASES}
+        recipes = getattr(self.coordinator, "custom_recipe_subentries", None)
+        filtered: list[str] = []
+        for opt in raw_options:
+            if opt in allowed_values:
+                filtered.append(opt)
+            elif opt.startswith(CUSTOM_PHASE_PREFIX) and isinstance(recipes, Mapping):
+                sub_id = opt.removeprefix(CUSTOM_PHASE_PREFIX)
+                sub = recipes.get(sub_id)
+                if (
+                    sub is not None
+                    and safe_enum(
+                        GrowthPhase,
+                        sub.data.get(CONF_BASE_PHASE),
+                        GrowthPhase.EARLY_FLOWER,
+                    )
+                    in MOTHER_ALLOWED_PHASES
+                ):
+                    filtered.append(opt)
+        # Always preserve the live current_option so HA never crashes if state is non-vegetative.
+        current = self.current_option
+        if current and current not in filtered:
+            filtered.append(current)
+        return filtered
 
     @property
     def current_option(self) -> str:

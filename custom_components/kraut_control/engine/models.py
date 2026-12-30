@@ -7,7 +7,7 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import date, datetime, time
 from enum import IntEnum, StrEnum
-from typing import Literal
+from typing import Final, Literal
 
 from ..const import (
     DEFAULT_AUTO_TENDING_LINGER_SECONDS,
@@ -119,6 +119,16 @@ class RunType(StrEnum):
 
     STANDARD = "standard"
     MOTHER = "mother"
+
+
+MOTHER_ALLOWED_PHASES: Final[frozenset[GrowthPhase]] = frozenset(
+    {
+        GrowthPhase.PROPAGATION,
+        GrowthPhase.SEEDLING,
+        GrowthPhase.EARLY_VEG,
+        GrowthPhase.LATE_VEG,
+    }
+)
 
 
 def normalize_run_type(raw: object) -> RunType:
@@ -1079,6 +1089,7 @@ class TickSnapshot:
     fire_shutdown_latch: FireShutdownLatch | None = None
     outdoor_forecast: OutdoorWeatherForecast | None = None
     lung_room_has_cooler: bool = False
+    run_type: RunType = RunType.STANDARD
 
 
 @dataclass(frozen=True, slots=True)

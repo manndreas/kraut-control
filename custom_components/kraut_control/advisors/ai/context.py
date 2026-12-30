@@ -66,7 +66,8 @@ from ...engine.psychrometrics import evaluate_ventilation_feasibility
 from ...identifiers import custom_recipe_label, entry_display_name, friendly_entity_name
 from ...persistence import sort_dedup_journal, sum_journal_cuttings
 from ...runs.context import format_climate_triplet
-from ...runs.repository import runs_of
+from ...runs.lifecycle import POST_HARVEST_PHASES
+from ...runs.repository import merged_active_run_journal, runs_of
 from ...telemetry import _iter_entity_ids
 from ..capabilities import compute_live_growbox_power_watts, has_energy_data
 from ..setup import evaluate_setup_advisor
@@ -195,7 +196,12 @@ def _active_run_journal_entries(
         item
         for item in ordered
         if item.ai_metadata is None
-        and (bool(item.title) or bool(item.content.strip()) or item.trichome_reading is not None)
+        and (
+            bool(item.title)
+            or bool(item.content.strip())
+            or item.trichome_reading is not None
+            or item.cuttings_count is not None
+        )
     ]
 
 
@@ -577,7 +583,12 @@ def _render_live_climate_section(hass: HomeAssistant, coord: KrautControlCoordin
     run_day = _days_since(counters.run_started_at, now_utc)
     phase_day = _days_since(counters.phase_started_at, now_utc)
     run_type = normalize_run_type(state.current_run_metadata.run_type)
-    total_cuttings = sum_journal_cuttings(_active_run_journal_entries(coord))
+    cuttings_journal = (
+        state.current_run_journal
+        if state.active_phase in POST_HARVEST_PHASES
+        else merged_active_run_journal(state)
+    )
+    total_cuttings = sum_journal_cuttings(cuttings_journal)
     run_header = (
         f"- **Growbox:** {gb_name} | **Phase:** `{phase.value}` (day {phase_day}, run day {run_day}) "
         f"| **Genetics:** `{genetics}` | **Mode:** `{state.operating_mode.value}`"

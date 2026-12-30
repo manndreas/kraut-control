@@ -35,6 +35,7 @@ from ...engine import (
     PLAN_PHASES,
     CuringContainerSnapshot,
     GeneticsType,
+    GrowthPhase,
     HarvestReadinessEvaluation,
     PersistentCounters,
     RunType,
@@ -510,12 +511,34 @@ def evaluate_phase_plan_status(coord: KrautControlCoordinator) -> PhasePlanStatu
     due = raw_due and has_custom_phase_plan(custom_plan)
     resolved = resolve_phase_plan_days(genetics, custom_plan)
     overdue_days = max(0, phase_day - planned_days) if (due and planned_days is not None) else 0
+    # Match run_overview.py: keep standard seed runs on the 7-phase timeline unless propagation
+    # is currently active, recorded in history/actuals, or explicitly customized in the plan.
+    raw_phase_history = getattr(state, "current_run_phase_history", ())
+    raw_phase_actual_days = getattr(state, "current_run_phase_actual_days", None)
+    has_propagation_history = any(
+        (rec_phase := opt_str(rec.phase)) is not None
+        and rec_phase.lower() == GrowthPhase.PROPAGATION.value
+        for rec in raw_phase_history
+    ) or (
+        isinstance(raw_phase_actual_days, Mapping)
+        and GrowthPhase.PROPAGATION.value in raw_phase_actual_days
+    )
+    include_propagation = (
+        state.active_phase is GrowthPhase.PROPAGATION
+        or has_propagation_history
+        or (isinstance(custom_plan, Mapping) and GrowthPhase.PROPAGATION.value in custom_plan)
+    )
+    visible_phases = (
+        PLAN_PHASES
+        if include_propagation
+        else tuple(phase for phase in PLAN_PHASES if phase is not GrowthPhase.PROPAGATION)
+    )
     return PhasePlanStatus(
         due=due,
         phase_day=phase_day,
         planned_days=planned_days,
         overdue_days=overdue_days,
-        phase_plan_days={phase.value: resolved[phase] for phase in PLAN_PHASES},
+        phase_plan_days={phase.value: resolved[phase] for phase in visible_phases},
     )
 
 

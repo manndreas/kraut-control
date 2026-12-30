@@ -12,6 +12,7 @@ from ..const import (
     DEFAULT_AUTOFLOWER_HOURS_ON,
     DEFAULT_CARBON_FILTER_INSTALLED,
     DEFAULT_CARBON_FILTER_MAX_RH_PCT,
+    DEFAULT_DAY_LEAF_TEMP_OFFSET_C,
     DEFAULT_MANUAL_MAX_RH_NO_AKF_PCT,
     DEFAULT_MANUAL_NIGHT_TEMP_DROP_C,
     DEFAULT_MANUAL_RH_HALF_BAND_PCT,
@@ -40,11 +41,15 @@ from .models import (
     SubstrateProfile,
     SubstrateType,
 )
+from .psychrometrics import leaf_vpd_kpa
 
 _SECONDS_PER_HOUR: Final = 3600.0
 _UMOL_PER_MOL: Final = 1_000_000.0
 _VPD_BAND_FLOOR_KPA: Final = 0.1
 _VPD_BAND_CEILING_KPA: Final = 3.0
+_AKF_CLAMP_HEADROOM_RH_PCT: Final = 2.0
+_AKF_CLAMP_BAND_WIDTH_RH_PCT: Final = 3.0
+_AKF_VPD_FEASIBILITY_MARGIN_KPA: Final = 0.05
 _MANUAL_TEMP_MIN_C: Final = 12.0
 _MANUAL_TEMP_MAX_C: Final = 32.0
 _MANUAL_TEMP_BAND_MIN_MID_C: Final = _MANUAL_TEMP_MIN_C + DEFAULT_MANUAL_TEMP_HALF_BAND_C
@@ -300,8 +305,15 @@ def _apply_akf_rh_cap(
 
     if clamp_target_band:
         # Keep actively controlled RH targets at or below the effective mold/AKF ceiling.
-        rh_high = min(rh_high, hard_max_rh)
-        rh_low = min(rh_low, rh_high)
+        # When the entire unclipped band sits above the carbon-filter ceiling (e.g. Propagation
+        # 75-85% vs 68% cap), preserve 2 %RH headroom below hard_max_rh so P3 humidification
+        # never chases straight into P1 mold protection and causes P3 <-> P1 chattering.
+        if akf_cap_active and rh_low >= hard_max_rh - 1.0:
+            rh_high = max(MIN_VALID_RH_PCT, hard_max_rh - _AKF_CLAMP_HEADROOM_RH_PCT)
+            rh_low = max(MIN_VALID_RH_PCT, rh_high - _AKF_CLAMP_BAND_WIDTH_RH_PCT)
+        else:
+            rh_high = min(rh_high, hard_max_rh)
+            rh_low = min(rh_low, rh_high)
 
     clamped_low = _clamp(round(rh_low, 2), MIN_VALID_RH_PCT, MAX_VALID_RH_PCT)
     clamped_high = _clamp(round(rh_high, 2), clamped_low, MAX_VALID_RH_PCT)
@@ -394,6 +406,23 @@ def resolve_effective_targets(
         if profile.target_leaf_vpd_kpa is not None
         else None
     )
+    if akf_cap_active and target_vpd is not None:
+        # Widen upper Leaf VPD when the carbon-filter RH ceiling makes the unclipped daytime VPD
+        # unreachable, preserving a valid intersection of day_temp, RH <= cap - 2%, and VPD.
+        reachable_rh = min(target_rh.high, effective_max_rh - _AKF_CLAMP_HEADROOM_RH_PCT)
+        reachable_vpd = leaf_vpd_kpa(
+            day_temp.high,
+            reachable_rh,
+            day_temp.high + DEFAULT_DAY_LEAF_TEMP_OFFSET_C,
+        )
+        if math.isfinite(reachable_vpd) and target_vpd.high < reachable_vpd:
+            target_vpd = RangeBand(
+                low=target_vpd.low,
+                high=min(
+                    _VPD_BAND_CEILING_KPA,
+                    round(reachable_vpd + _AKF_VPD_FEASIBILITY_MARGIN_KPA, 2),
+                ),
+            )
 
     # Derive PPFD from DLI using effective hours_on so 18h autoflowers target lower PPFD.
     target_ppfd: RangeBand | None = None

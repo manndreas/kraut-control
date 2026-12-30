@@ -1132,3 +1132,72 @@ def test_is_harvest_slot_open_one_shot_windows_boundaries_and_timezones() -> Non
         assert is_harvest_slot_open_one_shot(
             _as_coord(coord), now_utc=slot_open_utc, local_dt=slot_open_utc
         ) == (False, synthetic_ev)
+
+
+def test_evaluate_phase_plan_status_propagation_inclusion_parity() -> None:
+    """Seed runs omit propagation from phase_plan_days; active/historical/planned runs include it."""
+    from custom_components.kraut_control.persistence import PhaseRecord
+
+    now = datetime(2026, 6, 15, 12, 0, tzinfo=UTC)
+
+    # 1) Standard seed run in early_veg omits propagation (7 phases).
+    seed_coord = _StubCoordinator(
+        entry_data={CONF_GENETICS_TYPE: GeneticsType.PHOTOPERIOD.value},
+        stored_state=StoredGrowboxState(
+            active_phase=GrowthPhase.EARLY_VEG,
+            counters=PersistentCounters(phase_started_at=now - timedelta(days=3)),
+        ),
+    )
+    seed_status = evaluate_phase_plan_status(_as_coord(seed_coord))
+    assert "propagation" not in seed_status.phase_plan_days
+    assert len(seed_status.phase_plan_days) == 7
+
+    # 2) Active propagation includes propagation (8 phases).
+    prop_active = _StubCoordinator(
+        entry_data={CONF_GENETICS_TYPE: GeneticsType.PHOTOPERIOD.value},
+        stored_state=StoredGrowboxState(
+            active_phase=GrowthPhase.PROPAGATION,
+            counters=PersistentCounters(phase_started_at=now - timedelta(days=2)),
+        ),
+    )
+    assert "propagation" in evaluate_phase_plan_status(_as_coord(prop_active)).phase_plan_days
+
+    # 3) Recorded propagation in phase history or actual days includes propagation.
+    prop_history = _StubCoordinator(
+        entry_data={CONF_GENETICS_TYPE: GeneticsType.PHOTOPERIOD.value},
+        stored_state=StoredGrowboxState(
+            active_phase=GrowthPhase.EARLY_VEG,
+            current_run_phase_history=[
+                PhaseRecord(
+                    phase=GrowthPhase.PROPAGATION.value,
+                    started_at=now - timedelta(days=12),
+                    ended_at=now - timedelta(days=2),
+                    duration_days=10,
+                )
+            ],
+            counters=PersistentCounters(phase_started_at=now - timedelta(days=2)),
+        ),
+    )
+    assert "propagation" in evaluate_phase_plan_status(_as_coord(prop_history)).phase_plan_days
+
+    prop_actual = _StubCoordinator(
+        entry_data={CONF_GENETICS_TYPE: GeneticsType.PHOTOPERIOD.value},
+        stored_state=StoredGrowboxState(
+            active_phase=GrowthPhase.EARLY_VEG,
+            current_run_phase_actual_days={GrowthPhase.PROPAGATION.value: 9},
+            counters=PersistentCounters(phase_started_at=now - timedelta(days=2)),
+        ),
+    )
+    assert "propagation" in evaluate_phase_plan_status(_as_coord(prop_actual)).phase_plan_days
+
+    # 4) Explicit custom propagation plan includes propagation.
+    prop_custom = _StubCoordinator(
+        entry_data={CONF_GENETICS_TYPE: GeneticsType.PHOTOPERIOD.value},
+        stored_state=StoredGrowboxState(
+            active_phase=GrowthPhase.SEEDLING,
+            current_run_phase_plan={GrowthPhase.PROPAGATION.value: 14},
+            counters=PersistentCounters(phase_started_at=now - timedelta(days=2)),
+        ),
+    )
+    custom_status = evaluate_phase_plan_status(_as_coord(prop_custom))
+    assert custom_status.phase_plan_days["propagation"] == 14

@@ -46,6 +46,7 @@ from ..engine import (
     collect_probe_disagreement_faults,
     evaluate_sensor_plausibility,
     evaluate_tick,
+    normalize_run_type,
     reconcile_lung_room_assist,
 )
 from ..frontend import async_notify_frontend_update
@@ -527,6 +528,7 @@ def read_tick_inputs(
         fire_shutdown_latch=effective_fire_latch,
         outdoor_forecast=outdoor_forecast,
         lung_room_has_cooler=lung_room_has_cooler,
+        run_type=normalize_run_type(coord.stored_state.current_run_metadata.run_type),
     )
     return TickInputs(
         now_utc=safe_now_utc,

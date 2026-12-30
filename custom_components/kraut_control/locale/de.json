@@ -2624,6 +2624,10 @@
       "fire_detector_still_active": "Brand-Notabschaltung für {growbox} kann nicht quittiert werden: Verknüpfte(r) Melder {detectors} melden weiterhin einen aktiven Alarm.",
       "fire_detector_unavailable_ack_blocked": "Brand-Notabschaltung für {growbox} kann nicht quittiert werden: Auslösende(r) Melder {detectors} sind derzeit nicht verfügbar. Growbox und Sensoren zuerst prüfen und dann bestätigen.",
       "invalid_mother_initial_phase": "Mutterpflanzen-Durchgänge müssen in einer vegetativen Phase (Anzucht, Sämling, frühe oder späte Vegi) starten, nicht in {phase}.",
+      "invalid_mother_phase_transition": "Mutterpflanzen-Durchgänge müssen in einer vegetativen Phase (Anzucht, Sämling, frühe oder späte Vegi) bleiben und können nicht in {phase} wechseln.",
+      "cannot_finish_mother_run": "Mutterpflanzen-Durchgänge sind fortlaufende Wachstumszyklen und können nicht in Trocknung oder Curing beendet werden. Starte einen neuen Durchgang, um diese Mutterpflanze zu archivieren.",
+      "cannot_set_phase_plan_mother": "Mutterpflanzen-Durchgänge sind fortlaufende Wachstumszyklen und verwenden keinen Phasenplan.",
+      "invalid_self_mother_lineage": "Eine Growbox kann sich nicht selbst als Mutterpflanzen-Quelle referenzieren.",
       "invalid_cuttings_count": "Die Stecklingsanzahl muss eine ganze Zahl zwischen 1 und {max} sein."
     }
   },
