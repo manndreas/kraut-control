@@ -1423,6 +1423,11 @@
       "growbox_climate": {
         "name": "Climate"
       }
+    },
+    "calendar": {
+      "run_plan": {
+        "name": "Run plan"
+      }
     }
   },
   "services": {

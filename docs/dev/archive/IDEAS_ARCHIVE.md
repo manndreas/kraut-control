@@ -57,6 +57,7 @@ Original idea numbers are preserved so references from
 | **66** | Smoke and Heat Detector Coupling (`P0` Fire Shutdown, `ADR-22`) | `M` | `Unreleased` |
 | **50** | Journal Entries: One Title and One Content Instead of Note + Extended Note | `M`–`L` | `Unreleased` |
 | **59** | Daily Grow Digest Blueprint & Read-Only `kraut_control.get_daily_digest` Service | `S` | `Unreleased` |
+| **57** | Calendar Entity for the Run Plan (`Platform.CALENDAR`, `runs/calendar_plan.py`) | `S`–`M` | `Unreleased` |
 
 ---
 
@@ -780,3 +781,23 @@ Original idea numbers are preserved so references from
   note text). The blueprint adds configurable time/weekday scheduling, Standby
   and attention-only gating, selectable sections, language override, persistent
   notifications, `notify.*` fan-out, and custom `additional_actions`.
+
+### 57. Calendar Entity for the Run Plan
+
+- **Status:** `Implemented` (`Unreleased`)
+- **Effort:** `S`–`M`
+- **Summary:** Added a strictly read-only Home Assistant `calendar` platform
+  (`calendar.py`, `KrautControlRunPlanCalendarEntity`,
+  `CalendarEntityFeature(0)`) backed by the pure derived planner
+  `runs/calendar_plan.py` and registered in `PLATFORMS` with zero storage
+  migration. Each growbox exposes `calendar.<growbox>_run_plan` with localized
+  (`en` / `de`) derived events: closed `phase_history` spans (merged with the
+  archived run during post-harvest `drying` and `curing`), the active phase
+  span paired with a fixed 1-day planned phase-end milestone, the dynamically
+  shifting upcoming phase chain, Photoperiod **Flip to flower (12/12)**,
+  **Expected harvest window** plus an optional timed end-of-dark-period
+  **Advisory harvest slot**, active gradual lights-on shift spans, and
+  date-grouped 365-day sensor recalibration milestones. Returns no events
+  (`off`) in **Standby** mode and keeps all `CalendarEvent` fields free of
+  wall-clock timestamps or ticking counters so repeated coordinator ticks emit
+  zero spurious Recorder writes.

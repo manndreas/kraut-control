@@ -208,10 +208,10 @@ _MUST_STAY_DISABLED_BY_DEFAULT: Final[frozenset[str]] = frozenset(
     }
 )
 
-# Exact default-enabled / default-disabled entity budgets across all 7 platforms.
+# Exact default-enabled / default-disabled entity budgets across all 8 platforms.
 # Updating these budgets requires an intentional review of Recorder impact.
-_EXPECTED_MINIMAL_GROWBOX_COUNTS: Final[tuple[int, int]] = (31, 4)
-_EXPECTED_FULL_REFERENCE_COUNTS: Final[tuple[int, int]] = (78, 6)
+_EXPECTED_MINIMAL_GROWBOX_COUNTS: Final[tuple[int, int]] = (32, 4)
+_EXPECTED_FULL_REFERENCE_COUNTS: Final[tuple[int, int]] = (79, 6)
 
 # Keys Home Assistant intentionally preserves when MATCH_ALL is in _unrecorded_attributes.
 _MATCH_ALL_RECORDED_METADATA_KEYS: Final[frozenset[str]] = frozenset(
@@ -1375,6 +1375,6 @@ class TestRecorderWriteBudgets:
         hass: HomeAssistant,
         freezer: FrozenDateTimeFactory,
     ) -> None:
-        """Sanity-check PLATFORMS constant includes all 7 expected domains."""
-        assert len(PLATFORMS) == 7
+        """Sanity-check PLATFORMS constant includes all 8 expected domains."""
+        assert len(PLATFORMS) == 8
         del hass, freezer

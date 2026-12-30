@@ -3347,6 +3347,63 @@
     'state': 'unknown',
   })
 # ---
+# name: test_platform_entity_snapshots[calendar][calendar.snapshot_growbox_run_plan-entry]
+  EntityRegistryEntrySnapshot({
+    'aliases': list([
+      None,
+    ]),
+    'area_id': None,
+    'capabilities': None,
+    'config_entry_id': <ANY>,
+    'config_subentry_id': None,
+    'device_class': None,
+    'device_id': <DeviceEntry identifiers=[('kraut_control', '01KRAUTSNAPSHOTENTRY000000')]>,
+    'disabled_by': None,
+    'domain': 'calendar',
+    'entity_category': None,
+    'entity_id': 'calendar.snapshot_growbox_run_plan',
+    'has_entity_name': True,
+    'hidden_by': None,
+    'icon': None,
+    'id': <ANY>,
+    'labels': set({
+    }),
+    'name': None,
+    'object_id_base': 'Run plan',
+    'options': dict({
+    }),
+    'original_device_class': None,
+    'original_icon': None,
+    'original_name': 'Run plan',
+    'platform': 'kraut_control',
+    'previous_unique_id': None,
+    'suggested_object_id': None,
+    'supported_features': 0,
+    'translation_key': 'run_plan',
+    'unique_id': '01KRAUTSNAPSHOTENTRY000000_run_plan',
+    'unit_of_measurement': None,
+  })
+# ---
+# name: test_platform_entity_snapshots[calendar][calendar.snapshot_growbox_run_plan-state]
+  StateSnapshot({
+    'attributes': ReadOnlyDict({
+      <CalendarEntityStateAttribute.ALL_DAY: 'all_day'>: True,
+      <CalendarEntityStateAttribute.DESCRIPTION: 'description'>: 'Run #1 · Planned 21 d (genetics default plan)',
+      <CalendarEntityStateAttribute.END_TIME: 'end_time'>: '2026-12-10 00:00:00',
+      <EntityStateAttribute.FRIENDLY_NAME: 'friendly_name'>: 'Snapshot Growbox Run plan',
+      <CalendarEntityStateAttribute.LOCATION: 'location'>: 'Snapshot Growbox',
+      <CalendarEntityStateAttribute.MESSAGE: 'message'>: 'Early / mid flower (active)',
+      <CalendarEntityStateAttribute.START_TIME: 'start_time'>: '2026-11-19 00:00:00',
+      <EntityStateAttribute.SUPPORTED_FEATURES: 'supported_features'>: <CalendarEntityFeature: 0>,
+    }),
+    'context': <ANY>,
+    'entity_id': 'calendar.snapshot_growbox_run_plan',
+    'last_changed': <ANY>,
+    'last_reported': <ANY>,
+    'last_updated': <ANY>,
+    'state': 'on',
+  })
+# ---
 # name: test_platform_entity_snapshots[climate][climate.snapshot_growbox_climate-entry]
   EntityRegistryEntrySnapshot({
     'aliases': list([

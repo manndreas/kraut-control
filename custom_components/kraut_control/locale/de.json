@@ -2639,5 +2639,32 @@
     },
     "all_nominal": "Alles im grünen Bereich – keine aktiven Alarme oder Aufgaben.",
     "standby_nominal": "Standby-Modus aktiv – kein Handlungsbedarf."
+  },
+  "run_calendar": {
+    "plan_source_custom": "eigener Phasenplan",
+    "plan_source_default": "Genetik-Standardplan",
+    "phase_completed_summary": "{phase} (abgeschlossen)",
+    "phase_completed_desc": "{run} · Abgeschlossen nach {days} Tagen",
+    "phase_active_summary": "{phase} (aktiv)",
+    "phase_active_desc": "{run} · Geplant {planned_days} Tage ({source})",
+    "curing_active_desc": "{run} · Aktives Curing nach der Ernte",
+    "phase_end_summary": "Geplantes Ende: {phase}",
+    "phase_end_desc": "{run} · Ziel {planned_days} Tage für {phase} ({source})",
+    "phase_planned_summary": "{phase} (geplant)",
+    "phase_planned_desc": "{run} · Geplant {planned_days} Tage ({source})",
+    "flip_to_flower_summary": "Umstellung auf Blüte (12/12)",
+    "flip_to_flower_desc": "{run} · Geplanter Wechsel auf 12/12 ({source})",
+    "harvest_window_summary": "Erwartetes Erntefenster",
+    "harvest_window_desc_flower": "{run} · Blütetage {start_day}–{end_day}",
+    "harvest_window_desc_total": "{run} · Gesamttage {start_day}–{end_day}",
+    "harvest_window_target_note": "Zieltag {day}",
+    "harvest_window_ready_note": "Als erntereif markiert",
+    "harvest_slot_summary": "Empfohlenes Erntefenster",
+    "harvest_slot_desc": "{run} · Erntefenster am Ende der Dunkelphase",
+    "lights_on_shift_summary": "Lichtzeit-Verschiebung → {target}",
+    "lights_on_shift_desc": "{run} · Schrittweise {current} → {target} ({completed}/{total} Schritte)",
+    "sensor_calibration_summary_one": "Sensor-Nachkalibrierung fällig: {sensor}",
+    "sensor_calibration_summary_many": "Sensor-Nachkalibrierung fällig ({count} Sensoren)",
+    "sensor_calibration_desc": "{sensors} · {days}-Tage-Kalibrierungserinnerung"
   }
 }

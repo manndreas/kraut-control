@@ -1931,8 +1931,10 @@ async def test_dashboard_panel_sync_reload_guard_and_entity_registry_updates(
     assert await hass.config_entries.async_setup(t_dash.entry_id)
     await hass.async_block_till_done()
 
-    # Initial registration fired EVENT_PANELS_UPDATED once; routine syncs must not re-fire it.
-    assert len(panel_events) == 1
+    # Initial setup fires EVENT_PANELS_UPDATED twice: once when HA's built-in calendar component
+    # registers its sidebar panel on first Platform.CALENDAR load, and once for KrautControl.
+    # Routine syncs must not re-fire it.
+    assert len(panel_events) == 2
     panel_events.clear()
     lovelace_events.clear()
     await async_sync_sidebar_dashboard(hass)

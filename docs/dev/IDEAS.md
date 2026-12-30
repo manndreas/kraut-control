@@ -45,7 +45,6 @@ and post-`v1.0` subsystems.
 | **P3** | **#41** | Camera / Journal | Timelapse viewer: progress feedback and playback controls (pause, play, restart) | `M` | `Low` | Today the GIF is built on demand per request |
 | **P3** | **#46** | Services / Flows UX | Use `visible` field conditions in actions and flows | `S` | `Low` | HA `2027.1` for `services.yaml`; flows already support it in `2026.12` |
 | **P3** | **#55** | Guide / Nutrients | Feeding schedules of common brands (BioBizz, Canna, Plagron, …) combined with soil pre-fertilization and mixed products → dosing tips | `L` (staged) | `Medium` | idea only, no plan yet; guide ch. 05/06, EC calculator, run metadata; related `#3` |
-| **P3** | **#57** | Runs / HA fit | Calendar entity: phase plan, flip date, harvest window, planned tasks | `S`–`M` | `Low` | shows up in HA calendar, notifications, calendar sync |
 | **P3** | **#60** | Journal / Plants | Plant measurements in the journal (height, lamp distance) → stretch chart, lamp distance/PPFD hint | `M` | `Low` | synergy `#56` |
 | **P3** | **#61** | Frontend / HA fit | Fit into the HA ecosystem: tile card features (mode, pause), Assist status queries, HomeKit/Google exposure check | `S`–`M` | `Low` | with `#53`; meltem-ha `#20`, `#22`, `#25` |
 | **P3** | **#64** | Frontend / UX | "What's new" hint after updates (dismissible changelog highlights in the dashboard) | `S`–`M` | `Low` | cross-repo; meltem-ha `#28` |
@@ -362,22 +361,6 @@ and post-`v1.0` subsystems.
     layout on mobile.
 - **Open questions:** Which metrics first? Compare two runs or a table of
   all runs? Export as CSV (reuse the export pipeline)?
-
-### 57. Calendar Entity for the Run Plan
-
-- **Priority:** `P3` · **Effort:** `S`–`M` · **Risk:** `Low` · **Status:** open (proposal 2026-12-28)
-- **Idea:** Provide a Home Assistant `calendar` entity per growbox with the
-  phase plan (planned phase starts, flip to flower, expected harvest window
-  from the harvest readiness assistant) and, later, planned tasks
-  (defoliation, feeding, photo, filter change).
-- **Assessment (score `B`):**
-  - Pros: appears in the native HA calendar, calendar cards, and calendar
-    triggers (notifications "flip tomorrow"), and can sync to external
-    calendars; small surface on top of existing phase data.
-  - Cons / risks: planned dates change when phases are extended (events must
-    update cleanly); task events need a data model if they go beyond derived
-    dates; avoid duplicating the journal.
-- **Open questions:** Derived events only, or editable tasks (`create_event`)?
 
 ### 58. Device-Level Fail-Safe (Auto-Off Heartbeat)
 

@@ -9,6 +9,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Read-only Run-Plan Calendar entity (`calendar.<growbox>_run_plan`):**
+  - Added a read-only Home Assistant `calendar` platform (`calendar.py`,
+    backed by the pure derived planner `runs/calendar_plan.py`) exposing each
+    growbox's run timeline natively in Home Assistant's Calendar view, calendar
+    cards, `calendar.get_events`, and `calendar` automation triggers (for
+    example 24-hour advance reminders before flipping to 12/12 or entering the
+    expected harvest window).
+  - Derives localized (`en` / `de`) completed phase spans (including archived
+    cultivation history during post-harvest `drying` and `curing`), the active
+    phase span paired with a non-drifting planned phase-end milestone, the
+    dynamically shifting upcoming phase chain, Photoperiod **Flip to flower
+    (12/12)**, **Expected harvest window** plus an optional timed
+    end-of-dark-period **Advisory harvest slot**, active gradual lights-on
+    shifts, and date-grouped 365-day sensor recalibration reminders — while
+    returning no events (`off`) in **Standby** mode and emitting zero spurious
+    Recorder state writes across coordinator ticks.
 - **Daily Grow Digest blueprint & read-only `kraut_control.get_daily_digest` service:**
   - Added the read-only `kraut_control.get_daily_digest` service action
     (`SupportsResponse.ONLY`, non-admin allowed) backed by `runs/digest.py`

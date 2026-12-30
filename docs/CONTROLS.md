@@ -130,6 +130,7 @@ clock-free plausibility checks on control-active temperature and humidity probes
 | `select` | **Operating mode** | Switch between `autopilot` (phase automation), `manual` (direct custom VPD, temperature, and/or RH targets with full coupled psychrometrics & `P0`–`P1` safety), `advisor` (shadow dry-run), and `standby`. |
 | `select` | **Growth phase** | Select any built-in lifecycle phase or custom phase recipe (`recipe:<id>`). |
 | `climate` | **Climate** | Shows active temperature corridor and current canopy temp/RH; adjusting setpoints updates **Manual target temperature** while in `manual` mode (when temperature control is enabled) or **Day/Night temperature offset** in phase modes, and toggling `HVACMode.OFF` / `HVACMode.AUTO` switches between `standby` and `autopilot`. |
+| `calendar` | **Run plan** | Strictly read-only Home Assistant calendar (`calendar.<growbox>_run_plan`) projecting completed phases, active & upcoming phase spans, planned phase-end milestones, Photoperiod **Flip to flower (12/12)**, **Expected harvest window** (and optional timed **Advisory harvest slot**), active gradual lights-on shifts, and grouped sensor recalibration due dates. Returns no events (`off`) in **Standby** mode. |
 | `sensor` | **Controller status** (`ENUM`) | Localized discrete controller state (`emergency_fire_shutdown`, `optimal`, `out_of_range`, `cooling_passive`, `dehumidifying`, `paused_maintenance`, `inspection_light`, `manual_override`, etc.) with `reason_key`, localized `status_reason`, `active_priority`, `climate_conflict`, `climate_conflict_label`, `climate_conflict_detail`, `limited_actuators`, `capacity_diagnostics`, `action_hints`, `lights_on_shift`, `phase_plan_due`, `phase_plan_target_days`, `phase_plan_days`, `operating_mode`, `is_lights_on`, `advisor_recommendation`, `maintenance_pause_active`, `inspection_light_active`, `inspection_light_ends_at`, `manual_override_active`, `manual_override_actuators`, human-readable `manual_override_names`, `excluded_actuators_count`, `excluded_actuators`, `excluded_actuator_names`, and `safety_events` attributes. |
 | `binary_sensor` | **Emergency fire shutdown** | `SAFETY` sensor *(created when `fire_detectors` or coupled `room_fire_detectors` are configured)*; turns `on` when a latched `P0` fire shutdown cuts all tent and coupled Lung-Room loads. Attributes expose `origin_zone`, `triggered_at_utc`, `triggered_by_entities`, `active_alarm_entities`, `unavailable_detector_entities`, `can_acknowledge`, and `requires_unavailable_confirm`; enables the `kraut_control.fire_shutdown` trigger and condition. |
 | `sensor` | **Leaf VPD** (`kPa`) | Live canopy leaf-to-air vapor-pressure deficit. |
@@ -138,6 +139,42 @@ clock-free plausibility checks on control-active temperature and humidity probes
 | `button` | **Maintenance pause (30 min)** | Gently holds odor-safe minimum exhaust, pauses tent climate appliances, and dims dimmable grow lights to `15%` during lights-on *(when **Tending light dimming** is enabled)* while you tend plants. Requires active control (`autopilot` or `manual`) and is refused during active `P0` safety lockouts. |
 | `button` | **Resume Autopilot** | Immediately clears Maintenance Pause, Inspection Light, active Manual Override holds, and any explicit per-device exclusions. |
 | `button` | **Inspection light (10 min)** | Created when a grow light is configured; provides bounded safe work light (including during dark drying, curing, or standby inspection) with automatic turn-off and surfaces `inspection_light` status above routine climate actions so **Resume Autopilot** remains accessible. Refused (and ignored by the engine) in read-only **Advisor** mode, during active `P0` safety lockouts, and during a photoperiod flowering dark period (`stretch`, `early_flower`, `late_flower`) so the uninterrupted night is never broken — use a green work light there instead. |
+
+### Run-Plan Calendar (`calendar.<growbox>_run_plan`)
+
+Each growbox exposes a strictly read-only Home Assistant `calendar` entity
+(`supported_features = 0`) that appears natively in the Home Assistant Calendar
+dashboard, calendar cards, and `calendar` automation triggers (including
+advance-offset notifications such as *"Flip tomorrow"*). All events are derived
+deterministically from persisted run state without creating a separate task
+store or emitting spurious Recorder writes on coordinator ticks:
+
+- **Completed phases:** Closed phases from the active run's `phase_history`
+  (automatically merged with the archived cultivation run during post-harvest
+  `drying` and `curing`).
+- **Active phase & planned end milestone:** All-day span for the active phase
+  (extending through today if a phase runs past its planned duration) paired
+  with a fixed 1-day **Planned end** milestone anchored to the nominal end date
+  so overdue milestones never drift daily.
+- **Upcoming phase chain:** Consecutive planned all-day spans for every
+  remaining phase in the run plan, shifting automatically whenever the active
+  phase extends past its nominal end or you update the phase plan via
+  `kraut_control.set_phase_plan`.
+- **Flip to flower (12/12) *(Photoperiod only)*:** Dedicated 1-day milestone on
+  the projected start date of `stretch` while the run is still in `seedling`,
+  `early_veg`, or `late_veg`.
+- **Expected harvest window & timed harvest slot:** All-day harvest window
+  anchored to `total_day` (Autoflower) or `flower_day` / projected flip date
+  (Photoperiod), centered on `expected_harvest_day` when configured. When
+  **Mark harvest-ready** is enabled with `end_of_dark_period` preference, also
+  adds a timed **Advisory harvest slot** event (`all_day: false`) for the final
+  2 hours before lights-on.
+- **Gradual lights-on shift:** All-day span covering remaining daily steps while
+  `kraut_control.shift_lights_on_time` is in progress.
+- **Sensor recalibration due dates:** 1-day milestones (`365` days after each
+  bound climate sensor's `calibrated_at` date), grouped per due date so sensors
+  calibrated together appear as one concise event.
+- **Standby mode:** Emits no events (`state: off`) between runs.
 
 ## Configuration Entities (`EntityCategory.CONFIG`)
 

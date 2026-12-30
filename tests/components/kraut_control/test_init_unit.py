@@ -86,6 +86,7 @@ def test_public_exports_and_schema_contract() -> None:
         Platform.SWITCH,
         Platform.BUTTON,
         Platform.CLIMATE,
+        Platform.CALENDAR,
     )
     assert CONFIG_SCHEMA({}) == {}
 

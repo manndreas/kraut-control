@@ -2639,5 +2639,32 @@
     },
     "all_nominal": "All nominal — no active alerts or to-dos.",
     "standby_nominal": "Standby mode active — no action required."
+  },
+  "run_calendar": {
+    "plan_source_custom": "custom phase plan",
+    "plan_source_default": "genetics default plan",
+    "phase_completed_summary": "{phase} (completed)",
+    "phase_completed_desc": "{run} · Completed in {days} d",
+    "phase_active_summary": "{phase} (active)",
+    "phase_active_desc": "{run} · Planned {planned_days} d ({source})",
+    "curing_active_desc": "{run} · Active post-harvest curing",
+    "phase_end_summary": "Planned end of {phase}",
+    "phase_end_desc": "{run} · Target {planned_days} d for {phase} ({source})",
+    "phase_planned_summary": "{phase} (planned)",
+    "phase_planned_desc": "{run} · Planned {planned_days} d ({source})",
+    "flip_to_flower_summary": "Flip to flower (12/12)",
+    "flip_to_flower_desc": "{run} · Projected 12/12 transition ({source})",
+    "harvest_window_summary": "Expected harvest window",
+    "harvest_window_desc_flower": "{run} · Flower days {start_day}–{end_day}",
+    "harvest_window_desc_total": "{run} · Total days {start_day}–{end_day}",
+    "harvest_window_target_note": "Target day {day}",
+    "harvest_window_ready_note": "Marked harvest-ready",
+    "harvest_slot_summary": "Advisory harvest slot",
+    "harvest_slot_desc": "{run} · End-of-dark-period harvest window",
+    "lights_on_shift_summary": "Lights-on shift → {target}",
+    "lights_on_shift_desc": "{run} · Gradual shift {current} → {target} ({completed}/{total} steps)",
+    "sensor_calibration_summary_one": "Sensor recalibration due: {sensor}",
+    "sensor_calibration_summary_many": "Sensor recalibration due ({count} sensors)",
+    "sensor_calibration_desc": "{sensors} · {days}-day recalibration reminder"
   }
 }
