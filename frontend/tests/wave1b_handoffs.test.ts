@@ -699,20 +699,13 @@ describe("Cross-tab handoffs, AKF alignment, and admin gating", () => {
       entryKey: "ai_entry_99",
     });
 
-    // Switch to Setup tab, open Settings Finder, type query, click Open Settings Hub -> queues scopeId + query
+    // Switch to Setup tab and click Open Settings Hub -> queues scopeId for active tent
     requireEl<HTMLButtonElement>(root, "#tab-setup").click();
     await waitForTabReady(card, { tab: "setup" });
-    requireEl(root, ".setup-where-summary").click();
-    await settle(card);
-    const finderInput = requireEl<HTMLInputElement>(root, "#in-where-search");
-    finderInput.value = "quiet";
-    finderInput.dispatchEvent(new Event("input", { bubbles: true }));
-    await settle(card);
-    requireEl<HTMLButtonElement>(root, "[data-where-open-hub]").click();
+    requireEl<HTMLButtonElement>(root, "[data-open-settings-hub]").click();
     expect(pushedPaths.at(-1)).toBe("/kraut-control/settings");
     expect(consumeSettingsHandoff()).toEqual({
       scopeId: "tent_b",
-      query: "quiet",
     });
 
     // Deep-link with entryId + symptomId switches both tent and selected Diagnostics symptom

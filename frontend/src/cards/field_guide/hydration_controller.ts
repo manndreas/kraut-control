@@ -289,13 +289,32 @@ export class FieldGuideHydrationController implements ReactiveController {
     }
   }
 
-  private _mergeHydrated(hydrated: FieldGuideConfig, raw: FieldGuideConfig): FieldGuideConfig {
+  private _mergeHydrated(
+    hydrated: FieldGuideConfig,
+    raw: FieldGuideConfig,
+    preferFreshBackendData = false,
+  ): FieldGuideConfig {
     // Both inputs are pre-sanitized (null/undefined and empty tent_contexts/phases/substrates
     // stripped), so spreading raw over hydrated overrides only explicit YAML fields.
-    return {
-      ...hydrated,
-      ...raw,
-    };
+    if (!preferFreshBackendData) {
+      return {
+        ...hydrated,
+        ...raw,
+      };
+    }
+    // After an explicit backend mutation (e.g. resetting Setup Advisor counters), fresh backend
+    // snapshots supersede strategy-baked arrays while preserving user display/path overrides.
+    const merged: FieldGuideConfig = { ...hydrated, ...raw };
+    if (Array.isArray(hydrated.setup_advisor)) {
+      merged.setup_advisor = hydrated.setup_advisor;
+    }
+    if (Array.isArray(hydrated.tent_contexts)) {
+      merged.tent_contexts = hydrated.tent_contexts;
+    }
+    if (Array.isArray(hydrated.active_entries)) {
+      merged.active_entries = hydrated.active_entries;
+    }
+    return merged;
   }
 
   setConfig(config: FieldGuideConfig): void {
@@ -430,6 +449,49 @@ export class FieldGuideHydrationController implements ReactiveController {
 
   async hydrateFromBackend(): Promise<void> {
     await this._runHydration(true);
+  }
+
+  /**
+   * Force a background refresh of `kraut_control/field_guide_config` without resetting the
+   * card into a loading skeleton (e.g. after resetting Setup Advisor counters).
+   */
+  async refreshFromBackend(): Promise<boolean> {
+    const hass = this._hass;
+    if (this._disconnected || !hass || typeof hass.callWS !== "function") {
+      return false;
+    }
+    const seq = ++this._hydrateSeq;
+    try {
+      const wsMsg: Record<string, unknown> = {
+        type: "kraut_control/field_guide_config",
+      };
+      const userLang =
+        _cleanString(this._rawConfig.language) ||
+        _cleanString(hass.locale?.language) ||
+        _cleanString(hass.language);
+      if (userLang) {
+        wsMsg.language = userLang;
+      }
+      const growbox = _cleanString(this._rawConfig.growbox);
+      if (growbox) {
+        wsMsg.growbox = growbox;
+      }
+      const hydrated = await hass.callWS<FieldGuideConfig>(wsMsg);
+      if (seq !== this._hydrateSeq || this._disconnected || !_isRecord(hydrated)) {
+        return false;
+      }
+      const sanitized = _sanitizeConfig(hydrated);
+      this._hydrating = false;
+      this._hydrated = true;
+      this._hydrateFailed = false;
+      this._lastHydrated = sanitized;
+      this._hydratedScope = growbox;
+      this._hydratedLang = _cleanString(this._rawConfig.language);
+      this._applyEffectiveConfig(this._mergeHydrated(sanitized, this._rawConfig, true));
+      return true;
+    } catch {
+      return false;
+    }
   }
 
   private async _runHydration(notifyStart: boolean): Promise<void> {

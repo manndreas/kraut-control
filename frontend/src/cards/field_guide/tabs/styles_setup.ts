@@ -1,5 +1,5 @@
 /**
- * Lazy-loaded CSS for the Field Guide My Setup & Hardware Advisor tab.
+ * Lazy-loaded Material 3 CSS for the Field Guide My Setup & Hardware Advisor tab.
  */
 
 import { css } from "lit";
@@ -8,29 +8,36 @@ export const SETUP_TAB_STYLES = css`
   /* Fallback-safe AA accents scoped to this lazy tab so unthemed rendering never hits IACVT. */
   .setup-workspace {
     min-width: 0;
-    --setup-accent: var(--kc-primary-icon);
-    --setup-muted: var(--kc-text-muted);
+    user-select: text;
+    -webkit-user-select: text;
+    --setup-accent: var(--kc-primary-accent);
+    --setup-muted: var(--kc-subtle-muted);
     --setup-info-accent: var(--kc-info-accent);
     --setup-warn-accent: var(--kc-warn-accent);
     --setup-ok-accent: color-mix(
       in srgb,
-      var(--success-color, #43a047) 74%,
+      var(--success-color, #43a047) 72%,
       var(--primary-text-color, #212121)
     );
     --setup-err-accent: color-mix(
       in srgb,
-      var(--error-color, #db4437) 78%,
+      var(--error-color, #db4437) 80%,
       var(--primary-text-color, #212121)
     );
-    --setup-subentry-accent: color-mix(in srgb, #8b5cf6 78%, var(--primary-text-color, #212121));
+    --setup-tier1-dot: color-mix(in srgb, #8b5cf6 78%, var(--primary-text-color, #212121));
+  }
+  .setup-reset-error-region {
+    margin-block-end: 10px;
   }
   .setup-report {
     min-width: 0;
+    user-select: text;
+    -webkit-user-select: text;
   }
   .setup-report + .setup-report {
-    margin-top: 18px;
-    padding-top: 16px;
-    border-top: 1px solid var(--kc-divider);
+    margin-block-start: 18px;
+    padding-block-start: 16px;
+    border-block-start: 1px solid var(--kc-divider);
   }
   .setup-report-head {
     display: flex;
@@ -38,7 +45,7 @@ export const SETUP_TAB_STYLES = css`
     justify-content: space-between;
     flex-wrap: wrap;
     gap: 8px 12px;
-    margin-bottom: 10px;
+    margin-block-end: 10px;
   }
   .setup-report-title {
     display: inline-flex;
@@ -54,6 +61,12 @@ export const SETUP_TAB_STYLES = css`
     --mdc-icon-size: 18px;
   }
   .setup-report-title ha-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: var(--mdc-icon-size, 18px);
+    height: var(--mdc-icon-size, 18px);
+    line-height: 1;
     color: var(--setup-accent);
     flex-shrink: 0;
   }
@@ -71,12 +84,18 @@ export const SETUP_TAB_STYLES = css`
     white-space: nowrap;
     flex-shrink: 0;
   }
+  .setup-reset-btn {
+    flex-shrink: 0;
+  }
+  .setup-reset-confirm {
+    margin-block-end: 12px;
+  }
   .kc-chip.setup-tier-badge {
     font-weight: 500;
   }
   .kc-chip.setup-prio-badge {
     min-width: 34px;
-    margin-top: 1px;
+    margin-block-start: 1px;
     border-radius: var(--kc-radius-s);
   }
   .setup-tier-dot {
@@ -85,7 +104,6 @@ export const SETUP_TAB_STYLES = css`
     width: 7px;
     height: 7px;
     border-radius: var(--kc-radius-pill);
-    transform: translateY(-1px);
     flex-shrink: 0;
     background: var(--tier-dot, var(--tier-accent, var(--setup-muted)));
   }
@@ -99,7 +117,7 @@ export const SETUP_TAB_STYLES = css`
   .setup-stage-pill.badge-tier-1,
   .setup-tier-dot.badge-tier-1 {
     --tier-accent: #8b5cf6;
-    --tier-dot: var(--setup-subentry-accent);
+    --tier-dot: var(--setup-tier1-dot);
   }
   .setup-tier-badge.badge-tier-2,
   .setup-stage-pill.badge-tier-2,
@@ -121,8 +139,8 @@ export const SETUP_TAB_STYLES = css`
   }
   .setup-tier-badge.badge-tier-0,
   .setup-stage-pill.badge-tier-0 {
-    background: var(--kc-surface-recessed);
-    border: 1px solid var(--kc-divider);
+    background: var(--kc-surface-tonal);
+    border: none;
     color: var(--setup-muted);
   }
   /* Hollow ring distinguishes unconfigured T0 without fading contrast below WCAG 1.4.11 3:1. */
@@ -140,26 +158,29 @@ export const SETUP_TAB_STYLES = css`
   .setup-stage-pill.badge-tier-2,
   .setup-stage-pill.badge-tier-3,
   .setup-stage-pill.badge-tier-4 {
-    background: color-mix(in srgb, var(--tier-accent) 12%, var(--kc-surface-card));
-    border: 1px solid color-mix(in srgb, var(--tier-accent) 38%, var(--kc-divider));
+    background: color-mix(in srgb, var(--tier-accent) 14%, var(--kc-surface-card));
+    border: none;
     color: var(--primary-text-color);
   }
-  /* Dashed border marks not-needed subsystems without dimming label text below 4.5:1. */
+  /* Subtle dashed ring marks not-needed subsystems without dimming label text below 4.5:1. */
   .kc-chip.setup-tier-badge.is-not-needed {
-    border-style: dashed;
+    border: 1px dashed var(--kc-divider);
   }
+  /* Borderless Material 3 tonal callouts with 3px urgency start stripe. */
   .setup-callout {
     box-sizing: border-box;
     min-width: 0;
     --callout-accent: var(--primary-color, #03a9f4);
     --callout-icon: var(--setup-accent);
-    margin-bottom: 12px;
-    padding: 10px 12px;
+    margin-block-end: 12px;
+    padding: 11px 13px;
     border-radius: var(--kc-radius-m);
-    border: 1px solid color-mix(in srgb, var(--callout-accent) 34%, var(--kc-divider));
+    border: none;
     border-inline-start: 3px solid var(--callout-icon);
-    background: color-mix(in srgb, var(--callout-accent) 8%, var(--kc-surface-card));
+    background: color-mix(in srgb, var(--callout-accent) 12%, var(--kc-surface-card));
     color: var(--primary-text-color);
+    user-select: text;
+    -webkit-user-select: text;
   }
   .setup-rec-box.is-danger {
     --callout-accent: var(--error-color, #db4437);
@@ -191,7 +212,7 @@ export const SETUP_TAB_STYLES = css`
   .setup-ok-box ha-icon {
     color: var(--callout-icon);
     flex-shrink: 0;
-    margin-top: 1px;
+    margin-block-start: 1px;
   }
   .setup-ok-text {
     font-size: var(--kc-font-s);
@@ -219,7 +240,7 @@ export const SETUP_TAB_STYLES = css`
     flex-shrink: 0;
   }
   .setup-rec-box .setup-callout-head {
-    margin-bottom: 8px;
+    margin-block-end: 8px;
   }
   .setup-rec-list {
     list-style: none;
@@ -236,15 +257,16 @@ export const SETUP_TAB_STYLES = css`
     padding: 8px 6px;
     margin-inline: -6px;
     border-radius: var(--kc-radius-s);
-    border-top: 1px solid color-mix(in srgb, var(--kc-divider) 85%, transparent);
-    transition: background-color 0.25s ease;
+    border-block-start: 1px solid color-mix(in srgb, var(--kc-divider) 85%, transparent);
+    transition: background-color var(--kc-dur-slow, 220ms)
+      var(--kc-ease-standard, cubic-bezier(0.2, 0, 0, 1));
   }
   .setup-rec-item:first-child {
-    border-top: none;
-    padding-top: 2px;
+    border-block-start: none;
+    padding-block-start: 2px;
   }
   .setup-rec-item:last-child {
-    padding-bottom: 2px;
+    padding-block-end: 2px;
   }
   .setup-rec-item.is-highlighted {
     background: color-mix(in srgb, var(--primary-color, #03a9f4) 16%, transparent);
@@ -261,7 +283,7 @@ export const SETUP_TAB_STYLES = css`
     overflow-wrap: anywhere;
   }
   .setup-rec-reason {
-    margin-top: 2px;
+    margin-block-start: 2px;
     font-size: var(--kc-font-s);
     line-height: var(--kc-lh-normal);
     color: var(--setup-muted);
@@ -286,7 +308,8 @@ export const SETUP_TAB_STYLES = css`
     width: 100%;
     height: 8px;
     border-radius: var(--kc-radius-pill);
-    border: 1px solid color-mix(in srgb, var(--primary-text-color, #212121) 54%, var(--kc-surface-card));
+    border: 1px solid
+      color-mix(in srgb, var(--primary-text-color, #212121) 54%, var(--kc-surface-card));
     background: var(--kc-surface-card);
     overflow: hidden;
   }
@@ -294,7 +317,8 @@ export const SETUP_TAB_STYLES = css`
     height: 100%;
     border-radius: var(--kc-radius-pill);
     background: var(--setup-accent);
-    transition: width 0.25s ease;
+    transition: width var(--kc-dur-slow, 220ms)
+      var(--kc-ease-standard, cubic-bezier(0.2, 0, 0, 1));
   }
   .setup-callout-note {
     font-size: var(--kc-font-xs);
@@ -303,19 +327,21 @@ export const SETUP_TAB_STYLES = css`
     overflow-wrap: anywhere;
   }
   .setup-table-wrap {
-    margin-top: 2px;
+    margin-block-start: 2px;
     min-width: 0;
   }
   .setup-table {
     width: 100%;
     border-collapse: collapse;
     font-size: var(--kc-font-s);
+    user-select: text;
+    -webkit-user-select: text;
   }
   .setup-table th,
   .setup-table td {
     padding: 8px 6px;
     text-align: start;
-    border-bottom: 1px solid var(--kc-divider);
+    border-block-end: 1px solid var(--kc-divider);
     vertical-align: middle;
   }
   .setup-table th:first-child,
@@ -332,19 +358,19 @@ export const SETUP_TAB_STYLES = css`
     color: var(--setup-muted);
   }
   .setup-table tbody tr:last-child td {
-    border-bottom: none;
+    border-block-end: none;
   }
   .setup-table tbody tr.setup-row-bottleneck {
-    background: color-mix(in srgb, var(--warning-color, #ffa600) 6%, transparent);
+    background: color-mix(in srgb, var(--warning-color, #ffa600) 7%, transparent);
   }
   .setup-table tbody tr.setup-row-bottleneck.is-danger {
-    background: color-mix(in srgb, var(--error-color, #db4437) 6%, transparent);
+    background: color-mix(in srgb, var(--error-color, #db4437) 7%, transparent);
   }
   .setup-table tbody tr.setup-row-bottleneck:hover {
-    background: color-mix(in srgb, var(--warning-color, #ffa600) 11%, transparent);
+    background: color-mix(in srgb, var(--warning-color, #ffa600) 12%, transparent);
   }
   .setup-table tbody tr.setup-row-bottleneck.is-danger:hover {
-    background: color-mix(in srgb, var(--error-color, #db4437) 11%, transparent);
+    background: color-mix(in srgb, var(--error-color, #db4437) 12%, transparent);
   }
   .setup-sub-name {
     font-size: var(--kc-font-m);
@@ -439,38 +465,28 @@ export const SETUP_TAB_STYLES = css`
   }
   .kc-chip.setup-rec-link {
     min-height: 26px;
-    padding-block: 4px 2px;
-    padding-inline: 9px;
-    border-color: var(--setup-warn-accent);
-    background: color-mix(in srgb, var(--warning-color, #ffa600) 13%, var(--kc-surface-card));
+    padding-block: 4px;
+    padding-inline: 10px;
+    background: var(--kc-tint-warn);
+    box-shadow: inset 0 0 0 1px var(--setup-warn-accent);
     color: var(--primary-text-color);
   }
   .kc-chip.setup-rec-link ha-icon {
     color: var(--setup-warn-accent);
   }
   .kc-chip.setup-rec-link:hover:not(:disabled) {
-    border-color: color-mix(
-      in srgb,
-      var(--setup-warn-accent) 85%,
-      var(--primary-text-color, #212121)
-    );
-    background: color-mix(in srgb, var(--warning-color, #ffa600) 20%, var(--kc-surface-card));
+    background: color-mix(in srgb, var(--warning-color, #ffa600) 22%, var(--kc-surface-card));
     color: var(--primary-text-color);
   }
   .kc-chip.setup-rec-link.is-danger {
-    border-color: var(--setup-err-accent);
-    background: color-mix(in srgb, var(--error-color, #db4437) 12%, var(--kc-surface-card));
+    background: var(--kc-tint-error);
+    box-shadow: inset 0 0 0 1px var(--setup-err-accent);
   }
   .kc-chip.setup-rec-link.is-danger ha-icon {
     color: var(--setup-err-accent);
   }
   .kc-chip.setup-rec-link.is-danger:hover:not(:disabled) {
-    border-color: color-mix(
-      in srgb,
-      var(--setup-err-accent) 85%,
-      var(--primary-text-color, #212121)
-    );
-    background: color-mix(in srgb, var(--error-color, #db4437) 19%, var(--kc-surface-card));
+    background: color-mix(in srgb, var(--error-color, #db4437) 22%, var(--kc-surface-card));
     color: var(--primary-text-color);
   }
   .tier-legend {
@@ -479,9 +495,9 @@ export const SETUP_TAB_STYLES = css`
     align-items: center;
     gap: 5px 12px;
     min-width: 0;
-    margin-top: 12px;
-    padding-top: 10px;
-    border-top: 1px solid var(--kc-divider);
+    margin-block-start: 12px;
+    padding-block-start: 10px;
+    border-block-start: 1px solid var(--kc-divider);
     font-size: var(--kc-font-xs);
     line-height: 1.35;
     color: var(--setup-muted);
@@ -507,229 +523,22 @@ export const SETUP_TAB_STYLES = css`
     justify-content: space-between;
     align-items: center;
     flex-wrap: wrap;
-    margin-top: 10px;
-    padding-top: 10px;
-    border-top: 1px solid var(--kc-divider);
+    margin-block-start: 10px;
+    padding-block-start: 10px;
+    border-block-start: 1px solid var(--kc-divider);
     gap: 8px 16px;
   }
   /* Match .fg-internal-link block metrics so external & internal footer actions align and clear >= 24px. */
   .setup-ext-link {
     box-sizing: border-box;
-    display: inline-block;
+    display: inline-flex;
+    align-items: center;
+    flex-wrap: wrap;
     min-height: 24px;
     padding-block: 3px;
     max-width: 100%;
   }
-  .setup-where-box {
-    margin-top: 12px;
-  }
-  .kc-chip.setup-where-badge {
-    min-width: 22px;
-    background: var(--kc-surface-card);
-    color: var(--setup-muted);
-  }
-  .setup-where-body {
-    background: var(--kc-surface-card);
-  }
-  .setup-where-intro-row {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    flex-wrap: wrap;
-    gap: 8px 12px;
-    margin-bottom: 9px;
-  }
-  .setup-where-intro {
-    margin: 0 0 9px;
-    min-width: 0;
-    font-size: var(--kc-font-xs);
-    line-height: var(--kc-lh-normal);
-    color: var(--setup-muted);
-    overflow-wrap: anywhere;
-  }
-  .setup-where-intro-row .setup-where-intro {
-    flex: 1 1 min(220px, 100%);
-    margin: 0;
-  }
-  .setup-where-search-row {
-    margin-bottom: 8px;
-  }
-  .setup-where-filters {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 6px;
-    margin-bottom: 10px;
-  }
-  .kc-chip.is-filter.setup-where-filter-chip {
-    --src-accent: var(--primary-color, #03a9f4);
-    --src-icon: var(--setup-accent);
-    gap: 4px;
-    padding-inline: 10px;
-    --mdc-icon-size: 13px;
-  }
-  .kc-chip.is-filter.setup-where-filter-chip ha-icon {
-    color: var(--src-icon);
-  }
-  .kc-chip.is-filter.setup-where-filter-chip:hover:not(.is-active):not([aria-pressed="true"]) {
-    border-color: var(--src-icon);
-    color: var(--primary-text-color);
-    background: var(--kc-hover-bg);
-  }
-  /* Out-rank .kc-chip.is-filter.is-active (0,3,0) in tokens.ts so per-source accents take effect. */
-  .kc-chip.is-filter.setup-where-filter-chip.is-active,
-  .kc-chip.is-filter.setup-where-filter-chip[aria-pressed="true"] {
-    border-color: var(--src-icon);
-    background: color-mix(in srgb, var(--src-accent) 14%, var(--kc-surface-card));
-    color: var(--primary-text-color);
-    font-weight: 600;
-  }
-  .setup-where-list {
-    list-style: none;
-    margin: 0;
-    padding: 0;
-    display: flex;
-    flex-direction: column;
-  }
-  .setup-where-item {
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-    padding: 9px 0;
-    border-top: 1px solid var(--kc-divider);
-    min-width: 0;
-  }
-  .setup-where-item:first-child {
-    border-top: none;
-    padding-top: 2px;
-  }
-  .setup-where-item:last-child {
-    padding-bottom: 2px;
-  }
-  .setup-where-item-head {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    flex-wrap: wrap;
-    gap: 6px 10px;
-    min-width: 0;
-  }
-  .setup-where-topic {
-    font-size: var(--kc-font-s);
-    font-weight: 600;
-    line-height: 1.3;
-    color: var(--primary-text-color);
-    min-width: 0;
-    overflow-wrap: anywhere;
-  }
-  .kc-chip.setup-where-source {
-    --src-accent: var(--secondary-text-color, #727272);
-    --src-icon: var(--setup-muted);
-    border-color: color-mix(in srgb, var(--src-accent) 40%, var(--kc-divider));
-    background: color-mix(in srgb, var(--src-accent) 12%, var(--kc-surface-card));
-    white-space: nowrap;
-    flex-shrink: 0;
-  }
-  .kc-chip.setup-where-source ha-icon {
-    color: var(--src-icon);
-  }
-  .kc-chip.setup-where-source.src-hub,
-  .kc-chip.is-filter.setup-where-filter-chip.src-hub {
-    --src-accent: var(--primary-color, #03a9f4);
-    --src-icon: var(--setup-accent);
-  }
-  .kc-chip.setup-where-source.src-live,
-  .kc-chip.is-filter.setup-where-filter-chip.src-live {
-    --src-accent: var(--success-color, #43a047);
-    --src-icon: var(--setup-ok-accent);
-  }
-  .kc-chip.setup-where-source.src-options,
-  .kc-chip.is-filter.setup-where-filter-chip.src-options {
-    --src-accent: var(--info-color, #039be5);
-    --src-icon: var(--setup-info-accent);
-  }
-  .kc-chip.setup-where-source.src-reconfigure,
-  .kc-chip.is-filter.setup-where-filter-chip.src-reconfigure {
-    --src-accent: var(--warning-color, #ffa600);
-    --src-icon: var(--setup-warn-accent);
-  }
-  .kc-chip.setup-where-source.src-subentry,
-  .kc-chip.is-filter.setup-where-filter-chip.src-subentry {
-    --src-accent: #8b5cf6;
-    --src-icon: var(--setup-subentry-accent);
-  }
-  .kc-chip.setup-where-source.src-dashboard,
-  .kc-chip.is-filter.setup-where-filter-chip.src-dashboard {
-    --src-accent: var(--secondary-text-color, #727272);
-    --src-icon: var(--setup-muted);
-  }
-  .kc-chip.setup-where-source.src-dashboard {
-    border-color: var(--kc-divider);
-    background: var(--kc-surface-recessed);
-  }
-  .setup-where-path {
-    display: flex;
-    align-items: flex-start;
-    gap: 5px;
-    font-size: var(--kc-font-xs);
-    font-weight: 500;
-    line-height: 1.4;
-    color: var(--primary-text-color);
-    min-width: 0;
-    overflow-wrap: anywhere;
-    --mdc-icon-size: 14px;
-  }
-  .setup-where-path ha-icon {
-    color: var(--setup-accent);
-    flex-shrink: 0;
-    margin-top: 2px;
-  }
-  .setup-where-path ha-icon:dir(rtl),
-  :host(:dir(rtl)) .setup-where-path ha-icon {
-    scale: -1 1;
-  }
-  .setup-where-meta {
-    display: flex;
-    align-items: baseline;
-    justify-content: space-between;
-    flex-wrap: wrap;
-    gap: 4px 12px;
-    padding-inline-start: 19px;
-    font-size: var(--kc-font-xs);
-    line-height: 1.4;
-    color: var(--setup-muted);
-    min-width: 0;
-  }
-  .setup-where-examples {
-    flex: 1 1 min(220px, 100%);
-    min-width: 0;
-    overflow-wrap: anywhere;
-  }
-  .setup-where-effect {
-    font-weight: 500;
-    color: var(--setup-muted);
-    white-space: nowrap;
-    flex-shrink: 0;
-  }
-  .setup-where-empty {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 8px;
-    padding: 14px 10px;
-    text-align: center;
-  }
-  .setup-where-empty-msg {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    max-width: 100%;
-    font-size: var(--kc-font-s);
-    color: var(--setup-muted);
-    overflow-wrap: anywhere;
-    --mdc-icon-size: 18px;
-  }
-  .setup-where-reset-btn,
-  .setup-where-hub-btn {
+  .setup-hub-btn {
     flex-shrink: 0;
   }
   @container (max-width: 640px) {
@@ -755,29 +564,28 @@ export const SETUP_TAB_STYLES = css`
       column-gap: 8px;
       row-gap: 5px;
       padding: 9px 4px;
-      border-bottom: 1px solid var(--kc-divider);
+      border-block-end: 1px solid var(--kc-divider);
     }
     .setup-table tbody tr:last-child {
-      border-bottom: none;
+      border-block-end: none;
     }
-    /* Exclude bottleneck rows so adjacent bottleneck cards keep their bottom border. */
+    /* Exclude bottleneck rows so adjacent bottleneck cards keep their bottom separator. */
     .setup-table tbody tr:not(.setup-row-bottleneck):has(+ tr.setup-row-bottleneck) {
-      border-bottom-color: transparent;
+      border-block-end-color: transparent;
     }
     .setup-table tbody tr.setup-row-bottleneck {
       margin: 5px 0;
-      padding: 9px 8px;
+      padding: 9px 10px;
       border-radius: var(--kc-radius-m);
-      border: 1px solid color-mix(in srgb, var(--warning-color, #ffa600) 34%, var(--kc-divider));
+      border: none;
       border-inline-start: 3px solid var(--setup-warn-accent);
     }
     .setup-table tbody tr.setup-row-bottleneck.is-danger {
-      border-color: color-mix(in srgb, var(--error-color, #db4437) 38%, var(--kc-divider));
       border-inline-start-color: var(--setup-err-accent);
     }
     .setup-table td {
       padding: 0;
-      border-bottom: none;
+      border-block-end: none;
       white-space: normal;
       min-width: 0;
     }
@@ -795,7 +603,7 @@ export const SETUP_TAB_STYLES = css`
     .setup-table td.setup-imp-cell {
       grid-area: imp;
       align-self: start;
-      padding-top: 2px;
+      padding-block-start: 2px;
     }
     .setup-table td.setup-detail-cell {
       grid-area: detail;
@@ -811,20 +619,8 @@ export const SETUP_TAB_STYLES = css`
     }
     .kc-chip.setup-rec-link {
       min-height: 30px;
-      padding-block: 5px 3px;
+      padding-block: 4px;
       padding-inline: 10px;
-    }
-    .setup-where-meta {
-      flex-direction: column;
-      align-items: flex-start;
-      padding-inline-start: 0;
-    }
-    /* Clear row flex-basis (220px) so column layout never stretches items to 220px tall. */
-    .setup-where-examples {
-      flex: 0 0 auto;
-    }
-    .setup-where-effect {
-      white-space: normal;
     }
   }
   @container (max-width: 420px) {
@@ -844,7 +640,6 @@ export const SETUP_TAB_STYLES = css`
     }
     .setup-pill,
     .setup-tier-badge,
-    .kc-chip.setup-where-source,
     .kc-chip.setup-rec-link {
       white-space: normal;
       text-align: start;
@@ -853,18 +648,21 @@ export const SETUP_TAB_STYLES = css`
   @media (pointer: coarse) {
     .kc-chip.setup-rec-link {
       min-height: 36px;
-      padding-block: 7px 5px;
+      padding-block: 6px;
       padding-inline: 11px;
-    }
-    .kc-chip.is-filter.setup-where-filter-chip {
-      min-height: 36px;
     }
   }
   @media (forced-colors: active) {
     .setup-callout,
     .setup-table tbody tr.setup-row-bottleneck,
     .setup-table tbody tr.setup-row-bottleneck.is-danger {
+      border: 1px solid CanvasText;
+      border-inline-start-width: 3px;
       border-inline-start-color: Highlight;
+    }
+    .setup-tier-badge,
+    .setup-stage-pill {
+      border: 1px solid CanvasText;
     }
     .setup-tier-dot {
       background: CanvasText;
@@ -888,11 +686,8 @@ export const SETUP_TAB_STYLES = css`
       outline: 2px solid Highlight;
       outline-offset: -2px;
     }
-    .kc-chip.is-filter.setup-where-filter-chip.is-active,
-    .kc-chip.is-filter.setup-where-filter-chip[aria-pressed="true"] {
-      border-color: Highlight;
-      outline: 2px solid Highlight;
-      outline-offset: -2px;
+    .kc-chip.setup-rec-link {
+      border: 1px solid ButtonBorder;
     }
   }
   @media (prefers-reduced-motion: reduce) {

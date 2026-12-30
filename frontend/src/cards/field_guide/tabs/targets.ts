@@ -31,6 +31,7 @@ import type {
 const AKF_MAX_RH_PCT = 68;
 const DEFAULT_AUTOFLOWER_HOURS = 18;
 const VALID_PHASE_METRICS: ReadonlySet<string> = new Set(["vpd", "temp", "rh", "dli"]);
+const LEGACY_TEMP_COL_HEADERS: ReadonlySet<string> = new Set(["day / night", "tag / nacht"]);
 const NON_FINITE_TOKEN_RE = /\b(?:nan|infinity)\b/i;
 const RANGE_TEXT_RE = /^([+−-]?\d+(?:[.,]\d+)?)\s*[–-]\s*([+−-]?\d+(?:[.,]\d+)?)$/;
 const SINGLE_NUM_RE = /^([+−-]?\d+(?:[.,]\d+)?)$/;
@@ -102,6 +103,7 @@ interface TargetsUiLabels {
   readonly colPulse: string;
   readonly colPh: string;
   readonly colEc: string;
+  readonly dayShort: string;
   readonly nightShort: string;
   readonly vegShort: string;
   readonly flowerShort: string;
@@ -415,10 +417,19 @@ function resolveMaxRhPct(tgt: Record<string, unknown>): number | null {
   return val !== null && val > 0 && val <= 100 ? val : null;
 }
 
-function resolveUiLabels(ui: Partial<FieldGuideUiStrings>): TargetsUiLabels {
+function resolveTempColumnHeader(raw: unknown, lang: string): string {
+  const cleaned = cleanText(raw);
+  if (!cleaned || LEGACY_TEMP_COL_HEADERS.has(cleaned.toLowerCase())) {
+    return isGermanLang(lang) ? "Temperatur" : "Temperature";
+  }
+  return cleaned;
+}
+
+function resolveUiLabels(ui: Partial<FieldGuideUiStrings>, lang: string): TargetsUiLabels {
   const checklistItems = Array.isArray(ui.drying_checklist_items)
     ? ui.drying_checklist_items.map(cleanText).filter((item) => item.length > 0)
     : [];
+  const isDe = isGermanLang(lang);
   return {
     deviationsTitle: uiText(
       ui.deviations_title,
@@ -437,7 +448,7 @@ function resolveUiLabels(ui: Partial<FieldGuideUiStrings>): TargetsUiLabels {
     activeBadge: uiText(ui.active_badge, "Active"),
     colPhase: uiText(ui.col_phase, "Phase"),
     colLight: uiText(ui.col_light, "Light"),
-    colTemp: uiText(ui.col_temp, "Day / Night"),
+    colTemp: resolveTempColumnHeader(ui.col_temp, lang),
     colRh: uiText(ui.col_rh, "RH"),
     colVpd: uiText(ui.col_vpd, "Leaf VPD"),
     colDli: uiText(ui.col_dli, "DLI"),
@@ -447,7 +458,8 @@ function resolveUiLabels(ui: Partial<FieldGuideUiStrings>): TargetsUiLabels {
     colPulse: uiText(ui.col_pulse, "Pulse / Soak"),
     colPh: uiText(ui.col_ph, "pH"),
     colEc: uiText(ui.col_ec, "EC (mS/cm)"),
-    nightShort: uiText(ui.chart_night_short, "Night"),
+    dayShort: uiText(ui.chart_day_short, isDe ? "Tag" : "Day"),
+    nightShort: uiText(ui.chart_night_short, isDe ? "Nacht" : "Night"),
     vegShort: uiText(ui.targets_veg_short, "Veg"),
     flowerShort: uiText(ui.targets_flower_short, "Flower"),
     akfNote: uiText(
@@ -830,10 +842,24 @@ function renderPhaseRow(args: {
             dayTemp && nightTemp && !sameDayNight
               ? html`
                   <div class="targets-dual-val">
-                    <span class="targets-val-primary">${dayTemp}</span>
+                    <span class="targets-val-primary targets-temp-line">
+                      <ha-icon
+                        class="targets-temp-icon is-day"
+                        icon="mdi:weather-sunny"
+                        aria-hidden="true"
+                      ></ha-icon>
+                      <span class="kc-sr-only">${labels.dayShort}: </span>
+                      <span>${dayTemp}</span>
+                    </span>
                     <span class="targets-dual-sep" aria-hidden="true">/</span>
-                    <span class="targets-val-sub">
-                      <span class="targets-val-tag targets-mobile-hide-tag">${labels.nightShort} </span>${nightTemp}
+                    <span class="targets-val-sub targets-temp-line">
+                      <ha-icon
+                        class="targets-temp-icon is-night"
+                        icon="mdi:weather-night"
+                        aria-hidden="true"
+                      ></ha-icon>
+                      <span class="kc-sr-only">${labels.nightShort}: </span>
+                      <span>${nightTemp}</span>
                     </span>
                   </div>
                 `
@@ -841,8 +867,14 @@ function renderPhaseRow(args: {
                 ? html`<span class="targets-val-primary">${dayTemp}</span>`
                 : nightTemp
                   ? html`
-                      <span class="targets-val-primary">
-                        <span class="targets-val-tag targets-mobile-hide-tag">${labels.nightShort} </span>${nightTemp}
+                      <span class="targets-val-primary targets-temp-line">
+                        <ha-icon
+                          class="targets-temp-icon is-night"
+                          icon="mdi:weather-night"
+                          aria-hidden="true"
+                        ></ha-icon>
+                        <span class="kc-sr-only">${labels.nightShort}: </span>
+                        <span>${nightTemp}</span>
                       </span>
                     `
                   : html`<span class="targets-val-primary">—</span>`
@@ -1105,7 +1137,7 @@ export function renderTargetsTab({
     cleanText(lang) || cleanText(safeLoc?.docs_lang) || cleanText(safeLoc?.number_locale) || "en";
   const sep = cleanText(safeLoc?.decimal_sep) || (isGermanLang(effectiveLang) ? "," : ".");
   const pct = pctSuffix(sep);
-  const labels = resolveUiLabels(ui);
+  const labels = resolveUiLabels(ui, effectiveLang);
 
   const selectedTentPhase = cleanText(safeActiveCtx?.phase) || null;
   const activePhase = selectedTentPhase || cleanText(safeConfig.active_phase) || null;

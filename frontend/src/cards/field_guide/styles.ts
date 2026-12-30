@@ -1,12 +1,13 @@
 /**
- * Shell and shared styles for the Kraut Field Guide card (per-tab CSS lives in tabs/styles_*.ts).
+ * Material 3 shell and shared styles for the Kraut Field Guide card
+ * (per-tab CSS lives in `tabs/styles_*.ts`).
  */
 
 import { css } from "lit";
 
 export const FIELD_GUIDE_STYLES = css`
   :host {
-    /* WCAG 2.1 AA contrast-safe tokens across HA Light (#fff/#f0f0f0), Dark (#1c1c1c/#282828), and unthemed cards. */
+    /* WCAG 2.2 AA contrast-safe tokens across HA Light (#fff/#f0f0f0), Dark (#1c1c1c/#282828), and unthemed cards. */
     --fg-link: color-mix(
       in srgb,
       var(--primary-color, #03a9f4) 52%,
@@ -29,7 +30,7 @@ export const FIELD_GUIDE_STYLES = css`
     );
     --fg-ok-accent: color-mix(
       in srgb,
-      var(--success-color, #43a047) 78%,
+      var(--success-color, #43a047) 72%,
       var(--primary-text-color, #212121)
     );
     --fg-err-text: color-mix(
@@ -40,22 +41,8 @@ export const FIELD_GUIDE_STYLES = css`
   }
 
   ha-card {
-    padding-block: 14px 13px;
+    padding-block: 14px;
     padding-inline: 16px;
-  }
-
-  .fg-header {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    gap: 10px 12px;
-    flex-wrap: wrap;
-    min-width: 0;
-    margin-block-end: 8px;
-  }
-
-  .fg-title {
-    font-size: var(--kc-card-title-size, 1rem);
   }
 
   .tent-select {
@@ -75,13 +62,13 @@ export const FIELD_GUIDE_STYLES = css`
     }
   }
 
+  /* Borderless Material 3 pill tab navigation with smooth horizontal scroll-snap on narrow viewports. */
   .fg-tab-bar-wrap {
     margin-block-end: 14px;
-    border-block-end: 1px solid var(--kc-divider);
   }
 
   .fg-tab-scroll {
-    inset-block-end: 1px;
+    inset-block: 0;
     width: 30px;
     color: var(--fg-muted);
   }
@@ -103,16 +90,15 @@ export const FIELD_GUIDE_STYLES = css`
 
   .tab-bar {
     display: flex;
-    align-items: stretch;
-    gap: 2px;
+    align-items: center;
+    gap: 6px;
     overflow-x: auto;
     overflow-y: hidden;
     scrollbar-width: none;
     scroll-snap-type: inline proximity;
-    /* Reserve the 30px scroll-fade plate width so snapped/focused tabs never stop under chevrons. */
+    /* Reserve the 30px scroll-fade plate width so snapped/focused pill tabs never stop under chevrons. */
     scroll-padding-inline: 30px;
-    margin-block-end: -1px;
-    padding-block: 2px 0;
+    padding-block: 2px;
     padding-inline: 0;
   }
 
@@ -132,57 +118,76 @@ export const FIELD_GUIDE_STYLES = css`
     white-space: nowrap;
     margin: 0;
     border: none;
-    border-block-end: 2px solid transparent;
-    border-start-start-radius: var(--kc-radius-s, 6px);
-    border-start-end-radius: var(--kc-radius-s, 6px);
-    background: transparent;
+    border-radius: var(--kc-radius-pill, 9999px);
+    background: var(--kc-surface-tonal);
     color: var(--fg-muted);
-    padding-block: 8px 9px;
-    padding-inline: 12px;
-    min-height: 40px;
+    padding-block: 7px;
+    padding-inline: 13px;
+    min-height: 36px;
     font: inherit;
-    font-size: var(--kc-font-m, 0.875rem);
+    font-size: var(--kc-font-s, 0.8125rem);
     font-weight: 500;
     line-height: 1.25;
     cursor: pointer;
+    user-select: none;
+    -webkit-user-select: none;
     scroll-snap-align: start;
-    --mdc-icon-size: 17px;
-    transition: color 0.15s ease, background-color 0.15s ease, border-color 0.15s ease;
+    --mdc-icon-size: 16px;
+    transition:
+      color var(--kc-dur-fast, 120ms) var(--kc-ease-standard, cubic-bezier(0.2, 0, 0, 1)),
+      background-color var(--kc-dur-fast, 120ms)
+        var(--kc-ease-standard, cubic-bezier(0.2, 0, 0, 1)),
+      box-shadow var(--kc-dur-fast, 120ms) var(--kc-ease-standard, cubic-bezier(0.2, 0, 0, 1));
   }
 
   @container (max-width: 520px) {
     .tab-btn {
-      padding-inline: 10px;
+      padding-inline: 11px;
       gap: 5px;
     }
   }
 
   .tab-btn ha-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: var(--mdc-icon-size, 16px);
+    height: var(--mdc-icon-size, 16px);
+    line-height: 1;
     color: currentColor;
     flex-shrink: 0;
-    transition: color 0.15s ease;
+    transition: color var(--kc-dur-fast, 120ms)
+      var(--kc-ease-standard, cubic-bezier(0.2, 0, 0, 1));
   }
 
   .tab-btn:hover:not(.active, [aria-selected="true"]) {
     color: var(--primary-text-color, #212121);
-    background: var(--kc-hover-bg);
+    background: var(--kc-surface-tonal-hover);
   }
 
   .tab-btn.active,
   .tab-btn[aria-selected="true"] {
+    background: var(--kc-tint-ok);
     color: var(--primary-text-color, #212121);
     font-weight: 600;
-    border-block-end-color: var(--fg-accent);
+    box-shadow: inset 0 0 0 1.5px var(--fg-ok-accent);
   }
 
   .tab-btn.active ha-icon,
   .tab-btn[aria-selected="true"] ha-icon {
-    color: var(--fg-accent);
+    color: var(--fg-ok-accent);
   }
 
   .tab-btn:focus-visible {
     outline: var(--kc-focus-ring);
     outline-offset: -2px;
+  }
+
+  /* Ensure reference content inside every tab panel stays selectable and copyable even inside HA containers. */
+  .fg-tabpanel {
+    min-width: 0;
+    user-select: text;
+    -webkit-user-select: text;
   }
 
   .fg-skeleton {
@@ -197,17 +202,20 @@ export const FIELD_GUIDE_STYLES = css`
     display: flex;
     gap: 8px;
     overflow: hidden;
-    padding-block-end: 10px;
-    border-block-end: 1px solid var(--kc-divider);
+    padding-block-end: 4px;
+  }
+
+  .fg-skel-tabs .kc-skel-box {
+    border-radius: var(--kc-radius-pill, 9999px);
   }
 
   .fg-skel-panel {
     width: 100%;
     height: 440px;
-    border-radius: var(--kc-radius-l, 12px);
+    border-radius: var(--kc-radius-l, 16px);
   }
 
-  /* Unified semantic status pill tones (Calculators status pills, Setup badges & priority tags) */
+  /* Unified borderless semantic status pill tones (Calculators status pills, Setup badges & priority tags) */
   .badge {
     box-sizing: border-box;
     display: inline-flex;
@@ -215,9 +223,9 @@ export const FIELD_GUIDE_STYLES = css`
     justify-content: center;
     margin: 0;
     max-width: 100%;
-    padding-block: 4px 2px;
-    padding-inline: 9px;
-    border-radius: var(--kc-radius-pill, 999px);
+    padding-block: 4px;
+    padding-inline: 10px;
+    border-radius: var(--kc-radius-pill, 9999px);
     font-size: var(--kc-font-s, 0.8125rem);
     font-weight: 600;
     white-space: nowrap;
@@ -251,15 +259,10 @@ export const FIELD_GUIDE_STYLES = css`
   .fg-tone-pill.badge-danger {
     background: color-mix(
       in srgb,
-      var(--fg-badge-accent, #727272) 12%,
+      var(--fg-badge-accent, #727272) 14%,
       var(--kc-surface-card, #fff)
     );
-    border: 1px solid
-      color-mix(
-        in srgb,
-        var(--fg-badge-accent, #727272) 42%,
-        var(--kc-divider, rgba(127, 127, 127, 0.24))
-      );
+    border: none;
     color: var(--primary-text-color, #212121);
   }
 
@@ -272,8 +275,8 @@ export const FIELD_GUIDE_STYLES = css`
   }
 
   .fg-tone-pill.badge-soft {
-    background: var(--kc-surface-recessed);
-    border: 1px solid var(--kc-divider);
+    background: var(--kc-surface-tonal);
+    border: none;
     color: var(--primary-text-color, #212121);
   }
 
@@ -285,6 +288,8 @@ export const FIELD_GUIDE_STYLES = css`
   .table-wrap {
     overflow-x: auto;
     max-width: 100%;
+    user-select: text;
+    -webkit-user-select: text;
   }
 
   /* Scope data-table defaults via :where(.table-wrap) so AI Markdown (.kc-md) tables keep wrapping
@@ -312,7 +317,8 @@ export const FIELD_GUIDE_STYLES = css`
   }
 
   :where(.table-wrap) tbody tr {
-    transition: background-color 0.12s ease;
+    transition: background-color var(--kc-dur-fast, 120ms)
+      var(--kc-ease-standard, cubic-bezier(0.2, 0, 0, 1));
   }
 
   :where(.table-wrap) tbody tr:hover {
@@ -345,25 +351,34 @@ export const FIELD_GUIDE_STYLES = css`
     min-width: 0;
   }
 
-  .footer-link {
+  .kc-ext-link.footer-link {
     color: var(--fg-muted);
     font-size: inherit;
     font-weight: 500;
     line-height: inherit;
-    padding-block: 3px;
-    border-radius: 2px;
+    text-decoration: none;
   }
 
-  .footer-link:hover {
+  .kc-ext-link.footer-link:hover,
+  .kc-ext-link.footer-link:focus-visible {
     color: var(--fg-link);
-  }
-
-  .footer-link:hover .fg-ext-icon {
-    color: var(--fg-link);
+    text-decoration: underline solid;
   }
 
   .fg-footer-sep {
     opacity: 0.5;
+  }
+
+  @supports (text-box: trim-both cap alphabetic) {
+    :where(.tab-btn, .badge) > span:where(:not(.kc-sr-only):not(.kc-chip-truncate)) {
+      text-box: trim-both cap alphabetic;
+    }
+  }
+
+  @media (pointer: coarse) {
+    .tab-btn {
+      min-height: 40px;
+    }
   }
 
   @media (prefers-reduced-motion: reduce) {
@@ -374,7 +389,7 @@ export const FIELD_GUIDE_STYLES = css`
     }
   }
 
-  /* Keep active tabs, scroll fade buttons, skeletons, badges, and active rows clear in Forced Colors Mode. */
+  /* Keep borderless pill tabs, scroll fade buttons, skeletons, badges, and active rows clear in Forced Colors Mode. */
   @media (forced-colors: active) {
     .fg-tab-scroll {
       background: Canvas;
@@ -382,15 +397,20 @@ export const FIELD_GUIDE_STYLES = css`
       color: ButtonText;
     }
 
+    .tab-btn {
+      border: 1px solid ButtonBorder;
+    }
+
     .tab-btn.active,
     .tab-btn[aria-selected="true"] {
-      color: Highlight;
-      border-block-end-color: Highlight;
+      background: Highlight;
+      color: HighlightText;
+      border-color: Highlight;
     }
 
     .tab-btn.active ha-icon,
     .tab-btn[aria-selected="true"] ha-icon {
-      color: Highlight;
+      color: HighlightText;
     }
 
     .tab-btn:focus-visible {
@@ -403,7 +423,7 @@ export const FIELD_GUIDE_STYLES = css`
     }
 
     .fg-tone-pill:is(.badge-ok, .badge-info, .badge-warn, .badge-danger, .badge-soft) {
-      border-color: CanvasText;
+      border: 1px solid CanvasText;
     }
 
     :where(.table-wrap) tr.row-active {

@@ -1115,5 +1115,35 @@ describe("error normalization, timeouts, and AbortSignal cancellation", () => {
       (err: unknown) => isAbortError(err) && (err as Error).cause === "between_uploads",
     );
     assert.equal(stepWs.mock.calls.length, 1);
+
+    // Explicit language override wins over hass.language for localized error & timeout messages.
+    const { hass: overrideHass } = makeHass(
+      async () => {
+        throw null;
+      },
+      { language: "en" },
+    );
+    await assert.rejects(
+      () =>
+        runGrowboxAiAnalysis(overrideHass, {
+          statusEntityId: "sensor.tent_status",
+          focus: "",
+          selectedSections: null,
+          availableSections: [],
+          photos: [],
+          language: "de",
+        }),
+      (err: unknown) => err instanceof Error && err.message === "Unbekannter Fehler",
+    );
+    await assert.rejects(
+      () =>
+        saveAiCheckToJournal(overrideHass, {
+          text: "Summary",
+          body: "Body",
+          aiMetadata: { source: "ai" },
+          language: "de",
+        }),
+      (err: unknown) => err instanceof Error && err.message === "Unbekannter Fehler",
+    );
   });
 });

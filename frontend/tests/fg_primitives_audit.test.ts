@@ -459,7 +459,7 @@ describe("sanitizeSafeHref and renderExternalLink", () => {
     expect(relA.getAttribute("lang")).toBeNull();
     expect(relA.querySelector(".fg-link-tail")?.textContent).toBe("Kap.\u00a003");
     expect(relA.querySelector(".fg-link-icon")).toBeNull();
-    expect(relA.querySelector(".fg-ext-icon")?.getAttribute("aria-hidden")).toBe("true");
+    expect(relA.querySelector(".kc-ext-link-icon")?.getAttribute("aria-hidden")).toBe("true");
 
     // Multi-word label, leading icon, custom classes, lang, title, and WCAG 2.5.3 Label in Name
     const richDiv = renderTemplate(
@@ -566,7 +566,7 @@ describe("extractHandbookChapterNum and renderInternalChapterLink", () => {
     expect(basicBtn.getAttribute("data-open-chapter")).toBe("03");
     expect(basicBtn.getAttribute("class")).toBe("fg-ext-link fg-internal-link");
     expect(basicBtn.getAttribute("aria-label")).toBeNull();
-    expect(basicBtn.querySelector(".fg-ext-icon")?.getAttribute("aria-hidden")).toBe("true");
+    expect(basicBtn.querySelector(".kc-ext-link-icon")?.getAttribute("aria-hidden")).toBe("true");
     basicBtn.click();
     expect(opened).toEqual(["03"]);
 

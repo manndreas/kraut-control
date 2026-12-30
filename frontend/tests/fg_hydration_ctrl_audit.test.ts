@@ -1095,4 +1095,88 @@ describe("FieldGuideHydrationController prototype safety, withLivePhase, and liv
     expect(ctrl.liveTick).toBe(2);
     expect(host.updates).toBe(updatesAfterConfig + 2);
   });
+
+  it("refreshFromBackend updates setup_advisor and tent_contexts in place without toggling loading skeleton", async () => {
+    const { host, ctrl } = createController();
+
+    // No-op when hass/callWS is absent or while disconnected.
+    expect(await ctrl.refreshFromBackend()).toBe(false);
+
+    const d1 = makeDeferred<FieldGuideConfig>();
+    let wsCalls = 0;
+    const hass: HomeAssistant = {
+      language: "de",
+      states: {},
+      callWS: async <T = unknown>(): Promise<T> => {
+        wsCalls += 1;
+        if (wsCalls === 1) {
+          return (await d1.promise) as T;
+        }
+        return {
+          setup_advisor: [{ entry_id: "e1", growbox: "Tent 1", observed_hours: 0 }],
+          tent_contexts: [makeSampleTent({ entry_id: "e1", name: "Tent 1 Refreshed" })],
+          active_entries: [{ entry_id: "e1", name: "Tent 1", phase: "flowering" }],
+        } as T;
+      },
+    };
+    ctrl.setConfig({
+      growbox: "Tent 1",
+      setup_advisor: [{ entry_id: "e1", growbox: "Tent 1", observed_hours: 96 }],
+      tent_contexts: [makeSampleTent({ entry_id: "e1", name: "Tent 1" })],
+      active_entries: [{ entry_id: "e1", name: "Tent 1", phase: "vegetative" }],
+    });
+    ctrl.setHass(hass);
+    expect(wsCalls).toBe(0);
+
+    // Trigger refreshFromBackend #1 (stays non-hydrating so UI does not flash skeleton)
+    const p1 = ctrl.refreshFromBackend();
+    expect(ctrl.isHydrating).toBe(false);
+    expect(wsCalls).toBe(1);
+
+    // Supersede with refreshFromBackend #2 before #1 resolves
+    const updatesBefore = host.updates;
+    const ok2 = await ctrl.refreshFromBackend();
+    expect(ok2).toBe(true);
+    expect(ctrl.isHydrating).toBe(false);
+    expect(ctrl.config.setup_advisor?.[0]?.observed_hours).toBe(0);
+    expect(ctrl.tentContexts()[0]?.name).toBe("Tent 1 Refreshed");
+    expect(ctrl.config.active_entries?.[0]?.phase).toBe("flowering");
+    expect(host.updates).toBeGreaterThan(updatesBefore);
+
+    // Late resolution of superseded #1 is ignored and returns false
+    d1.resolve({ setup_advisor: [{ entry_id: "e1", growbox: "Tent 1", observed_hours: 999 }] });
+    expect(await p1).toBe(false);
+    expect(ctrl.config.setup_advisor?.[0]?.observed_hours).toBe(0);
+
+    // Error or malformed payload returns false cleanly without throwing
+    ctrl.setHass({
+      language: "de",
+      states: {},
+      callWS: async () => {
+        throw new Error("ws fail");
+      },
+    });
+    expect(await ctrl.refreshFromBackend()).toBe(false);
+
+    ctrl.setHass({
+      language: "de",
+      states: {},
+      callWS: async <T = unknown>() => null as T,
+    });
+    expect(await ctrl.refreshFromBackend()).toBe(false);
+
+    // Disconnected host returns false without invoking WS
+    let disconnectedWsCalls = 0;
+    ctrl.setHass({
+      language: "de",
+      states: {},
+      callWS: async <T = unknown>() => {
+        disconnectedWsCalls += 1;
+        return {} as T;
+      },
+    });
+    ctrl.hostDisconnected();
+    expect(await ctrl.refreshFromBackend()).toBe(false);
+    expect(disconnectedWsCalls).toBe(0);
+  });
 });

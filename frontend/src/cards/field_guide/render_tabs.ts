@@ -14,6 +14,7 @@ import type {
   LiveTelemetrySnapshot,
   TentContext,
 } from "../../types.ts";
+import { renderCardHeader } from "../chrome.ts";
 import { dispatchMoreInfo, escapeAttrValue, navigateToLovelacePath } from "../shared.ts";
 import type { FieldGuideAiController } from "./ai_controller.ts";
 import type { FieldGuideCalcController } from "./calc_controller.ts";
@@ -29,7 +30,6 @@ import type {
   LiveEntryChartPoint,
   LiveTentReading,
   PhaseChartMetric,
-  SettingsFinderSource,
   TriageSymptom,
 } from "./types.ts";
 
@@ -96,6 +96,24 @@ export const PRE_LOCALE_TEXT = {
 
 export type PreLocaleText = (typeof PRE_LOCALE_TEXT)["en" | "de"];
 
+export interface SetupResetTarget {
+  readonly key: string;
+  readonly entryId?: string;
+  readonly growbox?: string;
+  readonly statusEntityId?: string;
+}
+
+export interface SetupResetControllerBinding {
+  readonly canReset: boolean;
+  readonly pendingKey: string | null;
+  readonly busy: boolean;
+  readonly error: string | null;
+  readonly onRequestReset: (targetKey: string, triggerId: string) => void;
+  readonly onCancelReset: () => void;
+  readonly onConfirmReset: (target: SetupResetTarget) => void;
+  readonly onDismissError: () => void;
+}
+
 export interface FieldGuideUiState {
   zoneId: string;
   symptomId: string;
@@ -108,9 +126,6 @@ export interface FieldGuideUiState {
   glossaryCategoryIdx: number | null;
   checklistOpenOverride: boolean | null;
   highlightedRecId: string | null;
-  settingsFinderOpen: boolean;
-  settingsFinderQuery: string;
-  settingsFinderSource: SettingsFinderSource | null;
 }
 
 export const DEFAULT_FIELD_GUIDE_UI_STATE: Readonly<FieldGuideUiState> = Object.freeze({
@@ -125,9 +140,6 @@ export const DEFAULT_FIELD_GUIDE_UI_STATE: Readonly<FieldGuideUiState> = Object.
   glossaryCategoryIdx: null,
   checklistOpenOverride: null,
   highlightedRecId: null,
-  settingsFinderOpen: false,
-  settingsFinderQuery: "",
-  settingsFinderSource: null,
 });
 
 export interface FieldGuideTabModuleMap {
@@ -181,6 +193,7 @@ export interface ActiveTabPanelArgs {
   runAiCheck: () => void;
   openHandbookChapter: (chapterNum: string) => void;
   highlightRecommendation: (elementId: string) => void;
+  setupReset?: SetupResetControllerBinding;
   onRetry: () => void;
 }
 
@@ -474,15 +487,12 @@ export function renderFieldGuideHeader(
       </select>
     `;
   }
-  return html`
-    <div class="fg-header">
-      <div class="kc-card-title fg-title">
-        <ha-icon icon="mdi:book-open-variant" aria-hidden="true"></ha-icon>
-        <span>${title}</span>
-      </div>
-      ${selectorTpl}
-    </div>
-  `;
+  return renderCardHeader({
+    icon: "mdi:book-open-variant",
+    badgeTone: "ok",
+    title,
+    trailing: selectorTpl,
+  });
 }
 
 export function renderFieldGuideTabBar(args: {
@@ -828,7 +838,7 @@ function _renderSetupPanel(
   mod: FieldGuideTabModuleMap["setup"],
   args: ActiveTabPanelArgs,
 ): TemplateResult {
-  const { ui, hydration, loc, lang, activeCtx, patchUi } = args;
+  const { ui, hydration, loc, lang, activeCtx } = args;
   const contexts = hydration.tentContexts();
   const isMultiTent = contexts.length >= 2;
   const entryId = _cleanText(activeCtx?.entry_id);
@@ -836,6 +846,7 @@ function _renderSetupPanel(
   const tentName = _cleanText(activeCtx?.name);
   const settingsViewPath = _resolveSettingsViewPath(hydration.config);
   const canOpenSettingsHub = hydration.hass?.user?.is_admin !== false && settingsViewPath !== null;
+  const setupReset = args.setupReset;
   return mod.renderSetupTab({
     loc,
     lang,
@@ -844,9 +855,14 @@ function _renderSetupPanel(
     activeStatusEntityId: isMultiTent ? statusEntityId || null : null,
     activeTentName: isMultiTent ? tentName || null : null,
     highlightedRecId: ui.highlightedRecId,
-    settingsFinderOpen: ui.settingsFinderOpen,
-    settingsFinderQuery: ui.settingsFinderQuery,
-    settingsFinderSource: ui.settingsFinderSource,
+    resetState: setupReset
+      ? {
+          canReset: setupReset.canReset,
+          pendingKey: setupReset.pendingKey,
+          busy: setupReset.busy,
+          error: setupReset.error,
+        }
+      : undefined,
     recipesUrl: args.recipesUrl(),
     docsUrl: args.docsUrl,
     callbacks: {
@@ -863,24 +879,21 @@ function _renderSetupPanel(
         }
         args.highlightRecommendation(cleanId);
       },
-      onToggleSettingsFinder: (settingsFinderOpen) => patchUi({ settingsFinderOpen }),
-      onSettingsQueryInput: (settingsFinderQuery) => patchUi({ settingsFinderQuery }),
-      onClearSettingsQuery: () => {
-        patchUi({ settingsFinderQuery: "" });
-        args.focusId("in-where-search");
-      },
-      onSelectSettingsSource: (settingsFinderSource) => patchUi({ settingsFinderSource }),
       onOpenSettingsHub: canOpenSettingsHub
         ? () => {
-            const query = ui.settingsFinderQuery.trim();
-            requestSettingsHandoff({
-              ...(entryId ? { scopeId: entryId } : {}),
-              ...(query ? { query } : {}),
-            });
+            requestSettingsHandoff(entryId ? { scopeId: entryId } : {});
             navigateToLovelacePath(settingsViewPath);
           }
         : undefined,
       onOpenChapter: args.openHandbookChapter,
+      ...(setupReset
+        ? {
+            onRequestReset: setupReset.onRequestReset,
+            onCancelReset: setupReset.onCancelReset,
+            onConfirmReset: setupReset.onConfirmReset,
+            onDismissResetError: setupReset.onDismissError,
+          }
+        : {}),
     },
   });
 }

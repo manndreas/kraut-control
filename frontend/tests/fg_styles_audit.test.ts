@@ -14,6 +14,7 @@ import { FIELD_GUIDE_PRIMITIVE_STYLES } from "../src/cards/field_guide/styles_pr
 import {
   KC_CARD_CHROME_STYLES,
   KC_CHIP_STYLES,
+  KC_EXTERNAL_LINK_STYLES,
   KC_MARKDOWN_STYLES,
   KC_SELECT_STYLES,
   KC_TOKENS,
@@ -345,7 +346,7 @@ describe("field_guide/styles.ts structural integrity, token fallbacks, and reduc
 
     const hostTokens = extractCombinedHostTokens();
     const mixes = extractBalancedCalls(clean, "color-mix");
-    expect(mixes.length).toBeGreaterThanOrEqual(11);
+    expect(mixes.length).toBeGreaterThanOrEqual(9);
 
     for (const rawMix of mixes) {
       const mix = rawMix.replace(/\s+/g, " ");
@@ -514,10 +515,15 @@ describe("field_guide/styles.ts WCAG 2.1 AA contrast across Light, Core Light, D
     );
 
     const inactiveColor = getPropertyValue(tabBase, "color");
+    const inactiveBgExpr = getPropertyValue(tabBase, "background");
     const hoverColor = getPropertyValue(tabHover, "color");
     const hoverBgExpr = getPropertyValue(tabHover, "background");
     const activeColor = getPropertyValue(tabActive, "color");
-    const activeUnderline = getPropertyValue(tabActive, "border-block-end-color");
+    const activeBgExpr = getPropertyValue(tabActive, "background");
+    const activeRing = getPropertyValue(tabActive, "box-shadow").replace(
+      /^inset\s+0\s+0\s+0\s+[\d.]+px\s+/,
+      "",
+    );
     const activeIconColor = getPropertyValue(tabActiveIcon, "color");
     const scrollRestColor = getPropertyValue(scrollBtn, "color");
     const scrollHoverColor = getPropertyValue(scrollHover, "color");
@@ -525,10 +531,12 @@ describe("field_guide/styles.ts WCAG 2.1 AA contrast across Light, Core Light, D
     for (const theme of HA_THEMES) {
       const env = { ...theme.vars, ...hostTokens };
       const card = theme.cardBg;
+      const inactiveBg = compositeOver(evalCssColor(inactiveBgExpr, env), card);
       const hoverBg = compositeOver(evalCssColor(hoverBgExpr, env), card);
+      const activeBg = compositeOver(evalCssColor(activeBgExpr, env), card);
 
       expect(
-        contrastRatio(compositeOver(evalCssColor(inactiveColor, env), card), card),
+        contrastRatio(compositeOver(evalCssColor(inactiveColor, env), inactiveBg), inactiveBg),
         `${theme.name}: inactive .tab-btn text`,
       ).toBeGreaterThanOrEqual(4.5);
       expect(
@@ -536,15 +544,15 @@ describe("field_guide/styles.ts WCAG 2.1 AA contrast across Light, Core Light, D
         `${theme.name}: hover .tab-btn text`,
       ).toBeGreaterThanOrEqual(4.5);
       expect(
-        contrastRatio(compositeOver(evalCssColor(activeColor, env), card), card),
+        contrastRatio(compositeOver(evalCssColor(activeColor, env), activeBg), activeBg),
         `${theme.name}: active .tab-btn text`,
       ).toBeGreaterThanOrEqual(4.5);
       expect(
-        contrastRatio(compositeOver(evalCssColor(activeUnderline, env), card), card),
-        `${theme.name}: active .tab-btn underline`,
+        contrastRatio(compositeOver(evalCssColor(activeRing, env), activeBg), activeBg),
+        `${theme.name}: active .tab-btn ring vs active fill`,
       ).toBeGreaterThanOrEqual(3.0);
       expect(
-        contrastRatio(compositeOver(evalCssColor(activeIconColor, env), card), card),
+        contrastRatio(compositeOver(evalCssColor(activeIconColor, env), activeBg), activeBg),
         `${theme.name}: active .tab-btn icon`,
       ).toBeGreaterThanOrEqual(3.0);
       expect(
@@ -641,11 +649,20 @@ describe("field_guide/styles.ts WCAG 2.1 AA contrast across Light, Core Light, D
       "background",
     );
     const footerColor = getPropertyValue(getRuleBody(FG_CSS, ".card-footer"), "color");
-    const footerLinkColor = getPropertyValue(getRuleBody(FG_CSS, ".footer-link"), "color");
-    const footerLinkHover = getPropertyValue(getRuleBody(FG_CSS, ".footer-link:hover"), "color");
+    const footerLinkColor = getPropertyValue(
+      getRuleBody(FG_CSS, ".kc-ext-link.footer-link"),
+      "color",
+    );
+    const footerLinkHover = getPropertyValue(
+      getRuleBody(
+        FG_CSS,
+        ".kc-ext-link.footer-link:hover,\n  .kc-ext-link.footer-link:focus-visible",
+      ),
+      "color",
+    );
     const extIconOpacity = Number.parseFloat(
       getPropertyValue(
-        getRuleBody(FIELD_GUIDE_PRIMITIVE_STYLES.cssText, ".fg-ext-icon"),
+        getRuleBody(KC_EXTERNAL_LINK_STYLES.cssText, ".kc-ext-link-icon"),
         "opacity",
       ),
     );
@@ -721,7 +738,7 @@ describe("field_guide/styles.ts container queries, specificity, RTL, touch targe
       expect(block).not.toMatch(/(?:^|[}\n])\s*ha-card\b/);
     }
     expect(getPropertyValue(getRuleBody(blocks[0], ".tent-select"), "width")).toBe("100%");
-    expect(getPropertyValue(getRuleBody(blocks[1], ".tab-btn"), "padding-inline")).toBe("10px");
+    expect(getPropertyValue(getRuleBody(blocks[1], ".tab-btn"), "padding-inline")).toBe("11px");
   });
 
   it("scopes data-table defaults via :where(.table-wrap) so .kc-md tables keep wrapping and tab modifiers win", () => {
@@ -759,34 +776,36 @@ describe("field_guide/styles.ts container queries, specificity, RTL, touch targe
     expect(getPropertyValue(rtlRight, "justify-content")).toBe("flex-start");
   });
 
-  it("protects touch targets, native button resets, optical pill padding, scroll padding, and 360px/zoom reflow", () => {
+  it("protects touch targets, native button resets, symmetric pill padding, selectable tabpanel text, scroll padding, and 360px/zoom reflow", () => {
     const tabBar = getRuleBody(clean, ".tab-bar");
     expect(getPropertyValue(tabBar, "scroll-snap-type")).toBe("inline proximity");
     expect(getPropertyValue(tabBar, "scroll-padding-inline")).toBe("30px");
 
     const tabScroll = getRuleBody(clean, ".fg-tab-scroll");
     expect(Number.parseFloat(getPropertyValue(tabScroll, "width"))).toBeGreaterThanOrEqual(24);
-    expect(getPropertyValue(tabScroll, "inset-block-end")).toBe("1px");
+    expect(getPropertyValue(tabScroll, "inset-block")).toBe("0");
 
     const tabBtn = getRuleBody(clean, ".tab-btn");
     expect(getPropertyValue(tabBtn, "appearance")).toBe("none");
     expect(getPropertyValue(tabBtn, "box-sizing")).toBe("border-box");
     expect(getPropertyValue(tabBtn, "margin")).toBe("0");
     expect(getPropertyValue(tabBtn, "font")).toBe("inherit");
-    expect(Number.parseFloat(getPropertyValue(tabBtn, "min-height"))).toBeGreaterThanOrEqual(40);
+    expect(Number.parseFloat(getPropertyValue(tabBtn, "min-height"))).toBeGreaterThanOrEqual(36);
+    expect(getPropertyValue(tabBtn, "border-radius")).toContain("--kc-radius-pill");
+    expect(getPropertyValue(tabBtn, "border")).toBe("none");
+    expect(getPropertyValue(tabBtn, "user-select")).toBe("none");
+
+    const tabpanel = getRuleBody(clean, ".fg-tabpanel");
+    expect(getPropertyValue(tabpanel, "user-select")).toBe("text");
 
     const tabFocus = getRuleBody(clean, ".tab-btn:focus-visible");
     expect(getPropertyValue(tabFocus, "outline")).toBe("var(--kc-focus-ring)");
     expect(getPropertyValue(tabFocus, "outline-offset")).toBe("-2px");
 
     const badge = getRuleBody(clean, ".badge");
-    expect(getPropertyValue(badge, "padding-block")).toBe("4px 2px");
-    expect(getPropertyValue(badge, "padding-inline")).toBe("9px");
+    expect(getPropertyValue(badge, "padding-block")).toBe("4px");
+    expect(getPropertyValue(badge, "padding-inline")).toBe("10px");
     expect(getPropertyValue(badge, "max-width")).toBe("100%");
-
-    const header = getRuleBody(clean, ".fg-header");
-    expect(getPropertyValue(header, "flex-wrap")).toBe("wrap");
-    expect(getPropertyValue(header, "min-width")).toBe("0");
 
     const skelRow = getRuleBody(clean, ".fg-skeleton .kc-skel-row");
     expect(getPropertyValue(skelRow, "flex-wrap")).toBe("wrap");
@@ -794,13 +813,14 @@ describe("field_guide/styles.ts container queries, specificity, RTL, touch targe
     const tableWrap = getRuleBody(clean, ".table-wrap");
     expect(getPropertyValue(tableWrap, "overflow-x")).toBe("auto");
     expect(getPropertyValue(tableWrap, "max-width")).toBe("100%");
+    expect(getPropertyValue(tableWrap, "user-select")).toBe("text");
 
     const footer = getRuleBody(clean, ".card-footer");
     expect(getPropertyValue(footer, "min-width")).toBe("0");
     expect(getPropertyValue(footer, "overflow-wrap")).toBe("anywhere");
 
-    const footerLink = getRuleBody(clean, ".footer-link");
-    expect(getPropertyValue(footerLink, "padding-block")).toBe("3px");
+    const footerLink = getRuleBody(clean, ".kc-ext-link.footer-link");
+    expect(getPropertyValue(footerLink, "color")).toBe("var(--fg-muted)");
   });
 
   it("supports Forced Colors Mode with matching selector specificity for tabs, scroll buttons, skeletons, badges, and active rows", () => {
@@ -817,14 +837,15 @@ describe("field_guide/styles.ts container queries, specificity, RTL, touch targe
     expect(getPropertyValue(scrollFc, "color")).toBe("ButtonText");
 
     const activeTabFc = getRuleBody(fc, '.tab-btn.active,\n    .tab-btn[aria-selected="true"]');
-    expect(getPropertyValue(activeTabFc, "color")).toBe("Highlight");
-    expect(getPropertyValue(activeTabFc, "border-block-end-color")).toBe("Highlight");
+    expect(getPropertyValue(activeTabFc, "background")).toBe("Highlight");
+    expect(getPropertyValue(activeTabFc, "color")).toBe("HighlightText");
+    expect(getPropertyValue(activeTabFc, "border-color")).toBe("Highlight");
 
     const activeIconFc = getRuleBody(
       fc,
       '.tab-btn.active ha-icon,\n    .tab-btn[aria-selected="true"] ha-icon',
     );
-    expect(getPropertyValue(activeIconFc, "color")).toBe("Highlight");
+    expect(getPropertyValue(activeIconFc, "color")).toBe("HighlightText");
 
     const focusFc = getRuleBody(fc, ".tab-btn:focus-visible");
     expect(getPropertyValue(focusFc, "outline")).toBe("2px solid Highlight");
@@ -837,7 +858,7 @@ describe("field_guide/styles.ts container queries, specificity, RTL, touch targe
       fc,
       ".fg-tone-pill:is(.badge-ok, .badge-info, .badge-warn, .badge-danger, .badge-soft)",
     );
-    expect(getPropertyValue(pillFc, "border-color")).toBe("CanvasText");
+    expect(getPropertyValue(pillFc, "border")).toBe("1px solid CanvasText");
 
     const activeRowFc = getRuleBody(fc, ":where(.table-wrap) tr.row-active");
     expect(getPropertyValue(activeRowFc, "outline")).toBe("2px solid Highlight");

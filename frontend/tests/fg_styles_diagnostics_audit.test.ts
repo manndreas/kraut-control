@@ -299,7 +299,7 @@ describe("field_guide/tabs/styles_diagnostics.ts structural, token, and motion i
     expect(parens).toBe(0);
 
     const mixMatches = [...clean.matchAll(/color-mix\(([^;{}]+)/g)];
-    expect(mixMatches.length).toBeGreaterThanOrEqual(5);
+    expect(mixMatches.length).toBeGreaterThanOrEqual(1);
     for (const m of mixMatches) {
       expect(m[1].trim().startsWith("in srgb,"), `Invalid color-mix(${m[1]})`).toBe(true);
     }
@@ -410,7 +410,11 @@ describe("field_guide/tabs/styles_diagnostics.ts structural, token, and motion i
       }
     }
 
-    expect([...animatedSelectors].sort()).toEqual([".diag-search-hit", ".diag-sym-item"]);
+    expect([...animatedSelectors].sort()).toEqual([
+      ".diag-search-hit",
+      ".diag-sym-item",
+      ".fg-ext-link.diag-chapter-link",
+    ]);
     expect([...reducedSelectors].sort()).toEqual([...animatedSelectors].sort());
   });
 });
@@ -427,7 +431,7 @@ describe("field_guide/tabs/styles_diagnostics.ts WCAG 2.1 AA contrast across Lig
 
   it("clears >= 4.5:1 text contrast on search autocomplete, step labels, detail prose, muted sections, code, links, and live chips", () => {
     const hitActiveBg = getPropertyValue(
-      getRuleBody(clean, ".diag-search-hit:hover,\n  .diag-search-hit.is-active"),
+      getRuleBody(clean, ".diag-search-hit.is-active"),
       "background",
     );
     const hitMetaColor = getPropertyValue(getRuleBody(clean, ".diag-search-hit-meta"), "color");
@@ -448,10 +452,9 @@ describe("field_guide/tabs/styles_diagnostics.ts WCAG 2.1 AA contrast across Lig
     );
     const noteRowColor = getPropertyValue(getRuleBody(clean, ".diag-note-row"), "color");
     const captionColor = getPropertyValue(getRuleBody(clean, ".symptom-svg-caption"), "color");
-    const chapterLinkColor = getPropertyValue(
-      getRuleBody(clean, ".fg-ext-link.diag-chapter-link"),
-      "color",
-    );
+    const chapterLinkRule = getRuleBody(clean, ".fg-ext-link.diag-chapter-link");
+    const chapterLinkColor = getPropertyValue(chapterLinkRule, "color");
+    const chapterLinkBg = getPropertyValue(chapterLinkRule, "background");
     const inlineLinkColor = getPropertyValue(
       getRuleBody(clean, ".diag-detail a:not(.diag-chapter-link)"),
       "color",
@@ -481,17 +484,18 @@ describe("field_guide/tabs/styles_diagnostics.ts WCAG 2.1 AA contrast across Lig
     for (const theme of HA_THEMES) {
       const env = { ...theme.vars, ...kcTokens };
       const card = theme.cardBg;
-      const recessed = compositeOver(evalCssColor("var(--kc-surface-recessed)", env), card);
+      const tonal = compositeOver(evalCssColor("var(--kc-surface-tonal)", env), card);
       const primaryText = compositeOver(
         evalCssColor("var(--primary-text-color, #212121)", env),
         card,
       );
 
       const hitBgRgb = compositeOver(evalCssColor(hitActiveBg, env), card);
-      const actionBgRgb = compositeOver(evalCssColor(actionBoxBg, env), recessed);
+      const actionBgRgb = compositeOver(evalCssColor(actionBoxBg, env), tonal);
+      const chapterLinkBgRgb = compositeOver(evalCssColor(chapterLinkBg, env), tonal);
       const symActRgb = compositeOver(evalCssColor(symActiveBg, env), card);
       const mobSymActRgb = compositeOver(evalCssColor(mobSymActiveBg, env), card);
-      const codeBgRgb = compositeOver(evalCssColor(codeBg, env), recessed);
+      const codeBgRgb = compositeOver(evalCssColor(codeBg, env), tonal);
 
       // Card surface text
       for (const [label, expr] of [
@@ -506,14 +510,14 @@ describe("field_guide/tabs/styles_diagnostics.ts WCAG 2.1 AA contrast across Lig
         ).toBeGreaterThanOrEqual(4.5);
       }
 
-      // Hover/active search hit text
+      // Active search hit text
       expect(
         contrastRatio(primaryText, hitBgRgb),
-        `${theme.name}: .diag-search-hit-label on active/hover`,
+        `${theme.name}: .diag-search-hit-label on active`,
       ).toBeGreaterThanOrEqual(4.5);
       expect(
         contrastRatio(compositeOver(evalCssColor(hitMetaColor, env), hitBgRgb), hitBgRgb),
-        `${theme.name}: .diag-search-hit-meta on active/hover`,
+        `${theme.name}: .diag-search-hit-meta on active`,
       ).toBeGreaterThanOrEqual(4.5);
 
       // Active symptom card text (desktop + mobile)
@@ -526,24 +530,31 @@ describe("field_guide/tabs/styles_diagnostics.ts WCAG 2.1 AA contrast across Lig
         `${theme.name}: .diag-sym-label on mobile active`,
       ).toBeGreaterThanOrEqual(4.5);
 
-      // Detail recessed panel text & links
+      // Detail tonal panel text & links
       for (const [label, expr] of [
         [".diag-detail .eyebrow", eyebrowColor],
         [".diag-muted-head", mutedHeadColor],
         [".diag-muted-text", mutedTextColor],
         [".diag-note-row", noteRowColor],
         [".symptom-svg-caption", captionColor],
-        [".diag-chapter-link", chapterLinkColor],
         [".diag-detail a", inlineLinkColor],
         [".diag-live-head", liveHeadColor],
       ] as const) {
         expect(
-          contrastRatio(compositeOver(evalCssColor(expr, env), recessed), recessed),
-          `${theme.name}: ${label} on recessed detail`,
+          contrastRatio(compositeOver(evalCssColor(expr, env), tonal), tonal),
+          `${theme.name}: ${label} on tonal detail`,
         ).toBeGreaterThanOrEqual(4.5);
       }
 
-      // Action box body text & inline link, plus inline code on recessed detail
+      expect(
+        contrastRatio(
+          compositeOver(evalCssColor(chapterLinkColor, env), chapterLinkBgRgb),
+          chapterLinkBgRgb,
+        ),
+        `${theme.name}: .diag-chapter-link tonal pill text`,
+      ).toBeGreaterThanOrEqual(4.5);
+
+      // Action box body text & inline link, plus inline code on tonal detail
       expect(
         contrastRatio(primaryText, actionBgRgb),
         `${theme.name}: .diag-action-box body text`,
@@ -559,17 +570,11 @@ describe("field_guide/tabs/styles_diagnostics.ts WCAG 2.1 AA contrast across Lig
 
       // Live chip labels across ok, warn, and danger semantic chip tints
       for (const [tone, tintExpr] of [
-        ["is-ok", "color-mix(in srgb, var(--success-color, #43a047) 12%, var(--kc-surface-card))"],
-        [
-          "is-warn",
-          "color-mix(in srgb, var(--warning-color, #ffa600) 11%, var(--kc-surface-card))",
-        ],
-        [
-          "is-danger",
-          "color-mix(in srgb, var(--error-color, #db4437) 11%, var(--kc-surface-card))",
-        ],
+        ["is-ok", "var(--kc-tint-ok)"],
+        ["is-warn", "var(--kc-tint-warn)"],
+        ["is-danger", "var(--kc-tint-error)"],
       ] as const) {
-        const chipBg = compositeOver(evalCssColor(tintExpr, env), recessed);
+        const chipBg = compositeOver(evalCssColor(tintExpr, env), card);
         expect(
           contrastRatio(compositeOver(evalCssColor(liveLabelColor, env), chipBg), chipBg),
           `${theme.name}: .diag-live-chip .fg-live-label (${tone})`,
@@ -578,25 +583,22 @@ describe("field_guide/tabs/styles_diagnostics.ts WCAG 2.1 AA contrast across Lig
     }
   });
 
-  it("clears >= 3.0:1 non-text contrast on active borders, action stripe, icons, scroll buttons, and focus rings", () => {
-    const hitActiveBorder = getPropertyValue(
-      getRuleBody(clean, ".diag-search-hit:hover,\n  .diag-search-hit.is-active"),
-      "border-color",
-    );
-    const zoneActiveBorder = getPropertyValue(
+  it("clears >= 3.0:1 non-text contrast on active inset rings, action stripe, icons, scroll buttons, and focus rings", () => {
+    const extractRingColor = (body: string): string =>
+      getPropertyValue(body, "box-shadow").replace(/^inset\s+0\s+0\s+0\s+[\d.]+px\s+/, "");
+
+    const hitActiveRing = extractRingColor(getRuleBody(clean, ".diag-search-hit.is-active"));
+    const zoneActiveRing = extractRingColor(
       getRuleBody(
         clean,
         '.kc-seg-btn.diag-zone-btn.is-active,\n  .kc-seg-btn.diag-zone-btn[aria-pressed="true"]',
       ),
-      "border-color",
     );
-    const symActiveBorder = getPropertyValue(
+    const symActiveRing = extractRingColor(
       getRuleBody(clean, '.diag-sym-item.active,\n  .diag-sym-item[aria-pressed="true"]'),
-      "border-color",
     );
-    const mobSymActiveBorder = getPropertyValue(
+    const mobSymActiveRing = extractRingColor(
       getRuleBody(mobileCss, '.diag-sym-item.active,\n    .diag-sym-item[aria-pressed="true"]'),
-      "border-color",
     );
     const scrollBtnColor = getPropertyValue(
       getRuleBody(mobileCss, ".diag-sym-strip-wrap .fg-scroll-strip-btn.diag-sym-scroll"),
@@ -609,49 +611,38 @@ describe("field_guide/tabs/styles_diagnostics.ts WCAG 2.1 AA contrast across Lig
       "",
     );
     const actionBg = getPropertyValue(actionRule, "background");
+    const actionIcon = getPropertyValue(
+      getRuleBody(clean, ".diag-action-box .diag-section-head ha-icon"),
+      "color",
+    );
     const noteIcon = getPropertyValue(getRuleBody(clean, ".diag-note-row ha-icon"), "color");
-    const aiBtnBorder = getPropertyValue(
-      getRuleBody(clean, ".kc-btn-tonal.diag-ask-ai-btn"),
-      "border-color",
-    );
-    const aiBtnHoverBorder = getPropertyValue(
-      getRuleBody(clean, ".kc-btn-tonal.diag-ask-ai-btn:hover:where(:not(:disabled))"),
-      "border-color",
-    );
     const liveHeadIcon = getPropertyValue(
       getRuleBody(clean, ".fg-live-strip-head.diag-live-head ha-icon"),
       "color",
-    );
-    const liveChipHoverBorder = getPropertyValue(
-      getRuleBody(clean, ".diag-live-strip .fg-live-chip.diag-live-chip.is-clickable:hover"),
-      "border-color",
     );
     const focusRingColor = kcTokens["--kc-focus-ring"].replace(/^2px solid\s+/, "");
 
     for (const theme of HA_THEMES) {
       const env = { ...theme.vars, ...kcTokens };
       const card = theme.cardBg;
-      const recessed = compositeOver(evalCssColor("var(--kc-surface-recessed)", env), card);
-      const actionBgRgb = compositeOver(evalCssColor(actionBg, env), recessed);
+      const tonal = compositeOver(evalCssColor("var(--kc-surface-tonal)", env), card);
+      const actionBgRgb = compositeOver(evalCssColor(actionBg, env), tonal);
 
       for (const [label, expr, surface] of [
-        [".diag-search-hit active/hover border", hitActiveBorder, card],
-        [".diag-zone-btn active border on recessed track", zoneActiveBorder, recessed],
-        [".diag-zone-btn active border on card", zoneActiveBorder, card],
-        [".diag-sym-item.active border (desktop)", symActiveBorder, card],
-        [".diag-sym-item.active border (mobile)", mobSymActiveBorder, card],
+        [".diag-search-hit active ring", hitActiveRing, card],
+        [".diag-zone-btn active ring on tonal", zoneActiveRing, tonal],
+        [".diag-zone-btn active ring on card", zoneActiveRing, card],
+        [".diag-sym-item.active ring (desktop)", symActiveRing, card],
+        [".diag-sym-item.active ring (mobile)", mobSymActiveRing, card],
         [".diag-sym-scroll chevron on card", scrollBtnColor, card],
-        [".diag-section-head ha-icon on recessed", sectionIcon, recessed],
-        [".diag-section-head ha-icon on action-box", sectionIcon, actionBgRgb],
-        [".diag-action-box 3px start stripe on recessed", actionStripe, recessed],
+        [".diag-section-head ha-icon on tonal", sectionIcon, tonal],
+        [".diag-action-box icon on action-box", actionIcon, actionBgRgb],
+        [".diag-action-box 3px start stripe on tonal", actionStripe, tonal],
         [".diag-action-box 3px start stripe on action-box", actionStripe, actionBgRgb],
-        [".diag-note-row sprout icon on recessed", noteIcon, recessed],
-        [".diag-ask-ai-btn resting border on recessed", aiBtnBorder, recessed],
-        [".diag-ask-ai-btn hover border on recessed", aiBtnHoverBorder, recessed],
-        [".diag-live-head icon on recessed", liveHeadIcon, recessed],
-        [".diag-live-chip hover border on recessed", liveChipHoverBorder, recessed],
+        [".diag-note-row sprout icon on tonal", noteIcon, tonal],
+        [".diag-live-head icon on card", liveHeadIcon, card],
         ["focus ring on card", focusRingColor, card],
-        ["focus ring on recessed", focusRingColor, recessed],
+        ["focus ring on tonal", focusRingColor, tonal],
       ] as const) {
         const fg = compositeOver(evalCssColor(expr, env), surface);
         expect(contrastRatio(fg, surface), `${theme.name}: ${label}`).toBeGreaterThanOrEqual(3.0);
@@ -670,8 +661,8 @@ describe("field_guide/tabs/styles_diagnostics.ts specificity, containers, RTL, r
     );
     const zoneBtn = getRuleBody(clean, ".kc-seg-btn.diag-zone-btn");
     expect(getPropertyValue(zoneBtn, "min-height")).toBe("36px");
-    expect(getPropertyValue(zoneBtn, "padding-block")).toBe("6px 4px");
-    expect(getPropertyValue(zoneBtn, "padding-inline")).toBe("8px");
+    expect(getPropertyValue(zoneBtn, "padding-block")).toBe("6px");
+    expect(getPropertyValue(zoneBtn, "padding-inline")).toBe("10px");
 
     // Mobile scroll strip button uses (0,3,0) to beat .fg-scroll-strip-mobile-only .fg-scroll-strip-btn (0,2,0).
     const { blocks: mobileBlocks } = extractAtRuleBlocks(
@@ -779,7 +770,7 @@ describe("field_guide/tabs/styles_diagnostics.ts specificity, containers, RTL, r
     );
   });
 
-  it("enforces RTL logical properties and mirrors directional chapter chevrons in RTL", () => {
+  it("enforces RTL logical properties and keeps detail panel text selectable", () => {
     expect(clean).not.toMatch(
       /(?:^|[;{\s])(?:margin-left|margin-right|padding-left|padding-right|border-left|border-right|left|right)\s*:/,
     );
@@ -791,20 +782,15 @@ describe("field_guide/tabs/styles_diagnostics.ts specificity, containers, RTL, r
       "18px",
     );
     expect(getPropertyValue(getRuleBody(clean, ".diag-action-box"), "border-inline-start")).toBe(
-      "3px solid var(--kc-primary-icon)",
+      "3px solid var(--kc-ok-accent)",
     );
+    expect(getPropertyValue(getRuleBody(clean, ".diag-detail"), "user-select")).toBe("text");
     expect(
       getPropertyValue(
         getRuleBody(clean, ".diag-live-strip .fg-live-chip.diag-live-chip"),
         "text-align",
       ),
     ).toBe("start");
-
-    const rtlMirror = getRuleBody(
-      clean,
-      '.diag-chapter-link:dir(rtl) .fg-ext-icon[icon="mdi:chevron-right"],\n  :host(:dir(rtl)) .diag-chapter-link .fg-ext-icon[icon="mdi:chevron-right"]',
-    );
-    expect(getPropertyValue(rtlMirror, "scale")).toBe("-1 1");
   });
 
   it("applies clean native button resets, unclipped focus rings, >= 24px touch targets, and coarse-pointer sizing", () => {
@@ -821,9 +807,9 @@ describe("field_guide/tabs/styles_diagnostics.ts specificity, containers, RTL, r
     expect(Number.parseFloat(getPropertyValue(symItem, "min-height"))).toBeGreaterThanOrEqual(44);
 
     const chapterLink = getRuleBody(clean, ".fg-ext-link.diag-chapter-link");
-    expect(getPropertyValue(chapterLink, "display")).toBe("inline-block");
+    expect(getPropertyValue(chapterLink, "display")).toBe("inline-flex");
     expect(Number.parseFloat(getPropertyValue(chapterLink, "min-height"))).toBeGreaterThanOrEqual(
-      24,
+      36,
     );
 
     // Scrollable controls inset their focus rings so overflow containers never clip them.
@@ -897,7 +883,7 @@ describe("field_guide/tabs/styles_diagnostics.ts specificity, containers, RTL, r
     expect(fc).toContain(".diag-sym-strip-wrap .fg-scroll-strip-btn.diag-sym-scroll");
     expect(fc).toContain("ButtonText");
     expect(fc).toContain(".diag-action-box");
-    expect(fc).toContain("border-inline-start-color: Highlight");
+    expect(fc).toContain("border-inline-start: 3px solid Highlight");
     expect(fc).toContain(".diag-live-strip .fg-live-dot");
   });
 });

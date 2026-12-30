@@ -447,7 +447,7 @@ describe("field_guide/tabs/styles_setup.ts WCAG 2.1 AA contrast across Light, Co
     expect(t0RingRule).not.toContain("opacity");
 
     const notNeededRule = getRuleBody(SETUP_CSS, ".kc-chip.setup-tier-badge.is-not-needed");
-    expect(getPropertyValue(notNeededRule, "border-style")).toBe("dashed");
+    expect(getPropertyValue(notNeededRule, "border")).toContain("dashed");
     expect(notNeededRule).not.toContain("opacity");
 
     const t0BadgeRule = getRuleBody(
@@ -686,7 +686,7 @@ describe("field_guide/tabs/styles_setup.ts WCAG 2.1 AA contrast across Light, Co
         `${theme.name}: .setup-row-ok icon on hover`,
       ).toBeGreaterThanOrEqual(3.0);
 
-      // Warning .setup-rec-link rest & hover
+      // Warning .setup-rec-link rest & hover (borderless Material 3 tonal chips)
       const recBg = compositeOver(
         evalCssColor(getPropertyValue(recLinkRule, "background"), env),
         card,
@@ -696,21 +696,8 @@ describe("field_guide/tabs/styles_setup.ts WCAG 2.1 AA contrast across Light, Co
         card,
       );
       expect(
-        contrastRatio(
-          compositeOver(evalCssColor(getPropertyValue(recLinkRule, "border-color"), env), warnRow),
-          warnRow,
-        ),
-        `${theme.name}: .setup-rec-link border on warn row`,
-      ).toBeGreaterThanOrEqual(3.0);
-      expect(
-        contrastRatio(
-          compositeOver(
-            evalCssColor(getPropertyValue(recLinkHoverRule, "border-color"), env),
-            warnRowHover,
-          ),
-          warnRowHover,
-        ),
-        `${theme.name}: .setup-rec-link:hover border on warn hover row`,
+        contrastRatio(compositeOver(evalCssColor(recLinkIcon, env), recBg), recBg),
+        `${theme.name}: .setup-rec-link icon on rest fill`,
       ).toBeGreaterThanOrEqual(3.0);
       expect(
         contrastRatio(compositeOver(evalCssColor(recLinkIcon, env), recHoverBg), recHoverBg),
@@ -735,21 +722,8 @@ describe("field_guide/tabs/styles_setup.ts WCAG 2.1 AA contrast across Light, Co
         card,
       );
       expect(
-        contrastRatio(
-          compositeOver(evalCssColor(getPropertyValue(recDangerRule, "border-color"), env), errRow),
-          errRow,
-        ),
-        `${theme.name}: .setup-rec-link.is-danger border on danger row`,
-      ).toBeGreaterThanOrEqual(3.0);
-      expect(
-        contrastRatio(
-          compositeOver(
-            evalCssColor(getPropertyValue(recDangerHoverRule, "border-color"), env),
-            errRowHover,
-          ),
-          errRowHover,
-        ),
-        `${theme.name}: .setup-rec-link.is-danger:hover border on danger hover row`,
+        contrastRatio(compositeOver(evalCssColor(recDangerIcon, env), dangerBg), dangerBg),
+        `${theme.name}: .setup-rec-link.is-danger icon on rest fill`,
       ).toBeGreaterThanOrEqual(3.0);
       expect(
         contrastRatio(
@@ -766,83 +740,10 @@ describe("field_guide/tabs/styles_setup.ts WCAG 2.1 AA contrast across Light, Co
         contrastRatio(primaryTextRgb(theme, env, dangerHoverBg), dangerHoverBg),
         `${theme.name}: .setup-rec-link.is-danger:hover text`,
       ).toBeGreaterThanOrEqual(4.5);
-    }
-  });
-
-  it("clears AA contrast across all 6 Settings Finder sources for active filter borders, icons, badges, and metadata", () => {
-    const filterActiveRule = getRuleBody(
-      SETUP_CSS,
-      '.kc-chip.is-filter.setup-where-filter-chip.is-active,\n  .kc-chip.is-filter.setup-where-filter-chip[aria-pressed="true"]',
-    );
-    const filterActiveBorderExpr = getPropertyValue(filterActiveRule, "border-color");
-    const filterActiveBgExpr = getPropertyValue(filterActiveRule, "background");
-    const filterHoverRule = getRuleBody(
-      SETUP_CSS,
-      '.kc-chip.is-filter.setup-where-filter-chip:hover:not(.is-active):not([aria-pressed="true"])',
-    );
-    const filterHoverBorderExpr = getPropertyValue(filterHoverRule, "border-color");
-    const sourceBaseBgExpr = getPropertyValue(
-      getRuleBody(SETUP_CSS, ".kc-chip.setup-where-source"),
-      "background",
-    );
-
-    const sources = [
-      {
-        name: "all",
-        vars: extractCustomProps(SETUP_CSS, ".kc-chip.is-filter.setup-where-filter-chip"),
-      },
-      ...["hub", "live", "options", "reconfigure", "subentry", "dashboard"].map((src) => ({
-        name: `src-${src}`,
-        vars: extractCustomProps(
-          SETUP_CSS,
-          `.kc-chip.setup-where-source.src-${src},\n  .kc-chip.is-filter.setup-where-filter-chip.src-${src}`,
-        ),
-      })),
-    ];
-
-    for (const theme of HA_THEMES) {
-      const card = theme.cardBg;
-      const baseEnv = themeEnv(theme);
-      const recessed = compositeOver(evalCssColor("var(--kc-surface-recessed)", baseEnv), card);
-
-      for (const src of sources) {
-        const env = themeEnv(theme, src.vars);
-        const activeBg = compositeOver(evalCssColor(filterActiveBgExpr, env), card);
-        const sourceBg =
-          src.name === "src-dashboard"
-            ? recessed
-            : compositeOver(evalCssColor(sourceBaseBgExpr, env), card);
-
-        expect(
-          contrastRatio(compositeOver(evalCssColor(filterActiveBorderExpr, env), card), card),
-          `${theme.name}: filter chip active border (${src.name})`,
-        ).toBeGreaterThanOrEqual(3.0);
-        expect(
-          contrastRatio(compositeOver(evalCssColor(filterHoverBorderExpr, env), card), card),
-          `${theme.name}: filter chip hover border (${src.name})`,
-        ).toBeGreaterThanOrEqual(3.0);
-        expect(
-          contrastRatio(compositeOver(evalCssColor("var(--src-icon)", env), activeBg), activeBg),
-          `${theme.name}: filter chip active icon (${src.name})`,
-        ).toBeGreaterThanOrEqual(3.0);
-        expect(
-          contrastRatio(compositeOver(evalCssColor("var(--src-icon)", env), sourceBg), sourceBg),
-          `${theme.name}: source badge icon (${src.name})`,
-        ).toBeGreaterThanOrEqual(3.0);
-        expect(
-          contrastRatio(primaryTextRgb(theme, env, activeBg), activeBg),
-          `${theme.name}: filter chip active label (${src.name})`,
-        ).toBeGreaterThanOrEqual(4.5);
-      }
-
-      const whereBadgeColor = getPropertyValue(
-        getRuleBody(SETUP_CSS, ".kc-chip.setup-where-badge"),
-        "color",
+      expect(contrastRatio(primaryTextRgb(theme, env, warnRow), warnRow)).toBeGreaterThanOrEqual(
+        4.5,
       );
-      expect(
-        contrastRatio(compositeOver(evalCssColor(whereBadgeColor, baseEnv), card), card),
-        `${theme.name}: .setup-where-badge text`,
-      ).toBeGreaterThanOrEqual(4.5);
+      expect(contrastRatio(primaryTextRgb(theme, env, errRow), errRow)).toBeGreaterThanOrEqual(4.5);
     }
   });
 });
@@ -850,42 +751,29 @@ describe("field_guide/tabs/styles_setup.ts WCAG 2.1 AA contrast across Light, Co
 describe("field_guide/tabs/styles_setup.ts cascade specificity, RTL, responsive reflow, touch targets, and Forced Colors", () => {
   const clean = stripCssComments(SETUP_CSS);
 
-  it("out-ranks shared .kc-chip.is-filter.is-active (0,3,0) in tokens.ts and scopes .kc-chip modifiers cleanly", () => {
-    // Active filter chip rule uses 4 class/attr components so per-source accents beat tokens.ts (0,3,0).
-    const activeChipRule = getRuleBody(
-      clean,
-      '.kc-chip.is-filter.setup-where-filter-chip.is-active,\n  .kc-chip.is-filter.setup-where-filter-chip[aria-pressed="true"]',
-    );
-    expect(getPropertyValue(activeChipRule, "border-color")).toBe("var(--src-icon)");
-    expect(getPropertyValue(activeChipRule, "background")).toContain("var(--src-accent)");
-
-    // Card chip modifiers attach to .kc-chip for predictable cascade over tokens.ts base chip rules.
+  it("scopes .kc-chip modifiers cleanly with symmetric pill padding and selectable workspace text", () => {
     expect(getPropertyValue(getRuleBody(clean, ".kc-chip.setup-prio-badge"), "border-radius")).toBe(
       "var(--kc-radius-s)",
     );
     expect(getPropertyValue(getRuleBody(clean, ".kc-chip.setup-tier-badge"), "font-weight")).toBe(
       "500",
     );
-    expect(getPropertyValue(getRuleBody(clean, ".kc-chip.setup-where-badge"), "min-width")).toBe(
-      "22px",
-    );
+    expect(getPropertyValue(getRuleBody(clean, ".setup-workspace"), "user-select")).toBe("text");
 
-    // Optical Roboto pill padding (+1px top / -1px bottom) preserved on .setup-rec-link & filter chips.
     const recLink = getRuleBody(clean, ".kc-chip.setup-rec-link");
-    expect(getPropertyValue(recLink, "padding-block")).toBe("4px 2px");
-    expect(getPropertyValue(recLink, "padding-inline")).toBe("9px");
-    const filterChip = getRuleBody(clean, ".kc-chip.is-filter.setup-where-filter-chip");
-    expect(getPropertyValue(filterChip, "padding-inline")).toBe("10px");
-    expect(filterChip).not.toMatch(/(?:^|;)\s*padding\s*:/);
+    expect(getPropertyValue(recLink, "padding-block")).toBe("4px");
+    expect(getPropertyValue(recLink, "padding-inline")).toBe("10px");
+    expect(clean).not.toContain(".setup-where-");
+    expect(clean).not.toContain(".setup-devices-hint");
   });
 
-  it("uses 100% logical horizontal properties, resets inherited table text-align, and mirrors directional path icons in RTL", () => {
+  it("uses 100% logical horizontal properties and resets inherited table text-align", () => {
     expect(clean).not.toMatch(
       /(?:^|[;{\s])(?:margin-left|margin-right|padding-left|padding-right|border-left|border-right)\s*:/,
     );
     expect(clean).not.toMatch(/\btext-align\s*:\s*(?:left|right)\b/);
 
-    // Override inherited `th, td { text-align: left; }` from field_guide/styles.ts.
+    // Override inherited table text-align cleanly.
     const tableCellRule = getRuleBody(clean, ".setup-table th,\n  .setup-table td");
     expect(getPropertyValue(tableCellRule, "text-align")).toBe("start");
 
@@ -893,23 +781,13 @@ describe("field_guide/tabs/styles_setup.ts cascade specificity, RTL, responsive 
     expect(getPropertyValue(calloutRule, "border-inline-start")).toBe(
       "3px solid var(--callout-icon)",
     );
-
-    const whereMetaRule = getRuleBody(clean, ".setup-where-meta");
-    expect(getPropertyValue(whereMetaRule, "padding-inline-start")).toBe("19px");
-
-    const rtlPathIcon = getRuleBody(
-      clean,
-      ".setup-where-path ha-icon:dir(rtl),\n  :host(:dir(rtl)) .setup-where-path ha-icon",
-    );
-    expect(getPropertyValue(rtlPathIcon, "scale")).toBe("-1 1");
   });
 
-  it("fixes mobile @container (max-width: 640px) & (max-width: 420px) reflow without empty-row gaps or 220px flex-basis stretch", () => {
+  it("fixes mobile @container (max-width: 640px) & (max-width: 420px) reflow without empty-row gaps", () => {
     const cq640 = extractAtRuleBlocks(clean, /@container\s*\(\s*max-width:\s*640px\s*\)\s*\{/g);
     expect(cq640.blocks.length).toBe(1);
     const b640 = cq640.blocks[0];
 
-    // Adjacent bottleneck cards keep their bottom borders; only non-bottleneck predecessors hide theirs.
     expect(b640).toContain(
       ".setup-table tbody tr:not(.setup-row-bottleneck):has(+ tr.setup-row-bottleneck)",
     );
@@ -929,20 +807,12 @@ describe("field_guide/tabs/styles_setup.ts cascade specificity, RTL, responsive 
       ),
     ).toBe("var(--setup-err-accent)");
     expect(getPropertyValue(getRuleBody(b640, ".setup-detail-wrap"), "text-align")).toBe("end");
-    expect(getPropertyValue(getRuleBody(b640, ".setup-where-meta"), "padding-inline-start")).toBe(
-      "0",
-    );
-    expect(getPropertyValue(getRuleBody(b640, ".setup-where-examples"), "flex")).toBe("0 0 auto");
-    expect(getPropertyValue(getRuleBody(b640, ".setup-where-effect"), "white-space")).toBe(
-      "normal",
-    );
     expect(
       Number.parseFloat(
         getPropertyValue(getRuleBody(b640, ".kc-chip.setup-rec-link"), "min-height"),
       ),
     ).toBeGreaterThanOrEqual(30);
 
-    // 360px & 200% zoom reflow stacks detail row via auto-placement so empty cells add zero extra gap.
     const cq420 = extractAtRuleBlocks(clean, /@container\s*\(\s*max-width:\s*420px\s*\)\s*\{/g);
     expect(cq420.blocks.length).toBe(1);
     const b420 = cq420.blocks[0];
@@ -954,11 +824,6 @@ describe("field_guide/tabs/styles_setup.ts cascade specificity, RTL, responsive 
     ).toBe("1 / -1");
     expect(getPropertyValue(getRuleBody(b420, ".setup-detail-wrap"), "text-align")).toBe("start");
     expect(b420).toContain("white-space: normal");
-
-    // Intro row maintains spacing above the search bar.
-    expect(getPropertyValue(getRuleBody(clean, ".setup-where-intro-row"), "margin-bottom")).toBe(
-      "9px",
-    );
   });
 
   it("enforces >= 24px touch targets with @media (pointer: coarse) boost and complete Forced Colors Mode rules", () => {
@@ -970,20 +835,13 @@ describe("field_guide/tabs/styles_setup.ts cascade specificity, RTL, responsive 
     expect(
       Number.parseFloat(getPropertyValue(getRuleBody(clean, ".setup-ext-link"), "min-height")),
     ).toBeGreaterThanOrEqual(24);
+    expect(getPropertyValue(getRuleBody(clean, ".setup-reset-btn"), "flex-shrink")).toBe("0");
 
     const coarse = extractAtRuleBlocks(clean, /@media\s*\(\s*pointer:\s*coarse\s*\)\s*\{/g);
     expect(coarse.blocks.length).toBe(1);
     expect(
       Number.parseFloat(
         getPropertyValue(getRuleBody(coarse.blocks[0], ".kc-chip.setup-rec-link"), "min-height"),
-      ),
-    ).toBeGreaterThanOrEqual(36);
-    expect(
-      Number.parseFloat(
-        getPropertyValue(
-          getRuleBody(coarse.blocks[0], ".kc-chip.is-filter.setup-where-filter-chip"),
-          "min-height",
-        ),
       ),
     ).toBeGreaterThanOrEqual(36);
 
@@ -998,7 +856,7 @@ describe("field_guide/tabs/styles_setup.ts cascade specificity, RTL, responsive 
     expect(fcb).toContain(".setup-progress-fill");
     expect(fcb).toContain("forced-color-adjust: none");
     expect(fcb).toContain(".setup-rec-item.is-highlighted");
-    expect(fcb).toContain(".kc-chip.is-filter.setup-where-filter-chip.is-active");
+    expect(fcb).toContain(".kc-chip.setup-rec-link");
     expect(fcb).toContain("outline: 2px solid Highlight");
   });
 });

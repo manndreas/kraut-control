@@ -1,7 +1,7 @@
 /**
  * Real-Chromium Vitest Browser Mode tests for `custom:kraut-control-field-guide-card`:
  * responsive container layouts, botanical SVGs and interactive charts, multi-tent switching,
- * direct-tab CSS adoption, Settings Finder, multi-turn AI Grow Check with Save-to-Journal,
+ * direct-tab CSS adoption, admin-gated Setup Reset, multi-turn AI Grow Check with Save-to-Journal,
  * horizontal scroll-strip LTR/RTL chevrons, keyboard navigation, `<ha-card lang>`, and a11y.
  */
 
@@ -268,9 +268,36 @@ describe("kraut-control-field-guide-card responsive @container layout, SVGs, and
       assertZeroOverflow(haCard);
       expect(root.querySelector(".lang-switch")).toBeNull();
       expect(root.querySelector(".subtitle")).toBeNull();
-      expect(root.querySelector('.fg-title ha-icon[icon="mdi:book-open-variant"]')).not.toBeNull();
+      expect(
+        root.querySelector('.kc-icon-badge.is-ok ha-icon[icon="mdi:book-open-variant"]'),
+      ).not.toBeNull();
+      expect(root.querySelector("h2.kc-card-title")).not.toBeNull();
       const tabWrap = requireSelector(root, ".fg-tab-bar-wrap", HTMLElement);
       expect(tabWrap.classList.contains("can-scroll-right")).toBe(false);
+
+      // Text inside tab panels stays selectable even when an ancestor host sets user-select: none
+      wrapper.style.userSelect = "none";
+      await nextFrame(card);
+      const tabPanel = requireSelector(root, ".fg-tabpanel", HTMLElement);
+      const diagDetail = requireSelector(root, ".diag-detail", HTMLElement);
+      expect(getComputedStyle(tabPanel).userSelect).toBe("text");
+      expect(getComputedStyle(diagDetail).userSelect).toBe("text");
+      wrapper.style.userSelect = "";
+
+      // Footer external link icons align cleanly with preceding label text
+      const footerLinks = Array.from(
+        root.querySelectorAll<HTMLAnchorElement>(".card-footer .kc-ext-link.footer-link"),
+      );
+      expect(footerLinks.length).toBe(2);
+      for (const link of footerLinks) {
+        const tail = requireSelector(link, ".kc-ext-link-tail", HTMLElement);
+        const icon = requireSelector(link, ".kc-ext-link-icon", HTMLElement);
+        const tailRect = tail.getBoundingClientRect();
+        const iconRect = icon.getBoundingClientRect();
+        const tailMidY = tailRect.top + tailRect.height / 2;
+        const iconMidY = iconRect.top + iconRect.height / 2;
+        expect(Math.abs(iconMidY - tailMidY)).toBeLessThanOrEqual(3);
+      }
 
       // Tab 1 (Diagnostics): 820px renders 2-column Master-Detail split with mini botanical SVGs
       const diagWorkspace = requireSelector(root, ".diag-workspace", HTMLElement);
@@ -279,12 +306,14 @@ describe("kraut-control-field-guide-card responsive @container layout, SVGs, and
       const symWrap = requireSelector(root, ".diag-sym-strip-wrap", HTMLElement);
       expect(symWrap.classList.contains("can-scroll-right")).toBe(false);
 
-      // Select Flowers -> Botrytis with active condensation risk and check 360px zero-overflow
+      // Select Flowers -> Botrytis with active condensation risk and check 360px zero-overflow + wrapping pill chips
       requireSelector(root, '[data-zone="flowers"]', HTMLButtonElement).click();
       await nextFrame(card);
       wrapper.style.width = "360px";
       await nextFrame(card);
       assertZeroOverflow(haCard);
+      const zoneSeg = requireSelector(root, ".diag-zone-seg", HTMLElement);
+      expect(getComputedStyle(zoneSeg).backgroundColor).toBe("rgba(0, 0, 0, 0)");
       expect(symWrap.classList.contains("can-scroll-right")).toBe(true);
       assertZeroOverflow(root.querySelector<HTMLElement>(".result-box"));
       const diagLiveChips = Array.from(root.querySelectorAll<HTMLElement>(".diag-live-chip"));
@@ -403,13 +432,23 @@ describe("kraut-control-field-guide-card responsive @container layout, SVGs, and
       await nextFrame(card);
       assertZeroOverflow(haCard);
 
-      // Targets tab: zero-clipping desktop tables (820px), interactive phase-chart metrics & genetics,
-      // responsive stacked rows (360px), VWC SVG corridors, clickable more-info chips, and checklist
+      // Targets tab: zero-clipping desktop tables (820px), Temperature header with sun/moon icons,
+      // interactive phase-chart metrics & genetics, responsive stacked rows (360px), VWC corridors, and checklist
       wrapper.style.width = "820px";
       requireById(root, "tab-targets", HTMLButtonElement).click();
       await waitForShadow(card, "details.targets-checklist");
       await nextFrame(card);
       assertZeroOverflow(haCard);
+      const tempHeader = Array.from(
+        root.querySelectorAll<HTMLTableCellElement>(".targets-phase-table thead th"),
+      )[2];
+      expect(tempHeader?.textContent?.trim()).toBe("Temperature");
+      expect(
+        root.querySelector('.targets-phase-table ha-icon[icon="mdi:weather-sunny"]'),
+      ).not.toBeNull();
+      expect(
+        root.querySelector('.targets-phase-table ha-icon[icon="mdi:weather-night"]'),
+      ).not.toBeNull();
       const desktopTableWraps = Array.from(
         root.querySelectorAll<HTMLElement>(".targets-table-wrap"),
       );
@@ -581,7 +620,20 @@ describe("kraut-control-field-guide-card responsive @container layout, SVGs, and
       expect(catWrap.classList.contains("can-scroll-right")).toBe(true);
       assertZeroOverflow(haCard);
 
+      // Headline-first glossary search ranks exact/prefix term matches before definition matches
+      hbSearch.value = "vpd";
+      hbSearch.dispatchEvent(new Event("input"));
+      await nextFrame(card);
+      const rankedTerms = Array.from(
+        root.querySelectorAll<HTMLElement>("[data-glossary-term]"),
+      ).map((el) => el.getAttribute("data-glossary-term") ?? "");
+      expect(rankedTerms.length).toBeGreaterThanOrEqual(2);
+      expect(rankedTerms[0].toLowerCase()).toContain("vpd");
+
       // Empty search shows clear & reset buttons; reset restores the full glossary term list
+      hbSearch.value = "";
+      hbSearch.dispatchEvent(new Event("input"));
+      await nextFrame(card);
       const initialGlossaryCount = root.querySelectorAll("[data-glossary-term]").length;
       expect(initialGlossaryCount).toBeGreaterThanOrEqual(100);
       hbSearch.value = "zzz_no_match";
@@ -706,15 +758,17 @@ test("kraut-control-field-guide-card styles Targets, Calculators, and Setup tabs
   }
 });
 
-test("kraut-control-field-guide-card Setup Settings Finder has zero 360px overflow collapsed and expanded", async () => {
-  const restoreFetch = installFieldGuideLocaleFetchMock("/__browser_fg_where_locale/");
+test("kraut-control-field-guide-card Setup admin-gated Reset recommendations confirms inline and refreshes with zero 360px overflow", async () => {
+  const restoreFetch = installFieldGuideLocaleFetchMock("/__browser_fg_setup_reset_locale/");
+  const wsCalls: Array<Record<string, unknown>> = [];
 
   const card = new KrautControlFieldGuideCard();
   card.setConfig({
     language: "en",
     initial_tab: "setup",
     available_locales: ["en", "de"],
-    locale_base_url: "/__browser_fg_where_locale",
+    locale_base_url: "/__browser_fg_setup_reset_locale",
+    settings_view_path: "/kraut-control/settings",
     tent_contexts: [
       {
         entry_id: "tent_browser_setup",
@@ -728,53 +782,104 @@ test("kraut-control-field-guide-card Setup Settings Finder has zero 360px overfl
     ],
     setup_advisor: [
       {
+        entry_id: "tent_browser_setup",
         growbox: "Browser Tent",
         setup_stage: "precision",
         observed_hours: 80,
         warmup_hours: 72,
         warmup_complete: true,
-        capabilities: [
-          {
-            subsystem: "exhaust",
-            label: "Exhaust fan",
-            tier: "variable",
-            tier_code: "T4",
-            tier_label: "Variable / Loop",
-            importance: "core",
-            importance_label: "Core",
-            detail: "fan.exhaust",
+        i18n: {
+          en: {
+            setup_stage_label: "Precision Autopilot",
+            capabilities: [
+              {
+                subsystem: "exhaust",
+                label: "Exhaust fan",
+                tier: "variable",
+                tier_code: "T4",
+                tier_label: "Variable / Loop",
+                importance: "core",
+                importance_label: "Core",
+                detail: "fan.exhaust",
+              },
+            ],
+            recommendations: [
+              {
+                code: "add_dehum",
+                priority: "P1",
+                title: "Dehumidifier",
+                reason: "High night humidity",
+              },
+            ],
           },
-        ],
-        recommendations: [],
+        },
       },
     ],
   });
   const { cleanup } = mountInWrapper(360, card);
 
   try {
-    card.hass = createMockHass({ language: "en" }).hass;
-    const details = await waitForShadow<HTMLDetailsElement>(card, ".setup-where-box");
+    card.hass = createMockHass({
+      language: "en",
+      user: { is_admin: true },
+      callWS: (msg) => {
+        wsCalls.push(msg);
+        if (msg.type === "kraut_control/reset_setup_recommendations") {
+          return { ok: true, entry_id: "tent_browser_setup", cleared_roles: ["dehumidifier"] };
+        }
+        if (msg.type === "kraut_control/field_guide_config") {
+          return {
+            setup_advisor: [
+              {
+                entry_id: "tent_browser_setup",
+                growbox: "Browser Tent",
+                setup_stage: "precision",
+                observed_hours: 0,
+                warmup_hours: 72,
+                warmup_complete: false,
+                i18n: {
+                  en: {
+                    setup_stage_label: "Precision Autopilot",
+                    capabilities: [],
+                    recommendations: [],
+                  },
+                },
+              },
+            ],
+          };
+        }
+        return {};
+      },
+    }).hass;
+    const resetBtn = await waitForShadow<HTMLButtonElement>(card, "[data-setup-reset-btn]");
     const root = requireShadowRoot(card);
     const haCard = requireSelector(root, "ha-card", HTMLElement);
-    expect(details.open).toBe(false);
+    expect(root.querySelector(".setup-where-box")).toBeNull();
+    expect(root.querySelector(".setup-devices-hint")).toBeNull();
+    expect(root.querySelector("footer.setup-footer [data-open-settings-hub]")).not.toBeNull();
     assertZeroOverflow(haCard);
 
-    // Expand and verify zero overflow across all settings entries at 360px
-    requireSelector(root, ".setup-where-summary", HTMLElement).click();
+    // Open inline confirmation bar at 360px and verify zero overflow
+    resetBtn.click();
+    await waitForShadow(card, "[data-setup-reset-confirm-bar]");
     await nextFrame(card);
-    expect(details.open).toBe(true);
-    const expandedCount = root.querySelectorAll(".setup-where-item").length;
-    expect(expandedCount).toBe(15);
     assertZeroOverflow(haCard);
 
-    // Filter down via search input and verify narrowed results with zero overflow
-    const input = requireById(root, "in-where-search", HTMLInputElement);
-    input.value = "quiet hours";
-    input.dispatchEvent(new Event("input"));
-    await nextFrame(card);
-    const filteredCount = root.querySelectorAll(".setup-where-item").length;
-    expect(filteredCount).toBeGreaterThanOrEqual(1);
-    expect(filteredCount).toBeLessThan(expandedCount);
+    // Confirm reset -> invokes WS reset + backend refresh and clears recommendation box
+    requireSelector(root, "[data-setup-reset-confirm]", HTMLButtonElement).click();
+    await waitUntil(
+      card,
+      () =>
+        root.querySelector("[data-setup-reset-confirm-bar]") === null &&
+        root.querySelector(".setup-rec-box") === null,
+      "setup reset confirmation and backend refresh",
+    );
+    expect(wsCalls).toContainEqual(
+      expect.objectContaining({
+        type: "kraut_control/reset_setup_recommendations",
+        entry_id: "tent_browser_setup",
+      }),
+    );
     assertZeroOverflow(haCard);
   } finally {
     restoreFetch();

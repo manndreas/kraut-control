@@ -7,7 +7,7 @@ import { html, nothing, type TemplateResult } from "lit";
 export { CHAPTERS_TAB_STYLES as TAB_STYLES } from "./styles_chapters.ts";
 
 import { formatDashSep } from "../../../shared/format.ts";
-import { matchesSearchTokens } from "../../../shared/search.ts";
+import { filterAndRankBySearch } from "../../../shared/search.ts";
 import {
   extractHandbookChapterNum,
   renderExternalLink,
@@ -335,6 +335,7 @@ function renderGlossaryRows(args: {
 
 function renderChapterRows(args: {
   chapters: readonly NormalizedChapter[];
+  showPartHeadings: boolean;
   chapterLinkLabel: string;
   readChapterLabel: string;
   externalSuffix: string;
@@ -346,7 +347,7 @@ function renderChapterRows(args: {
   let currentPart: string | null = null;
   for (let idx = 0; idx < args.chapters.length; idx += 1) {
     const ch = args.chapters[idx];
-    if (ch.part && ch.part !== currentPart) {
+    if (args.showPartHeadings && ch.part && ch.part !== currentPart) {
       currentPart = ch.part;
       rows.push(html`
         <h3 class="chapter-part-heading" data-chapter-part-heading=${ch.part}>${ch.part}</h3>
@@ -603,10 +604,12 @@ export function renderChaptersTab({
 
   if (isGlossary) {
     const sortedTerms = sortGlossaryAlphabetically(glossary, localeTag);
-    const matchedTerms = sortedTerms.filter((item) => {
-      if (activeCat !== null && item.cat !== activeCat) return false;
-      return matchesSearchTokens([item.term, item.def, item.cat].join(" "), query);
-    });
+    const byCategory =
+      activeCat !== null ? sortedTerms.filter((item) => item.cat === activeCat) : sortedTerms;
+    const matchedTerms = filterAndRankBySearch(byCategory, query, (item) => ({
+      titles: item.term,
+      body: [item.def, item.cat].join(" "),
+    }));
     matchedCount = matchedTerms.length;
     totalCount = glossary.length;
     resultsTpl =
@@ -626,19 +629,19 @@ export function renderChaptersTab({
             callbacks.onResetFilters,
           );
   } else {
-    const matched = chapters.filter((ch) => {
-      if (activePart !== null && ch.part !== activePart.label) return false;
-      return matchesSearchTokens(
-        [ch.num, ch.part, ch.partShort, ch.title, ch.keywords, ...ch.points].join(" "),
-        query,
-      );
-    });
+    const byPart =
+      activePart !== null ? chapters.filter((ch) => ch.part === activePart.label) : chapters;
+    const matched = filterAndRankBySearch(byPart, query, (ch) => ({
+      titles: [ch.title, ch.num, ch.num && ch.title ? `${ch.num} ${ch.title}` : ""].filter(Boolean),
+      body: [ch.part, ch.partShort, ch.keywords, ...ch.points].join(" "),
+    }));
     matchedCount = matched.length;
     totalCount = chapters.length;
     resultsTpl =
       matched.length > 0
         ? renderChapterRows({
             chapters: matched,
+            showPartHeadings: query.trim().length === 0,
             chapterLinkLabel,
             readChapterLabel,
             externalSuffix,

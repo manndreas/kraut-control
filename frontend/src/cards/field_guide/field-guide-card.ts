@@ -6,7 +6,7 @@
  * 2. Standalone Read-Only AI Grow Check tab with direct symptom handoff
  * 3. Switchable Auto-Live Calculators (PPFD <-> DLI, Leaf VPD / Dew-Point, Night-Spike / g/m³, EC / PPM / RO Mix)
  * 4. Phase & Substrate Target Matrix with inline active live chips & multi-tent charts
- * 5. 2-Axis My Setup & Hardware Advisor with T0–T4 palette, importance icons & Settings Finder
+ * 5. 2-Axis My Setup & Hardware Advisor with T0–T4 palette & importance icons
  * 6. Searchable Single-Column Handbook & Alphabetical Glossary
  * 7. Zero-Config WebSocket hydration (`kraut_control/field_guide_config`) for custom user dashboards
  */
@@ -14,9 +14,11 @@
 import { type CSSResult, html, LitElement, type TemplateResult } from "lit";
 
 import "../../components/tooltip.ts";
+import { ConfirmActionController } from "../../controllers/confirm_action.ts";
 import { extractHaErrorMessage } from "../../errors.ts";
 import { isSafeHttpUrl } from "../../markdown.ts";
 import { defineElementOnce, registerCustomCard } from "../../registry.ts";
+import { isGermanLang } from "../../shared/format.ts";
 import {
   consumeFieldGuideDeepLink,
   readLastActiveGrowbox,
@@ -29,18 +31,22 @@ import {
   KC_BUTTON_STYLES,
   KC_CARD_CHROME_STYLES,
   KC_CHIP_STYLES,
+  KC_CONFIRM_BAR_STYLES,
+  KC_EXTERNAL_LINK_STYLES,
   KC_INPUT_STYLES,
   KC_MARKDOWN_STYLES,
   KC_SEGMENTED_STYLES,
   KC_SELECT_STYLES,
   KC_TOKENS,
 } from "../../styles/tokens.ts";
+import { showToast } from "../../toast.ts";
 import type {
   FieldGuideConfig,
   FieldGuideTabKey,
   HomeAssistant,
   TentContext,
 } from "../../types.ts";
+import { renderExternalLink as renderChromeExternalLink } from "../chrome.ts";
 import { cardConfigForm, cardMeta, resolveCardSize, resolveGridOptions } from "../meta.ts";
 import { focusFirstAvailable, handleRovingTabKeydown } from "../shared.ts";
 import { FieldGuideAiController } from "./ai_controller.ts";
@@ -50,7 +56,6 @@ import { buildSymptomPromptText, CALC_SLIDER_LIST, VALID_CALC_KINDS } from "./co
 import { FieldGuideHydrationController } from "./hydration_controller.ts";
 import { readLiveTent } from "./live.ts";
 import { FieldGuideLocaleController } from "./locale_controller.ts";
-import { renderExternalLink } from "./primitives.ts";
 import {
   adoptTabStyle,
   centerActivePhaseChart,
@@ -62,6 +67,7 @@ import {
   renderFieldGuideHeader,
   renderFieldGuideTabBar,
   renderPreLocaleCard,
+  type SetupResetTarget,
   syncFieldGuideLayout,
 } from "./render_tabs.ts";
 import { ScrollStripController } from "./scroll_strip_controller.ts";
@@ -143,6 +149,8 @@ export class KrautControlFieldGuideCard extends LitElement {
     KC_SELECT_STYLES,
     KC_INPUT_STYLES,
     KC_ALERT_STYLES,
+    KC_CONFIRM_BAR_STYLES,
+    KC_EXTERNAL_LINK_STYLES,
     KC_MARKDOWN_STYLES,
     FIELD_GUIDE_PRIMITIVE_STYLES,
     FIELD_GUIDE_STYLES,
@@ -153,6 +161,8 @@ export class KrautControlFieldGuideCard extends LitElement {
     _selectedTentIdx: { state: true },
     _tabLoadTick: { state: true },
     _ui: { state: true },
+    _setupResetBusy: { state: true },
+    _setupResetError: { state: true },
   };
 
   static _tabLoaders: FieldGuideTabLoaders = _DEFAULT_TAB_LOADERS;
@@ -184,6 +194,8 @@ export class KrautControlFieldGuideCard extends LitElement {
   private _tabInflight = new Map<FieldGuideTabKey, InflightTabLoad>();
   private _adoptedTabStyles = new Map<FieldGuideTabKey, CSSResult>();
   private _recHighlightTimer: ReturnType<typeof setTimeout> | null = null;
+  private _setupResetSeq = 0;
+  private readonly _setupResetConfirm: ConfirmActionController<string>;
   private readonly _hydration: FieldGuideHydrationController;
   private readonly _localeCtrl: FieldGuideLocaleController;
   private readonly _aiCtrl: FieldGuideAiController;
@@ -212,6 +224,8 @@ export class KrautControlFieldGuideCard extends LitElement {
   declare private _selectedTentIdx: number;
   declare private _tabLoadTick: number;
   declare private _ui: FieldGuideUiState;
+  declare private _setupResetBusy: boolean;
+  declare private _setupResetError: string | null;
 
   constructor() {
     super();
@@ -219,10 +233,16 @@ export class KrautControlFieldGuideCard extends LitElement {
     this._selectedTentIdx = 0;
     this._tabLoadTick = 0;
     this._ui = { ...DEFAULT_FIELD_GUIDE_UI_STATE };
+    this._setupResetBusy = false;
+    this._setupResetError = null;
+    this._setupResetConfirm = new ConfirmActionController<string>(this, {
+      isBusy: () => this._setupResetBusy,
+    });
 
     this._hydration = new FieldGuideHydrationController(this, {
       onScopeChanged: () => {
         this._clearRecHighlight();
+        this._clearSetupResetState();
         this._pendingChapterNum = null;
         this._chapterSectionAnchor = null;
         this._pendingSymptomId = null;
@@ -416,11 +436,82 @@ export class KrautControlFieldGuideCard extends LitElement {
     unrefTimer(this._recHighlightTimer);
   }
 
+  private _clearSetupResetState(): void {
+    this._setupResetSeq += 1;
+    this._setupResetBusy = false;
+    this._setupResetError = null;
+    this._setupResetConfirm.reset();
+  }
+
+  private _canResetSetupRecommendations(): boolean {
+    const hass = this._hydration.hass;
+    return Boolean(hass && typeof hass.callWS === "function" && hass.user?.is_admin !== false);
+  }
+
+  private _requestSetupReset(targetKey: string, triggerId: string): void {
+    if (!this._canResetSetupRecommendations() || this._setupResetBusy) return;
+    this._setupResetError = null;
+    const cleanTriggerId = _cleanText(triggerId);
+    this._setupResetConfirm.open(targetKey, {
+      open: "[data-setup-reset-cancel]",
+      returnPrimary: cleanTriggerId ? `#${cleanTriggerId}` : null,
+      returnFallback: "[data-setup-reset-btn]",
+    });
+  }
+
+  private async _confirmSetupReset(target: SetupResetTarget): Promise<void> {
+    const hass = this._hydration.hass;
+    if (!this._canResetSetupRecommendations() || !hass?.callWS || this._setupResetBusy) return;
+
+    const seq = ++this._setupResetSeq;
+    const lang = this._effectiveLang();
+    this._setupResetBusy = true;
+    this._setupResetError = null;
+
+    const payload: Record<string, unknown> = {
+      type: "kraut_control/reset_setup_recommendations",
+      language: lang,
+    };
+    const entryId = _cleanText(target.entryId);
+    const statusEntityId = _cleanText(target.statusEntityId);
+    const growbox = _cleanText(target.growbox);
+    if (entryId) {
+      payload.entry_id = entryId;
+    } else if (statusEntityId) {
+      payload.entity_id = statusEntityId;
+    } else if (growbox) {
+      payload.growbox = growbox;
+    }
+
+    try {
+      await hass.callWS(payload);
+      if (!this.isConnected || seq !== this._setupResetSeq) return;
+      this._setupResetConfirm.close(false);
+      showToast(
+        isGermanLang(lang) ? "Setup-Empfehlungen zurückgesetzt." : "Setup recommendations reset.",
+        { host: this, kind: "success", lang },
+      );
+      await this._hydration.refreshFromBackend();
+    } catch (err: unknown) {
+      if (!this.isConnected || seq !== this._setupResetSeq) return;
+      this._setupResetError = extractHaErrorMessage(err, undefined, lang);
+    } finally {
+      if (seq === this._setupResetSeq) {
+        this._setupResetBusy = false;
+      }
+    }
+  }
+
   private _selectTab(tab: FieldGuideTabKey): void {
     this._tab = tab;
+    this._restoredTabFromSession = true;
     this._aiCtrl.setSourcesOpen(false);
     this._aiCtrl.clearCopyState();
     this._clearRecHighlight();
+    if (tab !== "setup" && !this._setupResetBusy) {
+      this._setupResetConfirm.close(false);
+      this._setupResetError = null;
+    }
     this._persistSessionState();
   }
 
@@ -585,6 +676,7 @@ export class KrautControlFieldGuideCard extends LitElement {
 
   override disconnectedCallback(): void {
     this._clearRecHighlight();
+    this._clearSetupResetState();
     this._tabLoadGen += 1;
     this._tabLoadSeqByTab.clear();
     this._tabInflight.clear();
@@ -784,6 +876,7 @@ export class KrautControlFieldGuideCard extends LitElement {
     this._aiCtrl.setSourcesOpen(false);
     this._aiCtrl.clearCopyState();
     this._clearRecHighlight();
+    this._clearSetupResetState();
     if (this._selectedTentEntryId) {
       rememberActiveGrowbox(this._selectedTentEntryId, nextCtx.name);
     }
@@ -878,7 +971,7 @@ export class KrautControlFieldGuideCard extends LitElement {
     const live = this._readLive(activeCtx);
 
     return html`
-      <ha-card lang=${lang}>
+      <ha-card lang=${lang} @keydown=${this._setupResetConfirm.handleKeydown}>
         ${renderFieldGuideHeader(
           t.title,
           t.tent_selector_label,
@@ -897,7 +990,12 @@ export class KrautControlFieldGuideCard extends LitElement {
           onSelectTab: (key) => this._selectTab(key),
           onKeydown: (ev) => this._onTabKeydown(ev),
         })}
-        <div id=${`panel-${activeTab}`} role="tabpanel" aria-labelledby=${`tab-${activeTab}`}>
+        <div
+          id=${`panel-${activeTab}`}
+          class="fg-tabpanel"
+          role="tabpanel"
+          aria-labelledby=${`tab-${activeTab}`}
+        >
           ${renderActiveTabPanel({
             activeTab,
             tabError: this._tabErrors.get(activeTab),
@@ -925,20 +1023,37 @@ export class KrautControlFieldGuideCard extends LitElement {
             runAiCheck: () => void this._runAiCheck(),
             openHandbookChapter: (chapterNum) => this._openHandbookChapter(chapterNum),
             highlightRecommendation: (id) => this._highlightRecommendation(id),
+            setupReset: {
+              canReset: this._canResetSetupRecommendations(),
+              pendingKey: this._setupResetConfirm.pending,
+              busy: this._setupResetBusy,
+              error: this._setupResetError,
+              onRequestReset: (targetKey, triggerId) =>
+                this._requestSetupReset(targetKey, triggerId),
+              onCancelReset: () => this._setupResetConfirm.cancel(),
+              onConfirmReset: (target) => void this._confirmSetupReset(target),
+              onDismissError: () => {
+                this._setupResetError = null;
+              },
+            },
             onRetry: () => void this._ensureTabModule(activeTab, true),
           })}
         </div>
         <div class="kc-card-footer card-footer">
           <span>${t.footer_prefix}</span>
           <span class="fg-footer-links">
-            ${renderExternalLink("https://github.com/sponsors/manndreas", t.footer_sponsors, {
-              className: "footer-link",
-              externalSuffix: t.external_link_suffix,
+            ${renderChromeExternalLink({
+              href: "https://github.com/sponsors/manndreas",
+              label: t.footer_sponsors,
+              newTabLabel: t.external_link_suffix,
+              extraClass: "footer-link",
             })}
             <span class="fg-footer-sep" aria-hidden="true">·</span>
-            ${renderExternalLink("https://ko-fi.com/manndreas", t.footer_kofi, {
-              className: "footer-link",
-              externalSuffix: t.external_link_suffix,
+            ${renderChromeExternalLink({
+              href: "https://ko-fi.com/manndreas",
+              label: t.footer_kofi,
+              newTabLabel: t.external_link_suffix,
+              extraClass: "footer-link",
             })}
           </span>
         </div>

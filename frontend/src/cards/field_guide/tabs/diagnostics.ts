@@ -441,7 +441,7 @@ function renderDetailFooter(args: {
                   ? html`
                     <button
                       type="button"
-                      class="kc-btn-tonal diag-ask-ai-btn"
+                      class="kc-btn-primary diag-ask-ai-btn"
                       data-ask-ai-symptom=${args.symptom.id}
                       @click=${() => args.onAskAiAboutSymptom(args.symptom)}
                     >

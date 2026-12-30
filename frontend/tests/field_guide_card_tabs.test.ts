@@ -1489,133 +1489,175 @@ test("My Setup Settings Finder starts collapsed, filters bilingual/multi-token q
   await waitForTabReady(card, { tab: "setup" });
   const root = mustEl<ShadowRoot>(card.shadowRoot, "shadowRoot");
 
-  // Collapsed by default so My Setup remains compact
-  const details = mustEl<HTMLDetailsElement>(root.querySelector(".setup-where-box"), "where box");
-  assert.equal(details.open, false);
-  assert.ok(
-    mustEl(root.querySelector(".setup-where-title"), "where title").textContent?.includes(
-      "Wo ist welche Einstellung?",
-    ),
-  );
+  // Retired Settings Finder and misplaced devices legend are absent
+  assert.equal(root.querySelector(".setup-where-box"), null);
+  assert.equal(root.querySelector(".setup-devices-hint"), null);
 
-  // Expanding opens the full 15-entry map with semantic source badges
-  mustEl<HTMLElement>(root.querySelector(".setup-where-summary"), "where summary").click();
-  await card.updateComplete;
-  assert.equal(details.open, true);
-  assert.equal(root.querySelectorAll(".setup-where-item").length, 15);
-  assert.equal(
-    mustEl(root.querySelector("[data-where-count]"), "where count").textContent?.trim(),
-    "15 / 15",
-  );
-  assert.ok(root.querySelector(".setup-where-source.src-hub"));
-  assert.ok(root.querySelector(".setup-where-source.src-live"));
-  assert.ok(root.querySelector(".setup-where-source.src-options"));
-  assert.ok(root.querySelector(".setup-where-source.src-reconfigure"));
-  assert.ok(root.querySelector(".setup-where-source.src-subentry"));
-  assert.ok(root.querySelector(".setup-where-source.src-dashboard"));
-
-  // Source filter chip filters to Settings Hub items and toggles back cleanly
-  const hubChip = mustEl<HTMLButtonElement>(
-    root.querySelector('[data-where-source-filter="settings_hub"]'),
-    "settings_hub filter chip",
-  );
-  hubChip.click();
-  await card.updateComplete;
-  assert.equal(hubChip.getAttribute("aria-pressed"), "true");
-  const hubOnlyCount = root.querySelectorAll(".setup-where-item").length;
-  assert.ok(hubOnlyCount >= 3 && hubOnlyCount < 15);
-  assert.equal(root.querySelectorAll(".setup-where-source.src-hub").length, hubOnlyCount);
-  hubChip.click();
-  await card.updateComplete;
-  assert.equal(root.querySelectorAll(".setup-where-item").length, 15);
-
-  // Multi-token + English synonym + umlaut-folded lookup
-  const searchInput = mustEl<HTMLInputElement>(
-    root.getElementById("in-where-search"),
-    "#in-where-search",
-  );
-  searchInput.value = "quiet hours";
-  searchInput.dispatchEvent(new Event("input"));
-  await card.updateComplete;
-  const quietIds = Array.from(root.querySelectorAll<HTMLElement>(".setup-where-item")).map(
-    (el) => el.dataset.whereId,
-  );
-  assert.ok(quietIds.includes("quiet_hours"));
-  assert.ok(quietIds.length < 15);
-  assert.ok(root.querySelector("[data-where-clear]"));
-
-  // Umlaut folding ("blueten" / "blaetterdach" -> "Blätterdach")
-  searchInput.value = "blaetterdach position";
-  searchInput.dispatchEvent(new Event("input"));
-  await card.updateComplete;
-  const placementIds = Array.from(root.querySelectorAll<HTMLElement>(".setup-where-item")).map(
-    (el) => el.dataset.whereId,
-  );
-  assert.deepEqual(placementIds, ["sensors_placement"]);
-
-  // Unmatched query combined with source filter renders empty state + Reset clears BOTH query and source filter
-  hubChip.click();
-  await card.updateComplete;
-  searchInput.value = "zzzunmatchedsettingxyz";
-  searchInput.dispatchEvent(new Event("input"));
-  await card.updateComplete;
-  assert.equal(root.querySelectorAll(".setup-where-item").length, 0);
-  assert.equal(
-    mustEl(root.querySelector("[data-where-count]"), "where count").textContent?.trim(),
-    "0 / 15",
-  );
-  let focused = false;
-  const origWhereFocus = searchInput.focus.bind(searchInput);
-  searchInput.focus = () => {
-    focused = true;
-  };
-  mustEl<HTMLButtonElement>(root.querySelector("[data-where-reset]"), "where reset").click();
-  await settle(card);
-  assert.equal(root.querySelectorAll(".setup-where-item").length, 15);
-  assert.equal(hubChip.getAttribute("aria-pressed"), "false");
-  assert.equal(searchInput.value, "");
-  assert.equal(focused, true);
-
-  // Escape inside #in-where-search clears query and restores focus
-  focused = false;
-  searchInput.value = "bewaesserung";
-  searchInput.dispatchEvent(new Event("input"));
-  await card.updateComplete;
-  assert.equal(root.querySelectorAll(".setup-where-item").length, 1);
-  searchInput.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
-  await settle(card);
-  assert.equal(searchInput.value, "");
-  assert.equal(focused, true);
-  assert.equal(root.querySelectorAll(".setup-where-item").length, 15);
-  searchInput.focus = origWhereFocus;
-
-  // Clear button also resets query
-  searchInput.value = "bewaesserung";
-  searchInput.dispatchEvent(new Event("input"));
-  await card.updateComplete;
-  assert.equal(root.querySelectorAll(".setup-where-item").length, 1);
-  mustEl<HTMLButtonElement>(root.querySelector("[data-where-clear]"), "where clear").click();
-  await settle(card);
-  assert.equal(root.querySelectorAll(".setup-where-item").length, 15);
-
-  // "Open Settings Hub" button inside Settings Finder navigates to the Settings tab and queues handoff
-  searchInput.value = "quiet hours";
-  searchInput.dispatchEvent(new Event("input"));
-  await card.updateComplete;
+  // Admin-gated "Open Settings Hub" shortcut in footer navigates and queues scope handoff
   const nav = captureLocationNavigation(() => {
     mustEl<HTMLButtonElement>(
-      root.querySelector("[data-where-open-hub]"),
+      root.querySelector("footer.setup-footer [data-open-settings-hub]"),
       "open settings hub button",
     ).click();
   });
   assert.equal(nav.navigated, true);
   assert.equal(nav.pathname, "/kraut-control/settings");
-  assert.deepEqual(consumeSettingsHandoff(), { scopeId: "tent_setup", query: "quiet hours" });
+  assert.deepEqual(consumeSettingsHandoff(), { scopeId: "tent_setup" });
+});
 
-  // Clicking summary collapses cleanly again
-  mustEl<HTMLElement>(root.querySelector(".setup-where-summary"), "where summary").click();
+test("My Setup admin-gated Reset recommendations confirms inline, calls WS, shows toast, refreshes payload, and handles localized errors", async () => {
+  const wsCalls: Array<Record<string, unknown>> = [];
+  let shouldFailReset = true;
+  let refreshCount = 0;
+
+  const { hass } = createMockHass({
+    language: "de",
+    user: { is_admin: true },
+  });
+  hass.callWS = async <T = unknown>(msg: Record<string, unknown>): Promise<T> => {
+    wsCalls.push(msg);
+    if (msg.type === "kraut_control/reset_setup_recommendations") {
+      if (shouldFailReset) {
+        throw { code: "home_assistant_error", message: "Reset fehlgeschlagen" };
+      }
+      return { ok: true, entry_id: "tent_reset", cleared_roles: ["exhaust"] } as T;
+    }
+    if (msg.type === "kraut_control/field_guide_config") {
+      refreshCount += 1;
+      return {
+        setup_advisor: [
+          {
+            entry_id: "tent_reset",
+            growbox: "Zelt Reset",
+            setup_stage: "starter",
+            observed_hours: 0,
+            warmup_hours: 72,
+            warmup_complete: false,
+            i18n: {
+              de: {
+                setup_stage_label: "Starter",
+                capabilities: [],
+                recommendations: [],
+              },
+            },
+          },
+        ],
+      } as T;
+    }
+    return {} as T;
+  };
+
+  const card = await mountCard(KrautControlFieldGuideCard, {
+    config: {
+      language: "de",
+      initial_tab: "setup",
+      available_locales: ["de", "en"],
+      locale_base_url: "/kraut_control_static/field_guide_locale",
+      tent_contexts: [
+        {
+          entry_id: "tent_reset",
+          name: "Zelt Reset",
+          phase: "early_veg",
+          genetics: "photoperiod",
+          is_lights_on: true,
+        },
+      ],
+      setup_advisor: [
+        {
+          entry_id: "tent_reset",
+          growbox: "Zelt Reset",
+          setup_stage: "precision",
+          observed_hours: 96,
+          warmup_hours: 72,
+          warmup_complete: true,
+          i18n: {
+            de: {
+              setup_stage_label: "Präzision",
+              capabilities: [],
+              recommendations: [
+                {
+                  code: "add_dehum",
+                  priority: "P1",
+                  title: "Entfeuchter",
+                  reason: "Hohe Nacht-rF",
+                },
+              ],
+            },
+          },
+        },
+      ],
+    },
+    hass,
+    settle: false,
+  });
+  await waitForTabReady(card, { tab: "setup" });
+  const root = mustEl<ShadowRoot>(card.shadowRoot, "shadowRoot");
+
+  // 1) Click Reset -> inline confirm bar opens; Cancel closes it without WS call
+  const resetBtn = mustEl<HTMLButtonElement>(
+    root.querySelector("[data-setup-reset-btn]"),
+    "setup reset button",
+  );
+  resetBtn.click();
   await card.updateComplete;
-  assert.equal(details.open, false);
+  assert.ok(root.querySelector("[data-setup-reset-confirm-bar]"));
+  mustEl<HTMLButtonElement>(
+    root.querySelector("[data-setup-reset-cancel]"),
+    "setup reset cancel",
+  ).click();
+  await card.updateComplete;
+  assert.equal(root.querySelector("[data-setup-reset-confirm-bar]"), null);
+  assert.equal(wsCalls.length, 0);
+
+  // 2) Confirm while backend errors -> shows localized dismissible error alert
+  resetBtn.click();
+  await card.updateComplete;
+  mustEl<HTMLButtonElement>(
+    root.querySelector("[data-setup-reset-confirm]"),
+    "setup reset confirm",
+  ).click();
+  await settle(card);
+  assert.equal(wsCalls.length, 1);
+  assert.deepEqual(wsCalls[0], {
+    type: "kraut_control/reset_setup_recommendations",
+    language: "de",
+    entry_id: "tent_reset",
+  });
+  const errRegion = mustEl<HTMLElement>(
+    root.querySelector(".setup-reset-error-region"),
+    "reset error region",
+  );
+  assert.ok(errRegion.textContent?.includes("Reset fehlgeschlagen"));
+  mustEl<HTMLButtonElement>(errRegion.querySelector(".kc-retry-btn"), "dismiss error").click();
+  await card.updateComplete;
+  assert.equal(errRegion.textContent?.trim(), "");
+
+  // 3) Confirm when backend succeeds -> dispatches toast and refreshes backend payload in place
+  shouldFailReset = false;
+  const toasts: string[] = [];
+  const onNotify = (ev: Event) => {
+    const detail = (ev as CustomEvent<{ message?: string }>).detail;
+    if (detail?.message) toasts.push(detail.message);
+  };
+  window.addEventListener("hass-notification", onNotify);
+  try {
+    mustEl<HTMLButtonElement>(
+      root.querySelector("[data-setup-reset-confirm]"),
+      "setup reset confirm retry",
+    ).click();
+    await settle(card);
+  } finally {
+    window.removeEventListener("hass-notification", onNotify);
+  }
+  assert.equal(root.querySelector("[data-setup-reset-confirm-bar]"), null);
+  assert.equal(refreshCount, 1);
+  assert.ok(toasts.some((msg) => msg.includes("Setup-Empfehlungen zurückgesetzt")));
+  assert.equal(root.querySelectorAll(".setup-rec-item").length, 0);
+
+  // 4) Non-admin user does not see the Reset button
+  card.hass = createMockHass({ language: "de", user: { is_admin: false } }).hass;
+  await card.updateComplete;
+  assert.equal(root.querySelector("[data-setup-reset-btn]"), null);
 });
 
 test("Setup Advisor scopes identically named growboxes by entry_id and gates Settings Hub button on admin and path", async () => {
@@ -1705,9 +1747,7 @@ test("Setup Advisor scopes identically named growboxes by entry_id and gates Set
   assert.equal(root.querySelectorAll(".setup-report").length, 1);
   assert.ok(root.textContent?.includes("Starter Alpha"));
   assert.ok(!root.textContent?.includes("Full Beta"));
-  mustEl<HTMLElement>(root.querySelector(".setup-where-summary"), "where summary").click();
-  await card.updateComplete;
-  assert.equal(root.querySelector("[data-where-open-hub]"), null);
+  assert.equal(root.querySelector("[data-open-settings-hub]"), null);
 
   // Switch #sel-tent to second identically-named Growbox -> entry_beta report renders
   const selTent = mustEl<HTMLSelectElement>(root.getElementById("sel-tent"), "#sel-tent");
@@ -1720,19 +1760,19 @@ test("Setup Advisor scopes identically named growboxes by entry_id and gates Set
   // 2) Unsafe settings_view_path fails closed even for admins
   card.setConfig({ ...baseCfg, settings_view_path: "javascript:alert(1)" });
   await card.updateComplete;
-  assert.equal(root.querySelector("[data-where-open-hub]"), null);
+  assert.equal(root.querySelector("[data-open-settings-hub]"), null);
 
   // 3) Non-admin WITH valid settings_view_path -> button still hidden
   card.setConfig({ ...baseCfg, settings_view_path: "/kraut-control/settings" });
   card.hass = createMockHass({ language: "en", user: { is_admin: false } }).hass;
   await card.updateComplete;
-  assert.equal(root.querySelector("[data-where-open-hub]"), null);
+  assert.equal(root.querySelector("[data-open-settings-hub]"), null);
 
-  // 4) Admin WITH settings_view_path -> button renders, navigates to configured path, and scopes handoff to entry_beta
+  // 4) Admin WITH settings_view_path -> button renders in footer, navigates to configured path, and scopes handoff to entry_beta
   card.hass = createMockHass({ language: "en", user: { is_admin: true } }).hass;
   await card.updateComplete;
   const hubBtn = mustEl<HTMLButtonElement>(
-    root.querySelector("[data-where-open-hub]"),
+    root.querySelector("footer.setup-footer [data-open-settings-hub]"),
     "open settings hub button",
   );
   const nav = captureLocationNavigation(() => {

@@ -811,26 +811,55 @@ describe("field_guide/tabs/targets.ts non-finite, out-of-range, and inverted num
 
     // Row 2: day-only temp, negative photoperiod -> "—", short RH array -> is-empty
     expect(rows[2].querySelector(".targets-light-pill")?.textContent?.trim()).toBe("—");
-    expect(rows[2].querySelector('td[data-label="Day / Night"]')?.textContent?.trim()).toBe(
+    expect(rows[2].querySelector('td[data-label="Temperature"]')?.textContent?.trim()).toBe(
       "24–25 °C",
     );
     expect(rows[2].querySelector('td[data-label="RH"]')?.classList.contains("is-empty")).toBe(true);
 
     // Row 3: night-only temp, >24 photoperiod -> "—"
     expect(rows[3].querySelector(".targets-light-pill")?.textContent?.trim()).toBe("—");
-    expect(rows[3].querySelector('td[data-label="Day / Night"]')?.textContent).toContain(
+    expect(rows[3].querySelector('td[data-label="Temperature"]')?.textContent).toContain(
       "18–20 °C",
     );
+    expect(
+      rows[3].querySelector('td[data-label="Temperature"] ha-icon[icon="mdi:weather-night"]'),
+    ).not.toBeNull();
 
     // Row 4: both temps null -> "—" + is-empty, NaN photoperiod -> "—"
     expect(rows[4].querySelector(".targets-light-pill")?.textContent?.trim()).toBe("—");
     expect(
-      rows[4].querySelector('td[data-label="Day / Night"]')?.classList.contains("is-empty"),
+      rows[4].querySelector('td[data-label="Temperature"]')?.classList.contains("is-empty"),
     ).toBe(true);
 
     // Row 5: blank phase key falls back to "—" as row name and never falsely matches activePhase
     expect(rows[5].querySelector(".targets-name")?.textContent?.trim()).toBe("—");
     expect(rows[5].classList.contains("row-active")).toBe(false);
+
+    // Row 0 day/night split displays sun and moon icons with accessible screen-reader labels
+    const row0TempCell = rows[0].querySelector('td[data-label="Temperature"]');
+    assert.ok(row0TempCell);
+    expect(row0TempCell.querySelector('ha-icon.is-day[icon="mdi:weather-sunny"]')).not.toBeNull();
+    expect(row0TempCell.querySelector('ha-icon.is-night[icon="mdi:weather-night"]')).not.toBeNull();
+    const srLabels = Array.from(row0TempCell.querySelectorAll(".kc-sr-only")).map((el) =>
+      el.textContent?.trim(),
+    );
+    expect(srLabels).toEqual(["Day:", "Night:"]);
+
+    // German locale maps temperature header to "Temperatur" and honors custom non-legacy col_temp overrides
+    const { host: deHost } = renderTab({ loc: DE_LOCALE, lang: "de" });
+    const deHeaders = Array.from(deHost.querySelectorAll("table.targets-phase-table thead th")).map(
+      (th) => th.textContent?.trim(),
+    );
+    expect(deHeaders[2]).toBe("Temperatur");
+
+    const { host: customColHost } = renderTab({
+      loc: { ...EN_LOCALE, ui: { ...EN_LOCALE.ui, col_temp: "Canopy Temp" } },
+      lang: "en",
+    });
+    const customHeaders = Array.from(
+      customColHost.querySelectorAll("table.targets-phase-table thead th"),
+    ).map((th) => th.textContent?.trim());
+    expect(customHeaders[2]).toBe("Canopy Temp");
   });
 
   it("handles lights-off temp targets, explicit null vs omitted manual axes, max_rh_pct bounds, and non-finite/zero live readings", () => {
@@ -844,7 +873,7 @@ describe("field_guide/tabs/targets.ts non-finite, out-of-range, and inverted num
     );
     assert.ok(nightDefaultRow);
     const tempChip1 = nightDefaultRow.querySelector<HTMLElement>(
-      'td[data-label="Day / Night"] .targets-live-chip',
+      'td[data-label="Temperature"] .targets-live-chip',
     );
     assert.ok(tempChip1);
     expect(tempChip1.classList.contains("badge-ok")).toBe(true);
@@ -864,7 +893,7 @@ describe("field_guide/tabs/targets.ts non-finite, out-of-range, and inverted num
       live: makeLive({ isLightsOn: false, temp: 24.5 }),
     });
     const tempChip2 = noNightHost.querySelector<HTMLElement>(
-      'td[data-label="Day / Night"] .targets-live-chip',
+      'td[data-label="Temperature"] .targets-live-chip',
     );
     expect(tempChip2?.getAttribute("title")).toBe("Target: 24.0–25.0 °C");
 
@@ -889,7 +918,7 @@ describe("field_guide/tabs/targets.ts non-finite, out-of-range, and inverted num
     assert.ok(manualRow);
     expect(
       manualRow
-        .querySelector('td[data-label="Day / Night"] .targets-live-chip')
+        .querySelector('td[data-label="Temperature"] .targets-live-chip')
         ?.classList.contains("badge-soft"),
     ).toBe(true);
     const rhManualChip = manualRow.querySelector<HTMLElement>(
