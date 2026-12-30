@@ -1650,4 +1650,51 @@ describe("curing-card timers, language sync, and in-flight lifecycle guards", ()
     await settle(card);
     assert.equal(root.querySelector(".cur-action-error"), null);
   });
+
+  test("renders calibration offset badge, raw->corrected tooltip, and overdue reminder only on calibrated jars", async () => {
+    const payload = makePayload({
+      drying: null,
+      phase: "curing",
+      phase_day: 8,
+      containers: [
+        makeContainer({
+          container_id: "jar_cal",
+          name: "Calibrated Jar",
+          humidity_pct: 60.5,
+          rh_raw_pct: 63.0,
+          rh_calibration_offset: -2.5,
+          temperature_c: 19.8,
+          temp_raw_c: 19.4,
+          temp_calibration_offset: 0.4,
+          calibration_due: true,
+          burp_needed: false,
+          rh_status: "in_band",
+        }),
+        makeContainer({
+          container_id: "jar_plain",
+          name: "Plain Jar",
+          humidity_pct: 60.0,
+          burp_needed: false,
+          rh_status: "in_band",
+        }),
+      ],
+      burp_needed_count: 0,
+    });
+
+    const card = await mountCard(KrautControlCuringCard, {
+      config: { growbox: "Curing Tent", language: "en" },
+      hass: createMockHass({ payload }).hass,
+    });
+    const root = getShadowRoot(card);
+
+    const calRow = requireHtmlEl(root, '[data-jar-cal="jar_cal"]');
+    assert.equal(textOf(calRow, '[data-jar-cal-offset="jar_cal"]'), "Cal −2.5% · +0.4 °C");
+    const tip = requireEl(calRow, "kc-tooltip", KrautControlTooltip);
+    assert.ok((tip.text ?? "").includes("Raw 63.0% → 60.5% (−2.5%)"));
+    assert.ok((tip.text ?? "").includes("Raw 19.4 °C → 19.8 °C (+0.4 °C)"));
+    assert.equal(textOf(calRow, '[data-jar-cal-due="jar_cal"]'), "Recalibration due");
+
+    // Uncalibrated jar renders no calibration row at all
+    assert.equal(root.querySelector('[data-jar-cal="jar_plain"]'), null);
+  });
 });

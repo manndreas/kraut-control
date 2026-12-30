@@ -3,6 +3,7 @@
 from typing import Literal, NotRequired, TypedDict
 
 from .common import (
+    CalibrationSensorInfo,
     FieldGuideTabKey,
     NumberBand,
     OverviewAlertKind,
@@ -151,6 +152,7 @@ class TentContext(TypedDict):
     targets: NotRequired[TentTargets]
     entities: NotRequired[TentEntities]
     snapshot: NotRequired[LiveTelemetrySnapshot]
+    calibration_sensors: NotRequired[list[CalibrationSensorInfo]]
 
 
 class DeviationLocaleItem(TypedDict):
@@ -240,6 +242,7 @@ class FieldGuideConfig(TypedDict):
     docs_base_url: NotRequired[str]
     hardware_recipes_url: NotRequired[str]
     settings_view_path: NotRequired[str | None]
+    is_admin: NotRequired[bool]
     initial_tab: NotRequired[FieldGuideTabKey]
     growbox: NotRequired[str]
     active_phase: NotRequired[str]

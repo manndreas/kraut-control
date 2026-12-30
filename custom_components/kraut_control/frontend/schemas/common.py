@@ -1,6 +1,6 @@
-"""Shared primitive type aliases for KrautControl WebSocket API schemas."""
+"""Shared primitive type aliases and cross-widget TypedDicts for KrautControl WS schemas."""
 
-from typing import Literal
+from typing import Literal, NotRequired, TypedDict
 
 type NumberBand = tuple[float, float]
 type FieldGuideTabKey = Literal[
@@ -40,6 +40,31 @@ type SensorPlacementKind = Literal[
     "monitor_only",
 ]
 type ClimateProbeMetric = Literal["temp", "rh"]
+type CalibrationSensorScope = Literal["tent", "ir_leaf", "lung_room", "curing"]
+
+
+class CalibrationSensorInfo(TypedDict):
+    """Bound climate sensor with raw/calibrated telemetry and offset metadata."""
+
+    entity_id: str
+    name: str
+    metric: ClimateProbeMetric
+    scope: CalibrationSensorScope
+    scope_label: str
+    raw_value: float | None
+    calibrated_value: float | None
+    offset: float | None
+    calibrated_at: str | None
+    calibration_due: bool
+    age_days: int | None
+    is_unavailable: bool
+    is_stale: bool
+    unit: str
+    min_offset: float
+    max_offset: float
+    shared_tents: NotRequired[list[str]]
+
+
 type ClimateTargetsScope = Literal["growbox", "lung_room"]
 type JournalMediaSource = Literal["camera", "upload"]
 type JournalRunStatus = Literal["active", "completed"]

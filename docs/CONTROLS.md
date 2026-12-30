@@ -38,6 +38,7 @@ immediate while structural wiring stays safe:
 | **Dashboard, sidebar & Field Guide** (`register_sidebar_dashboard`, `show_field_guide`, auto-export on run finish & format) | **Settings** tab (inline) or **Configure → Control, quiet hours, expert offsets & dashboard → Dashboard, Field Guide & auto-export** | Global *(sidebar & Field Guide in Settings Hub)* / Growbox | Settings Hub: immediate in place *(global toggles sync all growboxes)*; Options flow: reloads entry |
 | **Operating mode, growth phase & phase day** (`operating_mode`, `growth_phase`, `phase_day`, phase plan) | Live `select` entities & **Cockpit** / **Run & Maintenance** cards; initial phase, phase day & genetics in **Reconfigure (1/3)** and mode in **Reconfigure (3/3)**; `set_phase_day` & `set_phase_plan` actions | Growbox | Live entities, cards & actions: immediate (in place); Reconfigure: reloads entry |
 | **Primary tent sensors & placement** (`temp_sensors`, `humidity_sensors`, `sensor_placements`, `fusion_strategy`) | Bind probes in **Reconfigure (1/3)**; assign **Canopy / Upper / Lower / Controller probe / Monitor only** in **Configure → Sensor placement**; set `fusion_strategy` inline in **Settings** tab or **Configure → Control, quiet hours, expert offsets & dashboard** | Growbox | `fusion_strategy` in Settings Hub: immediate in place; Reconfigure / Options flow: reloads entry |
+| **Sensor calibration offsets & salt test** (`sensor_calibrations`) | Per-probe software offsets (`±5 °C` temperature, `±15%` RH) and inline **Salt test assistant** under **Settings → Sensors & placement** (or **Field Guide → Calculators → Calibration**) | Growbox *(Lung-Room probes sync across sharing growboxes)* | Immediate in place without reloading |
 | **Grow light, intensity & photoperiod** (`grow_light`, `lights_on_time`, upstream mode/power switch; `max_light_intensity`, `light_intensity_mode`, `sunrise_ramp_duration`, `inspection_dim_enabled`; `autoflower_hours_on`, `min_dim_percent`, `heat_limited_light_max_cut_pct`) | Hardware & immediate `lights_on_time` in **Reconfigure (2/3)**; safe gradual shifts inline in **Settings → Light & photoperiod → Shift lights-on time gradually** or via `kraut_control.shift_lights_on_time`; live dimmer ceiling, mode, ramps *(once enabled)* & tending dim inline in **Settings** tab (or on Growbox device); autoflower hours *(autoflower tents)* in **Settings** tab or **Configure → Control, quiet hours, expert offsets & dashboard**, and LED floor & `P3` heat-dim cap in **Settings** tab or its **Expert offsets** section | Growbox | Live entities, gradual shift, `autoflower_hours_on` & `heat_limited_light_max_cut_pct` (Settings Hub): immediate; `min_dim_percent`, Reconfigure / Options flow: reloads entry |
 | **Exhaust fan & carbon filter** (`exhaust_fan`, `carbon_filter_installed`, advanced mode/power switch/wattage; `min_exhaust_speed`, `max_exhaust_speed`; filter wear reset) | Hardware & carbon-filter toggle in **Reconfigure (2/3)**; live min/max speeds *(variable/stepped fans)* inline in **Settings** tab (or Growbox device / opt-in `section: airflow`); wear reset on **Run & Maintenance** card or `reset_carbon_filter_wear` | Growbox | Live entities & wear reset: immediate; Reconfigure: reloads entry |
 | **Canopy circulation & breeze variation** (`circulation_fans`; `min_circulation_speed`, `max_circulation_speed`, `circulation_breeze_variation`) | Fan entities in **Reconfigure (2/3)**; live min/max speeds & opt-in breeze variation switch *(variable/stepped fans)* inline in **Settings** tab (or Growbox device / opt-in `section: airflow`) | Growbox | Live entities: immediate; Reconfigure: reloads entry |
@@ -50,6 +51,33 @@ immediate while structural wiring stays safe:
 | **Cross-device actuator wiring** (`device_binding`: cross-device `mode_select`, `power_switch`, `power_sensor`, display name) | Same-device entities auto-group automatically; link separate HA devices via **Device wiring** sub-entry | Growbox *(internal sub-entry)* | Reloads entry |
 | **Auxiliary sensors, energy & AI Grow Check** (IR leaf temp, door contact + debounce, floor leak, PPFD/Lux + factor + `nominal_ppfd_umol`, CO₂, outdoor weather/RH, `ai_task.*`, grow-light/tent `power_sensor`; `electricity_price_per_kwh`, `manual_hold_minutes`; `auto_tending_enabled`) | Sensors & grow-light/tent power sensor in **Configure → Auxiliary sensors, power monitoring & AI check**; electricity price & manual hold in **Configure → Control, quiet hours, expert offsets & dashboard**; scalar debounce, Lux factor, nominal PPFD, electricity price & manual hold inline in **Settings** tab; door auto-tending as live `CONFIG` switch | Growbox | Live switch & scalar options (Settings Hub): immediate; `manual_hold_minutes` & Options flow: reloads entry |
 | **Camera, timelapse & grow run lifecycle** (`tent_camera` / `tent_cameras` up to 4 cameras, `camera_view`, daily snapshots, per-camera timelapse GIFs; start/finish run, metadata, dry yield, export, actuator pause/exclude) | Up to 4 labeled cameras (`camera.*` / `image.*`) in **Configure → Camera & timelapse**; `camera_view`, snapshots/day & timelapse GIF inline in **Settings** tab; guided run transitions on **Run & Maintenance** / **Grow Journal** cards or via `start_new_run` / `finish_run`; live pause/exclude on **Regulated Devices** card | Growbox | Dashboard actions, exclusions & scalar camera options (Settings Hub): immediate; Camera entities / Options flow: reloads entry |
+
+## Sensor Calibration Offsets & Guided Salt Test
+
+Administrators can apply per-sensor software calibration offsets to any bound
+tent, IR leaf, Lung-Room, or curing-container temperature or humidity probe
+under **Settings → Sensors & placement** without reloading Home Assistant:
+
+- **Strict safety bounds & fault-safe application:** Offsets are bounded to
+  `−5.0..+5.0 °C` for temperature probes and `−15.0..+15.0%` RH for humidity
+  probes. Offsets apply only to physically plausible raw readings before
+  multi-probe fusion, VPD/dew-point calculation, curing burp alerts, charts,
+  exports, and AI Check telemetry — out-of-range or non-finite raw readings
+  remain untouched so an offset can never mask a failing probe.
+- **Guided salt-test assistant:** Available inline under **Settings → Sensors &
+  placement** and as the **Calibration** tab under **Field Guide → Calculators**.
+  Uses Greenspan (1977) temperature-compensated equilibrium curves for saturated
+  NaCl (`~75.3%` RH at `25 °C`) and MgCl₂ (`~32.8%` RH at `25 °C`) plus custom
+  reference RH values, auto-populates the sensor's **raw** (pre-offset) reading
+  to avoid double-counting prior offsets, supports an optional 2nd reference
+  point to flag non-linear probe drift (`> 3.0%` spread), and applies the
+  computed offset in one click for administrators.
+- **Shared Lung-Room sync, audit trail & yearly reminder:** Updating a shared
+  Lung-Room probe automatically synchronizes across all linked growboxes.
+  Every update or reset records an entry in the Home Assistant **Activity**
+  logbook, calibrated sensors display transparent `Raw → corrected` readouts in
+  **Settings**, **Regulated devices**, and **Drying & curing**, and probes
+  verified more than `365` days ago show a calm recalibration reminder badge.
 
 ## Primary Entities (Growbox Device)
 

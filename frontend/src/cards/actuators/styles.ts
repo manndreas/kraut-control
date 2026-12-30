@@ -903,6 +903,24 @@ export const ACTUATORS_CARD_STYLES = css`
     color: var(--kc-subtle-muted);
   }
 
+  .ac-cal-wrap {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    min-width: 0;
+  }
+
+  .ac-cal-chip,
+  .ac-cal-due-chip {
+    font-variant-numeric: tabular-nums;
+    --mdc-icon-size: 13px;
+  }
+
+  .ac-cal-chip > span,
+  .ac-cal-due-chip > span {
+    text-box: normal;
+  }
+
   .ac-sensor-val {
     font-size: var(--kc-font-s);
     font-weight: 600;
@@ -987,6 +1005,8 @@ export const ACTUATORS_CARD_STYLES = css`
     .ac-menu,
     .ac-val-target,
     .ac-placement-chip,
+    .ac-cal-chip,
+    .ac-cal-due-chip,
     .ac-ctrl-pill,
     .ac-skel-row {
       border: 1px solid CanvasText;

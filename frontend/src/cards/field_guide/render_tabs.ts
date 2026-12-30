@@ -797,6 +797,9 @@ function _renderCalculatorsPanel(
   mod: FieldGuideTabModuleMap["calculators"],
   args: ActiveTabPanelArgs,
 ): TemplateResult {
+  const isAdmin = Boolean(
+    args.hydration.config.is_admin ?? args.hydration.hass?.user?.is_admin === true,
+  );
   return mod.renderCalculatorsTab({
     loc: args.loc,
     calcCtrl: args.calcCtrl,
@@ -804,6 +807,12 @@ function _renderCalculatorsPanel(
     hasLive: _hasReadableLiveValues(args.live, args.hydration.config.live_telemetry),
     live: args.live,
     onFocusId: args.focusId,
+    hass: args.hydration.hass,
+    isAdmin,
+    lang: args.lang,
+    onCalibrationApplied: () => {
+      void args.hydration.refreshFromBackend();
+    },
   });
 }
 

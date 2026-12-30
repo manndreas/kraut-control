@@ -857,6 +857,25 @@ export const CURING_CARD_STYLES = css`
     flex-shrink: 0;
   }
 
+  .cur-jar-cal-row {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 5px 6px;
+    min-width: 0;
+  }
+
+  .cur-cal-chip,
+  .cur-cal-due-chip {
+    font-variant-numeric: tabular-nums;
+    --mdc-icon-size: 13px;
+  }
+
+  .cur-cal-chip > span,
+  .cur-cal-due-chip > span {
+    text-box: normal;
+  }
+
   .cur-jar-hint {
     display: flex;
     align-items: flex-start;
@@ -1085,6 +1104,8 @@ export const CURING_CARD_STYLES = css`
 
   @media (forced-colors: active) {
     .cur-check-chip,
+    .cur-cal-chip,
+    .cur-cal-due-chip,
     .cur-jar,
     .cur-burp-panel {
       border: 1px solid CanvasText;

@@ -5,10 +5,12 @@
 import { html, nothing, type TemplateResult } from "lit";
 import { live as liveValue } from "lit/directives/live.js";
 
+import "../../../components/salt_test_assistant.ts";
+
 export { CALCULATORS_TAB_STYLES as TAB_STYLES } from "./styles_calculators.ts";
 
 import { formatInteger, isGermanLang } from "../../../shared/format.ts";
-import type { TentContext } from "../../../types.ts";
+import type { HomeAssistant, TentContext } from "../../../types.ts";
 import {
   type CalcHoursPreset,
   type FieldGuideCalcController,
@@ -54,6 +56,7 @@ const _CALC_ICONS = _createFrozenMap<CalculatorKey, string>({
   vpd: "mdi:thermometer-water",
   night: "mdi:weather-night",
   ec: "mdi:water-outline",
+  calibration: "mdi:scale-balance",
 });
 
 const _CALC_TAB_FALLBACKS = _createFrozenMap<CalculatorKey, string>({
@@ -61,6 +64,7 @@ const _CALC_TAB_FALLBACKS = _createFrozenMap<CalculatorKey, string>({
   vpd: "VPD",
   night: "Night",
   ec: "EC & RO",
+  calibration: "Calibration",
 });
 
 const _HOURS_PRESET_UI_KEYS = _createFrozenMap<CalcHoursPreset, HoursPresetUiKey>({
@@ -688,6 +692,39 @@ export interface CalculatorsTabArgs {
   hasLive: boolean;
   live: LiveTentReading | null;
   onFocusId: (id: string) => void;
+  hass?: HomeAssistant | null;
+  isAdmin?: boolean;
+  lang?: string;
+  onCalibrationApplied?: () => void;
+}
+
+function _renderCalibrationPanel(args: {
+  t: FieldGuideUiStrings;
+  hass: HomeAssistant | null;
+  isAdmin: boolean;
+  lang: string;
+  activeCtx: TentContext | null;
+  ambientTempC: number | null;
+  onCalibrationApplied?: () => void;
+}): TemplateResult {
+  const sensors = Array.isArray(args.activeCtx?.calibration_sensors)
+    ? args.activeCtx.calibration_sensors
+    : [];
+  const entryId = _cleanText(args.activeCtx?.entry_id);
+  return html`
+    <div class="calc-workspace" data-calc-panel="calibration">
+      <kc-salt-test-assistant
+        .hass=${args.hass}
+        .lang=${args.lang}
+        .entryId=${entryId}
+        .sensors=${sensors}
+        .isAdmin=${args.isAdmin}
+        .ambientTempC=${args.ambientTempC}
+        .labels=${args.t}
+        @kc-calibration-applied=${() => args.onCalibrationApplied?.()}
+      ></kc-salt-test-assistant>
+    </div>
+  `;
 }
 
 export function renderCalculatorsTab({
@@ -697,6 +734,10 @@ export function renderCalculatorsTab({
   hasLive,
   live,
   onFocusId,
+  hass = null,
+  isAdmin = false,
+  lang,
+  onCalibrationApplied,
 }: CalculatorsTabArgs): TemplateResult {
   const t = loc.ui;
   const inputs = _sanitizeInputs(calcCtrl.inputs());
@@ -735,6 +776,7 @@ export function renderCalculatorsTab({
     onNumInput,
   };
 
+  const effectiveLang = _cleanText(lang) || (sep === "," ? "de" : "en");
   const activePanelTpl =
     activeCalc === "dli"
       ? _renderDliPanel(panelCtx)
@@ -742,7 +784,17 @@ export function renderCalculatorsTab({
         ? _renderVpdPanel(panelCtx)
         : activeCalc === "night"
           ? _renderNightPanel(panelCtx)
-          : _renderEcPanel(panelCtx);
+          : activeCalc === "calibration"
+            ? _renderCalibrationPanel({
+                t,
+                hass,
+                isAdmin,
+                lang: effectiveLang,
+                activeCtx,
+                ambientTempC: live?.temp ?? inputs.airTemp,
+                onCalibrationApplied,
+              })
+            : _renderEcPanel(panelCtx);
 
   const subnavLabel = _cleanText(t.tabs?.calculators) || "Calculators";
 
@@ -765,7 +817,7 @@ export function renderCalculatorsTab({
           `;
         })}
       </div>
-      ${hasLive ? _renderLiveBar(t, calcCtrl, calcDirty, tentName) : nothing}
+      ${hasLive && activeCalc !== "calibration" ? _renderLiveBar(t, calcCtrl, calcDirty, tentName) : nothing}
     </div>
     ${activePanelTpl}
   `;

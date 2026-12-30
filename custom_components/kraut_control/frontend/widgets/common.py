@@ -16,6 +16,7 @@ from homeassistant.util import slugify
 from ...coercion import ensure_utc, is_finite_number, opt_str
 from ...const import (
     CONF_HUMIDITY_SENSORS,
+    CONF_SENSOR_CALIBRATIONS,
     CONF_SENSOR_PLACEMENTS,
     CONF_TEMP_SENSORS,
     DOMAIN,
@@ -397,18 +398,24 @@ def read_tent_climate_probes(
     placements: Mapping[str, object] | None = (
         raw_placements if isinstance(raw_placements, Mapping) else None
     )
+    raw_calibrations = entry_options.get(CONF_SENSOR_CALIBRATIONS)
+    calibrations: Mapping[str, object] | None = (
+        raw_calibrations if isinstance(raw_calibrations, Mapping) else None
+    )
     temp_samples = read_sensor_list(
         hass,
         entry_data.get(CONF_TEMP_SENSORS, ()),
         is_temperature=True,
         now_utc=utc_now,
         sensor_placements=placements,
+        sensor_calibrations=calibrations,
     )
     rh_samples = read_sensor_list(
         hass,
         entry_data.get(CONF_HUMIDITY_SENSORS, ()),
         now_utc=utc_now,
         sensor_placements=placements,
+        sensor_calibrations=calibrations,
     )
     return temp_samples, rh_samples
 

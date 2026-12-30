@@ -827,6 +827,26 @@ export function renderActuatorSensorsSection(
           const placementMod = _KNOWN_PLACEMENTS.has(placement) ? `is-${placement}` : "";
           const placementLabel = _trimOrEmpty(sensor.placement_label) || placement;
           const valueLabel = _trimOrEmpty(sensor.value_label) || "—";
+          const calOffsetLabel = _trimOrEmpty(sensor.calibration_offset_label);
+          const rawValueLabel = _trimOrEmpty(sensor.raw_value_label);
+          const calibratedAt = _trimOrEmpty(sensor.calibrated_at);
+          const calDue = sensor.calibration_due === true;
+          const calBadgeText = calOffsetLabel
+            ? lbl("sensor_cal_offset_badge", { offset: calOffsetLabel })
+            : "";
+          const calTooltipText = calOffsetLabel
+            ? rawValueLabel
+              ? `${lbl("sensor_cal_tooltip", {
+                  raw: rawValueLabel,
+                  corrected: valueLabel,
+                  offset: calOffsetLabel,
+                })}${calibratedAt ? ` · ${calibratedAt}` : ""}`
+              : `${calBadgeText}${calibratedAt ? ` · ${calibratedAt}` : ""}`
+            : "";
+          const calDueText = calDue ? lbl("sensor_cal_due_badge") : "";
+          const calDueTooltip = calDue
+            ? lbl("sensor_cal_due_tooltip", { date: calibratedAt || "—" })
+            : "";
           return html`
             <div
               class="ac-sensor-row ${isControl ? "" : "is-monitor"}"
@@ -873,6 +893,39 @@ export function renderActuatorSensorsSection(
                   ${
                     !isControl
                       ? html`<span class="ac-sensor-ui-note">${lbl("sensor_monitor_only_note")}</span>`
+                      : nothing
+                  }
+                  ${
+                    calOffsetLabel
+                      ? html`
+                          <span class="ac-cal-wrap" data-sensor-cal=${sensorEid || nothing}>
+                            <span class="kc-chip is-compact is-info ac-cal-chip">
+                              <span>${calBadgeText}</span>
+                            </span>
+                            <kc-tooltip
+                              class="ac-val-tip"
+                              .text=${calTooltipText}
+                              .label=${_scopedControlLabel(calBadgeText, sensorName)}
+                            ></kc-tooltip>
+                          </span>
+                        `
+                      : nothing
+                  }
+                  ${
+                    calDue
+                      ? html`
+                          <span class="ac-cal-wrap" data-sensor-cal-due=${sensorEid || nothing}>
+                            <span class="kc-chip is-compact is-warn ac-cal-due-chip">
+                              <ha-icon icon="mdi:calendar-alert" aria-hidden="true"></ha-icon>
+                              <span>${calDueText}</span>
+                            </span>
+                            <kc-tooltip
+                              class="ac-val-tip"
+                              .text=${calDueTooltip}
+                              .label=${_scopedControlLabel(calDueText, sensorName)}
+                            ></kc-tooltip>
+                          </span>
+                        `
                       : nothing
                   }
                 </span>

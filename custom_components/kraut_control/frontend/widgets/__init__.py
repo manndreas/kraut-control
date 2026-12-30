@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from .actuators import build_actuator_overview_response
+from .calibration import async_set_sensor_calibration_action
 from .camera import build_camera_overview_response
 from .climate import build_climate_targets_response
 from .curing import build_curing_overview_response
@@ -26,6 +27,7 @@ from .status_telemetry import build_status_telemetry_response
 
 __all__ = [
     "async_import_settings_action",
+    "async_set_sensor_calibration_action",
     "async_update_setting_action",
     "build_actuator_overview_response",
     "build_camera_overview_response",

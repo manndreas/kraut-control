@@ -434,6 +434,36 @@ def _format_journal_entry_message(data: Mapping[str, object], *, lang: str, reas
     )
 
 
+def _format_sensor_calibration_message(
+    data: Mapping[str, object], *, lang: str, reason_key: str
+) -> str:
+    detail = _opt_scalar_text(data.get("detail"))
+    target = _opt_scalar_text(data.get("target_entity_id")) or _MISSING_VALUE
+    if reason_key == "sensor_calibration_cleared":
+        subject = detail or target
+        return _safe_t(
+            lang,
+            "logbook.templates.sensor_calibration_cleared",
+            f"Sensor calibration cleared: {subject}",
+            detail=subject,
+        )
+    if detail is not None:
+        return _safe_t(
+            lang,
+            "logbook.templates.sensor_calibration_updated",
+            f"Sensor calibration updated: {detail}",
+            detail=detail,
+        )
+    to_state = _opt_scalar_text(data.get("to_state"))
+    fallback_detail = f"{target} ({to_state})" if to_state is not None else target
+    return _safe_t(
+        lang,
+        "logbook.templates.sensor_calibration_updated",
+        f"Sensor calibration updated: {fallback_detail}",
+        detail=fallback_detail,
+    )
+
+
 _ACTIVITY_FORMATTERS: Final[Mapping[str, _ActivityFormatter]] = MappingProxyType(
     {
         "actuator": _format_actuator_message,
@@ -452,6 +482,7 @@ _ACTIVITY_FORMATTERS: Final[Mapping[str, _ActivityFormatter]] = MappingProxyType
         "lights_on_shift_started": _format_lights_on_shift_started_message,
         "lights_on_shift_completed": _format_lights_on_shift_completed_message,
         "lights_on_shift_cancelled": _format_lights_on_shift_cancelled_message,
+        "sensor_calibration": _format_sensor_calibration_message,
     }
 )
 

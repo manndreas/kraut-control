@@ -2172,4 +2172,133 @@ describe("kraut-control-settings-card browser layout & keyboard accessibility", 
       cleanup();
     }
   });
+
+  it("renders Sensor Calibration section and inline Salt Test Assistant with zero overflow across 1280px, 360px, and 320px", async () => {
+    const wsCalls: Record<string, unknown>[] = [];
+    const payload = makeSettingsCatalogPayload({
+      growboxes: [
+        makeSettingsGrowbox({
+          entry_id: "e_cal_browser",
+          name: "Calibration Tent",
+          groups: [
+            makeSettingsGroup({
+              key: "sensors_placement",
+              title: "Sensors & placement",
+              icon: "mdi:thermometer-lines",
+              rows: [
+                makeSettingsRow({
+                  id: "e_cal_browser:temp_sensor",
+                  key: "temp_sensor",
+                  group: "sensors_placement",
+                  label: "Canopy temperature sensor",
+                  value_display: "Canopy Temp",
+                }),
+              ],
+            }),
+          ],
+          sensor_calibrations: [
+            {
+              entity_id: "sensor.cal_temp",
+              name: "Canopy Temp",
+              metric: "temp",
+              scope: "tent",
+              scope_label: "Tent",
+              raw_value: 24.0,
+              calibrated_value: 24.5,
+              offset: 0.5,
+              calibrated_at: "2026-04-10",
+              calibration_due: false,
+              age_days: 65,
+              is_unavailable: false,
+              is_stale: false,
+              unit: "°C",
+              min_offset: -5,
+              max_offset: 5,
+            },
+            {
+              entity_id: "sensor.cal_rh",
+              name: "Canopy Humidity",
+              metric: "rh",
+              scope: "tent",
+              scope_label: "Tent",
+              raw_value: 78.8,
+              calibrated_value: 76.8,
+              offset: -2.0,
+              calibrated_at: "2025-01-10",
+              calibration_due: true,
+              age_days: 400,
+              is_unavailable: false,
+              is_stale: false,
+              unit: "%",
+              min_offset: -15,
+              max_offset: 15,
+            },
+          ],
+        }),
+      ],
+    });
+
+    const card = new KrautControlSettingsCard();
+    card.setConfig({ type: "custom:kraut-control-settings-card", scope: "all", language: "en" });
+    const { wrapper, cleanup } = mountInWrapper(1280, card);
+    try {
+      card.hass = createMockHass({
+        user: { is_admin: true },
+        callWS: (msg) => {
+          wsCalls.push(msg);
+          if (msg.type === "kraut_control/set_sensor_calibration") {
+            return {
+              ok: true,
+              entry_id: "e_cal_browser",
+              entity_id: msg.entity_id,
+              metric: "rh",
+              offset: msg.offset,
+              calibrated_at: "2026-06-15",
+              synced_entries: 1,
+            };
+          }
+          return payload;
+        },
+      }).hass;
+      await waitForShadow<HTMLElement>(card, "[data-sensor-calibration-section]");
+      await nextFrame(card);
+
+      const root = requireShadowRoot(card);
+      const haCard = requireEl<HTMLElement>(root, "ha-card");
+      expect(root.querySelectorAll("[data-cal-entity]").length).toBe(2);
+      expect(root.querySelector("[data-cal-due]")).not.toBeNull();
+
+      // Open inline Salt Test Assistant
+      requireEl<HTMLButtonElement>(root, "[data-open-salt-test]").click();
+      await nextFrame(card);
+      const assistant = requireEl<HTMLElement>(root, "kc-salt-test-assistant");
+      const assistantRoot = requireShadowRoot(assistant);
+      const sensorSel = requireEl<HTMLSelectElement>(assistantRoot, "[data-salt-sensor-select]");
+      sensorSel.value = "sensor.cal_rh";
+      sensorSel.dispatchEvent(new Event("change"));
+      await nextFrame(card);
+
+      // Verify raw value prefill (78.8) and zero overflow at 1280px, 360px, and 320px
+      expect(requireEl<HTMLInputElement>(assistantRoot, "[data-salt-measured]").value).toBe("78.8");
+
+      for (const width of [1280, 360, 320]) {
+        wrapper.style.width = `${width}px`;
+        await nextFrame(card);
+        assertZeroOverflow(haCard);
+      }
+
+      // Click Apply offset via Salt Test Assistant
+      requireEl<HTMLButtonElement>(assistantRoot, "[data-salt-apply-btn]").click();
+      await nextFrame(card);
+      expect(wsCalls).toContainEqual(
+        expect.objectContaining({
+          type: "kraut_control/set_sensor_calibration",
+          entry_id: "e_cal_browser",
+          entity_id: "sensor.cal_rh",
+        }),
+      );
+    } finally {
+      cleanup();
+    }
+  });
 });

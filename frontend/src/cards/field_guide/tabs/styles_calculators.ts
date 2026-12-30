@@ -15,7 +15,7 @@ export const CALCULATORS_TAB_STYLES = css`
   }
   .kc-segmented.calc-subnav {
     display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-columns: repeat(5, minmax(0, 1fr));
     width: 100%;
     gap: 2px;
   }
@@ -58,6 +58,9 @@ export const CALCULATORS_TAB_STYLES = css`
       padding-inline: 6px;
       gap: 4px;
       --mdc-icon-size: 15px;
+    }
+    .calc-subnav-btn:last-child:nth-child(odd) {
+      grid-column: 1 / -1;
     }
   }
   .calc-live-bar {

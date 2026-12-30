@@ -3,7 +3,7 @@
 from typing import Literal, NotRequired, TypedDict
 
 from .actuators import LightsOnShiftPayload
-from .common import SensorPlacementKind
+from .common import CalibrationSensorInfo, ClimateProbeMetric, SensorPlacementKind
 
 type SettingsSourceKind = Literal["live_control", "options", "reconfigure", "subentry"]
 type SettingsControlDomain = Literal["number", "switch", "select"]
@@ -157,6 +157,7 @@ class SettingsGrowboxPayload(TypedDict):
     modified_count: int
     groups: list[SettingsGroupPayload]
     hardware_wiring: NotRequired[SettingsHardwareWiringSummary]
+    sensor_calibrations: NotRequired[list[CalibrationSensorInfo]]
 
 
 class SettingsCatalogPayload(TypedDict):
@@ -182,6 +183,18 @@ class SettingsUpdateResultPayload(TypedDict):
     key: str
     value: float | bool | str
     reloaded: bool
+
+
+class SensorCalibrationUpdatePayload(TypedDict):
+    """Admin-only response for ``kraut_control/set_sensor_calibration``."""
+
+    ok: bool
+    entry_id: str
+    entity_id: str
+    metric: ClimateProbeMetric
+    offset: float | None
+    calibrated_at: str | None
+    synced_entries: int
 
 
 class SettingsExportPayload(TypedDict):

@@ -2587,4 +2587,47 @@ describe("detached lifecycle safety and settings/lung-room navigation", () => {
       null,
     );
   });
+
+  test("renders calibration offset & overdue reminder chips only on calibrated sensors", async () => {
+    const payload = makePayload({
+      sensors: [
+        makeSensor({
+          entity_id: "sensor.canopy_rh",
+          name: "Canopy RH",
+          metric: "rh",
+          value_label: "58.5%",
+          raw_value_label: "62.0%",
+          calibration_offset_label: "−3.5%",
+          calibrated_at: "2025-01-10",
+          calibration_due: true,
+        }),
+        makeSensor({
+          entity_id: "sensor.canopy_temp",
+          name: "Canopy Temp",
+          metric: "temp",
+          value_label: "24.5 °C",
+        }),
+      ],
+    });
+    const el = await mountCard(KrautControlActuatorsCard, {
+      config: { growbox: "Main Tent", language: "en" },
+      hass: createMockHass({ payload }).hass,
+    });
+    const root = requireShadowRoot(el);
+
+    const calChipWrap = root.querySelector('[data-sensor-cal="sensor.canopy_rh"]');
+    assert.ok(calChipWrap);
+    assert.equal(requireEl(calChipWrap, ".ac-cal-chip").textContent?.trim(), "Cal −3.5%");
+    const calTip = calChipWrap.querySelector("kc-tooltip") as HTMLElement & { text?: string };
+    assert.ok(calTip?.text?.includes("Raw 62.0% → 58.5% (−3.5%)"));
+    assert.ok(calTip?.text?.includes("2025-01-10"));
+
+    const dueWrap = root.querySelector('[data-sensor-cal-due="sensor.canopy_rh"]');
+    assert.ok(dueWrap);
+    assert.equal(requireEl(dueWrap, ".ac-cal-due-chip").textContent?.trim(), "Recalibration due");
+
+    // Uncalibrated sensor has zero calibration chips
+    assert.equal(root.querySelector('[data-sensor-cal="sensor.canopy_temp"]'), null);
+    assert.equal(root.querySelector('[data-sensor-cal-due="sensor.canopy_temp"]'), null);
+  });
 });

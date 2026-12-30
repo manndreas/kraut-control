@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING, Any, Final, Literal, NotRequired, Required, Ty
 from homeassistant.config_entries import ConfigEntryState, ConfigSubentry
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
+from homeassistant.util import dt as dt_util
 
 from ...advisors.ai import available_ai_sections
 from ...advisors.setup import evaluate_setup_advisor, serialize_setup_advisor_reports
@@ -60,6 +61,7 @@ from ...engine.profiles import resolve_effective_targets
 from ...i18n import available_locales, normalize_language
 from ...identifiers import custom_recipe_label, entry_display_name
 from ...models import KrautControlConfigEntry, KrautControlRuntimeData
+from ..calibration_sensors import build_calibration_sensor_infos
 from ..const import SETTINGS_VIEW_PATH
 from ..field_guide import (
     build_field_guide_card_config,
@@ -777,9 +779,10 @@ def build_field_guide_payload(
     resolved_lang = (
         normalize_language(clean_lang) if clean_lang is not None else _language_for_hass(hass)
     )
+    is_admin_flag = is_admin is True
     loaded_entries = _loaded_entries(hass)
     if not loaded_entries:
-        return build_field_guide_card_config(language=resolved_lang)
+        return build_field_guide_card_config(language=resolved_lang, is_admin=is_admin_flag)
     # Promote the requested growbox to index 0 (default focus) while keeping other tents switchable.
     ordered = list(loaded_entries)
     if (clean_growbox := opt_str(growbox)) is not None and (
@@ -789,14 +792,21 @@ def build_field_guide_payload(
         ordered.insert(0, matched)
     entity_reg = er.async_get(hass)
     with _scoped_entity_registry_cache():
-        return build_field_guide_card_config(
-            **_build_field_guide_kwargs(
-                hass,
-                entity_reg,
-                ordered,
-                language=resolved_lang,
-                standalone=True,
-                sidebar_enabled=_has_sidebar_dashboard(loaded_entries),
-                include_settings=is_admin is True,
-            )
+        kwargs = _build_field_guide_kwargs(
+            hass,
+            entity_reg,
+            ordered,
+            language=resolved_lang,
+            standalone=True,
+            sidebar_enabled=_has_sidebar_dashboard(loaded_entries),
+            include_settings=is_admin_flag,
         )
+        now_utc = ensure_utc(dt_util.utcnow())
+        for entry_obj, ctx in zip(ordered, kwargs.get("tent_contexts") or (), strict=False):
+            ctx["calibration_sensors"] = build_calibration_sensor_infos(
+                hass,
+                entry_obj,
+                now_utc=now_utc,
+                lang=resolved_lang,
+            )
+        return build_field_guide_card_config(**kwargs, is_admin=is_admin_flag)

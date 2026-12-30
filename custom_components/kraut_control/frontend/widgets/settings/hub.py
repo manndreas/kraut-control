@@ -30,6 +30,7 @@ from ....settings_catalog import (
     INTEGRATION_SETTINGS_URL,
     VALID_GROUP_KEYS,
 )
+from ...calibration_sensors import build_calibration_sensor_infos
 from ...const import LUNG_ROOMS_VIEW_PATH, SETTINGS_VIEW_PATH
 from ...dashboard.common import (
     _resolve_dashboard_nav_path,
@@ -437,6 +438,16 @@ def _build_growbox_payload(
         coord.resolve_effective_photoperiod(now_utc, fresh_config=True).active_shift
     )
     view_path, devices_path, journal_path = nav_paths
+    sensor_calibrations = build_calibration_sensor_infos(
+        hass,
+        entry,
+        now_utc=now_utc,
+        lang=locale.lang,
+        shared_room_tents=shared_room_tents,
+    )
+    active_cal_count = sum(
+        1 for item in sensor_calibrations if item["offset"] is not None and item["offset"] != 0.0
+    )
 
     return {
         "entry_id": entry.entry_id,
@@ -450,9 +461,10 @@ def _build_growbox_payload(
         "view_path": view_path,
         "devices_path": devices_path,
         "journal_path": journal_path,
-        "modified_count": sum(g["modified_count"] for g in groups),
+        "modified_count": sum(g["modified_count"] for g in groups) + active_cal_count,
         "groups": groups,
         "hardware_wiring": build_hardware_wiring_summary(ctx),
+        "sensor_calibrations": sensor_calibrations,
     }
 
 

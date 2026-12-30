@@ -34,6 +34,7 @@ from custom_components.kraut_control.const import (
     CONF_EC_SENSOR,
     CONF_ELECTRICITY_PRICE_PER_KWH,
     CONF_HUMIDITY_SENSORS,
+    CONF_IR_LEAF_TEMP_SENSOR,
     CONF_IRRIGATION_ACTUATOR,
     CONF_IRRIGATION_MODE,
     CONF_PH_SENSOR,
@@ -45,6 +46,7 @@ from custom_components.kraut_control.const import (
     CONF_ROOM_NAME,
     CONF_ROOM_TEMP_SENSORS,
     CONF_ROOM_VENTILATION_ENTITY,
+    CONF_SENSOR_CALIBRATIONS,
     CONF_SENSOR_PLACEMENTS,
     CONF_SOIL_MOISTURE_SENSOR,
     CONF_SUBSTRATE_TYPE,
@@ -106,6 +108,7 @@ from custom_components.kraut_control.frontend.const import (
     WS_TYPE_RESET_SETUP_RECOMMENDATIONS,
     WS_TYPE_RUN_OVERVIEW,
     WS_TYPE_SAVE_AI_CHECK_TO_JOURNAL,
+    WS_TYPE_SET_SENSOR_CALIBRATION,
     WS_TYPE_SETTINGS_CATALOG,
     WS_TYPE_SNOOZE_ACTION_HINT,
     WS_TYPE_STATUS_TELEMETRY,
@@ -128,6 +131,7 @@ from custom_components.kraut_control.frontend.schemas import (
     ResetSetupRecommendationsPayload,
     RunOverviewPayload,
     SaveAiCheckJournalPayload,
+    SensorCalibrationUpdatePayload,
     SettingsCatalogPayload,
     SettingsExportPayload,
     SettingsImportResultPayload,
@@ -191,6 +195,7 @@ _CARD_CONFIG_ONLY_FIELDS: Final[Mapping[type[Any], frozenset[str]]] = MappingPro
 # Closed-domain schema Literal aliases whose full value set must be exercised by live payloads.
 _EXHAUSTED_LITERAL_ALIASES: Final[tuple[typing.TypeAliasType, ...]] = (
     ws_schemas.ActuatorScope,
+    ws_schemas.CalibrationSensorScope,
     ws_schemas.CameraCaptureBlockReason,
     ws_schemas.CameraViewMode,
     ws_schemas.ClimateProbeMetric,
@@ -244,6 +249,7 @@ _CUSTOM_WS_TYPES: Final[frozenset[str]] = frozenset(
         WS_TYPE_SAVE_AI_CHECK_TO_JOURNAL,
         WS_TYPE_SNOOZE_ACTION_HINT,
         WS_TYPE_UPDATE_SETTING,
+        WS_TYPE_SET_SENSOR_CALIBRATION,
         WS_TYPE_EXPORT_SETTINGS,
         WS_TYPE_IMPORT_SETTINGS,
         WS_TYPE_RESET_SETUP_RECOMMENDATIONS,
@@ -557,6 +563,7 @@ async def _setup_rich_contract_tent(hass: HomeAssistant) -> tuple[ConfigEntry[An
     hass.states.async_set("valve.z1", "closed")
     hass.states.async_set("sensor.jar_h", "65.5")
     hass.states.async_set("sensor.jar_t", "19.2")
+    hass.states.async_set("sensor.ir_leaf", "23.4")
     hass.states.async_set("camera.tent_cam", "idle")
     hass.states.async_set("light.led", "on", {"brightness": 204})
     hass.states.async_set("sensor.power_w", "250.0")
@@ -600,6 +607,12 @@ async def _setup_rich_contract_tent(hass: HomeAssistant) -> tuple[ConfigEntry[An
                 "sensor.t1_low": SensorPlacement.LOWER.value,
                 "sensor.h1_top": SensorPlacement.CANOPY.value,
                 "sensor.h1_low": SensorPlacement.LOWER.value,
+            },
+            CONF_IR_LEAF_TEMP_SENSOR: "sensor.ir_leaf",
+            CONF_SENSOR_CALIBRATIONS: {
+                "sensor.t1_top": {"offset": 0.5, "calibrated_at": "2025-01-01"},
+                "sensor.jar_h": {"offset": -1.5, "calibrated_at": "2026-06-01"},
+                "sensor.jar_t": {"offset": 0.4, "calibrated_at": "2026-06-01"},
             },
             CONF_TENT_CAMERAS: [{"entity_id": "camera.tent_cam", "label": "Canopy Cam"}],
             CONF_CAMERA_VIEW: "auto",
@@ -1281,6 +1294,25 @@ async def _validate_settings_and_action_ws_contracts(
         upd_res,
         SettingsUpdateResultPayload,
         label="update_setting",
+        coverage=coverage,
+        forbid_secrets=_CONTRACT_FORBIDDEN_SECRETS,
+    )
+    cal_res = await _call_ws_command(
+        hass,
+        {
+            "id": 740,
+            "type": WS_TYPE_SET_SENSOR_CALIBRATION,
+            "growbox": name,
+            "entity_id": "sensor.h1_top",
+            "offset": -2.0,
+            "calibrated_at": "2026-06-15",
+            "language": "en",
+        },
+    )
+    assert_matches_typeddict(
+        cal_res,
+        SensorCalibrationUpdatePayload,
+        label="set_sensor_calibration",
         coverage=coverage,
         forbid_secrets=_CONTRACT_FORBIDDEN_SECRETS,
     )

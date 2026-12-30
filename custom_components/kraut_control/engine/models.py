@@ -309,6 +309,8 @@ class SensorSample:
     placement: SensorPlacement = SensorPlacement.CANOPY
     is_available: bool = True
     is_stale: bool = False
+    raw_value: float | None = None
+    calibration_offset: float | None = None
 
 
 @dataclass(frozen=True, slots=True)

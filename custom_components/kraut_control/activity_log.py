@@ -153,6 +153,7 @@ KIND_ICONS: Final[Mapping[str, str]] = MappingProxyType(
         "lights_on_shift_started": "mdi:sun-clock-outline",
         "lights_on_shift_completed": "mdi:sun-clock-outline",
         "lights_on_shift_cancelled": "mdi:sun-clock-outline",
+        "sensor_calibration": "mdi:tune-vertical",
     }
 )
 

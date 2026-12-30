@@ -110,6 +110,7 @@ const _CALC_KIND_KEYS = {
   vpd: true,
   night: true,
   ec: true,
+  calibration: true,
 } as const satisfies Readonly<Record<CalculatorKey, true>>;
 
 export const VALID_CALC_KINDS: readonly CalculatorKey[] = Object.freeze(

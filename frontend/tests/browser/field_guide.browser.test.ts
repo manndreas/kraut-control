@@ -329,7 +329,7 @@ describe("kraut-control-field-guide-card responsive @container layout, SVGs, and
       await nextFrame(card);
       expect(root.querySelector(".panel-card")).toBeNull();
       const calcSubnav = requireSelector(root, ".calc-subnav", HTMLElement);
-      expect(getComputedStyle(calcSubnav).gridTemplateColumns.split(" ").length).toBe(4);
+      expect(getComputedStyle(calcSubnav).gridTemplateColumns.split(" ").length).toBe(5);
       const calcSplit = requireSelector(root, ".calc-split", HTMLElement);
       expect(getComputedStyle(calcSplit).gridTemplateColumns.split(" ").length).toBe(2);
       const dliSvg = requireSelector(root, '[data-chart-slot="dli"] svg', SVGSVGElement);
@@ -384,6 +384,12 @@ describe("kraut-control-field-guide-card responsive @container layout, SVGs, and
           expect(chartRect.right).toBeLessThanOrEqual(haRight + 1);
         }
       }
+      // Calibration / Salt Test sub-tab renders cleanly with zero overflow at 360px
+      requireSelector(root, '[data-calc="calibration"]', HTMLButtonElement).click();
+      await nextFrame(card);
+      expect(root.querySelector('[data-calc-panel="calibration"]')).not.toBeNull();
+      expect(root.querySelector("kc-salt-test-assistant")).not.toBeNull();
+      assertZeroOverflow(haCard);
       // At 360px, underline tab bar stays single-row and exposes right scroll cue
       const tabBar = requireSelector(root, ".tab-bar", HTMLElement);
       expect(tabBar.getBoundingClientRect().height).toBeLessThanOrEqual(46);

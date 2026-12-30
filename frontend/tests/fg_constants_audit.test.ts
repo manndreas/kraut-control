@@ -106,7 +106,7 @@ describe("field_guide/constants type, locale, and backend parity", () => {
     expectTypeOf<(typeof VALID_CALC_KINDS)[number]>().toEqualTypeOf<CalculatorKey>();
     expectTypeOf<CalculatorKey>().toEqualTypeOf<keyof FieldGuideUiStrings["calc_tabs"]>();
 
-    expect(VALID_CALC_KINDS).toEqual(["dli", "vpd", "night", "ec"]);
+    expect(VALID_CALC_KINDS).toEqual(["dli", "vpd", "night", "ec", "calibration"]);
     expect(new Set(VALID_CALC_KINDS).size).toBe(VALID_CALC_KINDS.length);
 
     for (const lang of ["en", "de"] as const) {

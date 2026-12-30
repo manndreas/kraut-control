@@ -32,6 +32,7 @@ from custom_components.kraut_control.const import (
     CONF_PPFD_SENSOR,
     CONF_ROOM_HUMIDITY_SENSORS,
     CONF_ROOM_TEMP_SENSORS,
+    CONF_SENSOR_CALIBRATIONS,
     CONF_SENSOR_PLACEMENTS,
     CONF_TEMP_SENSORS,
     CONF_TENT_DOOR_SENSOR,
@@ -1157,3 +1158,127 @@ def test_optional_probe_staleness_guards_growbox_outdoor_and_curing_jars(
     assert out_partial is not None
     assert out_partial.temperature_c is None
     assert out_partial.relative_humidity_pct == 48.0
+
+
+def test_sensor_calibration_offsets_in_telemetry_pipeline(hass: HomeAssistant) -> None:
+    """Verify calibration offsets preserve raw_value and never rehabilitate out-of-range faults."""
+    hass.states.async_set("sensor.cal_t_c", "24.0", {"unit_of_measurement": "°C"})
+    hass.states.async_set("sensor.cal_t_f", "77.0", {"unit_of_measurement": "°F"})
+    hass.states.async_set("sensor.cal_rh_ok", "60.0")
+    hass.states.async_set("sensor.cal_rh_zero", "55.0")
+    hass.states.async_set("sensor.cal_rh_oob", "105.0")
+    hass.states.async_set("sensor.cal_ir", "23.0", {"unit_of_measurement": "°C"})
+    hass.states.async_set("sensor.cal_lr_t", "20.0", {"unit_of_measurement": "°C"})
+    hass.states.async_set("sensor.cal_lr_h", "50.0")
+    hass.states.async_set("sensor.cal_jar_h", "62.0")
+    hass.states.async_set("sensor.cal_jar_t", "68.0", {"unit_of_measurement": "°F"})
+    hass.states.async_set("sensor.cal_jar_oob", "104.0")
+
+    calibrations = {
+        "sensor.cal_t_c": {"offset": 0.6, "calibrated_at": "2026-06-01"},
+        "sensor.cal_t_f": {"offset": -1.0, "calibrated_at": "2026-06-01"},
+        "sensor.cal_rh_ok": {"offset": -3.0, "calibrated_at": "2026-06-01"},
+        "sensor.cal_rh_zero": {"offset": 0.0, "calibrated_at": "2026-06-01"},
+        "sensor.cal_rh_oob": {"offset": -10.0, "calibrated_at": "2026-06-01"},
+        "sensor.cal_ir": {"offset": -0.5, "calibrated_at": "2026-06-01"},
+        "sensor.cal_lr_t": {"offset": 0.4, "calibrated_at": "2026-06-01"},
+        "sensor.cal_lr_h": {"offset": 2.5, "calibrated_at": "2026-06-01"},
+        "sensor.cal_jar_h": {"offset": -2.0, "calibrated_at": "2026-06-01"},
+        "sensor.cal_jar_t": {"offset": 0.5, "calibrated_at": "2026-06-01"},
+        "sensor.cal_jar_oob": {"offset": -10.0, "calibrated_at": "2026-06-01"},
+    }
+
+    # read_sensor_list converts °F -> °C BEFORE applying offset and retains raw_value.
+    temp_samples = read_sensor_list(
+        hass,
+        ["sensor.cal_t_c", "sensor.cal_t_f"],
+        is_temperature=True,
+        sensor_calibrations=calibrations,
+    )
+    assert temp_samples[0].raw_value == 24.0
+    assert temp_samples[0].value == 24.6
+    assert temp_samples[0].calibration_offset == 0.6
+    assert temp_samples[1].raw_value == 25.0
+    assert temp_samples[1].value == 24.0
+    assert temp_samples[1].calibration_offset == -1.0
+
+    # Zero-offset verified sensor preserves calibration_offset=0.0; out-of-range raw stays 105.0.
+    rh_samples = read_sensor_list(
+        hass,
+        ["sensor.cal_rh_ok", "sensor.cal_rh_zero", "sensor.cal_rh_oob"],
+        sensor_calibrations=calibrations,
+    )
+    assert rh_samples[0].raw_value == 60.0
+    assert rh_samples[0].value == 57.0
+    assert rh_samples[0].calibration_offset == -3.0
+    assert rh_samples[1].raw_value == 55.0
+    assert rh_samples[1].value == 55.0
+    assert rh_samples[1].calibration_offset == 0.0
+    assert rh_samples[2].raw_value == 105.0
+    assert rh_samples[2].value == 105.0
+    assert rh_samples[2].calibration_offset == -10.0
+
+    # read_growbox_zone applies calibrations to tent temp/RH and IR leaf, rejecting 105% outlier.
+    gb_env, _t_res, rh_res = read_growbox_zone(
+        hass,
+        data={
+            CONF_TEMP_SENSORS: ["sensor.cal_t_c", "sensor.cal_t_f"],
+            CONF_HUMIDITY_SENSORS: ["sensor.cal_rh_ok", "sensor.cal_rh_oob"],
+        },
+        options={
+            CONF_IR_LEAF_TEMP_SENSOR: "sensor.cal_ir",
+            CONF_SENSOR_CALIBRATIONS: calibrations,
+        },
+        is_lights_on=True,
+        minutes_into_period=60.0,
+    )
+    assert gb_env.temperature_c == 24.3
+    assert gb_env.relative_humidity_pct == 57.0
+    assert gb_env.leaf_temperature_c == 22.5
+    assert "sensor.cal_rh_oob" in rh_res.rejected_outlier_ids
+
+    # read_lung_room_zone applies calibrations to room temp & RH.
+    lr_sub = ConfigSubentry(
+        subentry_type=SUBENTRY_TYPE_LUNG_ROOM,
+        unique_id="lr_cal",
+        title="Cal Room",
+        data=MappingProxyType(
+            {
+                CONF_ROOM_TEMP_SENSORS: ["sensor.cal_lr_t"],
+                CONF_ROOM_HUMIDITY_SENSORS: ["sensor.cal_lr_h"],
+            }
+        ),
+    )
+    lr_env = read_lung_room_zone(hass, lr_sub, sensor_calibrations=calibrations)
+    assert lr_env is not None
+    assert lr_env.temperature_c == 20.4
+    assert lr_env.relative_humidity_pct == 52.5
+
+    # read_curing_containers applies calibrations to plausible readings and rejects OOB raw RH.
+    jar_ok = ConfigSubentry(
+        subentry_type=SUBENTRY_TYPE_CURING_CONTAINER,
+        unique_id="jar_cal_ok",
+        title="Cal Jar",
+        data=MappingProxyType(
+            {
+                CONF_CONTAINER_NAME: "Cal Jar",
+                CONF_CONTAINER_HUMIDITY_SENSOR: "sensor.cal_jar_h",
+                CONF_CONTAINER_TEMP_SENSOR: "sensor.cal_jar_t",
+            }
+        ),
+    )
+    jar_oob = ConfigSubentry(
+        subentry_type=SUBENTRY_TYPE_CURING_CONTAINER,
+        unique_id="jar_cal_oob",
+        title="OOB Jar",
+        data=MappingProxyType(
+            {
+                CONF_CONTAINER_NAME: "OOB Jar",
+                CONF_CONTAINER_HUMIDITY_SENSOR: "sensor.cal_jar_oob",
+            }
+        ),
+    )
+    jars = read_curing_containers(hass, (jar_ok, jar_oob), sensor_calibrations=calibrations)
+    assert jars[0].humidity_pct == 60.0
+    assert jars[0].temperature_c == 20.5
+    assert jars[1].humidity_pct is None

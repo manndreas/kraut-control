@@ -53,6 +53,7 @@ Original idea numbers are preserved so references from
 | **53** | Material 3 Dashboard Redesign Fitting Home Assistant (`ADR-20`, `ADR-21`) | `L` | `Unreleased` (PRs `#135`–`#146`) |
 | **54** | Interactive `P0`–`P4` Priority Badge Tooltip Preview (Stage 1) | `S` | `Unreleased` (PR `#138`) |
 | **62** | Shared Design Tokens & Headless Lit Controllers (`ADR-19` 3-Tier Boundary) | `M` | `Unreleased` (PRs `#138`, `#148`) |
+| **67** | Temperature & Humidity Sensor Calibration Offsets with Guided Salt Test | `S`–`M` | `Unreleased` |
 
 ---
 
@@ -679,3 +680,18 @@ Original idea numbers are preserved so references from
   controllers (`confirm_action.ts`, `card_width.ts`, `animation_visibility.ts`,
   `interval.ts`, `escape.ts`, `registry.ts`), and a delimited core Material 3
   block in `styles/tokens.ts` verified statically by `css_parity.test.ts`.
+
+### 67. Temperature & Humidity Sensor Calibration Offsets with Guided Salt Test
+
+- **Status:** `Implemented` (`Unreleased`)
+- **Effort:** `S`–`M`
+- **Summary:** Added pure `calibration.py` helpers (fault-safe `±5.0 °C` /
+  `±15.0%` RH bounds preserving out-of-range faults, `365`-day reminder, and
+  Greenspan 1977 NaCl / MgCl₂ curves), persisted `sensor_calibrations` in
+  `entry.options` with automatic shared Lung-Room sibling sync via admin-only
+  `kraut_control/set_sensor_calibration` WS API, Activity Log audit entries,
+  and diagnostics reporting; paired with a reusable `<kc-salt-test-assistant>`
+  (raw-value live sensor prefill, optional 2nd-point `3.0%` linearity check,
+  1-click admin apply) in both Settings Hub (**Sensors & placement**) and
+  **Field Guide → Calculators → Calibration**, plus transparent `raw →
+  corrected` chips in **Regulated devices** and **Drying & curing**.

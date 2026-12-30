@@ -7,6 +7,7 @@ from .common import (
     ActuatorControlState,
     ActuatorLimitKind,
     ActuatorScope,
+    CalibrationSensorScope,
     ClimateProbeMetric,
     LightCycleMode,
     LightsOnShiftDirection,
@@ -138,6 +139,12 @@ class ActuatorOverviewSensor(TypedDict):
     value_label: str
     is_unavailable: bool
     is_stale: NotRequired[bool]
+    raw_value_label: NotRequired[str | None]
+    calibration_offset_label: NotRequired[str | None]
+    calibrated_at: NotRequired[str | None]
+    calibration_due: NotRequired[bool]
+    scope: NotRequired[CalibrationSensorScope]
+    scope_label: NotRequired[str]
 
 
 class ActuatorOverviewPayload(TypedDict):

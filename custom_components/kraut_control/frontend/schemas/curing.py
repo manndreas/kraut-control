@@ -60,6 +60,11 @@ class CuringContainerPayload(TypedDict):
     burp_needed: bool
     rh_status: CuringJarRhStatus
     last_burped_at: NotRequired[str | None]
+    rh_raw_pct: NotRequired[float | None]
+    rh_calibration_offset: NotRequired[float | None]
+    temp_raw_c: NotRequired[float | None]
+    temp_calibration_offset: NotRequired[float | None]
+    calibration_due: NotRequired[bool]
     entities: CuringContainerEntities
 
 
