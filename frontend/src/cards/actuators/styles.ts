@@ -903,7 +903,8 @@ export const ACTUATORS_CARD_STYLES = css`
     color: var(--kc-subtle-muted);
   }
 
-  .ac-cal-wrap {
+  .ac-cal-wrap,
+  .ac-implausible-wrap {
     display: inline-flex;
     align-items: center;
     gap: 4px;
@@ -911,13 +912,15 @@ export const ACTUATORS_CARD_STYLES = css`
   }
 
   .ac-cal-chip,
-  .ac-cal-due-chip {
+  .ac-cal-due-chip,
+  .ac-implausible-chip {
     font-variant-numeric: tabular-nums;
     --mdc-icon-size: 13px;
   }
 
   .ac-cal-chip > span,
-  .ac-cal-due-chip > span {
+  .ac-cal-due-chip > span,
+  .ac-implausible-chip > span {
     text-box: normal;
   }
 
@@ -1007,6 +1010,7 @@ export const ACTUATORS_CARD_STYLES = css`
     .ac-placement-chip,
     .ac-cal-chip,
     .ac-cal-due-chip,
+    .ac-implausible-chip,
     .ac-ctrl-pill,
     .ac-skel-row {
       border: 1px solid CanvasText;

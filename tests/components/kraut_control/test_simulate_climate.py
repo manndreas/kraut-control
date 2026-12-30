@@ -38,10 +38,13 @@ from tools.simulate_climate import (
     SCENARIOS,
     ActuatorFault,
     ActuatorFaultKind,
+    DoorOpenWindow,
     HaOutageWindow,
     LungRoomEvent,
     LungRoomProfile,
     PhaseTransition,
+    SensorFault,
+    SensorFaultKind,
     SimulationConfig,
     SimulationSummary,
     _apply_fault_overrides,
@@ -1475,3 +1478,67 @@ def test_scenario_regression_ha_downtime_restart_recovery() -> None:
     assert heat_recovery.max_temp_c > 25.0
     assert heat_recovery.post_outage_in_band_ratio >= 0.85
     assert 23.0 <= heat_recovery.final_temp_c <= 26.0
+
+
+def test_scenario_regression_sensor_plausibility_guards() -> None:
+    """Closed-loop sensor plausibility scenarios verify saturation, fallback, flatline, jump, and dome."""
+    sat_guard = _cached_scenario("saturated_rh_sensor_guard")
+    assert sat_guard.plausibility_fault_counts.get("saturated_rh", 0) >= 150
+    assert sat_guard.rh_implausible_ticks >= 150
+    assert sat_guard.dehum_paused_implausible_ticks >= 150
+    assert sat_guard.safety_event_counts.get("sensor_implausible", 0) >= 150
+    assert sat_guard.min_rh_pct >= 35.0
+    assert 19.0 <= sat_guard.final_temp_c <= 26.0
+
+    multi_fallback = _cached_scenario("saturated_rh_multi_probe_fallback")
+    assert multi_fallback.plausibility_fault_counts.get("saturated_rh", 0) >= 150
+    assert multi_fallback.rh_implausible_ticks == 0
+    assert multi_fallback.dehum_paused_implausible_ticks == 0
+    assert multi_fallback.in_target_band_ratio >= 0.50
+
+    flatline = _cached_scenario("flatline_sensor_guard")
+    assert flatline.plausibility_fault_counts.get("flatline", 0) >= 50
+    assert flatline.safety_event_counts.get("canopy_temp_sensor_missing", 0) >= 50
+    assert 19.0 <= flatline.final_temp_c <= 26.0
+
+    jump_safe = _cached_scenario("implausible_jump_door_safe")
+    assert jump_safe.plausibility_fault_counts.get("implausible_jump", 0) == 41
+    assert jump_safe.dark_period_light_violations == 0
+
+    dome_safe = _cached_scenario("propagation_dome_high_rh_safe")
+    assert dome_safe.plausibility_fault_counts.get("saturated_rh", 0) == 0
+    assert dome_safe.rh_implausible_ticks == 0
+    assert dome_safe.dehum_paused_implausible_ticks == 0
+
+
+def test_sensor_fault_and_door_open_window_validation() -> None:
+    """SensorFault and DoorOpenWindow reject invalid bounds, metrics, and fault kinds."""
+    with pytest.raises(ValueError, match="sensor_id must be a non-empty string"):
+        SensorFault(sensor_id="   ", metric="rh", kind="saturated_rh")
+    with pytest.raises(ValueError, match="metric must be one of"):
+        SensorFault(sensor_id="sensor.h", metric="vpd", kind="saturated_rh")  # type: ignore[arg-type]
+    with pytest.raises(ValueError, match="kind must be one of"):
+        SensorFault(
+            sensor_id="sensor.h",
+            metric="rh",
+            kind=cast(SensorFaultKind, "bogus"),
+        )
+    with pytest.raises(ValueError, match="start_hour .* must be <= end_hour"):
+        SensorFault(
+            sensor_id="sensor.h",
+            metric="rh",
+            kind="flatline",
+            start_hour=2.0,
+            end_hour=1.0,
+        )
+    with pytest.raises(ValueError, match="ramp_minutes must be >= 0.0"):
+        SensorFault(
+            sensor_id="sensor.h",
+            metric="rh",
+            kind="saturated_rh",
+            ramp_minutes=-1.0,
+        )
+    with pytest.raises(ValueError, match="start_hour .* must be < end_hour"):
+        DoorOpenWindow(start_hour=1.0, end_hour=1.0)
+    with pytest.raises(ValueError, match="force_tent_rh_pct must be <="):
+        SimulationConfig(force_tent_rh_pct=150.0)

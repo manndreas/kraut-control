@@ -533,6 +533,35 @@ def _format_sensor_calibrations_line(
     return f"- **Sensor calibration offsets:** {', '.join(parts)}"
 
 
+def _format_sensor_plausibility_line(
+    hass: HomeAssistant,
+    data: GrowboxCoordinatorData,
+) -> str | None:
+    """Return a compact factual line for active sensor plausibility faults, else ``None``."""
+    faults = getattr(data, "sensor_plausibility_faults", ())
+    if not faults:
+        return None
+    parts: list[str] = []
+    for fault in faults:
+        label = (
+            sanitize_prompt_label(friendly_entity_name(hass, fault.sensor_id))
+            or sanitize_prompt_label(fault.sensor_id)
+            or "sensor"
+        )
+        zone_prefix = "Lung Room " if fault.zone is ZoneKind.LUNG_ROOM else ""
+        kind_label = sanitize_prompt_label(fault.kind) or "implausible"
+        metric_label = sanitize_prompt_label(fault.metric) or "sensor"
+        raw_val = strict_finite_float(fault.raw_value)
+        if raw_val is not None:
+            unit = " °C" if fault.metric == "temp" else "%"
+            parts.append(
+                f"{zone_prefix}{label} ({metric_label}: {kind_label}, raw {raw_val:z.1f}{unit})"
+            )
+        else:
+            parts.append(f"{zone_prefix}{label} ({metric_label}: {kind_label})")
+    return f"- **Sensor plausibility alerts:** {', '.join(parts)}"
+
+
 def _render_live_climate_section(hass: HomeAssistant, coord: KrautControlCoordinator) -> list[str]:
     entry = coord.entry
     gb_name = sanitize_prompt_label(entry_display_name(entry))
@@ -578,6 +607,8 @@ def _render_live_climate_section(hass: HomeAssistant, coord: KrautControlCoordin
         )
     )
     lines.append(_format_active_warnings_line(hass, data))
+    if (plausibility_line := _format_sensor_plausibility_line(hass, data)) is not None:
+        lines.append(plausibility_line)
     modifiers = _collect_active_target_modifiers(coord, phase=phase, targets=targets)
     lines.append(_format_active_target_bands_line(targets, modifiers))
     if (cal_line := _format_sensor_calibrations_line(hass, coord, now_utc)) is not None:

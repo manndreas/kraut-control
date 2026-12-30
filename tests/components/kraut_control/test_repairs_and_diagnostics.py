@@ -529,6 +529,9 @@ async def test_device_targeted_automations_frontend_loader_area_service_and_sub6
         },
     )
     hass.states.async_set("sensor.t1", "22.0")
+    # Ramp RH in two plausible steps so single-tick +48% jump protection does not reject it.
+    hass.states.async_set("sensor.h1", "74.0")
+    await coord1.async_refresh()
     hass.states.async_set("sensor.h1", "98.0")
     await coord1.async_refresh()
     assert require_state(hass, "binary_sensor.overview_condensation_mold_risk").state == "on"

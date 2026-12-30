@@ -273,6 +273,9 @@ def fuse_sensor_samples(
     unavailable_ids: list[str] = []
     stale_ids: list[str] = []
     outlier_ids: list[str] = []
+    implausible_ids: list[str] = []
+    implausible_reasons: list[tuple[str, str]] = []
+    transient_spike_count = 0
     plausible: list[_PlausibleSample] = []
 
     for sample in samples:
@@ -282,6 +285,15 @@ def fuse_sensor_samples(
             continue
         if sample.is_stale:
             stale_ids.append(sample.sensor_id)
+            continue
+        if sample.is_implausible:
+            implausible_ids.append(sample.sensor_id)
+            implausible_reasons.append(
+                (sample.sensor_id, sample.plausibility_reason or "implausible")
+            )
+            continue
+        if sample.transient_spike:
+            transient_spike_count += 1
             continue
         val = sample.value
         if not sample.is_available or val is None or not math.isfinite(val):
@@ -293,13 +305,23 @@ def fuse_sensor_samples(
         plausible.append((sample, val))
 
     if not plausible:
+        # Absorb a single-tick transient spike on a sole probe without raising degraded/fault yet.
+        degraded = not (
+            transient_spike_count > 0
+            and not unavailable_ids
+            and not outlier_ids
+            and not stale_ids
+            and not implausible_ids
+        )
         return FusedChannelResult(
             value=None,
             unavailable_sensor_ids=tuple(unavailable_ids),
             rejected_outlier_ids=tuple(outlier_ids),
             stale_sensor_ids=tuple(stale_ids),
             monitor_only_sensor_ids=tuple(monitor_only_ids),
-            degraded=True,
+            implausible_sensor_ids=tuple(implausible_ids),
+            implausible_reasons=tuple(implausible_reasons),
+            degraded=degraded,
         )
 
     surviving = plausible
@@ -322,9 +344,11 @@ def fuse_sensor_samples(
     thermal_val = _compute_thermal_channel(surviving)
     mold_val = _compute_mold_channel(surviving, worst_case_high=mold_worst_case_high)
 
-    # Note: losing any configured canopy probe also populates unavailable/stale/outlier_ids,
+    # Note: losing any configured canopy probe also populates unavailable/stale/outlier/implausible,
     # so degraded is automatically True whenever thermal/control falls back off canopy.
-    degraded = bool(unavailable_ids or stale_ids or outlier_ids or probe_spread_detected)
+    degraded = bool(
+        unavailable_ids or stale_ids or outlier_ids or implausible_ids or probe_spread_detected
+    )
     return FusedChannelResult(
         value=_round_clean(fused_val, 3),
         active_sensor_ids=tuple(s.sensor_id for s, _ in surviving),
@@ -332,6 +356,8 @@ def fuse_sensor_samples(
         unavailable_sensor_ids=tuple(unavailable_ids),
         stale_sensor_ids=tuple(stale_ids),
         monitor_only_sensor_ids=tuple(monitor_only_ids),
+        implausible_sensor_ids=tuple(implausible_ids),
+        implausible_reasons=tuple(implausible_reasons),
         probe_spread_detected=probe_spread_detected,
         degraded=degraded,
         min_value=_round_clean(min(values), 3),

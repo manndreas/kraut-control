@@ -55,6 +55,8 @@ from ..engine import (
     OperatingMode,
     PersistentCounters,
     PhotoperiodWindow,
+    SensorPlausibilityFault,
+    SensorPlausibilityState,
     TickResult,
     TickSnapshot,
     advance_lights_on_shift,
@@ -182,6 +184,7 @@ class GrowboxCoordinatorData:
     device_fault_entities: tuple[str, ...] = ()
     device_fault_details: tuple[DeviceFaultDetail, ...] = ()
     room_power_fault_entities: tuple[str, ...] = ()
+    sensor_plausibility_faults: tuple[SensorPlausibilityFault, ...] = ()
 
 
 class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
@@ -227,6 +230,8 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
         self._immediate_refresh_task: asyncio.Task[None] | None = None
         self._state_revision: int = 0
         self._in_tick: bool = False
+        self.plausibility_state: SensorPlausibilityState = SensorPlausibilityState()
+        self.lung_plausibility_state: SensorPlausibilityState = SensorPlausibilityState()
         # Seed persisted holds and active action hints so HA restarts/reloads do not re-emit
         # duplicate Logbook alerts.
         self.activity = ActuatorActivityTracker(

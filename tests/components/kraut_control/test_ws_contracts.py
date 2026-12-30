@@ -79,6 +79,8 @@ from custom_components.kraut_control.engine import (
     OperatingMode,
     PriorityTier,
     SensorPlacement,
+    SensorPlausibilityFault,
+    ZoneKind,
     create_lights_on_shift,
 )
 from custom_components.kraut_control.engine.models import (
@@ -1208,6 +1210,38 @@ async def _validate_secondary_state_ws_contracts(
             irr_payload,
             IrrigationOverviewPayload,
             label=f"irrigation.{variant_label}",
+            coverage=coverage,
+            forbid_secrets=_CONTRACT_FORBIDDEN_SECRETS,
+        )
+
+    # 4) Exercise ActuatorOverviewSensor plausibility fault metadata on a live tent RH probe.
+    rh_sensors = entry.data.get(CONF_HUMIDITY_SENSORS, ())
+    if rh_sensors:
+        coord.data = replace(
+            orig_data,
+            sensor_plausibility_faults=(
+                SensorPlausibilityFault(
+                    sensor_id=str(rh_sensors[0]),
+                    metric="rh",
+                    kind="saturated_rh",
+                    zone=ZoneKind.GROWBOX,
+                    raw_value=100.0,
+                ),
+            ),
+        )
+        plaus_act_payload = await _call_ws_command(
+            hass,
+            {
+                "id": 239,
+                "type": WS_TYPE_ACTUATOR_OVERVIEW,
+                "growbox": name,
+                "language": "en",
+            },
+        )
+        assert_matches_typeddict(
+            plaus_act_payload,
+            ActuatorOverviewPayload,
+            label="actuator_overview.implausible_sensor",
             coverage=coverage,
             forbid_secrets=_CONTRACT_FORBIDDEN_SECRETS,
         )

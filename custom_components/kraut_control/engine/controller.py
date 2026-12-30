@@ -480,7 +480,12 @@ def _evaluate_light_decision_and_guards(
     return light_decision
 
 
-def _build_tick_context(snapshot: TickSnapshot, *, growbox_id: str) -> TickContext:
+def _build_tick_context(
+    snapshot: TickSnapshot,
+    *,
+    growbox_id: str,
+    rh_sensor_implausible: bool = False,
+) -> TickContext:
     """Derive all immutable per-tick signals, photoperiod timings, and safety events."""
     safe_growbox = _sanitize_zone_env(snapshot.growbox)
     safe_lung = _sanitize_zone_env(snapshot.lung_room) if snapshot.lung_room is not None else None
@@ -560,6 +565,15 @@ def _build_tick_context(snapshot: TickSnapshot, *, growbox_id: str) -> TickConte
         if not is_standby_tick(snapshot.operating_mode, targets.phase)
         else frozenset()
     )
+    if rh_sensor_implausible and not is_standby_tick(snapshot.operating_mode, targets.phase):
+        safety_events.append(
+            SafetyEvent(
+                code="sensor_implausible",
+                priority=PriorityTier.P2_EQUIPMENT_AND_FILTER_GUARD,
+                message_key="sensor_implausible_rh_paused",
+                zone=ZoneKind.GROWBOX,
+            )
+        )
     return TickContext(
         snapshot=snapshot,
         growbox_id=growbox_id,
@@ -588,6 +602,7 @@ def _build_tick_context(snapshot: TickSnapshot, *, growbox_id: str) -> TickConte
         safety_events=tuple(safety_events),
         updated_lights_on_shift=photo.updated_shift,
         completed_lights_on_time=photo.completed_lights_on_time,
+        rh_sensor_implausible=rh_sensor_implausible,
     )
 
 
@@ -807,9 +822,18 @@ def _resolve_observed_operating_state(
     )
 
 
-def evaluate_tick(snapshot: TickSnapshot, *, growbox_id: str = "growbox") -> TickResult:
+def evaluate_tick(
+    snapshot: TickSnapshot,
+    *,
+    growbox_id: str = "growbox",
+    rh_sensor_implausible: bool = False,
+) -> TickResult:
     """Evaluate a complete deterministic controller tick without I/O or wall-clock calls."""
-    ctx = _build_tick_context(snapshot, growbox_id=growbox_id)
+    ctx = _build_tick_context(
+        snapshot,
+        growbox_id=growbox_id,
+        rh_sensor_implausible=rh_sensor_implausible,
+    )
 
     # Standby / Curing mode: release actuators & track telemetry only (P0 leak still locks valves,
     # and explicit Inspection Light button still works safely with automatic turn-off on expiry).

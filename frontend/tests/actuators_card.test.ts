@@ -2630,4 +2630,85 @@ describe("detached lifecycle safety and settings/lung-room navigation", () => {
     assert.equal(root.querySelector('[data-sensor-cal="sensor.canopy_temp"]'), null);
     assert.equal(root.querySelector('[data-sensor-cal-due="sensor.canopy_temp"]'), null);
   });
+
+  test("renders implausible sensor fault pill, reason tooltip, fallback labels, and calibration combination", async () => {
+    const payload = makePayload({
+      sensors: [
+        makeSensor({
+          entity_id: "sensor.canopy_rh_sat",
+          name: "Canopy RH",
+          metric: "rh",
+          value_label: "96%",
+          raw_value_label: "100%",
+          calibration_offset_label: "−4.0%",
+          calibrated_at: "2026-05-01",
+          is_implausible: true,
+          plausibility_reason: "saturated_rh",
+          plausibility_reason_label: "RH sensor saturated near 100%",
+        }),
+        makeSensor({
+          entity_id: "sensor.upper_temp_jump",
+          name: "Upper Temp",
+          metric: "temp",
+          value_label: "34.0 °C",
+          is_implausible: true,
+          plausibility_reason: "implausible_jump",
+        }),
+        makeSensor({
+          entity_id: "sensor.lower_rh_flat",
+          name: "Lower RH",
+          metric: "rh",
+          value_label: "55%",
+          is_implausible: true,
+        }),
+        makeSensor({
+          entity_id: "sensor.canopy_temp_ok",
+          name: "Canopy Temp",
+          metric: "temp",
+          value_label: "24.6 °C",
+          is_implausible: false,
+        }),
+      ],
+    });
+
+    const el = await mountCard(KrautControlActuatorsCard, {
+      config: { growbox: "Main Tent", language: "en" },
+      hass: createMockHass({ payload }).hass,
+    });
+    const root = requireShadowRoot(el);
+
+    // 1) Calibrated sensor whose raw value saturated at 100% renders both calibration + implausible badges and fault chip.
+    const satRow = requireEl(root, '[data-sensor-id="sensor.canopy_rh_sat"]');
+    assert.notEqual(satRow.querySelector(".ac-icon-wrap.is-fault"), null);
+    assert.notEqual(satRow.querySelector(".ac-sensor-val.is-fault"), null);
+    assert.notEqual(satRow.querySelector('[data-sensor-cal="sensor.canopy_rh_sat"]'), null);
+    const satWrap = requireEl(satRow, '[data-sensor-implausible="sensor.canopy_rh_sat"]');
+    assert.equal(requireEl(satWrap, ".ac-implausible-chip").textContent?.trim(), "Implausible");
+    const satTip = requireElement(satWrap, "kc-tooltip", KrautControlTooltip);
+    assert.equal(satTip.text, "Excluded from control: RH sensor saturated near 100%");
+    assert.equal(satTip.label, "Implausible: Canopy RH");
+
+    // 2) Fallback when plausibility_reason_label is omitted and only plausibility_reason is present.
+    const jumpRow = requireEl(root, '[data-sensor-id="sensor.upper_temp_jump"]');
+    assert.notEqual(jumpRow.querySelector(".ac-sensor-val.is-fault"), null);
+    const jumpWrap = requireEl(jumpRow, '[data-sensor-implausible="sensor.upper_temp_jump"]');
+    const jumpTip = requireElement(jumpWrap, "kc-tooltip", KrautControlTooltip);
+    assert.equal(jumpTip.text, "Excluded from control: implausible_jump");
+    assert.equal(jumpTip.label, "Implausible: Upper Temp");
+
+    // 3) Fallback when neither plausibility_reason_label nor plausibility_reason is provided.
+    const flatRow = requireEl(root, '[data-sensor-id="sensor.lower_rh_flat"]');
+    assert.notEqual(flatRow.querySelector(".ac-sensor-val.is-fault"), null);
+    const flatWrap = requireEl(flatRow, '[data-sensor-implausible="sensor.lower_rh_flat"]');
+    const flatTip = requireElement(flatWrap, "kc-tooltip", KrautControlTooltip);
+    assert.equal(flatTip.text, "Excluded from control: Implausible");
+    assert.equal(flatTip.label, "Implausible: Lower RH");
+
+    // 4) Healthy sensor renders zero implausible badge or fault styling.
+    const okRow = requireEl(root, '[data-sensor-id="sensor.canopy_temp_ok"]');
+    assert.equal(okRow.querySelector(".ac-icon-wrap.is-fault"), null);
+    assert.equal(okRow.querySelector(".ac-sensor-val.is-fault"), null);
+    assert.equal(okRow.querySelector("[data-sensor-implausible]"), null);
+    assert.equal(okRow.querySelector(".ac-implausible-chip"), null);
+  });
 });

@@ -217,27 +217,52 @@ class _FaultAccumulator:
         )
 
 
+_PLAUSIBILITY_REASON_TO_FAULT: Final[Mapping[str, str]] = MappingProxyType(
+    {
+        "saturated_rh": "sensor_saturated_rh",
+        "flatline": "sensor_flatline",
+        "implausible_jump": "sensor_implausible_jump",
+    }
+)
+
+
 def _collect_fused_channel_faults(
     acc: _FaultAccumulator,
     *,
     channels: tuple[FusedChannelResult, ...],
 ) -> None:
-    """Collect degraded, stale, outlier, and probe-spread faults from fused climate channels."""
+    """Collect degraded, stale, implausible, outlier, and probe-spread faults from fused channels."""
     stale_entities: list[str] = []
+    implausible_entities: list[str] = []
+    specific_implausible: list[tuple[str, str]] = []
     for ch in channels:
         unavail = _iter_entity_ids(ch.unavailable_sensor_ids)
         stale = _iter_entity_ids(ch.stale_sensor_ids)
         outliers = _iter_entity_ids(ch.rejected_outlier_ids)
-        if not (ch.degraded or unavail or stale or outliers or ch.probe_spread_detected):
+        implausible = _iter_entity_ids(ch.implausible_sensor_ids)
+        if not (
+            ch.degraded or unavail or stale or outliers or implausible or ch.probe_spread_detected
+        ):
             continue
         acc.add_reason("sensor_degraded")
-        # Preserve canonical entity discovery order (unavailable, stale, outliers).
-        acc.add_entities((*unavail, *stale, *outliers))
+        # Preserve canonical entity discovery order (unavailable, stale, outliers, implausible).
+        acc.add_entities((*unavail, *stale, *outliers, *implausible))
         acc.add_for_reason("sensor_degraded", (*unavail, *outliers))
         if stale:
             stale_entities.extend(stale)
+        if implausible:
+            implausible_entities.extend(implausible)
+            for raw_sid, raw_reason in ch.implausible_reasons:
+                norm_sid = _normalize_entity_id(raw_sid)
+                mapped_reason = _PLAUSIBILITY_REASON_TO_FAULT.get(raw_reason)
+                if norm_sid is not None and mapped_reason is not None:
+                    specific_implausible.append((mapped_reason, norm_sid))
     if stale_entities:
         acc.add_for_reason("sensor_stale", stale_entities)
+    if implausible_entities:
+        acc.add_for_reason("sensor_implausible", implausible_entities)
+        for reason_key, sid in specific_implausible:
+            acc.add(reason_key, sid)
     for ch in channels:
         if ch.probe_spread_detected:
             acc.add_for_reason("sensor_probe_spread", _iter_entity_ids(ch.active_sensor_ids))
@@ -322,8 +347,9 @@ def _collect_lung_room_sensor_faults(
     *,
     lung_sub: ConfigSubentry | None,
     now_utc: datetime | None,
+    lung_channels: tuple[FusedChannelResult, ...] = (),
 ) -> None:
-    """Collect unavailable and stale Lung-Room temperature/humidity probe faults."""
+    """Collect unavailable, stale, and implausible Lung-Room temperature/humidity probe faults."""
     if lung_sub is None:
         return
     room_sensor_ids = dict.fromkeys(
@@ -337,6 +363,9 @@ def _collect_lung_room_sensor_faults(
             acc.add("lung_room_sensor_unavailable", eid)
         elif is_state_stale(state, now_utc=now_utc):
             acc.add("lung_room_sensor_stale", eid)
+    for ch in lung_channels:
+        for eid in _iter_entity_ids(ch.implausible_sensor_ids):
+            acc.add("lung_room_sensor_implausible", eid)
 
 
 def _collect_lung_room_faults(
@@ -347,9 +376,16 @@ def _collect_lung_room_faults(
     domain_arbiter: _RoomFaultArbiterLike,
     room_key: str | None,
     now_utc: datetime | None,
+    lung_channels: tuple[FusedChannelResult, ...] = (),
 ) -> None:
     """Collect shared Lung-Room sensor, actuator, dispatch, and config-mismatch faults."""
-    _collect_lung_room_sensor_faults(hass, acc, lung_sub=lung_sub, now_utc=now_utc)
+    _collect_lung_room_sensor_faults(
+        hass,
+        acc,
+        lung_sub=lung_sub,
+        now_utc=now_utc,
+        lung_channels=lung_channels,
+    )
     for eid in _iter_entity_ids(domain_arbiter.unavailable_room_entities(room_key)):
         acc.add("lung_room_actuator_unavailable", eid)
     for eid in _iter_entity_ids(domain_arbiter.failed_room_entities(room_key)):
@@ -442,6 +478,8 @@ def collect_device_fault_details[T](
     in_startup_grace: bool,
     room_power_fault_entities: Sequence[str] = (),
     now_utc: datetime | None = None,
+    lung_temp_res: FusedChannelResult | None = None,
+    lung_rh_res: FusedChannelResult | None = None,
 ) -> tuple[tuple[str, ...], tuple[str, ...], tuple[DeviceFaultDetail, ...]]:
     """Collect active device/sensor fault reasons, affected entities, and paired details."""
     # Suppress cold-boot unavailable/unknown noise until integrations finish initializing.
@@ -456,6 +494,7 @@ def collect_device_fault_details[T](
     monitor_only_ids = frozenset(
         _iter_entity_ids((*temp_res.monitor_only_sensor_ids, *rh_res.monitor_only_sensor_ids))
     )
+    lung_channels = tuple(ch for ch in (lung_temp_res, lung_rh_res) if ch is not None)
     _collect_lung_room_faults(
         hass,
         acc,
@@ -463,6 +502,7 @@ def collect_device_fault_details[T](
         domain_arbiter=domain_arbiter,
         room_key=room_key,
         now_utc=safe_now_utc,
+        lung_channels=lung_channels,
     )
     _collect_referenced_sensor_faults(
         hass,
@@ -498,6 +538,8 @@ def collect_device_faults[T](
     in_startup_grace: bool,
     room_power_fault_entities: Sequence[str] = (),
     now_utc: datetime | None = None,
+    lung_temp_res: FusedChannelResult | None = None,
+    lung_rh_res: FusedChannelResult | None = None,
 ) -> tuple[tuple[str, ...], tuple[str, ...]]:
     """Collect active device/sensor outage reasons and affected entity IDs."""
     reasons, entities, _details = collect_device_fault_details(
@@ -513,5 +555,7 @@ def collect_device_faults[T](
         in_startup_grace=in_startup_grace,
         room_power_fault_entities=room_power_fault_entities,
         now_utc=now_utc,
+        lung_temp_res=lung_temp_res,
+        lung_rh_res=lung_rh_res,
     )
     return reasons, entities

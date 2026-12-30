@@ -7,7 +7,7 @@ verified UX defects (`UX-xx`), and control-logic gaps (`CG-xx`).
 - Durable architectural decisions live in [ADRS.md](./ADRS.md).
 - Resolved and intentionally parked debt (`TD-01`–`TD-35`, `TD-37`–`TD-39`,
   `TD-41`–`TD-43`, `TD-46`–`TD-57`, `UX-01`–`UX-18`,
-  `UX-20`–`UX-32`, `CG-01`–`CG-28`) lives in
+  `UX-20`–`UX-32`, `CG-01`–`CG-29`) lives in
   [archive/TECHNICAL_DEBT_ARCHIVE.md](./archive/TECHNICAL_DEBT_ARCHIVE.md).
 
 ## How to Use This Register
@@ -42,9 +42,8 @@ verified UX defects (`UX-xx`), and control-logic gaps (`CG-xx`).
    2–3; Step 1 soft CI hint and `[dependency-groups] screenshots` pinning are
    done) and `TD-44` (measured cold-start timings if needed).
 3. **Persona review & post-`v1.0` subsystems (`M`–`L`):** `TD-45` (persona
-   walkthroughs), `CG-29` (sensor plausibility detectors), and `UX-19`
-   (multi-HA-device physical grouping edge cases) remain open alongside
-   post-`v1.0` ideas in [IDEAS.md](./IDEAS.md).
+   walkthroughs) and `UX-19` (multi-HA-device physical grouping edge cases)
+   remain open alongside post-`v1.0` ideas in [IDEAS.md](./IDEAS.md).
 
 ---
 
@@ -64,12 +63,6 @@ verified UX defects (`UX-xx`), and control-logic gaps (`CG-xx`).
 | ID | Item | Effort | Risk |
 | --- | --- | --- | --- |
 | [`UX-19`](#ux-19--several-entities-of-one-physical-device-circulation-fan-plug--mode--speed-level-are-not-always-treated-as-one-device) | Several entities of one physical device (circulation fan plug + mode + speed level) are not always treated as one device | M | Medium |
-
-### Control Logic Gaps (`CG`)
-
-| ID | Item | Effort | Risk |
-| --- | --- | --- | --- |
-| [`CG-29`](#cg-29--sensor-plausibility-beyond-staleness-is-missing-stuck-saturation-frozen-values-implausible-jumps-disagreeing-probes) | Sensor plausibility beyond staleness is missing (stuck saturation, frozen values, implausible jumps, disagreeing probes) | M | Medium |
 
 ---
 
@@ -116,14 +109,7 @@ Reported by the user (2026-12-27): the integration "still does not recognize" wh
 
 ## Open Control Logic Gaps (`CG`)
 
-All verified `CG-01`–`CG-28` control-logic gaps have been resolved and moved to [archive/TECHNICAL_DEBT_ARCHIVE.md](./archive/TECHNICAL_DEBT_ARCHIVE.md) (the unreachable `CO2_VALVE` prototype tracked under `CG-26` was removed during pre-`v1.0` cleanup; future active CO₂ enrichment is tracked solely under [IDEAS.md #8](./IDEAS.md) Stage 2 with a dedicated `P0` gas-safety plan). Next free ID: `CG-30`.
-
-### CG-29 — Sensor plausibility beyond staleness is missing (stuck saturation, frozen values, implausible jumps, disagreeing probes)
-
-- **Effort:** M · **Risk:** Medium
-- **Evidence:** `custom_components/kraut_control/telemetry.py` (`is_state_stale`), `coordinator/faults.py`, `engine/power_faults.py`, `engine/` (RH/VPD control, mold rules), `tools/simulate_climate.py`; related `UX-11`, `TD-51`
-
-Proposal (2026-12-28). `telemetry.is_state_stale()` only detects sensors that stopped **reporting** (`DEFAULT_SENSOR_STALENESS_SECONDS`), and `engine/power_faults.py` checks power plausibility; a sensor that keeps reporting wrong values is trusted. Typical field failure: a capacitive RH sensor saturates at `99–100 %` after condensation (common in late flower or after lights-off) and keeps reporting it, so dehumidification runs nonstop and VPD/dew-point logic acts on garbage; similarly a temperature value frozen at one reading for hours, physically implausible jumps (e.g. `+8 °C` in one minute without an actuator change), or canopy vs. lower probe disagreeing far beyond the expected stratification. **Assessment (score `B+`):** affects control quality and safety rules that depend on RH/temperature (`P1` mold rules); detection is pure engine logic and testable with the closed-loop simulator (`TD-51`). **Proposal:** (1) pure detectors in `engine/`: saturation hold (RH `≥ 99 %` for N minutes while dehumidifying), flatline (zero variance over a window while actuators change), rate-of-change limits, probe disagreement threshold; (2) surface as `sensor_implausible` faults naming the entity (see `UX-11`), degrade gracefully (prefer the other probe, freeze RH-driven actions, never disable `P0` guards); (3) simulator scenarios and unit tests per detector; (4) thresholds conservative and documented to avoid false alarms. **Risks/costs:** false positives in genuinely humid phases (drying room, clone dome) need phase-aware thresholds.
+All verified `CG-01`–`CG-29` control-logic gaps have been resolved and moved to [archive/TECHNICAL_DEBT_ARCHIVE.md](./archive/TECHNICAL_DEBT_ARCHIVE.md) (the unreachable `CO2_VALVE` prototype tracked under `CG-26` was removed during pre-`v1.0` cleanup; future active CO₂ enrichment is tracked solely under [IDEAS.md #8](./IDEAS.md) Stage 2 with a dedicated `P0` gas-safety plan). Next free ID: `CG-30`.
 
 ---
 

@@ -79,6 +79,50 @@ under **Settings → Sensors & placement** without reloading Home Assistant:
   **Settings**, **Regulated devices**, and **Drying & curing**, and probes
   verified more than `365` days ago show a calm recalibration reminder badge.
 
+## Sensor Plausibility Guards
+
+Beyond basic sensor staleness (`60 min`), KrautControl runs four conservative,
+clock-free plausibility checks on control-active temperature and humidity probes
+(`Monitor only` probes are excluded):
+
+- **Saturated RH hold (`>= 99%` raw RH for `30 min` while drying):** Evaluates
+  the pre-offset **raw** humidity reading so a negative calibration offset can
+  never mask a condensation-logged capacitive sensor stuck near `100%`. Trips
+  after `30 min` while active dehumidification is running (tent dehumidifier on,
+  exhaust `>= 40%`, or Lung-Room dehumidification assist), stays latched after
+  moisture appliances pause until raw RH drops below `98%` (`1%` clear
+  hysteresis), and is exempted during **Seedling** when **Propagation dome
+  used** is enabled.
+- **Zero-variance flatline (`3 h` during active climate control):** Flags a
+  temperature or humidity probe whose raw reading stays completely unchanged
+  (`<= 0.001`) for `3 hours` while climate control is actively driving actuators
+  or crossing a photoperiod transition (suppressed in **Standby** or idle steady
+  state).
+- **Implausible jump (`> 5.0 °C` or `> 25.0%` RH within `2 min`):** Absorbs a
+  single-tick radio or ADC glitch silently on Tick 1 without faulting, and
+  raises a persistent jump fault only if the reading stays outside the threshold
+  on subsequent ticks. Suppressed automatically while a linked tent door or
+  Lung-Room window contact is open, for a `5-minute` cooldown after closing, and
+  during the `90 s` startup grace window.
+- **Calibrated multi-probe disagreement:** Surfaces sibling probes within the
+  same placement that disagree past `4.0 °C` or `12.0%` RH after calibration
+  offsets are applied.
+
+**Graceful degradation:**
+
+- On **multi-probe** setups, only the implausible probe is excluded from fusion
+  while remaining healthy probes sustain uninterrupted climate control.
+- When **all control RH probes** become implausible (for example on a
+  single-probe tent), KrautControl safely pauses RH-driven moisture appliances
+  (humidifier and dehumidifier) to prevent blind runaway drying or misting,
+  while keeping `P0` emergency cutoffs and `P1` thermal protection
+  unconditionally active.
+- All four detectors and safe-exemption paths are verified end-to-end by five
+  closed-loop regression scenarios in `tools/simulate_climate.py`
+  (`saturated_rh_single_probe_guard`, `saturated_rh_multi_probe_fallback`,
+  `flatline_sensor_guard`, `implausible_jump_door_safe`, and
+  `propagation_dome_high_rh_safe`).
+
 ## Primary Entities (Growbox Device)
 
 | Platform | Entity | Purpose |
@@ -222,8 +266,8 @@ power-metering plug), add a **Device wiring** (`device_binding`) subentry under
 | `sensor` | **Next light transition** (`TIMESTAMP`) | Grow light linked | Exact DST-safe UTC timestamp of the next scheduled grow-light switch (`unknown` during `0/24` drying/curing or `24/0` continuous light); attributes expose `next_state` (`on`, `off`, `continuous_dark`, `continuous_light`), `hours_on`, `hours_off`, `dark_period_light_leak_guard`, and `lights_on_shift` when a gradual daily shift is active. |
 | `binary_sensor` | **Condensation / mold risk** | Always | `PROBLEM` diagnostic sensor; turns `on` (enabling the `kraut_control.condensation_risk` trigger and condition) when `Leaf dew-point spread` drops below the phase safety margin or RH exceeds the phase hard mold ceiling. |
 | `binary_sensor` | **Flowering dark-period light leak** | Grow light or tent door sensor linked | `PROBLEM` diagnostic sensor; turns `on` (enabling the `kraut_control.dark_period_light_leak` trigger and condition) if the tent door opens during a photoperiod flowering dark period without **Maintenance pause** active, or if the grow light is observed `on` there after the 2-minute lights-off grace window. |
-| `binary_sensor` | **Sensor fusion degraded** | Always | `PROBLEM` diagnostic sensor; turns `on` (after the `90 s` startup grace window) when a primary tent temperature/humidity probe is unavailable, stale, rejected as a physical outlier, or disagrees significantly with a sibling probe. |
-| `binary_sensor` | **Device or sensor fault** | Always | `PROBLEM` diagnostic sensor; turns `on` (after `90 s` startup grace, enabling the `kraut_control.device_fault` trigger and condition) on degraded, stale, or offline primary/auxiliary sensors, unavailable or failed actuators, external controller mode conflicts (on exhaust, circulation, or any UIS port), shared Lung-Room config mismatches, occluded PPFD probes, empty appliance tanks (`< 2.5 W` after `90 s`), ghost grow-light power in dark periods (`> 5.0 W`), or near-zero power draw on commanded-on grow lights (`< 8.0 W` at 100%, scaled down to `1.5 W` when dimmed, after `90 s`), exhaust/circulation/room ventilation fans (`< 0.5 W` after `60 s`), heaters/coolers (`< 0.3 W` after `90 s`), or Lung-Room climate appliances (`fault_reasons`, localized `fault_summary`, and `affected_entities` attributes, plus auto-clearing Repair notices). |
+| `binary_sensor` | **Sensor fusion degraded** | Always | `PROBLEM` diagnostic sensor; turns `on` (after the `90 s` startup grace window) when a primary tent temperature/humidity probe is unavailable, stale, implausible (saturated RH, flatlined, or jumping), rejected as a physical outlier, or disagrees significantly with a sibling probe. |
+| `binary_sensor` | **Device or sensor fault** | Always | `PROBLEM` diagnostic sensor; turns `on` (after `90 s` startup grace, enabling the `kraut_control.device_fault` trigger and condition) on degraded, stale, implausible (saturated RH, flatline, or implausible jump), or offline primary/auxiliary/Lung-Room sensors, unavailable or failed actuators, external controller mode conflicts (on exhaust, circulation, or any UIS port), shared Lung-Room config mismatches, occluded PPFD probes, empty appliance tanks (`< 2.5 W` after `90 s`), ghost grow-light power in dark periods (`> 5.0 W`), or near-zero power draw on commanded-on grow lights (`< 8.0 W` at 100%, scaled down to `1.5 W` when dimmed, after `90 s`), exhaust/circulation/room ventilation fans (`< 0.5 W` after `60 s`), heaters/coolers (`< 0.3 W` after `90 s`), or Lung-Room climate appliances (`fault_reasons`, localized `fault_summary`, and `affected_entities` attributes, plus auto-clearing Repair notices). |
 | `binary_sensor` | **Drying equilibrium reached** | Always | Turns `on` (enabling the `kraut_control.drying_equilibrium_ready` trigger and condition) once a tent in **Drying (`60/60`)** holds steady within `55–62% RH` for `24` continuous hours without active humidification, dehumidification, or elevated drying exhaust (allowing a 15-minute soft pause for brief interventions before resetting, distinct from sealed curing jars at `58–62% RH`). |
 | `binary_sensor` | **Actuator at capacity** | Always | `PROBLEM` diagnostic sensor; turns `on` when an actuator runs continuously at maximum useful output while climate stays outside target (not explained by user caps, intake physics, or mutual conflicts). Attributes expose `at_capacity_roles` and `capacity_states`; enables the `kraut_control.device_at_capacity` trigger and condition. |
 | `binary_sensor` | **Action hint active** | Always | Advisory diagnostic sensor (no `PROBLEM` class); turns `on` when KrautControl suggests a live manual intervention (for example opening a window when outdoor air is cooler/drier, closing a window when cold, checking an appliance tank, raising a thermally dimmed light, inspecting a worn carbon filter, or manually watering a dry locked/monitor-only zone — suppressed during Standby, Curing, tending, and `P0` emergencies; climate hints also skip unavailable canopy telemetry, and tent-door hints are strictly blocked during guarded flowering dark periods and pre-dark purge). Attributes expose `hint_codes` and localized `active_hints` (also mirrored in `sensor.<growbox>_status` as `action_hints`); enables the `kraut_control.action_hint_active` trigger and condition. |

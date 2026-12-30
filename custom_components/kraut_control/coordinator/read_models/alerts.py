@@ -566,8 +566,20 @@ _SPECIFIC_SENSOR_FAULT_REASONS: Final[frozenset[str]] = frozenset(
         "sensor_stale",
         "sensor_probe_spread",
         "sensor_unavailable",
+        "sensor_implausible",
+        "sensor_saturated_rh",
+        "sensor_flatline",
+        "sensor_implausible_jump",
         "lung_room_sensor_unavailable",
         "lung_room_sensor_stale",
+        "lung_room_sensor_implausible",
+    }
+)
+_SPECIFIC_PLAUSIBILITY_FAULT_REASONS: Final[frozenset[str]] = frozenset(
+    {
+        "sensor_saturated_rh",
+        "sensor_flatline",
+        "sensor_implausible_jump",
     }
 )
 
@@ -711,13 +723,17 @@ def _collect_device_fault_alert_items(
     hass = getattr(coord, "hass", None)
     items: list[DeviceFaultAlertItem] = []
     for eid, raw_reasons in reasons_by_entity.items():
-        # Drop generic sensor_degraded on an entity when a specific sensor reason already applies.
-        if "sensor_degraded" in raw_reasons and any(
-            r in _SPECIFIC_SENSOR_FAULT_REASONS for r in raw_reasons
+        # Drop generic sensor_degraded / sensor_implausible when a more specific reason applies.
+        filtered_list = list(raw_reasons)
+        if "sensor_degraded" in filtered_list and any(
+            r in _SPECIFIC_SENSOR_FAULT_REASONS for r in filtered_list
         ):
-            filtered = tuple(r for r in raw_reasons if r != "sensor_degraded")
-        else:
-            filtered = tuple(raw_reasons)
+            filtered_list = [r for r in filtered_list if r != "sensor_degraded"]
+        if "sensor_implausible" in filtered_list and any(
+            r in _SPECIFIC_PLAUSIBILITY_FAULT_REASONS for r in filtered_list
+        ):
+            filtered_list = [r for r in filtered_list if r != "sensor_implausible"]
+        filtered = tuple(filtered_list)
         name = friendly_entity_name(hass, eid) if hass is not None else eid
         items.append(DeviceFaultAlertItem(entity_id=eid, name=name, reasons=filtered))
 

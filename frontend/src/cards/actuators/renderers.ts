@@ -817,7 +817,9 @@ export function renderActuatorSensorsSection(
         ${sensors.map((sensor) => {
           const icon = sensor.metric === "temp" ? "mdi:thermometer" : "mdi:water-percent";
           const accent = sensor.metric === "temp" ? "#f59e0b" : "#3b82f6";
-          const isSensorFault = sensor.is_unavailable === true || sensor.is_stale === true;
+          const isImplausible = sensor.is_implausible === true;
+          const isSensorFault =
+            sensor.is_unavailable === true || sensor.is_stale === true || isImplausible;
           const isControl = sensor.is_control === true;
           const stateCls = _iconStateClass(isSensorFault, false, !isControl);
           const sensorEid = _trimOrEmpty(sensor.entity_id);
@@ -846,6 +848,16 @@ export function renderActuatorSensorsSection(
           const calDueText = calDue ? lbl("sensor_cal_due_badge") : "";
           const calDueTooltip = calDue
             ? lbl("sensor_cal_due_tooltip", { date: calibratedAt || "—" })
+            : "";
+          const implausibleBadgeText = isImplausible ? lbl("sensor_implausible_badge") : "";
+          const implausibleReason = isImplausible
+            ? _trimOrEmpty(sensor.plausibility_reason_label) ||
+              _trimOrEmpty(sensor.plausibility_reason)
+            : "";
+          const implausibleTooltip = isImplausible
+            ? lbl("sensor_implausible_tooltip", {
+                reason: implausibleReason || implausibleBadgeText,
+              })
             : "";
           return html`
             <div
@@ -923,6 +935,26 @@ export function renderActuatorSensorsSection(
                               class="ac-val-tip"
                               .text=${calDueTooltip}
                               .label=${_scopedControlLabel(calDueText, sensorName)}
+                            ></kc-tooltip>
+                          </span>
+                        `
+                      : nothing
+                  }
+                  ${
+                    isImplausible
+                      ? html`
+                          <span
+                            class="ac-implausible-wrap"
+                            data-sensor-implausible=${sensorEid || nothing}
+                          >
+                            <span class="kc-chip is-compact is-error ac-implausible-chip">
+                              <ha-icon icon="mdi:alert-outline" aria-hidden="true"></ha-icon>
+                              <span>${implausibleBadgeText}</span>
+                            </span>
+                            <kc-tooltip
+                              class="ac-val-tip"
+                              .text=${implausibleTooltip}
+                              .label=${_scopedControlLabel(implausibleBadgeText, sensorName)}
                             ></kc-tooltip>
                           </span>
                         `
