@@ -145,6 +145,13 @@
         "any_time": "Any time (default)",
         "end_of_dark_period": "End of dark period (optional hint)"
       }
+    },
+    "digest_section": {
+      "options": {
+        "climate_stability": "Climate & 24h stability",
+        "events_limits": "Events, overrides & active limits",
+        "todos": "Actionable to-dos & reminders"
+      }
     }
   },
   "config": {
@@ -1890,6 +1897,20 @@
         "allow_unavailable": {
           "name": "Allow unavailable triggering detector",
           "description": "Confirm acknowledgement even if a triggering smoke or heat detector is currently unavailable or unknown after physical inspection."
+        }
+      }
+    },
+    "get_daily_digest": {
+      "name": "Get daily grow digest",
+      "description": "Read-only summary returning structured telemetry, 24-hour stability, active events/limits, actionable to-dos, and concise localized notification text for one or more growboxes.",
+      "fields": {
+        "include_sections": {
+          "name": "Digest sections",
+          "description": "Optional list of digest sections to include (defaults to climate & 24h stability, events & active limits, and actionable to-dos)."
+        },
+        "language": {
+          "name": "Language (optional)",
+          "description": "Optional language override (en or de) for the localized digest text (defaults to Home Assistant's configured language)."
         }
       }
     }

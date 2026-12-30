@@ -414,6 +414,9 @@
     "finish_run": {
       "service": "mdi:flag-checkered"
     },
+    "get_daily_digest": {
+      "service": "mdi:newspaper-variant-outline"
+    },
     "reset_carbon_filter_wear": {
       "service": "mdi:air-filter"
     },

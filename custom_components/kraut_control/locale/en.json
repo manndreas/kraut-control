@@ -2544,5 +2544,100 @@
       "fire_detector_still_active": "Cannot acknowledge fire shutdown for {growbox}: bound detector(s) {detectors} still report an active alarm.",
       "fire_detector_unavailable_ack_blocked": "Cannot acknowledge fire shutdown for {growbox}: triggering detector(s) {detectors} are currently unavailable. Inspect the growbox and sensors first, then confirm acknowledgement."
     }
+  },
+  "daily_digest": {
+    "title": "KrautControl · {growbox} — Daily Grow Digest",
+    "multi_title": "KrautControl — Daily Grow Digest ({count})",
+    "header_standby": "{phase} · Day {run_day} (Standby)",
+    "header_flower": "{phase} · Day {run_day} (Flower day {flower_day})",
+    "header_phase_day": "{phase} · Day {run_day} (Phase day {phase_day})",
+    "header_run_day": "{phase} · Day {run_day}",
+    "modes": {
+      "autopilot": "Autopilot",
+      "manual": "Manual",
+      "advisor": "Advisor",
+      "standby": "Standby"
+    },
+    "metric_temp": "{value} °C",
+    "metric_rh": "{value} RH",
+    "metric_vpd": "{value} kPa VPD",
+    "climate_lights_on": "Lights on",
+    "climate_lights_off": "Lights off",
+    "climate_line": "Climate: {metrics}",
+    "climate_line_with_light": "Climate: {metrics} ({light})",
+    "climate_sensors_unavailable": "Climate: sensors unavailable",
+    "stability_24h": "24h Stability: {score} ({level})",
+    "stability_ema": "Stability (live): {score} ({level})",
+    "stability_unavailable": "Stability: unavailable",
+    "stability_run_avg_suffix": " · Run avg {score}",
+    "stability_limiting_suffix": " · Limited by {factor}",
+    "stability_levels": {
+      "good": "Good",
+      "warn": "Watch",
+      "poor": "Low",
+      "unknown": "Unknown"
+    },
+    "limiting_factors": {
+      "optimal": "Optimal",
+      "temperature": "Temperature",
+      "vpd": "Leaf VPD",
+      "humidity": "Humidity",
+      "humidity_ceiling": "Humidity ceiling",
+      "mold_risk": "Mold / dew-point risk",
+      "sensor_unavailable": "Unavailable sensors"
+    },
+    "section_events_limits": "Events & limits",
+    "section_todos": "To-dos",
+    "critical_alert_banner": "Critical alert active: {alerts}",
+    "critical_alerts": {
+      "emergency_fire_shutdown": "Fire shutdown",
+      "critical_over_temperature": "Thermal light cutoff",
+      "water_leak_detected": "Water leak lockout",
+      "condensation_risk": "Tent mold / condensation risk",
+      "lung_room_condensation_risk": "Lung Room condensation risk",
+      "flowering_dark_period_light_on": "Flowering dark-period light on",
+      "flowering_dark_period_door_open": "Flowering dark-period door open"
+    },
+    "event_device_faults": "Device or sensor faults active ({count})",
+    "event_sensor_degraded": "Primary sensor fusion degraded",
+    "plausibility_fault_item": "{sensor} ({kind})",
+    "event_plausibility_faults": "Sensor plausibility: {faults}",
+    "plausibility_kinds": {
+      "saturated_rh": "saturated RH",
+      "flatline": "flatline",
+      "implausible_jump": "implausible jump",
+      "probe_disagreement": "probe disagreement"
+    },
+    "event_manual_overrides": "Manual hold active ({count}): {devices}",
+    "event_excluded_actuators": "Paused from automation ({count}): {devices}",
+    "event_active_limits": "Active limits: {limits}",
+    "limits": {
+      "quiet_hours": "Quiet hours",
+      "thermal_dimming": "Thermal light dimming",
+      "akf_rh_cap": "Carbon filter RH cap",
+      "maintenance_pause": "Maintenance pause",
+      "device_at_capacity": "Actuator at capacity",
+      "lights_on_shift_active": "Lights-on shift in progress"
+    },
+    "todos": {
+      "irrigation_lockout": "Clear irrigation lockout after inspection: {zones}",
+      "watering_due": "Watering due (manual): {zones}",
+      "reservoir_drift": "Check reservoir EC/pH/temperature: {zones}",
+      "curing_burp_needed": "Burp curing container(s): {jars}",
+      "drying_equilibrium_ready": "Drying equilibrium reached — ready to inspect for curing",
+      "phase_plan_due": "Phase plan reached for {phase} (day {day}/{planned})",
+      "harvest_ready_marked": "Marked harvest-ready — inspect for harvest timing",
+      "harvest_window_due": "In harvest window (days {start}–{end}) — inspect trichomes",
+      "harvest_window_soon": "Harvest window approaching in {days} day(s)",
+      "carbon_filter_replace": "Replace carbon filter soon ({pct} wear)",
+      "carbon_filter_warning": "Carbon filter wear high ({pct})",
+      "sensor_calibration_due": "Sensor recalibration due: {sensors}",
+      "journal_entry_due_days": "No grow journal note in {days} days",
+      "journal_entry_due_never": "No grow journal note logged yet (day {run_day})",
+      "snapshot_due_days": "No tent snapshot in {days} days",
+      "snapshot_due_never": "No tent snapshot captured yet (day {run_day})"
+    },
+    "all_nominal": "All nominal — no active alerts or to-dos.",
+    "standby_nominal": "Standby mode active — no action required."
   }
 }

@@ -710,3 +710,27 @@ acknowledge_fire_shutdown:
       default: false
       selector:
         boolean:
+
+get_daily_digest:
+  target:
+    entity:
+      - integration: kraut_control
+  fields:
+    include_sections:
+      required: false
+      selector:
+        select:
+          multiple: true
+          options:
+            - climate_stability
+            - events_limits
+            - todos
+          translation_key: digest_section
+    language:
+      required: false
+      selector:
+        select:
+          custom_value: true
+          options:
+            - en
+            - de

@@ -97,7 +97,8 @@ manually if you no longer need them:
   installed, see
   [Backup, Restore & Storage Management](./DIAGNOSTICS.md#backup-restore--storage-management).
 - **Imported Blueprints & Automations:** Delete any imported KrautControl
-  blueprints (`critical_safety_alerts.yaml`, `ai_grow_check.yaml`) under
+  blueprints (`critical_safety_alerts.yaml`, `daily_grow_digest.yaml`,
+  `ai_grow_check.yaml`) under
   **Settings → Automations & scenes → Blueprints** (on disk, My Home Assistant
   imports live under `<config>/blueprints/automation/manndreas/` and manual
   copies under `<config>/blueprints/automation/kraut_control/`), and delete or

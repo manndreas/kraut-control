@@ -1,0 +1,251 @@
+blueprint:
+  name: "KrautControl: Daily Grow Digest"
+  description: >-
+    Sends a concise, read-only daily status digest for a KrautControl growbox
+    using the kraut_control.get_daily_digest service — covering live climate and
+    24-hour stability, active events/overrides/limits, and actionable to-dos
+    (watering, curing burps, phase-plan or harvest window reminders, carbon
+    filter wear, sensor calibration, journal and snapshot reminders). Runs on
+    your chosen time and weekdays, optionally skips Standby growboxes or quiet
+    days, and never alters growbox controls or safety limits.
+  domain: automation
+  source_url: https://github.com/manndreas/kraut-control/blob/main/blueprints/automation/kraut_control/daily_grow_digest.yaml
+  author: KrautControl
+  homeassistant:
+    min_version: "2026.11.0"
+  input:
+    growbox_entity:
+      name: KrautControl growbox entity
+      description: >-
+        Select any entity belonging to the growbox you want summarized (for
+        example its Controller status or Growth phase entity).
+      selector:
+        entity:
+          filter:
+            integration: kraut_control
+    digest_time:
+      name: Daily digest time
+      description: Local time of day to send the daily grow digest.
+      default: "08:30:00"
+      selector:
+        time: {}
+    weekdays:
+      name: Delivery weekdays
+      description: Days of the week when the daily digest should run.
+      default:
+        - mon
+        - tue
+        - wed
+        - thu
+        - fri
+        - sat
+        - sun
+      selector:
+        select:
+          multiple: true
+          options:
+            - label: Monday
+              value: mon
+            - label: Tuesday
+              value: tue
+            - label: Wednesday
+              value: wed
+            - label: Thursday
+              value: thu
+            - label: Friday
+              value: fri
+            - label: Saturday
+              value: sat
+            - label: Sunday
+              value: sun
+    skip_when_standby:
+      name: Skip when growbox is in Standby
+      description: >-
+        Suppress delivery while the growbox is in Standby mode (for example
+        between runs). Active Curing still delivers burp and journal digests.
+      default: true
+      selector:
+        boolean: {}
+    include_sections:
+      name: Digest sections to include
+      description: >-
+        Select which sections to include in the daily grow digest.
+      default:
+        - climate_stability
+        - events_limits
+        - todos
+      selector:
+        select:
+          multiple: true
+          options:
+            - label: Climate & 24h stability
+              value: climate_stability
+            - label: Events, overrides & active limits
+              value: events_limits
+            - label: Actionable to-dos & reminders
+              value: todos
+    only_if_attention_needed:
+      name: Only notify when attention is needed
+      description: >-
+        Skip delivery on completely nominal mornings and only notify when an
+        enabled section reports low stability, active events/limits, or to-dos.
+      default: false
+      selector:
+        boolean: {}
+    language:
+      name: Digest language
+      description: >-
+        Language for the digest notification text (leave on Auto to follow Home
+        Assistant's configured language).
+      default: ""
+      selector:
+        select:
+          options:
+            - label: Auto (Home Assistant language)
+              value: ""
+            - label: English
+              value: en
+            - label: Deutsch
+              value: de
+    create_persistent_notification:
+      name: Create Home Assistant sidebar notification
+      description: >-
+        Posts the daily grow digest as a persistent notification in Home
+        Assistant (replaces the previous day's digest for the same growbox).
+      default: true
+      selector:
+        boolean: {}
+    notify_entities:
+      name: Notify entities (notify.*)
+      description: >-
+        Optional notify.* entities targeted via notify.send_message.
+      default: []
+      selector:
+        entity:
+          filter:
+            domain: notify
+          multiple: true
+    additional_actions:
+      name: Additional actions (Mobile App, Telegram, etc.)
+      description: >-
+        Optional custom actions. You can reference {{ digest_title }},
+        {{ digest_message }}, and {{ digest_data }} in templates.
+      default: []
+      selector:
+        action: {}
+
+mode: single
+
+triggers:
+  - trigger: time
+    at: !input digest_time
+
+variables:
+  growbox_entity: !input growbox_entity
+  weekdays: !input weekdays
+  skip_when_standby: !input skip_when_standby
+  include_sections: !input include_sections
+  only_if_attention_needed: !input only_if_attention_needed
+  language: !input language
+  create_persistent_notification: !input create_persistent_notification
+  notify_entities: !input notify_entities
+  growbox_device_id: >-
+    {{ device_attr(growbox_entity, 'via_device_id') or device_id(growbox_entity) or '' }}
+  growbox_name: >-
+    {{ (device_attr(growbox_device_id, 'name_by_user') if growbox_device_id else none)
+       or (device_attr(growbox_device_id, 'name') if growbox_device_id else none)
+       or state_attr(growbox_entity, 'friendly_name')
+       or 'Growbox' }}
+  resolved_weekdays: >-
+    {%- set defaults = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'] -%}
+    {%- if weekdays is string -%}
+      {%- set cleaned = weekdays | trim | lower -%}
+      {{ [cleaned] if cleaned else defaults }}
+    {%- elif weekdays is iterable and weekdays is not mapping -%}
+      {{ weekdays | select('string') | map('trim') | map('lower') | reject('eq', '') | unique | list }}
+    {%- else -%}
+      {{ defaults }}
+    {%- endif -%}
+  digest_sections: >-
+    {%- set defaults = ['climate_stability', 'events_limits', 'todos'] -%}
+    {%- if include_sections is string -%}
+      {%- set cleaned = include_sections | trim | lower -%}
+      {{ [cleaned] if cleaned else defaults }}
+    {%- elif include_sections is iterable and include_sections is not mapping -%}
+      {{ include_sections | select('string') | map('trim') | map('lower') | reject('eq', '') | unique | list }}
+    {%- else -%}
+      {{ defaults }}
+    {%- endif -%}
+  resolved_language: "{{ language | default('', true) | string | trim }}"
+  resolved_notify_entities: >-
+    {%- if notify_entities is string -%}
+      {{ [notify_entities | trim] if (notify_entities | trim) else [] }}
+    {%- elif notify_entities is iterable and notify_entities is not mapping -%}
+      {{ notify_entities | select('string') | map('trim') | reject('eq', '') | unique | list }}
+    {%- else -%}
+      []
+    {%- endif -%}
+
+conditions:
+  - condition: template
+    value_template: >-
+      {{ ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'][now().weekday()] in resolved_weekdays }}
+
+actions:
+  - action: kraut_control.get_daily_digest
+    target:
+      entity_id: "{{ growbox_entity }}"
+    data:
+      include_sections: "{{ digest_sections }}"
+      language: "{{ resolved_language }}"
+    response_variable: digest_data
+
+  - variables:
+      growbox_name: >-
+        {{ (device_attr(growbox_device_id, 'name_by_user') if growbox_device_id else none)
+           or ((digest_data.growbox if digest_data is mapping else '') | default('', true) | string | trim)
+           or growbox_name
+           or 'Growbox' }}
+      digest_title: >-
+        {%- set raw = digest_data.title if digest_data is mapping else '' -%}
+        {{ (raw | default('', true) | string | trim) or ('KrautControl · ' ~ growbox_name ~ ' — Daily Grow Digest') }}
+      digest_message: >-
+        {%- set raw = digest_data.message if digest_data is mapping else '' -%}
+        {{ (raw | default('', true) | string | trim) or 'No digest data returned.' }}
+      digest_is_standby: >-
+        {{ (digest_data.is_standby if digest_data is mapping else false) | bool(false) }}
+      digest_has_attention: >-
+        {{ (digest_data.has_attention_items if digest_data is mapping else false) | bool(false) }}
+      should_deliver: >-
+        {{ not ((skip_when_standby | bool(true)) and digest_is_standby)
+           and (not (only_if_attention_needed | bool(false)) or digest_has_attention) }}
+
+  - if:
+      - condition: template
+        value_template: "{{ should_deliver | bool(false) }}"
+    then:
+      - if:
+          - condition: template
+            value_template: "{{ create_persistent_notification | bool(false) }}"
+        then:
+          - action: persistent_notification.create
+            continue_on_error: true
+            data:
+              title: "{{ digest_title }}"
+              message: "{{ digest_message }}"
+              notification_id: "kraut_control_daily_digest_{{ growbox_device_id or growbox_entity }}"
+
+      - if:
+          - condition: template
+            value_template: "{{ resolved_notify_entities | length > 0 }}"
+        then:
+          - action: notify.send_message
+            continue_on_error: true
+            target:
+              entity_id: "{{ resolved_notify_entities }}"
+            data:
+              title: "{{ digest_title }}"
+              message: "{{ digest_message }}"
+
+      - choose: []
+        default: !input additional_actions

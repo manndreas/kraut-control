@@ -1,7 +1,7 @@
 # Automation Examples, Blueprints, Triggers, and Conditions
 
 KrautControl runs climate, VPD, photoperiod, Lung Room arbitration, and
-irrigation autonomously out of the box. In addition, it provides two
+irrigation autonomously out of the box. In addition, it provides three
 ready-to-use **Automation Blueprints** alongside purpose-built **Triggers**,
 **Conditions**, and **Service Actions** for mobile push notifications and
 custom workflows. See [`CONTROLS.md`](./CONTROLS.md) for the complete entity
@@ -92,6 +92,43 @@ Key guardrails and options built into the blueprint:
   default `true`), `notify.*` entities via `notify.send_message`
   (`notify_entities`), and custom `additional_actions` using `{{ ai_title }}`,
   `{{ ai_report }}`, and `{{ ai_response }}`.
+
+## Optional Blueprint — Daily Grow Digest
+
+Receive one concise, localized morning summary per growbox without having to
+open the dashboard — backed by KrautControl's read-only
+`kraut_control.get_daily_digest` service. Import the
+[Daily Grow Digest Blueprint](../blueprints/automation/kraut_control/daily_grow_digest.yaml):
+
+[![Import Daily Grow Digest Blueprint](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fraw.githubusercontent.com%2Fmanndreas%2Fkraut-control%2Fmain%2Fblueprints%2Fautomation%2Fkraut_control%2Fdaily_grow_digest.yaml)
+
+Or copy `blueprints/automation/kraut_control/daily_grow_digest.yaml` into
+`<config>/blueprints/automation/kraut_control/`.
+
+Key options and guardrails built into the blueprint:
+
+- **Strictly read-only & privacy-safe:** Calls `kraut_control.get_daily_digest`
+  for the selected `growbox_entity` without altering any controls or safety
+  limits, and never echoes private grow-journal note text into notifications.
+- **Schedule & weekday filter:** Runs at your chosen `digest_time` (default
+  `08:30:00`) on selected `weekdays` (`mon`–`sun`, all enabled by default).
+- **Standby & quiet-day gating:** Skips delivery while the growbox is in
+  Standby mode (for example between runs, `skip_when_standby`, default `true`)
+  while active Curing still delivers jar-burp and journal digests, and
+  optionally notifies only when an enabled section needs attention
+  (`only_if_attention_needed`, default `false`).
+- **Selectable sections (`include_sections`):** Combine `climate_stability`
+  (live climate + 24 h Recorder stability score with EMA fallback),
+  `events_limits` (1-line critical alert status pointer, faults, overrides,
+  exclusions, and active operational limits), and `todos` (irrigation lockouts,
+  manual watering, reservoir drift, curing burps, drying equilibrium, phase
+  plan, harvest window, carbon filter wear, sensor recalibration, and stale
+  journal/snapshot reminders).
+- **Localized delivery:** Supports `language` (`""` Auto, `en`, `de`),
+  persistent sidebar notifications (`create_persistent_notification`, default
+  `true`, replacing the prior day's notification per growbox), `notify.*`
+  entities (`notify_entities`), and custom `additional_actions` with
+  `{{ digest_title }}`, `{{ digest_message }}`, and `{{ digest_data }}`.
 
 ## Available KrautControl Triggers & Conditions
 

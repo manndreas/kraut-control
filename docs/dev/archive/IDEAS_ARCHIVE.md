@@ -56,6 +56,7 @@ Original idea numbers are preserved so references from
 | **67** | Temperature & Humidity Sensor Calibration Offsets with Guided Salt Test | `S`–`M` | `Unreleased` |
 | **66** | Smoke and Heat Detector Coupling (`P0` Fire Shutdown, `ADR-22`) | `M` | `Unreleased` |
 | **50** | Journal Entries: One Title and One Content Instead of Note + Extended Note | `M`–`L` | `Unreleased` |
+| **59** | Daily Grow Digest Blueprint & Read-Only `kraut_control.get_daily_digest` Service | `S` | `Unreleased` |
 
 ---
 
@@ -759,3 +760,23 @@ Original idea numbers are preserved so references from
   so `is_timelapse_fresh()` automatically rebuilds pre-v2 legacy GIFs and
   detects timestamp, exclusion, or frame-selection changes on next playback or
   export.
+
+### 59. Daily Grow Digest Blueprint & Read-Only `kraut_control.get_daily_digest` Service
+
+- **Status:** `Implemented` (`Unreleased`)
+- **Effort:** `S`
+- **Summary:** Added a read-only digest builder (`runs/digest.py`), registered
+  `kraut_control.get_daily_digest` (`services/digest.py`,
+  `SupportsResponse.ONLY`, non-admin allowed), and shipped the importable
+  `blueprints/automation/kraut_control/daily_grow_digest.yaml` blueprint. The
+  service returns both structured JSON and concise localized (`en` / `de`) push
+  text covering run phase/day, live canopy climate + 24 h Recorder LTS
+  stability (with live EMA fallback), active events/overrides/limits (including
+  a 1-line critical alert status pointer without duplicating
+  `critical_safety_alerts.yaml`), and ordered actionable to-dos (irrigation
+  lockouts, manual watering, reservoir drift, curing burps, drying equilibrium,
+  phase plan, harvest window, carbon filter wear, overdue sensor recalibration,
+  and stale journal/snapshot reminders without ever leaking private journal
+  note text). The blueprint adds configurable time/weekday scheduling, Standby
+  and attention-only gating, selectable sections, language override, persistent
+  notifications, `notify.*` fan-out, and custom `additional_actions`.

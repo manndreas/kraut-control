@@ -9,6 +9,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Daily Grow Digest blueprint & read-only `kraut_control.get_daily_digest` service:**
+  - Added the read-only `kraut_control.get_daily_digest` service action
+    (`SupportsResponse.ONLY`, non-admin allowed) backed by `runs/digest.py`
+    that builds both structured JSON data and concise localized (`en` / `de`)
+    notification text for one or more growboxes, combining live canopy climate,
+    24-hour Recorder Long-Term Statistics stability (with live EMA fallback),
+    active events/overrides/limits (including a 1-line critical alert status
+    pointer), and ordered actionable to-dos (irrigation lockouts, manual
+    watering, reservoir drift, curing burps, drying equilibrium, phase plan,
+    harvest window, carbon filter wear, sensor recalibration, and stale
+    journal/snapshot reminders without echoing private journal note text).
+  - Added the ready-to-import
+    `blueprints/automation/kraut_control/daily_grow_digest.yaml` automation
+    blueprint with configurable delivery time, weekday filter, Standby and
+    attention-only gating, selectable sections, language override, persistent
+    sidebar notifications, `notify.*` fan-out, and custom `additional_actions`
+    exposing `{{ digest_title }}`, `{{ digest_message }}`, and
+    `{{ digest_data }}`.
 - **`P0` smoke & heat detector coupling (emergency fire shutdown):**
   - Added optional smoke, heat, and fire `binary_sensor` bindings for
     growboxes (`fire_detectors` under **Configure → Auxiliary sensors, power

@@ -145,6 +145,13 @@
         "any_time": "Beliebig (Standard)",
         "end_of_dark_period": "Ende der Dunkelphase (optionaler Hinweis)"
       }
+    },
+    "digest_section": {
+      "options": {
+        "climate_stability": "Klima & 24-Std.-Stabilität",
+        "events_limits": "Ereignisse, Übersteuerungen & aktive Limits",
+        "todos": "Anstehende Aufgaben & Hinweise"
+      }
     }
   },
   "config": {
@@ -1890,6 +1897,20 @@
         "allow_unavailable": {
           "name": "Nicht verfügbaren Auslöse-Melder zulassen",
           "description": "Bestätigt das Quittieren nach physischer Kontrolle auch dann, wenn ein auslösender Rauch- oder Hitzemelder derzeit nicht verfügbar oder unbekannt ist."
+        }
+      }
+    },
+    "get_daily_digest": {
+      "name": "Täglichen Grow-Überblick abrufen",
+      "description": "Schreibgeschützte Zusammenfassung mit strukturierten Telemetriedaten, 24-Std.-Stabilität, aktiven Ereignissen/Limits, Aufgaben und kompaktem lokalisiertem Benachrichtigungstext für eine oder mehrere Growboxen.",
+      "fields": {
+        "include_sections": {
+          "name": "Abschnitte des Überblicks",
+          "description": "Optionale Auswahl der enthaltenen Abschnitte (Standard: Klima & 24-Std.-Stabilität, Ereignisse & aktive Limits sowie Aufgaben)."
+        },
+        "language": {
+          "name": "Sprache (optional)",
+          "description": "Optionale Sprachauswahl (en oder de) für den lokalisierten Überblickstext (Standard: konfigurierte Home-Assistant-Sprache)."
         }
       }
     }
