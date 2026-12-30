@@ -59,6 +59,7 @@ def test_public_exports_and_target_value_semantics() -> None:
         "ACTIVE_RUN_SELECTOR",
         "ResolvedRunTarget",
         "RunRepository",
+        "merged_active_run_journal",
         "normalize_run_selector",
         "runs_of",
     }

@@ -6,6 +6,7 @@ from dataclasses import replace
 from datetime import UTC, date, datetime, time, timedelta
 from types import MappingProxyType
 from typing import Final
+from unittest.mock import patch
 
 import pytest
 from freezegun.api import FrozenDateTimeFactory
@@ -37,7 +38,10 @@ from custom_components.kraut_control.const import (
 from custom_components.kraut_control.coordinator import KrautControlCoordinator
 from custom_components.kraut_control.engine import (
     GrowthPhase,
+    HeatWaveAdvisory,
     LightsOnShiftState,
+    OperatingMode,
+    evaluate_harvest_readiness,
 )
 from custom_components.kraut_control.identifiers import entity_unique_id
 from custom_components.kraut_control.persistence import (
@@ -877,5 +881,225 @@ async def test_calendar_entity_setup_and_get_events_service(
         default_now_events = build_run_plan_events(hass, coord)
         assert len(default_now_events) == len(returned)
         assert dt_util.utcnow() == _BASE_DT
+    finally:
+        await hass.config_entries.async_unload(entry_id)
+
+
+async def test_calendar_midnight_and_harvest_slot_alarms_have_no_off_glitch(
+    hass: HomeAssistant,
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    """Point-in-time midnight and harvest-slot-end alarms evaluate fresh wall time without on->off->on."""
+    entry_id, cal_eid, coord = await _setup_calendar_growbox(
+        hass,
+        freezer,
+        initial_phase="late_flower",
+        phase_day=10,
+        lights_on_time="06:00:00",
+        now_iso="2026-06-15T23:59:45+00:00",
+    )
+    try:
+        # 1) Midnight boundary: active phase ends at 2026-06-16T00:00:00 while tick is still 23:59:45.
+        coord.stored_state.current_run_phase_plan = {"late_flower": 10}
+        coord.bump_state_revision()
+        await coord.async_refresh()
+        await hass.async_block_till_done()
+
+        comp = hass.data["entity_components"]["calendar"]
+        cal_entity = comp.get_entity(cal_eid)
+        assert isinstance(cal_entity, KrautControlRunPlanCalendarEntity)
+
+        pre_mid = hass.states.get(cal_eid)
+        assert pre_mid is not None and pre_mid.state == STATE_ON
+
+        # Advance wall clock to midnight BEFORE next coordinator tick; fire entity write (simulating alarm).
+        freezer.move_to("2026-06-16T00:00:00+00:00")
+        cal_entity.async_write_ha_state()
+        at_mid = hass.states.get(cal_eid)
+        assert at_mid is not None
+        assert at_mid.state == STATE_ON
+        assert at_mid.attributes["start_time"].startswith("2026-06-16")
+
+        # 2) Harvest slot start & end boundaries BEFORE next coordinator tick.
+        coord.stored_state.flower_started_at = datetime(2026, 4, 20, 12, 0, tzinfo=UTC)
+        coord.stored_state.current_run_metadata = RunMetadata(
+            harvest_slot_preference=HARVEST_SLOT_END_OF_DARK,
+        )
+        coord.stored_state.harvest_ready_marked = True
+        coord.bump_state_revision()
+
+        # Tick at 03:59:45 (15s before 04:00-06:00 harvest slot starts).
+        freezer.move_to("2026-06-16T03:59:45+00:00")
+        await coord.async_refresh()
+        await hass.async_block_till_done()
+        pre_slot = hass.states.get(cal_eid)
+        assert pre_slot is not None and pre_slot.state == STATE_ON
+
+        # Wall clock crosses 04:00:00 before next tick -> immediately selects active harvest slot.
+        freezer.move_to("2026-06-16T04:00:00+00:00")
+        cal_entity.async_write_ha_state()
+        at_slot_start = hass.states.get(cal_eid)
+        assert at_slot_start is not None
+        assert at_slot_start.state == STATE_ON
+        assert at_slot_start.attributes["message"] == "Advisory harvest slot"
+
+        # Tick at 05:59:45 (15s before 06:00:00 harvest slot ends).
+        freezer.move_to("2026-06-16T05:59:45+00:00")
+        await coord.async_refresh()
+        await hass.async_block_till_done()
+        in_slot = hass.states.get(cal_eid)
+        assert in_slot is not None
+        assert in_slot.attributes["message"] == "Advisory harvest slot"
+
+        # Wall clock crosses 06:00:00 before next tick -> stays ON with fresh non-expired event!
+        freezer.move_to("2026-06-16T06:00:00+00:00")
+        cal_entity.async_write_ha_state()
+        at_slot_end = hass.states.get(cal_eid)
+        assert at_slot_end is not None
+        assert at_slot_end.state == STATE_ON
+        assert at_slot_end.attributes["message"] != "Advisory harvest slot"
+    finally:
+        await hass.config_entries.async_unload(entry_id)
+
+
+async def test_calendar_skips_redundant_writes_on_unchanged_ticks_and_pushes_on_changes(
+    hass: HomeAssistant,
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    """Unchanged 30 s ticks skip async_write_ha_state & harvest recomputes; changes push immediately."""
+    entry_id, cal_eid, coord = await _setup_calendar_growbox(
+        hass,
+        freezer,
+        initial_phase="early_veg",
+        phase_day=5,
+    )
+    try:
+        comp = hass.data["entity_components"]["calendar"]
+        cal_entity = comp.get_entity(cal_eid)
+        assert isinstance(cal_entity, KrautControlRunPlanCalendarEntity)
+
+        # 1) Unchanged intra-day ticks skip async_write_ha_state AND hit harvest cache (0 extra evals).
+        with (
+            patch.object(
+                cal_entity,
+                "async_write_ha_state",
+                wraps=cal_entity.async_write_ha_state,
+            ) as spy_write,
+            patch(
+                "custom_components.kraut_control.coordinator.read_models.harvest.evaluate_harvest_readiness",
+                wraps=evaluate_harvest_readiness,
+            ) as spy_harvest,
+        ):
+            # Re-deliver current coordinator data without changing tick timestamps -> 0 harvest calls!
+            coord.async_update_listeners()
+            assert spy_write.call_count == 0
+            assert spy_harvest.call_count == 0
+
+            # Advance 30 s ticks with no plan/shift/heat-wave change -> still 0 state writes!
+            for offset_s in (30, 60):
+                freezer.move_to(_BASE_DT + timedelta(seconds=offset_s))
+                await coord.async_refresh()
+                await hass.async_block_till_done()
+            assert spy_write.call_count == 0
+
+            # 2) Future heat-wave advisory appears -> signature changes -> immediate push!
+            assert coord.data is not None
+            advisory = HeatWaveAdvisory(
+                severity="warning",
+                start_date=date(2026, 6, 18),
+                end_date=date(2026, 6, 19),
+                peak_date=date(2026, 6, 19),
+                peak_temp_c=35.0,
+                threshold_c=28.0,
+                excess_c=7.0,
+                hot_days_count=2,
+                days_until_start=3,
+                cooling_limited=True,
+                recommendations=("pre_cool_lung_room",),
+                suggested_lights_on_time=None,
+                source_entity_id="weather.home",
+            )
+            coord.data = replace(
+                coord.data,
+                result=replace(coord.data.result, heat_wave_advisory=advisory),
+            )
+            coord.async_update_listeners()
+            assert spy_write.call_count == 1
+
+            # 3) Gradual lights-on shift starts -> immediate push!
+            shift = LightsOnShiftState(
+                start_time=time(6, 0),
+                current_time=time(7, 0),
+                target_time=time(10, 0),
+                max_minutes_per_day=60,
+                step_direction=1,
+                next_step_at_utc=datetime(2026, 6, 16, 6, 0, tzinfo=UTC),
+                total_steps=4,
+                completed_steps=1,
+            )
+            coord.stored_state.counters = replace(
+                coord.stored_state.counters, lights_on_shift=shift
+            )
+            coord.data = replace(
+                coord.data,
+                result=replace(coord.data.result, counters=coord.stored_state.counters),
+            )
+            coord.async_update_listeners()
+            assert spy_write.call_count == 2
+
+            # 4) Availability flip -> immediate push!
+            coord.last_update_success = False
+            coord.async_update_listeners()
+            assert spy_write.call_count == 3
+            coord.last_update_success = True
+            coord.async_update_listeners()
+            assert spy_write.call_count == 4
+    finally:
+        await hass.config_entries.async_unload(entry_id)
+
+
+async def test_finish_run_drying_then_curing_preserves_completed_drying_calendar_event(
+    hass: HomeAssistant,
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    """finish_run(DRYING) -> finish_run(CURING) keeps completed Drying between Late flower and Curing."""
+    entry_id, _cal_eid, coord = await _setup_calendar_growbox(
+        hass,
+        freezer,
+        initial_phase="late_flower",
+        phase_day=12,
+        now_iso="2026-06-15T12:00:00+00:00",
+    )
+    try:
+        # 1) Finish cultivation -> enter Drying (archives run with Late flower closed).
+        await coord.async_finish_run(next_phase=GrowthPhase.DRYING, save_export=False)
+        await hass.async_block_till_done()
+        assert coord.stored_state.active_phase.value == GrowthPhase.DRYING.value
+
+        # 2) Dry for 9 days, then finish Drying -> enter Curing.
+        freezer.move_to("2026-06-24T12:00:00+00:00")
+        await coord.async_finish_run(next_phase=GrowthPhase.CURING, save_export=False)
+        await hass.async_block_till_done()
+        assert coord.stored_state.active_phase.value == GrowthPhase.CURING.value
+        # Re-enable active jar monitoring (finish_run(CURING) parks the tent in Standby).
+        coord.stored_state.operating_mode = OperatingMode.AUTOPILOT
+
+        curing_now = datetime(2026, 6, 25, 12, 0, tzinfo=UTC)
+        freezer.move_to(curing_now.isoformat())
+        events = build_run_plan_events(hass, coord, now_utc=curing_now)
+        by_key = _events_by_uid_suffix(events, entry_id)
+
+        assert "phase_completed:late_flower:2026-06-04" in by_key
+        assert "phase_completed:drying:2026-06-15" in by_key
+        assert "phase_active:curing" in by_key
+
+        late_flower_ev = by_key["phase_completed:late_flower:2026-06-04"]
+        drying_ev = by_key["phase_completed:drying:2026-06-15"]
+        curing_ev = by_key["phase_active:curing"]
+
+        assert drying_ev.summary == "Drying (60/60) (completed)"
+        assert drying_ev.start == date(2026, 6, 15)
+        assert drying_ev.end == date(2026, 6, 24)
+        assert late_flower_ev.end <= drying_ev.start <= drying_ev.end <= curing_ev.start
     finally:
         await hass.config_entries.async_unload(entry_id)

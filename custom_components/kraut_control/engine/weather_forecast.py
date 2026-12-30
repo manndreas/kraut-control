@@ -150,6 +150,14 @@ def _is_cooling_limited(snapshot: TickSnapshot, result: TickResult) -> bool:
     )
 
 
+def _is_dark_only_targets(snapshot: TickSnapshot) -> bool:
+    """Return True when the active phase or custom recipe keeps grow lights permanently off."""
+    targets = snapshot.targets
+    return bool(
+        targets.lock_light_off or not is_finite_number(targets.hours_on) or targets.hours_on <= 0.0
+    )
+
+
 def _compute_threshold_c(
     snapshot: TickSnapshot,
     *,
@@ -158,7 +166,7 @@ def _compute_threshold_c(
     """Compute conservative phase- and capability-aware outdoor heat-wave threshold in °C."""
     targets = snapshot.targets
     raw_target_high = (
-        targets.night_temp_c.high if targets.lock_light_off else targets.day_temp_c.high
+        targets.night_temp_c.high if _is_dark_only_targets(snapshot) else targets.day_temp_c.high
     )
     target_high = (
         float(raw_target_high) if is_finite_number(raw_target_high) else _FALLBACK_TARGET_HIGH_C
@@ -184,15 +192,11 @@ def _build_recommendations(
 ) -> tuple[tuple[HeatWaveRecommendationCode, ...], time | None]:
     """Return deterministic tailored recommendations and optional suggested lights-on time."""
     targets = snapshot.targets
+    dark_only = _is_dark_only_targets(snapshot)
     recs: list[HeatWaveRecommendationCode] = []
     suggested_lights_on_time: time | None = None
 
-    if (
-        not targets.lock_light_off
-        and is_finite_number(targets.hours_on)
-        and 0.0 < targets.hours_on < 24.0
-        and targets.phase not in _POST_HARVEST_PHASES
-    ):
+    if not dark_only and targets.hours_on < 24.0 and targets.phase not in _POST_HARVEST_PHASES:
         shift = result.counters.lights_on_shift
         planned_on_time = (
             shift.target_time
@@ -215,7 +219,7 @@ def _build_recommendations(
         recs.append("pre_cool_lung_room")
 
     if (
-        not targets.lock_light_off
+        not dark_only
         and targets.phase not in _POST_HARVEST_PHASES
         and any(act.role is ActuatorRole.GROW_LIGHT for act in snapshot.actuators)
     ):
@@ -267,32 +271,69 @@ def evaluate_heat_wave_advisory(
     if not hot_days:
         return None
 
-    # Tie-break equal peak temperatures toward the earliest calendar date for determinism.
-    peak_date, raw_peak_temp = max(hot_days, key=lambda item: (item[1], -item[0].toordinal()))
-    peak_temp_c = round(raw_peak_temp, 1) + 0.0
-    excess_c = round(peak_temp_c - threshold_c, 1) + 0.0
-    hot_days_count = len(hot_days)
+    # Partition hot days into contiguous calendar-date streaks so isolated mild warm days
+    # separated by cool days never merge into a false multi-day heat wave.
+    streaks: list[list[tuple[date, float]]] = [[hot_days[0]]]
+    for entry in hot_days[1:]:
+        if (entry[0] - streaks[-1][-1][0]).days == 1:
+            streaks[-1].append(entry)
+        else:
+            streaks.append([entry])
 
-    if hot_days_count < _MIN_MULTI_DAY_HOT_DAYS and excess_c < _EXTREME_EXCESS_C:
+    candidates: list[tuple[int, date, HeatWaveSeverity, date, date, float, float, int, int]] = []
+    for streak in streaks:
+        # Tie-break equal peak temperatures toward the earliest calendar date for determinism.
+        peak_date, raw_peak_temp = max(streak, key=lambda item: (item[1], -item[0].toordinal()))
+        peak_temp_c = round(raw_peak_temp, 1) + 0.0
+        excess_c = round(peak_temp_c - threshold_c, 1) + 0.0
+        hot_days_count = len(streak)
+        if hot_days_count < _MIN_MULTI_DAY_HOT_DAYS and excess_c < _EXTREME_EXCESS_C:
+            continue
+
+        start_date = streak[0][0]
+        end_date = streak[-1][0]
+        days_until_start = (start_date - today).days
+        is_warning = (
+            excess_c >= _EXTREME_EXCESS_C
+            or (
+                hot_days_count >= _MIN_MULTI_DAY_HOT_DAYS
+                and days_until_start <= _EARLY_WARNING_MAX_DAYS_UNTIL
+                and cooling_limited
+            )
+            or (
+                snapshot.targets.phase in _WARNING_SENSITIVE_PHASES
+                and hot_days_count >= _MIN_MULTI_DAY_HOT_DAYS
+            )
+        )
+        severity: HeatWaveSeverity = "warning" if is_warning else "info"
+        candidates.append(
+            (
+                0 if severity == "warning" else 1,
+                start_date,
+                severity,
+                end_date,
+                peak_date,
+                peak_temp_c,
+                excess_c,
+                hot_days_count,
+                days_until_start,
+            )
+        )
+
+    if not candidates:
         return None
 
-    start_date = hot_days[0][0]
-    end_date = hot_days[-1][0]
-    days_until_start = (start_date - today).days
-
-    is_warning = (
-        excess_c >= _EXTREME_EXCESS_C
-        or (
-            hot_days_count >= _MIN_MULTI_DAY_HOT_DAYS
-            and days_until_start <= _EARLY_WARNING_MAX_DAYS_UNTIL
-            and cooling_limited
-        )
-        or (
-            snapshot.targets.phase in _WARNING_SENSITIVE_PHASES
-            and hot_days_count >= _MIN_MULTI_DAY_HOT_DAYS
-        )
-    )
-    severity: HeatWaveSeverity = "warning" if is_warning else "info"
+    (
+        _rank,
+        start_date,
+        severity,
+        end_date,
+        peak_date,
+        peak_temp_c,
+        excess_c,
+        hot_days_count,
+        days_until_start,
+    ) = min(candidates, key=lambda item: (item[0], item[1]))
     recommendations, suggested_lights_on_time = _build_recommendations(snapshot, result)
 
     return HeatWaveAdvisory(

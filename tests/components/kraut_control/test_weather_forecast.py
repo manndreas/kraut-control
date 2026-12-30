@@ -6,6 +6,7 @@ import math
 from dataclasses import replace
 from datetime import UTC, date, datetime, time, timedelta, timezone
 from typing import Any
+from zoneinfo import ZoneInfo
 
 import pytest
 from freezegun.api import FrozenDateTimeFactory
@@ -777,7 +778,8 @@ def test_weather_forecast_parser_helpers() -> None:
         entity_id="weather.home",
         temp_unit="°C",
         local_tz=UTC,
-        is_hourly=False,
+        is_daily=True,
+        is_sub_daily=False,
     )
     assert parsed is not None
     assert len(parsed.days) == 2
@@ -799,7 +801,8 @@ def test_weather_forecast_parser_helpers() -> None:
             entity_id="weather.home",
             temp_unit="°C",
             local_tz=UTC,
-            is_hourly=False,
+            is_daily=True,
+            is_sub_daily=False,
         )
         is None
     )
@@ -1280,3 +1283,484 @@ async def test_coordinator_detects_lung_room_cooler_capability(
     assert coord.data.snapshot.lung_room_has_cooler is True
     # 30.5 C is below the 32.0 C active-cooler threshold -> no false heat-wave advisory!
     assert coord.data.result.heat_wave_advisory is None
+
+
+@pytest.mark.parametrize("tz_name", ["America/New_York", "America/Los_Angeles"])
+async def test_daily_utc_midnight_preserves_calendar_date_in_negative_utc_timezones(
+    hass: HomeAssistant,
+    tz_name: str,
+) -> None:
+    """Daily 00:00Z timestamps keep their intended date while hourly/non-midnight convert locally."""
+    local_tz = ZoneInfo(tz_name)
+    await hass.config.async_set_time_zone(tz_name)
+
+    # Daily UTC-midnight string and datetime keep their calendar date in UTC-4..UTC-8.
+    assert _parse_forecast_date(
+        "2026-07-11T00:00:00+00:00", local_tz=local_tz, is_daily=True
+    ) == date(2026, 7, 11)
+    assert _parse_forecast_date(
+        datetime(2026, 7, 12, 0, 0, tzinfo=UTC), local_tz=local_tz, is_daily=True
+    ) == date(2026, 7, 12)
+    # Non-midnight UTC daily timestamps (e.g. 03:00Z -> previous evening in US) still convert locally.
+    assert _parse_forecast_date(
+        "2026-07-11T03:00:00+00:00", local_tz=local_tz, is_daily=True
+    ) == date(2026, 7, 10)
+    # Hourly / twice_daily at 00:00Z is a real instant (e.g. 20:00 EDT / 17:00 PDT previous day).
+    assert _parse_forecast_date(
+        "2026-07-11T00:00:00+00:00", local_tz=local_tz, is_daily=False
+    ) == date(2026, 7, 10)
+
+    calls: list[dict[str, Any]] = []
+
+    async def _handle_get_forecasts(call: ServiceCall) -> dict[str, Any]:
+        calls.append(dict(call.data))
+        if call.data["type"] == "daily":
+            return {
+                "weather.open_meteo": {
+                    "forecast": [
+                        {"datetime": "2026-07-11T00:00:00+00:00", "temperature": 33.0},
+                        {"datetime": "2026-07-12T00:00:00+00:00", "temperature": 35.0},
+                    ]
+                }
+            }
+        return {
+            "weather.hourly_us": {
+                "forecast": [
+                    {"datetime": "2026-07-11T00:00:00+00:00", "temperature": 29.0},
+                    {"datetime": "2026-07-11T18:00:00+00:00", "temperature": 34.0},
+                ]
+            }
+        }
+
+    hass.services.async_register(
+        "weather",
+        "get_forecasts",
+        _handle_get_forecasts,
+        supports_response=SupportsResponse.ONLY,
+    )
+    hass.states.async_set(
+        "weather.open_meteo",
+        "sunny",
+        {
+            "temperature_unit": "°C",
+            "supported_features": int(WeatherEntityFeature.FORECAST_DAILY),
+        },
+    )
+    hass.states.async_set(
+        "weather.hourly_us",
+        "sunny",
+        {
+            "temperature_unit": "°C",
+            "supported_features": int(WeatherEntityFeature.FORECAST_HOURLY),
+        },
+    )
+
+    now_utc = datetime(2026, 7, 10, 16, 0, tzinfo=UTC)
+    local_dt = now_utc.astimezone(local_tz)
+    cache = WeatherForecastCache()
+
+    daily_res = await cache.async_get_outdoor_forecast(
+        hass, "weather.open_meteo", now_utc=now_utc, local_dt=local_dt
+    )
+    assert daily_res is not None
+    assert [d.forecast_date for d in daily_res.days] == [date(2026, 7, 11), date(2026, 7, 12)]
+
+    hourly_res = await cache.async_get_outdoor_forecast(
+        hass, "weather.hourly_us", now_utc=now_utc, local_dt=local_dt
+    )
+    assert hourly_res is not None
+    assert [d.forecast_date for d in hourly_res.days] == [date(2026, 7, 10), date(2026, 7, 11)]
+
+
+async def test_weather_forecast_cache_prefers_twice_daily_and_aggregates_highs_lows(
+    hass: HomeAssistant,
+) -> None:
+    """Entities with FORECAST_TWICE_DAILY (e.g. NWS) prefer twice_daily over hourly and aggregate cleanly."""
+    ny_tz = ZoneInfo("America/New_York")
+    await hass.config.async_set_time_zone("America/New_York")
+
+    calls: list[dict[str, Any]] = []
+
+    async def _handle_get_forecasts(call: ServiceCall) -> dict[str, Any]:
+        calls.append(dict(call.data))
+        eid = str(call.data["entity_id"])
+        return {
+            eid: {
+                "forecast": [
+                    {
+                        "datetime": "2026-07-11T06:00:00-04:00",
+                        "is_daytime": True,
+                        "temperature": 95.0,
+                        "humidity": 48,
+                    },
+                    {
+                        "datetime": "2026-07-11T18:00:00-04:00",
+                        "is_daytime": False,
+                        "temperature": 71.6,
+                        "humidity": 68,
+                    },
+                    {
+                        "datetime": "2026-07-12T06:00:00-04:00",
+                        "is_daytime": True,
+                        "temperature": 96.8,
+                        "humidity": 50,
+                    },
+                    {
+                        "datetime": "2026-07-12T18:00:00-04:00",
+                        "is_daytime": False,
+                        "temperature": 73.4,
+                        "humidity": 70,
+                    },
+                ]
+            }
+        }
+
+    hass.services.async_register(
+        "weather",
+        "get_forecasts",
+        _handle_get_forecasts,
+        supports_response=SupportsResponse.ONLY,
+    )
+
+    now_utc = datetime(2026, 7, 10, 16, 0, tzinfo=UTC)
+    local_dt = now_utc.astimezone(ny_tz)
+    cache = WeatherForecastCache()
+
+    # 1) FORECAST_TWICE_DAILY only
+    hass.states.async_set(
+        "weather.nws_twice_only",
+        "sunny",
+        {
+            "temperature_unit": "°F",
+            "supported_features": int(WeatherEntityFeature.FORECAST_TWICE_DAILY),
+        },
+    )
+    res_only = await cache.async_get_outdoor_forecast(
+        hass, "weather.nws_twice_only", now_utc=now_utc, local_dt=local_dt
+    )
+    assert res_only is not None
+    assert calls[-1]["type"] == "twice_daily"
+    assert res_only.days == (
+        WeatherForecastDay(
+            forecast_date=date(2026, 7, 11),
+            high_temp_c=35.0,
+            low_temp_c=22.0,
+            humidity_pct=58.0,
+        ),
+        WeatherForecastDay(
+            forecast_date=date(2026, 7, 12),
+            high_temp_c=36.0,
+            low_temp_c=23.0,
+            humidity_pct=60.0,
+        ),
+    )
+
+    # 2) FORECAST_TWICE_DAILY | FORECAST_HOURLY prefers twice_daily over hourly
+    hass.states.async_set(
+        "weather.nws_twice_and_hourly",
+        "sunny",
+        {
+            "temperature_unit": "°F",
+            "supported_features": int(
+                WeatherEntityFeature.FORECAST_TWICE_DAILY | WeatherEntityFeature.FORECAST_HOURLY
+            ),
+        },
+    )
+    res_combo = await cache.async_get_outdoor_forecast(
+        hass, "weather.nws_twice_and_hourly", now_utc=now_utc, local_dt=local_dt
+    )
+    assert res_combo is not None
+    assert calls[-1]["type"] == "twice_daily"
+    assert len(res_combo.days) == 2
+
+    # 3) FORECAST_DAILY | FORECAST_TWICE_DAILY still prefers daily
+    hass.states.async_set(
+        "weather.daily_and_twice",
+        "sunny",
+        {
+            "temperature_unit": "°F",
+            "supported_features": int(
+                WeatherEntityFeature.FORECAST_DAILY | WeatherEntityFeature.FORECAST_TWICE_DAILY
+            ),
+        },
+    )
+    await cache.async_get_outdoor_forecast(
+        hass, "weather.daily_and_twice", now_utc=now_utc, local_dt=local_dt
+    )
+    assert calls[-1]["type"] == "daily"
+
+
+def test_engine_contiguous_heat_wave_streaks_and_multi_streak_selection() -> None:
+    """Non-consecutive mild warm days never merge; qualifying streaks prefer warning then earliest."""
+    # 1) Day 0 mild (28.1 C) + 4 cool days + Day 5 mild (28.1 C) -> NOT a 6-day heat wave!
+    non_contiguous = (
+        WeatherForecastDay(_TODAY, 28.1),
+        WeatherForecastDay(_TODAY + timedelta(days=1), 22.0),
+        WeatherForecastDay(_TODAY + timedelta(days=2), 21.0),
+        WeatherForecastDay(_TODAY + timedelta(days=3), 22.5),
+        WeatherForecastDay(_TODAY + timedelta(days=4), 23.0),
+        WeatherForecastDay(_TODAY + timedelta(days=5), 28.1),
+    )
+    assert (
+        evaluate_heat_wave_advisory(_make_snapshot(forecast_days=non_contiguous), _make_result())
+        is None
+    )
+
+    # 2) Isolated mild Day 0 followed by cool Day 1 and qualifying Days 2-3 -> streak is ONLY Days 2-3.
+    isolated_then_streak = (
+        WeatherForecastDay(_TODAY, 28.5),
+        WeatherForecastDay(_TODAY + timedelta(days=1), 22.0),
+        WeatherForecastDay(_TODAY + timedelta(days=2), 29.0),
+        WeatherForecastDay(_TODAY + timedelta(days=3), 29.5),
+    )
+    adv_streak = evaluate_heat_wave_advisory(
+        _make_snapshot(forecast_days=isolated_then_streak), _make_result()
+    )
+    assert adv_streak is not None
+    assert adv_streak.start_date == _TODAY + timedelta(days=2)
+    assert adv_streak.end_date == _TODAY + timedelta(days=3)
+    assert adv_streak.hot_days_count == 2
+    assert adv_streak.days_until_start == 2
+    assert adv_streak.peak_temp_c == 29.5
+
+    # 3) Multiple qualifying streaks: warning beats info even if info starts earlier.
+    cooler = ActuatorStateSnapshot("climate.tent_ac", ActuatorRole.COOLER, is_on=False)
+    # Threshold with cooler in Early Flower is 32.0 C:
+    # Days 0-1 (33.0, 33.5) -> info; Day 2 cool; Day 4 (35.5, excess +3.5) -> warning.
+    info_then_warning = (
+        WeatherForecastDay(_TODAY, 33.0),
+        WeatherForecastDay(_TODAY + timedelta(days=1), 33.5),
+        WeatherForecastDay(_TODAY + timedelta(days=2), 24.0),
+        WeatherForecastDay(_TODAY + timedelta(days=4), 35.5),
+    )
+    adv_warn_wins = evaluate_heat_wave_advisory(
+        _make_snapshot(actuators=(cooler,), forecast_days=info_then_warning),
+        _make_result(),
+    )
+    assert adv_warn_wins is not None
+    assert adv_warn_wins.severity == "warning"
+    assert adv_warn_wins.start_date == _TODAY + timedelta(days=4)
+    assert adv_warn_wins.end_date == _TODAY + timedelta(days=4)
+    assert adv_warn_wins.hot_days_count == 1
+
+    # 4) Two streaks of equal severity pick the earliest start_date.
+    two_warnings = (
+        WeatherForecastDay(_TODAY, 32.0),
+        WeatherForecastDay(_TODAY + timedelta(days=1), 32.5),
+        WeatherForecastDay(_TODAY + timedelta(days=2), 22.0),
+        WeatherForecastDay(_TODAY + timedelta(days=3), 36.0),
+        WeatherForecastDay(_TODAY + timedelta(days=4), 37.0),
+    )
+    adv_earliest = evaluate_heat_wave_advisory(
+        _make_snapshot(forecast_days=two_warnings), _make_result()
+    )
+    assert adv_earliest is not None
+    assert adv_earliest.severity == "warning"
+    assert adv_earliest.start_date == _TODAY
+    assert adv_earliest.end_date == _TODAY + timedelta(days=1)
+    assert adv_earliest.peak_temp_c == 32.5
+    assert adv_earliest.hot_days_count == 2
+
+
+def test_engine_custom_zero_hour_dark_recipe_uses_night_temp_and_skips_light_recs() -> None:
+    """Custom 0-hour dark recipes use night_temp_c.high and never recommend dimming or shifting lights."""
+    base_snap = _make_snapshot(
+        phase=GrowthPhase.EARLY_FLOWER,
+        actuators=(ActuatorStateSnapshot("light.led", ActuatorRole.GROW_LIGHT, is_on=False),),
+        forecast_days=(
+            WeatherForecastDay(_TODAY, 29.0),
+            WeatherForecastDay(_TODAY + timedelta(days=1), 29.5),
+        ),
+    )
+    # Give day_temp_c.high a much higher value (30.0 -> threshold 32.0) than night_temp_c.high
+    # (22.0 -> threshold 28.0) so we prove night_temp_c.high is selected when hours_on == 0.0.
+    dark_targets = replace(
+        base_snap.targets,
+        hours_on=0.0,
+        hours_off=24.0,
+        lock_light_off=False,
+        day_temp_c=replace(base_snap.targets.day_temp_c, low=24.0, high=30.0),
+        night_temp_c=replace(base_snap.targets.night_temp_c, low=18.0, high=22.0),
+    )
+    dark_snap = replace(base_snap, targets=dark_targets)
+    adv = evaluate_heat_wave_advisory(dark_snap, _make_result())
+    assert adv is not None
+    assert adv.threshold_c == 28.0
+    assert "dim_grow_light" not in adv.recommendations
+    assert "shift_lights_to_night" not in adv.recommendations
+
+    # Non-finite hours_on (NaN) is also treated safely as dark-only.
+    nan_snap = replace(base_snap, targets=replace(dark_targets, hours_on=math.nan))
+    adv_nan = evaluate_heat_wave_advisory(nan_snap, _make_result())
+    assert adv_nan is not None
+    assert adv_nan.threshold_c == 28.0
+    assert "dim_grow_light" not in adv_nan.recommendations
+
+
+def test_lung_reconcile_excluded_unavailable_and_heat_only_cooler_set_cooling_limited() -> None:
+    """Excluded, unavailable, or refined heat-only Lung-Room coolers resolve cooling_limited=True."""
+    days_30 = (
+        WeatherForecastDay(_TODAY, 30.0),
+        WeatherForecastDay(_TODAY + timedelta(days=1), 30.5),
+    )
+    snap_optimistic = _make_snapshot(
+        phase=GrowthPhase.EARLY_FLOWER,
+        lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 22.0, 50.0),
+        lung_room_has_cooler=True,
+        forecast_days=days_30,
+    )
+    base_res = evaluate_tick(snap_optimistic)
+    # Before reconciliation, optimistic lung_room_has_cooler=True kept threshold at 32.0 C -> None.
+    assert base_res.heat_wave_advisory is None
+
+    idle_arb = LungRoomArbitrationResult(
+        all_standby=False,
+        winning_growbox_id="growbox",
+        winning_priority=PriorityTier.P3_AGRONOMIC_TARGET,
+        effective_max_room_rh_pct=62.0,
+        window_open_paused=False,
+        transient_ventilation_throttled=False,
+        status=LungRoomStatus.IDLE,
+        commands=(),
+    )
+
+    # 1) Cold-boot refined heat-only climate entity (targets.cooler_id is now None)
+    rec_heat_only = reconcile_lung_room_assist(
+        base_res,
+        snapshot=snap_optimistic,
+        assist=LungRoomAssistContext(
+            targets=SharedLungRoomTargets(heater_id="climate.room_heat_only", cooler_id=None),
+            arbitration=idle_arb,
+        ),
+    )
+    assert rec_heat_only.heat_wave_advisory is not None
+    assert rec_heat_only.heat_wave_advisory.cooling_limited is True
+
+    # 2) Excluded Lung-Room cooler
+    rec_excluded = reconcile_lung_room_assist(
+        base_res,
+        snapshot=snap_optimistic,
+        assist=LungRoomAssistContext(
+            targets=SharedLungRoomTargets(cooler_id="climate.room_ac"),
+            arbitration=idle_arb,
+            paused_actuator_ids=frozenset({"climate.room_ac"}),
+            excluded_actuator_ids=frozenset({"climate.room_ac"}),
+        ),
+    )
+    assert rec_excluded.heat_wave_advisory is not None
+    assert rec_excluded.heat_wave_advisory.cooling_limited is True
+
+    # 3) Unavailable Lung-Room cooler
+    rec_unavail = reconcile_lung_room_assist(
+        base_res,
+        snapshot=snap_optimistic,
+        assist=LungRoomAssistContext(
+            targets=SharedLungRoomTargets(cooler_id="climate.room_ac"),
+            arbitration=idle_arb,
+            unavailable_actuator_ids=frozenset({"climate.room_ac"}),
+        ),
+    )
+    assert rec_unavail.heat_wave_advisory is not None
+    assert rec_unavail.heat_wave_advisory.cooling_limited is True
+
+
+async def test_coordinator_heat_only_excluded_and_unavailable_lung_room_cooler_same_tick(
+    hass: HomeAssistant,
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    """End-to-end: cold-boot heat-only, unavailable, and excluded Lung-Room coolers resolve cooling_limited=True."""
+    await hass.config.async_set_time_zone("UTC")
+    freezer.move_to("2026-07-10T12:00:00+00:00")
+
+    hass.states.async_set("sensor.t1", "24.5")
+    hass.states.async_set("sensor.h1", "52.0")
+    hass.states.async_set("sensor.room_t", "22.5")
+    hass.states.async_set("sensor.room_h", "50.0")
+    # Cold-boot: climate.room_ac starts unavailable -> then comes online as heat-only!
+    hass.states.async_set("climate.room_ac", "unavailable")
+    hass.states.async_set(
+        "weather.forecast_c6",
+        "sunny",
+        {
+            "temperature": 28.0,
+            "temperature_unit": "°C",
+            "supported_features": int(WeatherEntityFeature.FORECAST_DAILY),
+        },
+    )
+
+    async def _handle_get_forecasts(call: ServiceCall) -> dict[str, Any]:
+        del call
+        return {
+            "weather.forecast_c6": {
+                "forecast": [
+                    {"datetime": "2026-07-11T12:00:00+00:00", "temperature": 30.0},
+                    {"datetime": "2026-07-12T12:00:00+00:00", "temperature": 30.5},
+                ]
+            }
+        }
+
+    hass.services.async_register(
+        "weather",
+        "get_forecasts",
+        _handle_get_forecasts,
+        supports_response=SupportsResponse.ONLY,
+    )
+
+    entry = make_growbox_entry(
+        name="Room Cooler Edge Tent",
+        initial_phase=GrowthPhase.EARLY_FLOWER.value,
+        options={CONF_OUTDOOR_WEATHER_ENTITY: "weather.forecast_c6"},
+        subentries_data=[
+            {
+                "subentry_type": SUBENTRY_TYPE_LUNG_ROOM,
+                "title": "Shared Room",
+                "data": {
+                    CONF_ROOM_NAME: "Shared Room",
+                    CONF_ROOM_TEMP_SENSORS: ["sensor.room_t"],
+                    CONF_ROOM_HUMIDITY_SENSORS: ["sensor.room_h"],
+                    CONF_ROOM_CLIMATE: "climate.room_ac",
+                },
+            }
+        ],
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+    coord = entry.runtime_data.coordinator
+    # 1) Unavailable cooler on setup tick -> cooling_limited=True immediately!
+    assert coord.data is not None
+    assert coord.data.snapshot.lung_room_has_cooler is False
+    assert coord.data.result.heat_wave_advisory is not None
+    assert coord.data.result.heat_wave_advisory.cooling_limited is True
+
+    # 2) Thermostat comes online as heat-only -> post-capability-sync refines cooler_id=None on the same tick!
+    hass.states.async_set(
+        "climate.room_ac",
+        "heat",
+        {"hvac_modes": ["off", "heat"], "current_temperature": 22.5},
+    )
+    freezer.move_to("2026-07-10T12:01:00+00:00")
+    await coord.async_refresh()
+    await hass.async_block_till_done()
+    assert coord.data.result.heat_wave_advisory is not None
+    assert coord.data.result.heat_wave_advisory.cooling_limited is True
+
+    # 3) Thermostat supports cooling, then gets explicitly excluded -> cooling_limited=True immediately!
+    hass.states.async_set(
+        "climate.room_ac",
+        "off",
+        {"hvac_modes": ["off", "heat", "cool"], "current_temperature": 22.5},
+    )
+    freezer.move_to("2026-07-10T12:02:00+00:00")
+    await coord.async_refresh()
+    await hass.async_block_till_done()
+    assert coord.data.result.heat_wave_advisory is None
+
+    assert coord.domain_arbiter.set_room_exclusion(coord.room_key, "climate.room_ac", None) is True
+    freezer.move_to("2026-07-10T12:03:00+00:00")
+    await coord.async_refresh()
+    await hass.async_block_till_done()
+    assert coord.data.snapshot.lung_room_has_cooler is False
+    assert coord.data.result.heat_wave_advisory is not None
+    assert coord.data.result.heat_wave_advisory.cooling_limited is True

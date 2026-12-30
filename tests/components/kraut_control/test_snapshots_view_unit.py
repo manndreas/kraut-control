@@ -963,3 +963,87 @@ async def test_snapshot_view_timelapse_on_demand_errors_and_unload_races(
         resp_unloaded_mid = await view.get(req, entry.entry_id, tl_rel)
     assert resp_unloaded_mid.status == 404
     assert coord.notified_count == 1
+
+
+def test_find_run_snapshots_for_timelapse_merges_post_harvest_archived_and_active_frames(
+    hass: HomeAssistant,
+) -> None:
+    """During post-harvest Drying/Curing, on-demand timelapse merges archived + active frames."""
+    arch_run = LastRunSummary(
+        finished_at=_NOW,
+        total_days=60,
+        flower_days=35,
+        total_energy_kwh=120.0,
+        run_id="run-001",
+        run_number=1,
+        timelapse_paths=(("camera.top", "snapshots/unit_tent/run_001/timelapse.gif"),),
+        journal=(
+            _make_journal_entry(
+                "cult-1",
+                "snapshots/unit_tent/run_001/cult_1.jpg",
+                offset_minutes=-200,
+                camera_id="camera.top",
+            ),
+            _make_journal_entry(
+                "cult-2",
+                "snapshots/unit_tent/run_001/cult_2.jpg",
+                offset_minutes=-100,
+                camera_id="camera.top",
+            ),
+        ),
+    )
+    drying_entries = [
+        _make_journal_entry(
+            "dry-1",
+            "snapshots/unit_tent/run_001/dry_1.jpg",
+            offset_minutes=60,
+            camera_id="camera.top",
+        ),
+        _make_journal_entry(
+            "dry-2",
+            "snapshots/unit_tent/run_001/dry_2.jpg",
+            offset_minutes=120,
+            camera_id="camera.top",
+        ),
+    ]
+    state = StoredGrowboxState(
+        run_counter=1,
+        current_run_journal=drying_entries,
+        run_history=[arch_run],
+    )
+    entry, _coord = _attach_loaded_entry(
+        hass,
+        options={CONF_TENT_CAMERAS: [{"entity_id": "camera.top"}]},
+        state=state,
+    )
+
+    matched = _find_run_snapshots_for_timelapse(entry, "snapshots/unit_tent/run_001/timelapse.gif")
+    assert matched is not None
+    run_id, frames = matched
+    assert run_id == "run-001"
+    assert [f.rel_path for f in frames] == [
+        "snapshots/unit_tent/run_001/cult_1.jpg",
+        "snapshots/unit_tent/run_001/cult_2.jpg",
+        "snapshots/unit_tent/run_001/dry_1.jpg",
+        "snapshots/unit_tent/run_001/dry_2.jpg",
+    ]
+
+    # Renamed growbox during post-harvest still resolves canonical active path with merged frames
+    # without allowing a different camera to hijack another camera's claimed path.
+    renamed_entry, _ = _attach_loaded_entry(
+        hass,
+        entry_id="entry_renamed",
+        name="Renamed Tent",
+        options={CONF_TENT_CAMERAS: [{"entity_id": "camera.top"}]},
+        state=state,
+    )
+    matched_renamed = _find_run_snapshots_for_timelapse(
+        renamed_entry, "snapshots/renamed_tent/run_001/timelapse.gif"
+    )
+    assert matched_renamed is not None
+    assert [f.rel_path for f in matched_renamed[1]] == [
+        "snapshots/unit_tent/run_001/cult_1.jpg",
+        "snapshots/unit_tent/run_001/cult_2.jpg",
+        "snapshots/unit_tent/run_001/dry_1.jpg",
+        "snapshots/unit_tent/run_001/dry_2.jpg",
+    ]

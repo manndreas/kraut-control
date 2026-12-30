@@ -22,6 +22,7 @@ from zoneinfo import ZoneInfo
 import homeassistant.components as ha_components
 import pytest
 from freezegun.api import FrozenDateTimeFactory
+from homeassistant.components.http import KEY_HASS
 from homeassistant.const import ATTR_ENTITY_ID
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
@@ -73,6 +74,7 @@ from custom_components.kraut_control.frontend.export_zip_view import (
     _write_export_zip_to_tempfile,
 )
 from custom_components.kraut_control.frontend.snapshots_view import (
+    KrautControlSnapshotView,
     _find_run_snapshots_for_timelapse,
     collect_entry_allowed_snapshot_paths,
 )
@@ -3718,5 +3720,90 @@ async def test_scheduled_snapshot_mid_capture_dark_abort_and_persistence_rollbac
         existing_archived_tl_paths=(("camera.top", arch_tl),),
     )
     assert sync_res == {"camera.top": arch_tl}
+
+    assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_post_harvest_drying_timelapse_preserves_archived_cultivation_frames(
+    hass: HomeAssistant,
+    tmp_path: Path,
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    """Post-harvest Drying shares run_id/timelapse.gif without overwriting or unlinking cultivation."""
+    hass.config.config_dir = str(tmp_path)
+    await hass.config.async_set_time_zone("UTC")
+    freezer.move_to("2026-08-01T12:00:00+00:00")
+
+    hass.states.async_set("sensor.ph_t", "24.0")
+    hass.states.async_set("sensor.ph_h", "55.0")
+    hass.states.async_set("camera.ph_cam", "idle")
+
+    entry = make_growbox_entry(
+        name="PostHarvest Tent",
+        temp_sensors=("sensor.ph_t",),
+        humidity_sensors=("sensor.ph_h",),
+        options={
+            CONF_TENT_CAMERAS: [{"entity_id": "camera.ph_cam", "label": "Top"}],
+            CONF_CAMERA_TIMELAPSE_GIF: True,
+        },
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    coord = entry.runtime_data.coordinator
+
+    # 1) Capture 3 distinct cultivation frames across 3 days.
+    cult_colors = [(220, 40, 40), (40, 220, 40), (40, 40, 220)]
+    for day_offset, color in enumerate(cult_colors):
+        freezer.move_to(datetime(2026, 8, 1 + day_offset, 12, 0, tzinfo=UTC))
+        with patch_camera_fetch(make_jpeg_bytes(size=(120, 90), color=color)):
+            captured = await coord.async_capture_snapshot(allow_dark=True)
+            assert captured is not None
+
+    # 2) Finish cultivation into DRYING with save_export=True so archived timelapse.gif is built.
+    freezer.move_to(datetime(2026, 8, 5, 12, 0, tzinfo=UTC))
+    await coord.async_finish_run(next_phase=GrowthPhase.DRYING, save_export=True)
+    tl_rel = "snapshots/postharvest_tent/run_001/timelapse.gif"
+    tl_path = tmp_path / EXPORT_DIR_NAME / tl_rel
+    assert tl_path.is_file()
+    with Image.open(tl_path) as gif_before:
+        assert getattr(gif_before, "n_frames", 0) == 3
+
+    # 3) Capture 2 drying photos during post-harvest, then request timelapse.gif via snapshots_view.
+    drying_entries = []
+    for idx, color in enumerate(((220, 220, 40), (40, 220, 220)), start=1):
+        freezer.move_to(datetime(2026, 8, 5 + idx, 12, 0, tzinfo=UTC))
+        with patch_camera_fetch(make_jpeg_bytes(size=(120, 90), color=color)):
+            dry_entry = await coord.async_capture_snapshot(allow_dark=True)
+            assert dry_entry is not None
+            drying_entries.append(dry_entry)
+
+    view = KrautControlSnapshotView()
+    req = SimpleNamespace(app={KEY_HASS: hass}, headers={})
+    resp = await view.get(req, entry.entry_id, tl_rel)  # type: ignore[arg-type]
+    assert resp.status == 200
+    with Image.open(tl_path) as gif_merged:
+        assert getattr(gif_merged, "n_frames", 0) == 5
+
+    # 4) Delete one drying photo and exclude the remaining single drying photo:
+    #    archived cultivation timelapse.gif must remain on disk (NOT unlinked!) with all 3 frames.
+    await coord.async_delete_journal_entry(entry_id=drying_entries[1].entry_id)
+    assert tl_path.is_file()
+    with Image.open(tl_path) as gif_after_del:
+        assert getattr(gif_after_del, "n_frames", 0) == 4
+
+    await coord.async_update_journal_entry(
+        entry_id=drying_entries[0].entry_id,
+        exclude_from_timelapse=True,
+    )
+    assert tl_path.is_file()
+    with Image.open(tl_path) as gif_after_excl:
+        assert getattr(gif_after_excl, "n_frames", 0) == 3
+
+    # Deleting the last drying photo leaves current_run_journal empty; timelapse.gif stays intact.
+    await coord.async_delete_journal_entry(entry_id=drying_entries[0].entry_id)
+    assert coord.stored_state.current_run_journal == []
+    assert tl_path.is_file()
+    with Image.open(tl_path) as gif_final:
+        assert getattr(gif_final, "n_frames", 0) == 3
 
     assert await hass.config_entries.async_unload(entry.entry_id)

@@ -1273,3 +1273,319 @@ async def test_get_daily_digest_service_single_and_multi_growbox(
             blocking=True,
             return_response=True,
         )
+
+
+async def test_digest_day1_lts_window_clamping_and_live_sensor_outage_attention(
+    hass: HomeAssistant,
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    """24 h Recorder query clamps to run_started_at, and live sensor outage flags attention even with good 24 h LTS."""
+    await hass.config.async_set_time_zone("UTC")
+    now_utc = datetime(2026, 6, 15, 8, 30, tzinfo=UTC)
+    freezer.move_to(now_utc.isoformat())
+
+    entry = await _setup_tent(
+        hass,
+        entry_id="01KRAUTDIGEST0000000012",
+        name="Day1 Tent",
+        initial_phase="early_veg",
+    )
+    coord = entry.runtime_data.coordinator
+    assert coord.data is not None
+
+    ent_reg = er.async_get(hass)
+    stab_eid = next(
+        item.entity_id
+        for item in er.async_entries_for_config_entry(ent_reg, entry.entry_id)
+        if item.unique_id.endswith("_stability_score")
+    )
+
+    recorded_starts: list[datetime] = []
+    recorder = MagicMock()
+
+    async def _capture_job(_fn: Any, *args: Any) -> object:
+        # args = (hass, start_utc, end_utc, entity_ids, ...)
+        recorded_starts.append(args[1])
+        return {stab_eid: [{"mean": 94.0}]}
+
+    recorder.async_add_executor_job = AsyncMock(side_effect=_capture_job)
+
+    # 1) Day-1 run started 3 hours ago -> start_utc clamped to run_started_at instead of now - 24h.
+    run_start_3h = now_utc - timedelta(hours=3)
+    coord.stored_state.counters = replace(
+        coord.stored_state.counters,
+        run_started_at=run_start_3h,
+        phase_started_at=run_start_3h,
+    )
+    coord.data = replace(
+        coord.data,
+        result=replace(coord.data.result, counters=coord.stored_state.counters),
+    )
+    with patch("homeassistant.components.recorder.get_instance", return_value=recorder):
+        day1_res = await _build(hass, coord, include_sections=[DIGEST_SECTION_CLIMATE_STABILITY])
+    assert recorded_starts == [run_start_3h]
+    assert day1_res["climate_stability"]["stability_source"] == "recorder_24h"
+    assert day1_res["climate_stability"]["stability_24h_pct"] == 94.0
+
+    # 2) Live sensor outage with good 24 h Recorder LTS -> attention=True & limiting factor shown!
+    coord.data = replace(
+        coord.data,
+        snapshot=replace(
+            coord.data.snapshot,
+            growbox=ZoneEnvironment(
+                ZoneKind.GROWBOX, temperature_c=None, relative_humidity_pct=None
+            ),
+        ),
+        result=replace(
+            coord.data.result,
+            growbox_metrics=None,
+            stability_breakdown=StabilityBreakdown(
+                instant_score=None,
+                temp_penalty=0.0,
+                vpd_penalty=0.0,
+                mold_penalty=0.0,
+                limiting_factor="sensor_unavailable",
+            ),
+        ),
+    )
+    with patch("homeassistant.components.recorder.get_instance", return_value=recorder):
+        outage_res = await _build(hass, coord, include_sections=[DIGEST_SECTION_CLIMATE_STABILITY])
+    assert outage_res["climate_stability"]["stability_source"] == "recorder_24h"
+    assert outage_res["climate_stability"]["stability_level"] == "good"
+    assert outage_res["climate_stability"]["limiting_factor"] == "sensor_unavailable"
+    assert outage_res["has_attention_items"] is True
+    assert "Unavailable sensors" in str(outage_res["message"])
+
+    # 3) Brand-new run started right at now_utc -> start_utc >= now_utc skips Recorder cleanly.
+    recorded_starts.clear()
+    coord.stored_state.counters = replace(
+        coord.stored_state.counters,
+        run_started_at=now_utc,
+        stability_score_ema=90.0,
+    )
+    coord.data = replace(
+        coord.data,
+        result=replace(coord.data.result, counters=coord.stored_state.counters),
+    )
+    with patch("homeassistant.components.recorder.get_instance", return_value=recorder):
+        zero_window = await _build(hass, coord, include_sections=[DIGEST_SECTION_CLIMATE_STABILITY])
+    assert recorded_starts == []
+    assert zero_window["climate_stability"]["stability_24h_pct"] is None
+
+    # 4) Missing run_started_at uses the full 24 h lookback window without clamping.
+    coord.stored_state.counters = replace(
+        coord.stored_state.counters,
+        run_started_at=None,
+    )
+    coord.data = replace(
+        coord.data,
+        result=replace(coord.data.result, counters=coord.stored_state.counters),
+    )
+    with patch("homeassistant.components.recorder.get_instance", return_value=recorder):
+        unclamped = await _build(hass, coord, include_sections=[DIGEST_SECTION_CLIMATE_STABILITY])
+    assert recorded_starts == [now_utc - timedelta(hours=24)]
+    assert unclamped["climate_stability"]["stability_24h_pct"] == 94.0
+
+
+async def test_digest_suppresses_snapshot_due_in_drying_and_zero_hour_dark_recipes(
+    hass: HomeAssistant,
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    """Drying phase and 0-hour dark custom recipes never emit snapshot_due even with a camera."""
+    await hass.config.async_set_time_zone("UTC")
+    now_utc = datetime(2026, 6, 15, 8, 30, tzinfo=UTC)
+    freezer.move_to(now_utc.isoformat())
+
+    hass.states.async_set("camera.dry_cam", "idle")
+    entry = await _setup_tent(
+        hass,
+        entry_id="01KRAUTDIGEST0000000013",
+        name="Drying Cam Tent",
+        initial_phase="drying",
+        options={CONF_TENT_CAMERAS: [{"entity_id": "camera.dry_cam"}]},
+    )
+    coord = entry.runtime_data.coordinator
+    assert coord.data is not None
+
+    # Day 6 with fresh manual note (so journal_entry_due is clear) and ZERO snapshots.
+    coord.stored_state.counters = replace(
+        coord.stored_state.counters,
+        run_started_at=now_utc - timedelta(days=5),
+        phase_started_at=now_utc - timedelta(days=5),
+    )
+    coord.stored_state.current_run_journal = [
+        RunJournalEntry(
+            entry_id="note_ok",
+            timestamp_utc=now_utc - timedelta(hours=6),
+            run_day=6,
+            phase="drying",
+            phase_day=6,
+            content="Stems bending",
+        )
+    ]
+    coord.data = replace(
+        coord.data,
+        result=replace(coord.data.result, counters=coord.stored_state.counters),
+    )
+    drying_digest = await _build(hass, coord, include_sections=[DIGEST_SECTION_TODOS])
+    assert [item["code"] for item in drying_digest["todos"]] == []
+    assert drying_digest["has_attention_items"] is False
+
+    # Custom 0-hour dark recipe during cultivation phase also suppresses snapshot_due.
+    coord.stored_state.active_phase = GrowthPhase.LATE_FLOWER
+    coord.data = replace(
+        coord.data,
+        snapshot=replace(
+            coord.data.snapshot,
+            targets=replace(
+                coord.data.snapshot.targets,
+                phase=GrowthPhase.LATE_FLOWER,
+                lock_light_off=False,
+                hours_on=0.0,
+                hours_off=24.0,
+            ),
+        ),
+    )
+    dark_recipe_digest = await _build(hass, coord, include_sections=[DIGEST_SECTION_TODOS])
+    assert "snapshot_due" not in [item["code"] for item in dark_recipe_digest["todos"]]
+
+
+async def test_digest_nominal_seedling_manual_and_informational_limits_do_not_trigger_attention(
+    hass: HomeAssistant,
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    """Nominal Seedling, Manual TEMP_VPD, unbinding quiet hours, and lights-on shift stay has_attention_items=False."""
+    await hass.config.async_set_time_zone("UTC")
+    # 06:30 falls inside quiet hours (22:00-07:00), representing a normal morning digest.
+    now_utc = datetime(2026, 6, 15, 6, 30, tzinfo=UTC)
+    freezer.move_to(now_utc.isoformat())
+
+    # 1) Nominal Seedling with carbon filter installed, exhaust fan bound, quiet hours window active,
+    #    active lights-on shift, and live RH=58% (well below 65% AKF cap).
+    seedling_entry = await _setup_tent(
+        hass,
+        entry_id="01KRAUTDIGEST0000000014",
+        name="Seedling Tent",
+        initial_phase="seedling",
+        carbon_filter_installed=True,
+        exhaust_fan="fan.digest_exhaust",
+        options={
+            CONF_QUIET_HOURS_ENABLED: True,
+            CONF_QUIET_HOURS_START: "22:00:00",
+            CONF_QUIET_HOURS_END: "07:00:00",
+        },
+    )
+    s_coord = seedling_entry.runtime_data.coordinator
+    assert s_coord.data is not None
+    assert s_coord.data.snapshot.targets.akf_rh_cap_active is True
+    s_coord.stored_state.counters = replace(
+        s_coord.stored_state.counters,
+        lights_on_shift=LightsOnShiftState(
+            start_time=time(6, 0),
+            current_time=time(7, 0),
+            target_time=time(9, 0),
+            max_minutes_per_day=60,
+            total_steps=3,
+            completed_steps=1,
+        ),
+    )
+    s_coord.data = replace(
+        s_coord.data,
+        result=replace(
+            s_coord.data.result,
+            counters=s_coord.stored_state.counters,
+            limited_actuators=(),
+            capacity_states=(),
+        ),
+    )
+    s_ev = await _build(hass, s_coord, include_sections=[DIGEST_SECTION_EVENTS_LIMITS])
+    assert "akf_rh_cap" not in s_ev["events_limits"]["active_limits"]
+    assert "quiet_hours" in s_ev["events_limits"]["active_limits"]
+    assert "lights_on_shift_active" in s_ev["events_limits"]["active_limits"]
+    assert s_ev["has_attention_items"] is False
+
+    # When live RH rises to within 2% of effective_max_rh_pct (68% -> 66.5%), akf_rh_cap IS reported
+    # as an informational note, still keeping has_attention_items=False without other faults.
+    assert s_coord.data.result.growbox_metrics is not None
+    s_coord.data = replace(
+        s_coord.data,
+        result=replace(
+            s_coord.data.result,
+            growbox_metrics=replace(
+                s_coord.data.result.growbox_metrics,
+                relative_humidity_pct=66.5,
+            ),
+        ),
+    )
+    s_near_cap = await _build(hass, s_coord, include_sections=[DIGEST_SECTION_EVENTS_LIMITS])
+    assert "akf_rh_cap" in s_near_cap["events_limits"]["active_limits"]
+    assert s_near_cap["has_attention_items"] is False
+
+    # When quiet hours ACTUALLY constrains an actuator (relevant=True), has_attention_items flips True!
+    s_coord.data = replace(
+        s_coord.data,
+        result=replace(
+            s_coord.data.result,
+            limited_actuators=(
+                LimitedActuatorSummary(
+                    role=ActuatorRole.EXHAUST_FAN,
+                    actuator_id="fan.digest_exhaust",
+                    kind="quiet_hours",
+                    unconstrained_pct=75.0,
+                    applied_pct=40.0,
+                    relevant=True,
+                ),
+            ),
+        ),
+    )
+    s_constrained = await _build(hass, s_coord, include_sections=[DIGEST_SECTION_EVENTS_LIMITS])
+    assert s_constrained["has_attention_items"] is True
+
+    # Snapshot fallback when growbox_metrics is None still evaluates live RH from snapshot.growbox.
+    s_coord.data = replace(
+        s_coord.data,
+        snapshot=replace(
+            s_coord.data.snapshot,
+            growbox=ZoneEnvironment(
+                ZoneKind.GROWBOX, temperature_c=None, relative_humidity_pct=67.0
+            ),
+        ),
+        result=replace(s_coord.data.result, growbox_metrics=None, limited_actuators=()),
+    )
+    s_snap_fallback = await _build(hass, s_coord, include_sections=[DIGEST_SECTION_EVENTS_LIMITS])
+    assert "akf_rh_cap" in s_snap_fallback["events_limits"]["active_limits"]
+    assert s_snap_fallback["has_attention_items"] is False
+
+    # 2) Nominal Manual TEMP_VPD tent without exhaust fan bound: even at RH=67%, akf_rh_cap is NOT
+    #    reported because no exhaust fan is bound, and has_attention_items stays False!
+    manual_entry = await _setup_tent(
+        hass,
+        entry_id="01KRAUTDIGEST0000000015",
+        name="Manual Tent",
+        initial_phase="early_veg",
+        operating_mode="manual",
+        carbon_filter_installed=True,
+        exhaust_fan=None,
+    )
+    m_coord = manual_entry.runtime_data.coordinator
+    assert m_coord.data is not None
+    assert m_coord.data.result.growbox_metrics is not None
+    m_coord.data = replace(
+        m_coord.data,
+        snapshot=replace(
+            m_coord.data.snapshot,
+            targets=replace(m_coord.data.snapshot.targets, akf_rh_cap_active=True),
+        ),
+        result=replace(
+            m_coord.data.result,
+            growbox_metrics=replace(
+                m_coord.data.result.growbox_metrics,
+                relative_humidity_pct=67.0,
+            ),
+            limited_actuators=(),
+            capacity_states=(),
+        ),
+    )
+    m_ev = await _build(hass, m_coord, include_sections=[DIGEST_SECTION_EVENTS_LIMITS])
+    assert m_ev["events_limits"]["active_limits"] == []
+    assert m_ev["has_attention_items"] is False

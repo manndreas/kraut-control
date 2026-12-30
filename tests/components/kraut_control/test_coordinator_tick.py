@@ -1592,3 +1592,60 @@ def test_publish_tick_marks_sensor_degraded_on_lung_room_channel_degradation(
     with patch.object(tick_mod, "sync_coordinator_repairs"):
         data_ok = publish_tick(coord.as_coord(), inp_all_healthy, sync, None)
     assert data_ok.sensor_degraded is False
+
+
+def test_read_tick_inputs_excludes_blocked_and_unavailable_lung_room_cooler(
+    hass: HomeAssistant,
+) -> None:
+    """read_tick_inputs sets lung_room_has_cooler=False when room cooler is excluded or unavailable."""
+    # Active cooler -> True
+    coord_ok = _FakeCoordinator(
+        hass,
+        room_key="room_a",
+        arbiter=_FakeArbiter(targets=SharedLungRoomTargets(cooler_id="climate.room_ac")),
+    )
+    inp_ok = read_tick_inputs(coord_ok.as_coord(), now_utc=_NOW, local_dt=_NOW)
+    assert inp_ok.snapshot.lung_room_has_cooler is True
+
+    # Excluded cooler -> False
+    coord_excl = _FakeCoordinator(
+        hass,
+        room_key="room_a",
+        arbiter=_FakeArbiter(
+            targets=SharedLungRoomTargets(cooler_id="climate.room_ac"),
+            room_exclusions={"climate.room_ac": None},
+        ),
+    )
+    inp_excl = read_tick_inputs(coord_excl.as_coord(), now_utc=_NOW, local_dt=_NOW)
+    assert inp_excl.snapshot.lung_room_has_cooler is False
+
+    # Unavailable cooler -> False
+    coord_unavail = _FakeCoordinator(
+        hass,
+        room_key="room_a",
+        arbiter=_FakeArbiter(
+            targets=SharedLungRoomTargets(cooler_id="climate.room_ac"),
+            unavail_ids=frozenset({"climate.room_ac"}),
+        ),
+    )
+    inp_unavail = read_tick_inputs(coord_unavail.as_coord(), now_utc=_NOW, local_dt=_NOW)
+    assert inp_unavail.snapshot.lung_room_has_cooler is False
+
+    # Fallback adapter scan when room_targets is None still respects blocked_room_ids
+    cooler_adapter = _FakeAdapter(hass, "climate.room_ac", role=ActuatorRole.COOLER)
+    arbiter_fb = _FakeArbiter(
+        targets=None,
+        unavail_ids=frozenset({"climate.room_ac"}),
+    )
+    coord_fallback = _FakeCoordinator(
+        hass,
+        room_key="room_a",
+        arbiter=arbiter_fb,
+    )
+    setattr(coord_fallback, "room_adapters", {"climate.room_ac": cooler_adapter})
+    inp_fb_blocked = read_tick_inputs(coord_fallback.as_coord(), now_utc=_NOW, local_dt=_NOW)
+    assert inp_fb_blocked.snapshot.lung_room_has_cooler is False
+
+    arbiter_fb._unavail_ids = frozenset()
+    inp_fb_ok = read_tick_inputs(coord_fallback.as_coord(), now_utc=_NOW, local_dt=_NOW)
+    assert inp_fb_ok.snapshot.lung_room_has_cooler is True

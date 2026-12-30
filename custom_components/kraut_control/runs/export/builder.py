@@ -63,7 +63,12 @@ from ..export_schema import (
 )
 from ..journal import journal_entry_to_dict
 from ..metrics import compute_run_summary_view, resolve_run_display_name
-from ..repository import ACTIVE_RUN_SELECTOR, normalize_run_selector, runs_of
+from ..repository import (
+    ACTIVE_RUN_SELECTOR,
+    merged_active_run_journal,
+    normalize_run_selector,
+    runs_of,
+)
 from ..snapshots import (
     ProjectedRunMedia,
     TimelapseInput,
@@ -625,7 +630,7 @@ def _build_current_run_dict(
             )
             for rec in phases
         ],
-        journal=state.current_run_journal,
+        journal=merged_active_run_journal(state),
         role_energy_kwh=counters.energy.role_energy_kwh,
         include_journal_and_media=include_journal_and_media,
     )

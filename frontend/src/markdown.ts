@@ -33,6 +33,7 @@ const HR_RE = /^([-*_])\1{2,}$/;
 const BLOCKQUOTE_RE = /^>\s?/;
 const UL_ITEM_RE = /^[-*•]\s+/;
 const OL_ITEM_RE = /^\d+[.)]\s+/;
+const MAX_TABLE_COLUMNS = 32;
 
 /**
  * Return true only for well-formed `http://` or `https://` URLs with no
@@ -200,11 +201,11 @@ function indexBacktickRuns(clean: string): Map<number, number[]> | null {
 function renderInline(raw: string): string {
   // Strip NUL bytes up front so untrusted input can never forge internal placeholder sentinels.
   const clean = raw.split("\u0000").join("");
-  const inlineTokens: string[] = [];
+  const inlineTokens: Array<{ markup: string; isEscape: boolean }> = [];
   const linkTokens: string[] = [];
-  const protectInline = (markup: string): string => {
+  const protectInline = (markup: string, isEscape: boolean): string => {
     const idx = inlineTokens.length;
-    inlineTokens.push(markup);
+    inlineTokens.push({ markup, isEscape });
     return `\u0000TOK${idx}\u0000`;
   };
   const protectLink = (markup: string): string => {
@@ -224,7 +225,7 @@ function renderInline(raw: string): string {
     const ch = clean[idx];
     if (ch === "\\" && idx + 1 < clean.length && ASCII_PUNCT_RE.test(clean[idx + 1])) {
       tokenized += escapeHtml(clean.slice(chunkStart, idx));
-      tokenized += protectInline(escapeHtml(clean[idx + 1]));
+      tokenized += protectInline(escapeHtml(clean[idx + 1]), true);
       idx += 2;
       chunkStart = idx;
       continue;
@@ -245,7 +246,10 @@ function renderInline(raw: string): string {
         if (cursor < positions.length) {
           const close = positions[cursor];
           tokenized += escapeHtml(clean.slice(chunkStart, idx));
-          tokenized += protectInline(`<code>${escapeHtml(clean.slice(runEnd, close))}</code>`);
+          tokenized += protectInline(
+            `<code>${escapeHtml(clean.slice(runEnd, close))}</code>`,
+            false,
+          );
           idx = close + runLen;
           chunkStart = idx;
           continue;
@@ -258,10 +262,15 @@ function renderInline(raw: string): string {
   }
   tokenized += escapeHtml(clean.slice(chunkStart));
 
-  // 2) Safe Markdown links [label](https://...) — reject unsafe schemes, credentials, backslashes,
-  //    and any URL containing inline placeholders, protecting href before bold/italic runs.
+  // 2) Safe Markdown links [label](https://...) — expand CommonMark backslash-escaped punctuation
+  //    in URLs while keeping code-span sentinels intact so backtick code spans stay rejected.
   let out = replaceMarkdownLinks(tokenized, (label: string, rawUrl: string) => {
-    const unescapedUrl = unescapeHtml(rawUrl);
+    // biome-ignore lint/suspicious/noControlCharactersInRegex: intentional NUL sentinel for protected inline escape placeholders
+    const expandedUrl = rawUrl.replace(/\u0000TOK(\d+)\u0000/g, (match: string, idxStr: string) => {
+      const token = inlineTokens[Number(idxStr)];
+      return token?.isEscape ? token.markup : match;
+    });
+    const unescapedUrl = unescapeHtml(expandedUrl);
     if (!isSafeHttpUrl(unescapedUrl)) {
       return label;
     }
@@ -285,7 +294,7 @@ function renderInline(raw: string): string {
   if (inlineTokens.length > 0) {
     // biome-ignore lint/suspicious/noControlCharactersInRegex: intentional NUL sentinel for protected inline code/escape placeholders
     out = out.replace(/\u0000TOK(\d+)\u0000/g, (_m: string, idxStr: string) => {
-      return inlineTokens[Number(idxStr)];
+      return inlineTokens[Number(idxStr)].markup;
     });
   }
   return out;
@@ -364,11 +373,19 @@ function splitTableRow(line: string): string[] {
 
 function isTableSeparator(line: string): boolean {
   const cells = splitTableRow(line);
-  return cells.length >= 2 && cells.every((cell) => /^:?-{3,}:?$/.test(cell));
+  return (
+    cells.length >= 2 &&
+    cells.length <= MAX_TABLE_COLUMNS &&
+    cells.every((cell) => /^:?-{3,}:?$/.test(cell))
+  );
 }
 
 function isTableStart(lines: readonly string[], idx: number): boolean {
-  return idx + 1 < lines.length && lines[idx].includes("|") && isTableSeparator(lines[idx + 1]);
+  if (idx + 1 >= lines.length || !lines[idx].includes("|") || !lines[idx + 1].includes("-")) {
+    return false;
+  }
+  const headerCols = splitTableRow(lines[idx]).length;
+  return headerCols >= 2 && headerCols <= MAX_TABLE_COLUMNS && isTableSeparator(lines[idx + 1]);
 }
 
 function isBlockStart(lines: readonly string[], idx: number): boolean {

@@ -51,13 +51,14 @@ from ..engine import (
 )
 from ..i18n import format_number, normalize_language, t, t_or
 from ..identifiers import entry_display_name, friendly_entity_name
+from ..persistence import PhaseRecord
 from ..telemetry import _iter_entity_ids
 from .metrics import FLOWER_PHASES, compute_run_summary_view, resolve_run_display_name
 from .repository import runs_of
 
 if TYPE_CHECKING:
     from ..coordinator import KrautControlCoordinator
-    from ..persistence import PhaseRecord, StoredGrowboxState
+    from ..persistence import StoredGrowboxState
 
 __all__ = [
     "build_run_plan_events",
@@ -93,8 +94,12 @@ def _collect_closed_phase_records(state: StoredGrowboxState) -> list[PhaseRecord
     """Collect deduplicated closed phase records for the active (or post-harvest) run."""
     raw_records: list[PhaseRecord] = []
     repo = runs_of(state)
-    if state.active_phase in _POST_HARVEST_PHASES and repo.current_already_archived:
-        latest = repo.require_latest_archived()
+    latest = (
+        repo.require_latest_archived()
+        if state.active_phase in _POST_HARVEST_PHASES and repo.current_already_archived
+        else None
+    )
+    if latest is not None:
         raw_records.extend(latest.phase_history)
     raw_records.extend(state.current_run_phase_history)
 
@@ -108,6 +113,21 @@ def _collect_closed_phase_records(state: StoredGrowboxState) -> list[PhaseRecord
             continue
         seen.add(key)
         closed.append(rec)
+
+    if (
+        state.active_phase is GrowthPhase.CURING
+        and latest is not None
+        and latest.drying_finished_at is not None
+        and not any(rec.phase == GrowthPhase.DRYING.value for rec in closed)
+    ):
+        closed.append(
+            PhaseRecord(
+                phase=GrowthPhase.DRYING.value,
+                started_at=latest.finished_at,
+                ended_at=max(latest.finished_at, latest.drying_finished_at),
+                duration_days=latest.drying_days,
+            )
+        )
 
     closed.sort(key=lambda rec: (rec.started_at, rec.ended_at or rec.started_at, rec.phase))
     return closed

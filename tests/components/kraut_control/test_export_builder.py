@@ -1286,3 +1286,107 @@ async def test_async_attach_export_timelapses_and_opt_out_behavior(
     assert opt_on_payload["runs"][0]["timelapse_paths"] == {
         "camera.tent": "snapshots/opt_on_tent/run_001/timelapse.gif",
     }
+
+
+async def test_export_current_during_post_harvest_merges_archived_and_drying_frames(
+    hass: HomeAssistant,
+) -> None:
+    """Exporting run_selection='current' in Drying/Curing merges archived + post-harvest frames."""
+    t0 = datetime(2026, 7, 1, 10, 0, tzinfo=UTC)
+    entry = make_growbox_entry(
+        name="Drying Export Tent",
+        entry_id="entry_drying_export",
+        options={CONF_CAMERA_TIMELAPSE_GIF: True},
+    )
+    entry.add_to_hass(hass)
+
+    archived_run = LastRunSummary(
+        finished_at=t0 + timedelta(days=50),
+        started_at=t0,
+        total_days=51,
+        flower_days=30,
+        total_energy_kwh=95.0,
+        run_id="run-001",
+        run_number=1,
+        metadata=RunMetadata(run_name="Harvest 1"),
+        timelapse_paths=(("camera.tent", "snapshots/drying_export_tent/run_001/timelapse.gif"),),
+        journal=(
+            _make_journal_photo_entry(
+                entry_id="cult_1",
+                ts=t0 + timedelta(days=10),
+                file_path="snapshots/drying_export_tent/run_001/cult_1.jpg",
+            ),
+            _make_journal_photo_entry(
+                entry_id="cult_2",
+                ts=t0 + timedelta(days=40),
+                file_path="snapshots/drying_export_tent/run_001/cult_2.jpg",
+            ),
+        ),
+    )
+    state = StoredGrowboxState(
+        run_counter=1,
+        active_phase=GrowthPhase.DRYING,
+        counters=PersistentCounters(
+            run_started_at=t0 + timedelta(days=50),
+            phase_started_at=t0 + timedelta(days=50),
+        ),
+        run_history=[archived_run],
+        current_run_journal=[
+            _make_journal_photo_entry(
+                entry_id="dry_1",
+                ts=t0 + timedelta(days=52),
+                file_path="snapshots/drying_export_tent/run_001/dry_1.jpg",
+                phase=GrowthPhase.DRYING.value,
+            ),
+            _make_journal_photo_entry(
+                entry_id="dry_2",
+                ts=t0 + timedelta(days=54),
+                file_path="snapshots/drying_export_tent/run_001/dry_2.jpg",
+                phase=GrowthPhase.DRYING.value,
+            ),
+        ],
+    )
+
+    seen_camera_groups: list[list[str]] = []
+
+    async def _capture_groups(
+        _hass: HomeAssistant,
+        *,
+        growbox_name: str,
+        run_id: str,
+        camera_groups: Any,
+        existing_map: Any = None,
+    ) -> dict[str, str]:
+        del growbox_name, run_id, existing_map
+        for _cam_id, _is_primary, frames in camera_groups:
+            seen_camera_groups.append([f.rel_path for f in frames])
+        return {"camera.tent": "snapshots/drying_export_tent/run_001/timelapse.gif"}
+
+    with patch(
+        "custom_components.kraut_control.runs.export.builder.async_generate_run_timelapses_by_camera",
+        side_effect=_capture_groups,
+    ):
+        payload = await async_build_growbox_export(
+            hass,
+            entry,
+            state,
+            run_selection=RUN_SELECTION_CURRENT,
+            include_statistics=False,
+            include_timelapse=True,
+            include_setup_advisor=False,
+            now_utc=t0 + timedelta(days=55),
+        )
+
+    assert len(payload["runs"]) == 1
+    run_out = payload["runs"][0]
+    assert run_out["status"] == "active"
+    assert run_out["active_phase"] == "drying"
+    expected_paths = [
+        "snapshots/drying_export_tent/run_001/cult_1.jpg",
+        "snapshots/drying_export_tent/run_001/cult_2.jpg",
+        "snapshots/drying_export_tent/run_001/dry_1.jpg",
+        "snapshots/drying_export_tent/run_001/dry_2.jpg",
+    ]
+    assert [s["file_path"] for s in run_out["snapshots"]] == expected_paths
+    assert [j["entry_id"] for j in run_out["journal"]] == ["cult_1", "cult_2", "dry_1", "dry_2"]
+    assert seen_camera_groups == [expected_paths]

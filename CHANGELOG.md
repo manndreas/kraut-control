@@ -453,6 +453,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Timelapse, Markdown rendering, weather-forecast, calendar & digest hardening:**
+  - Merged archived cultivation and active post-harvest journals when building,
+    syncing, deleting, or exporting `timelapse.gif` on shared `run_id`s so
+    Drying/Curing snapshots never overwrite or unlink the archived run's
+    timelapse; fixed a corrupt-frame replanning `IndexError`, enforced
+    homogeneous day axes (rejecting non-positive `run_day` values), and clamped
+    GIF89a `uint16` centisecond frame durations.
+  - Capped Markdown pipe tables at `32` columns in `renderSafeMarkdownHtml` to
+    prevent quadratic DOM amplification on wide tables, and preserved valid
+    CommonMark backslash-escaped punctuation inside link URLs.
+  - Preserved UTC-midnight daily weather-forecast calendar dates in
+    negative-UTC timezones, added `FORECAST_TWICE_DAILY` fallback support,
+    grouped heat-wave alerts strictly into contiguous calendar-date streaks,
+    treated 0-hour dark custom recipes as lights-off in threshold/dimming logic,
+    and excluded paused/unavailable/heat-only Lung-Room climate entities from
+    `lung_room_has_cooler`.
+  - Fixed `calendar.<growbox>_run_plan` midnight and harvest-slot boundary
+    transitions against stale tick timestamps while suppressing redundant 30 s
+    unchanged state writes, and synthesized the completed Drying phase span
+    after transitioning from Drying to Curing.
+  - Clamped Daily Grow Digest 24 h Recorder LTS queries to `run_started_at`,
+    surfaced live total climate-sensor outages as attention items even when
+    historical 24 h LTS is good, suppressed `snapshot_due` during dark Drying
+    or 0-hour recipes, and separated passive schedule/ceiling notes from
+    attention-worthy operational limits.
 - **Safety, sensor plausibility, cross-device `P0` shutoff & persistence hardening:**
   - Measured jump-plausibility elapsed time against Home Assistant sensor
     report timestamps (`last_reported` / `last_updated`) with bounded `5 min`

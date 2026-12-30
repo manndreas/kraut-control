@@ -493,16 +493,22 @@ def read_tick_inputs(
     room_targets = (
         coord.domain_arbiter.room_targets(coord.room_key) if coord.room_key is not None else None
     )
-    raw_room_adapters_for_cool = getattr(coord, "room_adapters", None)
-    lung_room_has_cooler = bool(
-        room_targets is not None and room_targets.cooler_id is not None
-    ) or (
-        isinstance(raw_room_adapters_for_cool, Mapping)
-        and any(
-            getattr(adapter, "role", None) is ActuatorRole.COOLER
-            for adapter in raw_room_adapters_for_cool.values()
-        )
+    blocked_room_ids: frozenset[str] = (
+        frozenset(coord.domain_arbiter.active_room_exclusions(coord.room_key, now_utc=safe_now_utc))
+        | coord.domain_arbiter.unavailable_room_actuator_ids(coord.room_key)
+        if coord.room_key is not None
+        else frozenset()
     )
+    raw_room_adapters_for_cool = getattr(coord, "room_adapters", None)
+    if room_targets is not None:
+        lung_room_has_cooler = (
+            room_targets.cooler_id is not None and room_targets.cooler_id not in blocked_room_ids
+        )
+    else:
+        lung_room_has_cooler = isinstance(raw_room_adapters_for_cool, Mapping) and any(
+            getattr(adapter, "role", None) is ActuatorRole.COOLER and aid not in blocked_room_ids
+            for aid, adapter in raw_room_adapters_for_cool.items()
+        )
     snapshot = TickSnapshot(
         now_utc=safe_now_utc,
         local_time=local_dt.time(),
@@ -576,9 +582,12 @@ async def arbitrate_lung_room(
     room_targets = coord.domain_arbiter.room_targets(coord.room_key)
     if room_targets is None:
         return result, room_arb
-    paused_room_ids = frozenset(
+    excl_room_ids = frozenset(
         coord.domain_arbiter.active_room_exclusions(coord.room_key, now_utc=now_utc)
-    ) | frozenset(coord.domain_arbiter.active_room_holds(coord.room_key, now_utc=now_utc))
+    )
+    paused_room_ids = excl_room_ids | frozenset(
+        coord.domain_arbiter.active_room_holds(coord.room_key, now_utc=now_utc)
+    )
     unavail_room_ids = coord.domain_arbiter.unavailable_room_actuator_ids(coord.room_key)
     reconciled = reconcile_lung_room_assist(
         result,
@@ -588,6 +597,7 @@ async def arbitrate_lung_room(
             arbitration=room_arb,
             paused_actuator_ids=paused_room_ids,
             unavailable_actuator_ids=unavail_room_ids,
+            excluded_actuator_ids=excl_room_ids,
         ),
     )
     return reconciled, room_arb

@@ -13,13 +13,21 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
 from homeassistant.util.json import JsonObjectType, JsonValueType
 
+from ..bindings import has_role_binding
 from ..calibration import (
     SensorCalibrationMetric,
     is_calibration_due,
     resolve_sensor_calibration,
 )
 from ..cameras import resolve_configured_cameras
-from ..coercion import days_since, ensure_utc, opt_str, safe_enum, strict_finite_float
+from ..coercion import (
+    days_since,
+    ensure_utc,
+    is_finite_number,
+    opt_str,
+    safe_enum,
+    strict_finite_float,
+)
 from ..const import (
     CONF_CONTAINER_HUMIDITY_SENSOR,
     CONF_CONTAINER_TEMP_SENSOR,
@@ -48,6 +56,7 @@ from ..coordinator.read_models.harvest import (
     resolve_drying_equilibrium_display,
 )
 from ..engine import (
+    ActuatorRole,
     ControllerConfig,
     ControllerStatus,
     EffectivePhaseTargets,
@@ -93,6 +102,7 @@ DEFAULT_DIGEST_STALE_SNAPSHOT_DAYS: Final = 3
 
 _HARVEST_SOON_DAYS: Final = 7
 _STABILITY_WINDOW_HOURS: Final = 24
+_AKF_CAP_NEAR_MARGIN_PCT: Final = 2.0
 _AT_CAPACITY_STATE: Final = "at_capacity"
 _SAFETY_THERMAL_DIMMING: Final = "high_temperature_dimming"
 _SAFETY_THERMAL_SHUTOFF: Final = "critical_over_temperature"
@@ -163,8 +173,15 @@ async def _async_query_24h_stability_mean(
     entry_id: str,
     *,
     now_utc: datetime,
+    run_started_at: datetime | None = None,
 ) -> float | None:
-    """Query HA Recorder hourly LTS over the last 24 h for the growbox stability sensor."""
+    """Query HA Recorder hourly LTS over the last 24 h (clamped to ``run_started_at``)."""
+    start_utc = now_utc - timedelta(hours=_STABILITY_WINDOW_HOURS)
+    if run_started_at is not None:
+        start_utc = max(start_utc, ensure_utc(run_started_at))
+        if start_utc >= now_utc:
+            return None
+
     entity_id = _find_stability_entity_id(hass, entry_id)
     if entity_id is None:
         return None
@@ -180,7 +197,6 @@ async def _async_query_24h_stability_mean(
     if recorder is None:
         return None
 
-    start_utc = now_utc - timedelta(hours=_STABILITY_WINDOW_HOURS)
     try:
         raw_stats = await recorder.async_add_executor_job(
             statistics_during_period,
@@ -298,7 +314,11 @@ def _format_stability_line(
             "daily_digest.stability_run_avg_suffix",
             score=format_percent(stability_run_avg_pct, lang, decimals=1),
         )
-    if limiting_factor and limiting_factor != "optimal" and stability_level != "good":
+    if (
+        limiting_factor
+        and limiting_factor != "optimal"
+        and (stability_level != "good" or limiting_factor == "sensor_unavailable")
+    ):
         factor_label = t_or(
             lang,
             f"daily_digest.limiting_factors.{limiting_factor}",
@@ -346,6 +366,7 @@ async def _build_climate_stability_section(
         hass,
         coord.entry.entry_id,
         now_utc=now_utc,
+        run_started_at=counters.run_started_at,
     )
 
     if stability_24h is not None:
@@ -358,7 +379,9 @@ async def _build_climate_stability_section(
         source = "unavailable"
         level = summary.level
 
-    attention = not is_passive_climate and (level == "poor" or source == "unavailable")
+    attention = not is_passive_climate and (
+        climate_unavail or summary.unavailable or level == "poor" or source == "unavailable"
+    )
 
     lines = [
         _format_climate_line(
@@ -429,6 +452,15 @@ def _collect_critical_alert_codes(
     return codes
 
 
+def _live_tent_rh_pct(data: GrowboxCoordinatorData | None) -> float | None:
+    """Return finite live tent RH percentage from coordinator data, or ``None``."""
+    if data is None:
+        return None
+    if data.result.growbox_metrics is not None:
+        return strict_finite_float(data.result.growbox_metrics.relative_humidity_pct)
+    return strict_finite_float(data.snapshot.growbox.relative_humidity_pct)
+
+
 def _collect_active_limits(
     *,
     coord: KrautControlCoordinator,
@@ -440,9 +472,14 @@ def _collect_active_limits(
     now_utc: datetime,
     local_dt: datetime,
     is_passive_climate: bool,
-) -> list[str]:
-    """Return ordered active operational limit codes."""
+) -> tuple[list[str], bool]:
+    """Return ordered active operational limit codes and whether any require attention."""
     limits: list[str] = []
+    has_attention_limit = False
+
+    quiet_relevant = data is not None and any(
+        lim.kind == "quiet_hours" and lim.relevant for lim in data.result.limited_actuators
+    )
     quiet_active = (
         not is_passive_climate
         and cfg.quiet_hours_enabled
@@ -452,6 +489,8 @@ def _collect_active_limits(
     )
     if quiet_active:
         limits.append("quiet_hours")
+        if quiet_relevant:
+            has_attention_limit = True
 
     heat_cut = strict_finite_float(counters.climate_loop.heat_limited_light_cut_pct)
     thermal_dimming = _SAFETY_THERMAL_DIMMING in safety_codes or (
@@ -459,8 +498,18 @@ def _collect_active_limits(
     )
     if thermal_dimming:
         limits.append("thermal_dimming")
+        has_attention_limit = True
 
-    if not is_passive_climate and bool(targets.akf_rh_cap_active):
+    live_rh = _live_tent_rh_pct(data)
+    max_rh = strict_finite_float(targets.effective_max_rh_pct)
+    if (
+        not is_passive_climate
+        and bool(targets.akf_rh_cap_active)
+        and has_role_binding(coord.entry.data, ActuatorRole.EXHAUST_FAN)
+        and live_rh is not None
+        and max_rh is not None
+        and live_rh >= max_rh - _AKF_CAP_NEAR_MARGIN_PCT
+    ):
         limits.append("akf_rh_cap")
 
     maint_until = coord.stored_state.maintenance_pause_until
@@ -469,16 +518,18 @@ def _collect_active_limits(
     )
     if maint_active:
         limits.append("maintenance_pause")
+        has_attention_limit = True
 
     if data is not None and any(
         state == _AT_CAPACITY_STATE for _, state in data.result.capacity_states
     ):
         limits.append("device_at_capacity")
+        has_attention_limit = True
 
     if counters.lights_on_shift is not None:
         limits.append("lights_on_shift_active")
 
-    return limits
+    return limits, has_attention_limit
 
 
 def _build_events_limits_section(
@@ -505,7 +556,7 @@ def _build_events_limits_section(
         counters=counters,
         safety_codes=safety_codes,
     )
-    active_limits = _collect_active_limits(
+    active_limits, has_attention_limit = _collect_active_limits(
         coord=coord,
         data=data,
         cfg=cfg,
@@ -612,7 +663,16 @@ def _build_events_limits_section(
         "active_limits": cast(list[JsonValueType], active_limits),
         "items": cast(list[JsonValueType], items),
     }
-    return payload, bool(items), items
+    events_attention = bool(
+        critical_codes
+        or device_fault_count > 0
+        or sensor_degraded
+        or plausibility_faults
+        or manual_overrides
+        or excluded_actuators
+        or has_attention_limit
+    )
+    return payload, events_attention, items
 
 
 def _collect_watering_due_zones(
@@ -822,6 +882,7 @@ def _append_journal_and_snapshot_todos(
     *,
     coord: KrautControlCoordinator,
     active_phase: GrowthPhase,
+    targets: EffectivePhaseTargets,
     run_day: int,
     is_standby: bool,
     now_utc: datetime,
@@ -853,7 +914,10 @@ def _append_journal_and_snapshot_todos(
     cameras = resolve_configured_cameras(coord.entry.options)
     if (
         cameras
-        and active_phase is not GrowthPhase.CURING
+        and active_phase not in _POST_HARVEST_PHASES
+        and not targets.lock_light_off
+        and is_finite_number(targets.hours_on)
+        and targets.hours_on > 0.0
         and run_day >= DEFAULT_DIGEST_STALE_SNAPSHOT_DAYS
     ):
         media_entries = [item for item in journal_entries if item.media]
@@ -880,6 +944,7 @@ def _build_todos_section(
     *,
     data: GrowboxCoordinatorData | None,
     alerts: GrowboxAlertSnapshot,
+    targets: EffectivePhaseTargets,
     counters: PersistentCounters,
     active_phase: GrowthPhase,
     phase_label: str,
@@ -1008,6 +1073,7 @@ def _build_todos_section(
         todos,
         coord=coord,
         active_phase=active_phase,
+        targets=targets,
         run_day=run_day,
         is_standby=is_standby,
         now_utc=now_utc,
@@ -1201,17 +1267,22 @@ async def async_build_daily_digest(
         or DIGEST_SECTION_TODOS in selected_sections
     )
     alerts = evaluate_growbox_alerts(coord, data) if need_alerts else GrowboxAlertSnapshot()
+    resolved_targets = (
+        (data.snapshot.targets if data is not None else coord.effective_targets())
+        if need_alerts
+        else None
+    )
 
     if DIGEST_SECTION_EVENTS_LIMITS in selected_sections:
+        assert resolved_targets is not None
         cfg = data.snapshot.config if data is not None else coord.controller_config()
-        targets = data.snapshot.targets if data is not None else coord.effective_targets()
         events_payload, events_attention, event_items = _build_events_limits_section(
             hass,
             coord,
             data=data,
             alerts=alerts,
             cfg=cfg,
-            targets=targets,
+            targets=resolved_targets,
             counters=counters,
             now_utc=now_utc,
             local_dt=local_dt,
@@ -1222,11 +1293,13 @@ async def async_build_daily_digest(
         has_attention = has_attention or events_attention
 
     if DIGEST_SECTION_TODOS in selected_sections:
+        assert resolved_targets is not None
         todos_payload, todos_attention, todo_items = _build_todos_section(
             hass,
             coord,
             data=data,
             alerts=alerts,
+            targets=resolved_targets,
             counters=counters,
             active_phase=active_phase,
             phase_label=phase_label,
