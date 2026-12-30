@@ -12,10 +12,13 @@ from typing import Final, Literal
 
 from custom_components.kraut_control.const import (
     DEFAULT_NOMINAL_PPFD_UMOL,
+    DEFAULT_SATURATED_RH_MIN_EXHAUST_PCT,
     DEFAULT_STARTUP_GRACE_SECONDS,
     DEFAULT_SUNRISE_HEATER_HOLD_EXTRA_MINUTES,
     MAX_VALID_RH_PCT,
+    MAX_VALID_TEMP_C,
     MIN_VALID_RH_PCT,
+    MIN_VALID_TEMP_C,
 )
 from custom_components.kraut_control.engine import (
     ActuatorCommand,
@@ -34,6 +37,9 @@ from custom_components.kraut_control.engine import (
     PersistentCounters,
     PriorityTier,
     RoleLoadCounters,
+    SensorPlacement,
+    SensorPlausibilityState,
+    SensorSample,
     SharedLungRoomTargets,
     TickResult,
     TickSnapshot,
@@ -41,7 +47,9 @@ from custom_components.kraut_control.engine import (
     ZoneKind,
     absolute_humidity_g_m3,
     arbitrate_lung_room,
+    evaluate_sensor_plausibility,
     evaluate_tick,
+    fuse_zone_environment,
     reconcile_lung_room_assist,
     resolve_effective_targets,
     resolve_manual_targets,
@@ -56,11 +64,14 @@ __all__ = (
     "SCENARIOS",
     "ActuatorFault",
     "ActuatorFaultKind",
+    "DoorOpenWindow",
     "HaOutageWindow",
     "LungRoomEvent",
     "LungRoomProfile",
     "PhaseTransition",
     "ScenarioSpec",
+    "SensorFault",
+    "SensorFaultKind",
     "SimulationConfig",
     "SimulationSummary",
     "main",
@@ -70,6 +81,7 @@ __all__ = (
 )
 
 type ActuatorFaultKind = Literal["stuck_on", "stuck_off", "unavailable"]
+type SensorFaultKind = Literal["saturated_rh", "flatline", "implausible_jump"]
 
 MAX_SIMULATION_HOURS: Final[int] = 24 * 30
 MAX_STEP_SECONDS: Final[int] = 86_400
@@ -82,6 +94,12 @@ _DEFAULT_LUNG_ROOM_COOLER_ID: Final[str] = "climate.room_ac"
 _SIM_START_DATE: Final[date] = date(2026, 12, 10)
 _PHASE_CHOICES: Final[tuple[str, ...]] = tuple(phase.value for phase in GrowthPhase)
 _VALID_FAULT_KINDS: Final[frozenset[str]] = frozenset({"stuck_on", "stuck_off", "unavailable"})
+_VALID_SENSOR_FAULT_KINDS: Final[frozenset[str]] = frozenset(
+    {"saturated_rh", "flatline", "implausible_jump"}
+)
+_VALID_SENSOR_METRICS: Final[frozenset[str]] = frozenset({"temp", "rh"})
+_PRIMARY_TEMP_SENSOR_ID: Final[str] = "sensor.tent_temp"
+_PRIMARY_RH_SENSOR_ID: Final[str] = "sensor.tent_rh"
 _VARIABLE_SIM_ROLES: Final[frozenset[ActuatorRole]] = frozenset(
     {ActuatorRole.EXHAUST_FAN, ActuatorRole.CIRCULATION_FAN, ActuatorRole.GROW_LIGHT}
 )
@@ -286,6 +304,67 @@ class ActuatorFault:
 
 
 @dataclass(frozen=True, slots=True)
+class SensorFault:
+    """Simulated sensor plausibility fault over ``[start_hour, end_hour)`` (or until end)."""
+
+    sensor_id: str
+    metric: Literal["temp", "rh"]
+    kind: SensorFaultKind
+    start_hour: float = 0.0
+    end_hour: float | None = None
+    stuck_value: float | None = None
+    jump_delta: float | None = None
+    single_tick: bool = False
+    calibration_offset: float | None = None
+    ramp_minutes: float = 0.0
+
+    def __post_init__(self) -> None:
+        cleaned = self.sensor_id.strip()
+        if not cleaned:
+            msg = "sensor_id must be a non-empty string"
+            raise ValueError(msg)
+        object.__setattr__(self, "sensor_id", cleaned)
+        if self.metric not in _VALID_SENSOR_METRICS:
+            msg = f"metric must be one of {sorted(_VALID_SENSOR_METRICS)} (got {self.metric!r})"
+            raise ValueError(msg)
+        if self.kind not in _VALID_SENSOR_FAULT_KINDS:
+            msg = f"kind must be one of {sorted(_VALID_SENSOR_FAULT_KINDS)} (got {self.kind!r})"
+            raise ValueError(msg)
+        start_val = _validate_finite_float("start_hour", self.start_hour, minimum=0.0)
+        if self.end_hour is not None:
+            end_val = _validate_finite_float("end_hour", self.end_hour, minimum=0.0)
+            if start_val > end_val:
+                msg = f"SensorFault start_hour ({start_val}) must be <= end_hour ({end_val})"
+                raise ValueError(msg)
+        if self.stuck_value is not None:
+            _validate_finite_float("stuck_value", self.stuck_value)
+        if self.jump_delta is not None:
+            _validate_finite_float("jump_delta", self.jump_delta)
+        if self.calibration_offset is not None:
+            _validate_finite_float("calibration_offset", self.calibration_offset)
+        _validate_finite_float("ramp_minutes", self.ramp_minutes, minimum=0.0)
+
+
+@dataclass(frozen=True, slots=True)
+class DoorOpenWindow:
+    """Simulated tent door opening window ``[start_hour, end_hour)`` with ambient disturbance."""
+
+    start_hour: float
+    end_hour: float
+    temp_delta_c: float = 0.0
+    rh_delta_pct: float = 0.0
+
+    def __post_init__(self) -> None:
+        start_val = _validate_finite_float("start_hour", self.start_hour, minimum=0.0)
+        end_val = _validate_finite_float("end_hour", self.end_hour, minimum=0.0)
+        if start_val >= end_val:
+            msg = f"DoorOpenWindow start_hour ({start_val}) must be < end_hour ({end_val})"
+            raise ValueError(msg)
+        _validate_finite_float("temp_delta_c", self.temp_delta_c, minimum=-50.0, maximum=50.0)
+        _validate_finite_float("rh_delta_pct", self.rh_delta_pct, minimum=-100.0, maximum=100.0)
+
+
+@dataclass(frozen=True, slots=True)
 class HaOutageWindow:
     """Simulated Home Assistant downtime window freezing relays while thermodynamics advance."""
 
@@ -332,6 +411,11 @@ class SimulationConfig:
     ha_outage_windows: tuple[HaOutageWindow, ...] = ()
     exhaust_capacity_scale: float = 1.0
     dehum_capacity_scale: float = 1.0
+    propagation_dome_used: bool = False
+    extra_rh_probes: tuple[str, ...] = ()
+    sensor_faults: tuple[SensorFault, ...] = ()
+    door_open_windows: tuple[DoorOpenWindow, ...] = ()
+    force_tent_rh_pct: float | None = None
 
     def __post_init__(self) -> None:
         _validate_positive_int("hours", self.hours, maximum=MAX_SIMULATION_HOURS)
@@ -389,6 +473,15 @@ class SimulationConfig:
         object.__setattr__(self, "phase_transitions", sorted_transitions)
         sorted_outages = tuple(sorted(self.ha_outage_windows, key=lambda w: w.start_hour))
         object.__setattr__(self, "ha_outage_windows", sorted_outages)
+        sorted_doors = tuple(sorted(self.door_open_windows, key=lambda w: w.start_hour))
+        object.__setattr__(self, "door_open_windows", sorted_doors)
+        if self.force_tent_rh_pct is not None:
+            _validate_finite_float(
+                "force_tent_rh_pct",
+                self.force_tent_rh_pct,
+                minimum=MIN_VALID_RH_PCT,
+                maximum=MAX_VALID_RH_PCT,
+            )
 
 
 @dataclass(frozen=True, slots=True)
@@ -440,6 +533,12 @@ class SimulationSummary:
     safety_event_counts: Mapping[str, int] = field(default_factory=lambda: MappingProxyType({}))
     final_temp_c: float = 0.0
     final_rh_pct: float = 0.0
+    plausibility_fault_counts: Mapping[str, int] = field(
+        default_factory=lambda: MappingProxyType({})
+    )
+    rh_implausible_ticks: int = 0
+    dehum_on_ticks: int = 0
+    dehum_paused_implausible_ticks: int = 0
 
     def __post_init__(self) -> None:
         # Copy into MappingProxyType so callers cannot mutate summary mappings.
@@ -450,9 +549,13 @@ class SimulationSummary:
         frozen_events: Mapping[str, int] = MappingProxyType(
             dict[str, int](self.safety_event_counts)
         )
+        frozen_plaus: Mapping[str, int] = MappingProxyType(
+            dict[str, int](self.plausibility_fault_counts)
+        )
         object.__setattr__(self, "status_counts", frozen_counts)
         object.__setattr__(self, "appliance_on_cycles", frozen_cycles)
         object.__setattr__(self, "safety_event_counts", frozen_events)
+        object.__setattr__(self, "plausibility_fault_counts", frozen_plaus)
 
     @property
     def in_target_band_ratio(self) -> float:
@@ -539,6 +642,10 @@ class _TickMetrics:
     status_counts: dict[str, int] = field(default_factory=dict)
     appliance_on_cycles: dict[str, int] = field(default_factory=dict)
     safety_event_counts: dict[str, int] = field(default_factory=dict)
+    plausibility_fault_counts: dict[str, int] = field(default_factory=dict)
+    rh_implausible_ticks: int = 0
+    dehum_on_ticks: int = 0
+    dehum_paused_implausible_ticks: int = 0
 
     def record_environment(self, tent_temp_c: float, tent_rh_pct: float) -> None:
         """Record observed growbox temperature and humidity extrema for the current tick."""
@@ -658,6 +765,11 @@ class _TickMetrics:
 
         hum_cmd = cmd_by_role.get(ActuatorRole.HUMIDIFIER)
         dehum_cmd = cmd_by_role.get(ActuatorRole.DEHUMIDIFIER)
+        if dehum_cmd is not None:
+            if dehum_cmd.turn_on:
+                self.dehum_on_ticks += 1
+            elif dehum_cmd.reason_key == "sensor_implausible_rh_paused":
+                self.dehum_paused_implausible_ticks += 1
         if hum_cmd is not None and dehum_cmd is not None and hum_cmd.turn_on and dehum_cmd.turn_on:
             self.hum_dehum_conflicts += 1
 
@@ -731,6 +843,10 @@ class _TickMetrics:
             safety_event_counts=self.safety_event_counts,
             final_temp_c=round(self.last_temp_c, 2),
             final_rh_pct=round(self.last_rh_pct, 2),
+            plausibility_fault_counts=self.plausibility_fault_counts,
+            rh_implausible_ticks=self.rh_implausible_ticks,
+            dehum_on_ticks=self.dehum_on_ticks,
+            dehum_paused_implausible_ticks=self.dehum_paused_implausible_ticks,
         )
 
 
@@ -1069,7 +1185,11 @@ def _resolve_simulation_targets(
 ) -> EffectivePhaseTargets:
     """Resolve effective phase targets for autopilot/standby or manual target mode."""
     active_phase = config.phase if phase is None else phase
-    base_targets = resolve_effective_targets(active_phase, genetics=config.genetics)
+    base_targets = resolve_effective_targets(
+        active_phase,
+        genetics=config.genetics,
+        propagation_dome_used=config.propagation_dome_used,
+    )
     if config.operating_mode is OperatingMode.MANUAL:
         return resolve_manual_targets(
             base_targets,
@@ -1105,6 +1225,123 @@ def _build_initial_actuators(
     if config.include_tent_cooler:
         act_state["cooler.tent"] = ActuatorStateSnapshot("cooler.tent", ActuatorRole.COOLER, False)
     return act_state
+
+
+def _active_door_window(
+    windows: Sequence[DoorOpenWindow],
+    elapsed_h: float,
+) -> DoorOpenWindow | None:
+    """Return the active tent door-open window at ``elapsed_h``, if any."""
+    for window in windows:
+        if window.start_hour <= elapsed_h < window.end_hour:
+            return window
+    return None
+
+
+def _sim_climate_activity(act_state: Mapping[str, ActuatorStateSnapshot]) -> tuple[bool, bool]:
+    """Return ``(dehumidification_active, climate_activity_active)`` from simulated actuators."""
+    dehum_active = False
+    climate_active = False
+    for act in act_state.values():
+        if not act.is_on:
+            continue
+        if act.role in (ActuatorRole.DEHUMIDIFIER, ActuatorRole.COOLER):
+            dehum_active = True
+            climate_active = True
+        elif act.role in (ActuatorRole.HEATER, ActuatorRole.HUMIDIFIER):
+            climate_active = True
+        elif act.role is ActuatorRole.GROW_LIGHT:
+            if act.level_pct is None or act.level_pct > 0.0:
+                climate_active = True
+        elif act.role is ActuatorRole.EXHAUST_FAN:
+            if act.level_pct is None or act.level_pct >= DEFAULT_SATURATED_RH_MIN_EXHAUST_PCT:
+                dehum_active = True
+                climate_active = True
+    return dehum_active, climate_active
+
+
+def _build_sim_probe_sample(
+    sensor_id: str,
+    *,
+    metric: Literal["temp", "rh"],
+    base_value: float | None,
+    placement: SensorPlacement,
+    sensor_faults: Sequence[SensorFault],
+    elapsed_h: float,
+    flatline_latched: dict[int, float],
+    fired_single_ticks: set[int],
+) -> SensorSample:
+    """Build one simulated ``SensorSample`` with optional plausibility fault injection."""
+    if base_value is None:
+        return SensorSample(
+            sensor_id=sensor_id, value=None, placement=placement, is_available=False
+        )
+
+    raw_val = base_value
+    cal_offset: float | None = None
+    for idx, fault in enumerate(sensor_faults):
+        if fault.sensor_id != sensor_id or fault.metric != metric:
+            continue
+        if fault.single_tick:
+            if elapsed_h < fault.start_hour or idx in fired_single_ticks:
+                continue
+            fired_single_ticks.add(idx)
+        else:
+            if not (
+                fault.start_hour <= elapsed_h
+                and (fault.end_hour is None or elapsed_h < fault.end_hour)
+            ):
+                continue
+        if fault.kind == "saturated_rh":
+            target_val = fault.stuck_value if fault.stuck_value is not None else 100.0
+            if fault.ramp_minutes > 0.0:
+                elapsed_min = (elapsed_h - fault.start_hour) * _SECONDS_PER_MINUTE
+                if elapsed_min < fault.ramp_minutes:
+                    frac = max(0.0, min(1.0, elapsed_min / fault.ramp_minutes))
+                    raw_val = base_value + (target_val - base_value) * frac
+                else:
+                    raw_val = target_val
+            else:
+                raw_val = target_val
+        elif fault.kind == "flatline":
+            if idx not in flatline_latched:
+                flatline_latched[idx] = (
+                    fault.stuck_value if fault.stuck_value is not None else base_value
+                )
+            raw_val = flatline_latched[idx]
+        else:
+            delta = (
+                fault.jump_delta
+                if fault.jump_delta is not None
+                else (8.0 if metric == "temp" else 35.0)
+            )
+            raw_val = base_value + delta
+        if fault.calibration_offset is not None:
+            cal_offset = fault.calibration_offset
+        break
+
+    if metric == "temp":
+        raw_val = min(MAX_VALID_TEMP_C, max(MIN_VALID_TEMP_C, round(raw_val, 2)))
+        calibrated = (
+            min(MAX_VALID_TEMP_C, max(MIN_VALID_TEMP_C, round(raw_val + cal_offset, 2)))
+            if cal_offset is not None
+            else raw_val
+        )
+    else:
+        raw_val = min(MAX_VALID_RH_PCT, max(MIN_VALID_RH_PCT, round(raw_val, 2)))
+        calibrated = (
+            min(MAX_VALID_RH_PCT, max(MIN_VALID_RH_PCT, round(raw_val + cal_offset, 2)))
+            if cal_offset is not None
+            else raw_val
+        )
+    return SensorSample(
+        sensor_id=sensor_id,
+        value=calibrated,
+        placement=placement,
+        is_available=True,
+        raw_value=raw_val,
+        calibration_offset=cal_offset,
+    )
 
 
 def _active_ha_outage(
@@ -1259,6 +1496,16 @@ def run_simulation_config(config: SimulationConfig) -> SimulationSummary:
     counters = PersistentCounters(run_started_at=now, phase_started_at=now)
     metrics = _TickMetrics()
     next_transition_idx = 0
+    use_plausibility = bool(
+        config.sensor_faults
+        or config.extra_rh_probes
+        or config.door_open_windows
+        or config.propagation_dome_used
+        or config.force_tent_rh_pct is not None
+    )
+    plausibility_state = SensorPlausibilityState()
+    flatline_latched: dict[int, float] = {}
+    fired_single_ticks: set[int] = set()
 
     for step_idx in range(total_steps):
         tent_rh = _rh_from_ah(tent_temp, tent_ah)
@@ -1307,13 +1554,94 @@ def run_simulation_config(config: SimulationConfig) -> SimulationSummary:
             cur_lung_rh = _rh_from_ah(cur_lung_temp, lung_ah)
             observed_lung_rh = round(cur_lung_rh, 2) if config.lung_rh_available else None
 
+            rh_sensor_implausible = False
+            if use_plausibility:
+                door_win = _active_door_window(config.door_open_windows, elapsed_h)
+                door_open = door_win is not None
+                effective_rh = (
+                    config.force_tent_rh_pct if config.force_tent_rh_pct is not None else tent_rh
+                )
+                probe_temp = (
+                    None
+                    if observed_tent_temp is None
+                    else (
+                        observed_tent_temp + door_win.temp_delta_c
+                        if door_win is not None
+                        else observed_tent_temp
+                    )
+                )
+                probe_rh = (
+                    effective_rh + door_win.rh_delta_pct if door_win is not None else effective_rh
+                )
+                temp_samples = (
+                    _build_sim_probe_sample(
+                        _PRIMARY_TEMP_SENSOR_ID,
+                        metric="temp",
+                        base_value=probe_temp,
+                        placement=SensorPlacement.CANOPY,
+                        sensor_faults=config.sensor_faults,
+                        elapsed_h=elapsed_h,
+                        flatline_latched=flatline_latched,
+                        fired_single_ticks=fired_single_ticks,
+                    ),
+                )
+                rh_probe_ids = (_PRIMARY_RH_SENSOR_ID, *config.extra_rh_probes)
+                rh_samples = tuple(
+                    _build_sim_probe_sample(
+                        sid,
+                        metric="rh",
+                        base_value=probe_rh,
+                        placement=SensorPlacement.CANOPY if idx == 0 else SensorPlacement.LOWER,
+                        sensor_faults=config.sensor_faults,
+                        elapsed_h=elapsed_h,
+                        flatline_latched=flatline_latched,
+                        fired_single_ticks=fired_single_ticks,
+                    )
+                    for idx, sid in enumerate(rh_probe_ids)
+                )
+                dehum_active, climate_active = _sim_climate_activity(act_state)
+                plaus_eval = evaluate_sensor_plausibility(
+                    plausibility_state,
+                    temperature_samples=temp_samples,
+                    humidity_samples=rh_samples,
+                    now_utc=now,
+                    zone=ZoneKind.GROWBOX,
+                    phase=targets.phase,
+                    propagation_dome_used=config.propagation_dome_used,
+                    operating_mode=config.operating_mode,
+                    is_lights_on=act_state["light.led"].is_on,
+                    contact_open=door_open,
+                    dehumidification_active=dehum_active,
+                    climate_activity_active=climate_active,
+                )
+                plausibility_state = plaus_eval.state
+                for pf in plaus_eval.faults:
+                    metrics.plausibility_fault_counts[pf.kind] = (
+                        metrics.plausibility_fault_counts.get(pf.kind, 0) + 1
+                    )
+                rh_sensor_implausible = plaus_eval.all_control_rh_implausible
+                if rh_sensor_implausible:
+                    metrics.rh_implausible_ticks += 1
+                growbox_env, _, _ = fuse_zone_environment(
+                    ZoneKind.GROWBOX,
+                    temperature_samples=plaus_eval.temperature_samples,
+                    humidity_samples=plaus_eval.humidity_samples,
+                    contact_open=door_open,
+                    contact_configured=bool(config.door_open_windows),
+                )
+                observed_tent_temp = growbox_env.temperature_c
+            else:
+                growbox_env = ZoneEnvironment(
+                    ZoneKind.GROWBOX, observed_tent_temp, round(tent_rh, 2)
+                )
+
             snap = TickSnapshot(
                 now_utc=now,
                 local_time=now.time(),
                 local_dt=now,
                 operating_mode=config.operating_mode,
                 targets=targets,
-                growbox=ZoneEnvironment(ZoneKind.GROWBOX, observed_tent_temp, round(tent_rh, 2)),
+                growbox=growbox_env,
                 lung_room=ZoneEnvironment(
                     ZoneKind.LUNG_ROOM, round(cur_lung_temp, 2), observed_lung_rh
                 ),
@@ -1321,7 +1649,11 @@ def run_simulation_config(config: SimulationConfig) -> SimulationSummary:
                 counters=counters,
                 config=cfg,
             )
-            res = evaluate_tick(snap)
+            res = (
+                evaluate_tick(snap, rh_sensor_implausible=True)
+                if rh_sensor_implausible
+                else evaluate_tick(snap)
+            )
             reconciled_res, room_ac_state, next_lung_temp, next_lung_ah = _advance_lung_environment(
                 config,
                 res=res,
@@ -1670,6 +2002,137 @@ def _build_scenario_registry() -> Mapping[str, ScenarioSpec]:
                         startup_grace_seconds=DEFAULT_STARTUP_GRACE_SECONDS,
                     ),
                 ),
+            ),
+        ),
+        ScenarioSpec(
+            name="saturated_rh_sensor_guard",
+            description=(
+                "4h Late Flower with single RH probe stuck at 100% raw (-3% cal offset) while "
+                "dehumidifier runs; flagged saturated_rh after 30m and moisture appliances pause."
+            ),
+            config=SimulationConfig(
+                phase=GrowthPhase.LATE_FLOWER,
+                hours=4,
+                step_seconds=60,
+                lung_temp_c=20.5,
+                lung_rh_pct=48.0,
+                lung_room_profile=LungRoomProfile(diurnal_temp_amplitude_c=1.0),
+                sensor_faults=(
+                    SensorFault(
+                        sensor_id=_PRIMARY_RH_SENSOR_ID,
+                        metric="rh",
+                        kind="saturated_rh",
+                        start_hour=0.5,
+                        stuck_value=100.0,
+                        calibration_offset=-3.0,
+                        ramp_minutes=5.0,
+                    ),
+                ),
+            ),
+        ),
+        ScenarioSpec(
+            name="saturated_rh_multi_probe_fallback",
+            description=(
+                "4h Late Flower with two RH probes where probe 1 saturates at 100% and is "
+                "excluded after 30m while probe 2 sustains smooth climate control."
+            ),
+            config=SimulationConfig(
+                phase=GrowthPhase.LATE_FLOWER,
+                hours=4,
+                step_seconds=60,
+                lung_temp_c=20.5,
+                lung_rh_pct=48.0,
+                lung_room_profile=LungRoomProfile(diurnal_temp_amplitude_c=1.0),
+                extra_rh_probes=("sensor.tent_rh_2",),
+                sensor_faults=(
+                    SensorFault(
+                        sensor_id=_PRIMARY_RH_SENSOR_ID,
+                        metric="rh",
+                        kind="saturated_rh",
+                        start_hour=0.5,
+                        stuck_value=100.0,
+                        ramp_minutes=5.0,
+                    ),
+                ),
+            ),
+        ),
+        ScenarioSpec(
+            name="flatline_sensor_guard",
+            description=(
+                "6h Late Flower where canopy temperature sensor freezes for 5h during active "
+                "climate control and triggers flatline after 3h before recovering."
+            ),
+            config=SimulationConfig(
+                phase=GrowthPhase.LATE_FLOWER,
+                hours=6,
+                step_seconds=120,
+                lung_temp_c=20.5,
+                lung_rh_pct=48.0,
+                sensor_faults=(
+                    SensorFault(
+                        sensor_id=_PRIMARY_TEMP_SENSOR_ID,
+                        metric="temp",
+                        kind="flatline",
+                        start_hour=0.5,
+                        end_hour=5.5,
+                    ),
+                ),
+            ),
+        ),
+        ScenarioSpec(
+            name="implausible_jump_door_safe",
+            description=(
+                "4h Late Flower with open-door drop (zero false alarm), single-tick +8°C glitch "
+                "(absorbed), and persistent closed-door +8°C jump raising implausible_jump."
+            ),
+            config=SimulationConfig(
+                phase=GrowthPhase.LATE_FLOWER,
+                hours=4,
+                step_seconds=60,
+                lung_temp_c=20.5,
+                lung_rh_pct=48.0,
+                door_open_windows=(
+                    DoorOpenWindow(
+                        start_hour=0.5,
+                        end_hour=0.6,
+                        temp_delta_c=-6.5,
+                        rh_delta_pct=-28.0,
+                    ),
+                ),
+                sensor_faults=(
+                    SensorFault(
+                        sensor_id=_PRIMARY_TEMP_SENSOR_ID,
+                        metric="temp",
+                        kind="implausible_jump",
+                        start_hour=1.5,
+                        jump_delta=8.0,
+                        single_tick=True,
+                    ),
+                    SensorFault(
+                        sensor_id=_PRIMARY_TEMP_SENSOR_ID,
+                        metric="temp",
+                        kind="implausible_jump",
+                        start_hour=2.5,
+                        end_hour=3.2,
+                        jump_delta=8.0,
+                    ),
+                ),
+            ),
+        ),
+        ScenarioSpec(
+            name="propagation_dome_high_rh_safe",
+            description=(
+                "3h Seedling with propagation dome active at 99.5% RH confirming zero false "
+                "saturated_rh alarms."
+            ),
+            config=SimulationConfig(
+                phase=GrowthPhase.SEEDLING,
+                hours=3,
+                step_seconds=60,
+                lung_temp_c=22.0,
+                lung_rh_pct=55.0,
+                propagation_dome_used=True,
+                force_tent_rh_pct=99.5,
             ),
         ),
     )

@@ -486,6 +486,9 @@ export interface ActuatorOverviewSensor {
   value_label: string;
   is_unavailable: boolean;
   is_stale?: boolean;
+  is_implausible?: boolean;
+  plausibility_reason?: string | null;
+  plausibility_reason_label?: string | null;
   raw_value_label?: string | null;
   calibration_offset_label?: string | null;
   calibrated_at?: string | null;

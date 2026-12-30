@@ -91,6 +91,7 @@ class TickContext:
     safety_events: tuple[SafetyEvent, ...]
     updated_lights_on_shift: LightsOnShiftState | None = None
     completed_lights_on_time: time | None = None
+    rh_sensor_implausible: bool = False
 
     @property
     def empty_tank_detected(self) -> bool:

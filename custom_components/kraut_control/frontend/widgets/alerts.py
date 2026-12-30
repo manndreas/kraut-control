@@ -240,10 +240,11 @@ def _build_device_fault_alert(
                 named_parts.append(item.name)
         unattached = [lbl for lbl in all_reason_labels if lbl not in covered_reasons]
         if unattached and any(item.reasons for item in items):
-            degraded_label = t_or(
-                lang, "logbook.reasons.sensor_degraded", "sensor_degraded"
-            ).strip()
-            unattached = [lbl for lbl in unattached if lbl != degraded_label]
+            superseded_labels = {
+                t_or(lang, "logbook.reasons.sensor_degraded", "sensor_degraded").strip(),
+                t_or(lang, "logbook.reasons.sensor_implausible", "sensor_implausible").strip(),
+            }
+            unattached = [lbl for lbl in unattached if lbl not in superseded_labels]
         if unattached:
             named_parts.append(", ".join(unattached))
         detail = _join_parts(named_parts)

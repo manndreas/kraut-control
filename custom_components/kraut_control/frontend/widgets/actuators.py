@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import math
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from types import MappingProxyType
@@ -37,7 +37,9 @@ from ...engine import (
     LimitInfo,
     OperatingMode,
     SensorPlacement,
+    SensorPlausibilityFault,
     SensorSample,
+    ZoneKind,
     deduplicate_commands,
 )
 from ...engine.capacity import lung_room_role_load_key
@@ -1009,12 +1011,21 @@ def _build_tent_sensor_rows(
     now_utc: datetime,
     lang: str,
     labels: Mapping[str, str],
+    plausibility_faults: Sequence[SensorPlausibilityFault] = (),
 ) -> list[ActuatorOverviewSensor]:
     """Serialize configured tent climate probes with placement badges for Devices & Control."""
     utc_now = ensure_utc(now_utc)
     today = dt_util.as_local(utc_now).date()
     raw_cals = entry_options.get(CONF_SENSOR_CALIBRATIONS)
     calibrations: Mapping[str, object] | None = raw_cals if isinstance(raw_cals, Mapping) else None
+    fault_by_key: dict[tuple[str, str], SensorPlausibilityFault] = {}
+    for plaus_fault in plausibility_faults:
+        if plaus_fault.zone is not ZoneKind.GROWBOX:
+            continue
+        clean_fid = opt_str(plaus_fault.sensor_id)
+        if clean_fid is None:
+            continue
+        fault_by_key.setdefault((plaus_fault.metric, clean_fid.lower()), plaus_fault)
     temp_samples, rh_samples = read_tent_climate_probes(
         hass,
         entry_data=entry_data,
@@ -1033,12 +1044,17 @@ def _build_tent_sensor_rows(
                 continue
             p_val: SensorPlacementKind = sample.placement.value
             safe_val = strict_finite_float(sample.value)
+            fault = fault_by_key.get((metric, sensor_id.lower()))
             if sample.is_stale:
                 is_unavail = not sample.is_available
                 val_label = labels.get("state_stale", labels["state_unavailable"])
             elif not sample.is_available or safe_val is None:
                 is_unavail = True
-                val_label = labels["state_unavailable"]
+                val_label = (
+                    labels.get("state_implausible", labels["state_unavailable"])
+                    if fault is not None
+                    else labels["state_unavailable"]
+                )
             elif metric == "temp":
                 is_unavail = False
                 val_label = format_unit(safe_val + 0.0, "°C", lang, decimals=1)
@@ -1056,6 +1072,13 @@ def _build_tent_sensor_rows(
                 "is_unavailable": is_unavail,
                 "is_stale": bool(sample.is_stale),
             }
+            if fault is not None:
+                row["is_implausible"] = True
+                row["plausibility_reason"] = fault.kind
+                row["plausibility_reason_label"] = labels.get(
+                    f"plausibility_{fault.kind}",
+                    labels.get("state_implausible", fault.kind),
+                )
             cal = resolve_sensor_calibration(calibrations, sensor_id, metric=metric)
             if cal is not None:
                 safe_raw = strict_finite_float(sample.raw_value)
@@ -1197,6 +1220,9 @@ def build_actuator_overview_response(
             now_utc=now_utc,
             lang=resolved_lang,
             labels=card_labels,
+            plausibility_faults=(
+                getattr(data, "sensor_plausibility_faults", ()) if data is not None else ()
+            ),
         )
         if clean_scope in ("all", "tent")
         else []

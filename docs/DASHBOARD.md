@@ -364,7 +364,9 @@ Settings Hub and Field Guide accept an optional `entity` fallback alongside
 
 - **KrautControl Controller Status (`custom:kraut-control-status-card`):**
   Home Assistant–aligned controller status card with integrated active
-  `P0`/`P1` and maintenance alerts, live pause/hold/inspection countdowns,
+  `P0`/`P1` and maintenance alerts (including named failing actuators and
+  specific sensor plausibility fault details), live pause/hold/inspection
+  countdowns,
   semantic accent bar, `P0`–`P4` priority tooltip, discrete `P3`
   climate-conflict balance chip, *"Limited by your settings"* and live manual
   action hint chips (`0 px` when inactive), paused-device counter, optional
@@ -444,7 +446,9 @@ Settings Hub and Field Guide accept an optional `entity` fallback alongside
   **"Limited"**, **"At capacity"**, and **"Short-cycling / oversized"** chips,
   tap for `more-info`, 1-click timed or indefinite pause/extend with `P0`
   safety preserved, and scope-isolated **Resume all**), plus a **Climate
-  sensors** section with per-probe placement badges:
+  sensors** section with per-probe placement badges, calibration offset and
+  recalibration-due chips, and **Implausible** fault badges with explanatory
+  tooltips whenever a sensor is excluded from control:
 
   ```yaml
   type: custom:kraut-control-actuators-card

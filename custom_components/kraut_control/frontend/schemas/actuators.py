@@ -139,6 +139,9 @@ class ActuatorOverviewSensor(TypedDict):
     value_label: str
     is_unavailable: bool
     is_stale: NotRequired[bool]
+    is_implausible: NotRequired[bool]
+    plausibility_reason: NotRequired[str | None]
+    plausibility_reason_label: NotRequired[str | None]
     raw_value_label: NotRequired[str | None]
     calibration_offset_label: NotRequired[str | None]
     calibrated_at: NotRequired[str | None]

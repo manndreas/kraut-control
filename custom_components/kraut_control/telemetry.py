@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import dataclass
 from datetime import datetime
 from enum import StrEnum
 from typing import Final, Protocol
@@ -75,12 +76,18 @@ from .engine import (
 from .entity_state import live_state, power_watts_from_state
 
 __all__ = [
+    "GrowboxZoneRawInputs",
+    "LungRoomZoneRawInputs",
     "convert_to_celsius",
+    "fuse_growbox_raw_inputs",
+    "fuse_lung_room_raw_inputs",
     "is_state_stale",
     "read_binary",
     "read_binary_with_since",
     "read_curing_containers",
+    "read_growbox_raw_inputs",
     "read_growbox_zone",
+    "read_lung_room_raw_inputs",
     "read_lung_room_zone",
     "read_numeric",
     "read_outdoor_zone",
@@ -462,16 +469,43 @@ def read_standalone_power_watts_optional(
     return power_watts_from_state(hass.states.get(power_eid))
 
 
-def read_growbox_zone(
+@dataclass(frozen=True, slots=True)
+class GrowboxZoneRawInputs:
+    """Raw growbox sensor samples and auxiliary zone readings prior to plausibility/fusion."""
+
+    strategy: FusionStrategy
+    temp_samples: tuple[SensorSample, ...]
+    rh_samples: tuple[SensorSample, ...]
+    ir_samples: tuple[SensorSample, ...]
+    day_leaf_offset_c: float
+    night_leaf_offset_c: float
+    co2_ppm: float | None
+    ppfd_umol: float | None
+    door_open: bool
+    door_since: datetime | None
+    door_configured: bool
+    leak_detected: bool
+
+
+@dataclass(frozen=True, slots=True)
+class LungRoomZoneRawInputs:
+    """Raw lung-room sensor samples and window contact state prior to plausibility/fusion."""
+
+    temp_samples: tuple[SensorSample, ...]
+    rh_samples: tuple[SensorSample, ...]
+    win_open: bool
+    win_since: datetime | None
+    win_configured: bool
+
+
+def read_growbox_raw_inputs(
     hass: HomeAssistant,
     *,
     data: Mapping[str, object],
     options: Mapping[str, object],
-    is_lights_on: bool,
-    minutes_into_period: float,
     now_utc: datetime | None = None,
-) -> tuple[ZoneEnvironment, FusedChannelResult, FusedChannelResult]:
-    """Read and fuse all sensors bound to the primary Growbox zone."""
+) -> GrowboxZoneRawInputs:
+    """Read raw growbox probe samples and auxiliary sensors before plausibility/fusion."""
     strategy = _parse_str_enum(
         FusionStrategy,
         options.get(CONF_FUSION_STRATEGY),
@@ -510,41 +544,84 @@ def read_growbox_zone(
     )
     door_eid = opt_str(options.get(CONF_TENT_DOOR_SENSOR))
     door_open, door_since = read_binary_with_since(hass, door_eid)
-    return fuse_zone_environment(
-        ZoneKind.GROWBOX,
-        temperature_samples=temp_samples,
-        humidity_samples=rh_samples,
+    return GrowboxZoneRawInputs(
         strategy=strategy,
-        is_lights_on=is_lights_on,
-        ir_leaf_samples=ir_samples,
+        temp_samples=temp_samples,
+        rh_samples=rh_samples,
+        ir_samples=ir_samples,
         day_leaf_offset_c=safe_float(
             options.get(CONF_DAY_LEAF_TEMP_OFFSET_C), DEFAULT_DAY_LEAF_TEMP_OFFSET_C
         ),
         night_leaf_offset_c=safe_float(
             options.get(CONF_NIGHT_LEAF_TEMP_OFFSET_C), DEFAULT_NIGHT_LEAF_TEMP_OFFSET_C
         ),
-        minutes_since_light_transition=minutes_into_period,
         co2_ppm=read_numeric(hass, opt_str(options.get(CONF_CO2_SENSOR)), now_utc=now_utc),
         ppfd_umol=read_ppfd_or_lux(
             hass, opt_str(options.get(CONF_PPFD_SENSOR)), options, now_utc=now_utc
         ),
-        contact_open=door_open,
-        contact_open_since_utc=door_since,
-        contact_configured=door_eid is not None,
+        door_open=door_open,
+        door_since=door_since,
+        door_configured=door_eid is not None,
         leak_detected=read_binary(hass, opt_str(options.get(CONF_LEAK_SENSOR))),
     )
 
 
-def read_lung_room_zone(
+def fuse_growbox_raw_inputs(
+    raw: GrowboxZoneRawInputs,
+    *,
+    is_lights_on: bool,
+    minutes_into_period: float,
+    temperature_samples: Sequence[SensorSample] | None = None,
+    humidity_samples: Sequence[SensorSample] | None = None,
+) -> tuple[ZoneEnvironment, FusedChannelResult, FusedChannelResult]:
+    """Fuse growbox probe samples (optionally plausibility-filtered) into a ``ZoneEnvironment``."""
+    return fuse_zone_environment(
+        ZoneKind.GROWBOX,
+        temperature_samples=(
+            raw.temp_samples if temperature_samples is None else temperature_samples
+        ),
+        humidity_samples=raw.rh_samples if humidity_samples is None else humidity_samples,
+        strategy=raw.strategy,
+        is_lights_on=is_lights_on,
+        ir_leaf_samples=raw.ir_samples,
+        day_leaf_offset_c=raw.day_leaf_offset_c,
+        night_leaf_offset_c=raw.night_leaf_offset_c,
+        minutes_since_light_transition=minutes_into_period,
+        co2_ppm=raw.co2_ppm,
+        ppfd_umol=raw.ppfd_umol,
+        contact_open=raw.door_open,
+        contact_open_since_utc=raw.door_since,
+        contact_configured=raw.door_configured,
+        leak_detected=raw.leak_detected,
+    )
+
+
+def read_growbox_zone(
     hass: HomeAssistant,
-    subentry: ConfigSubentry | None,
+    *,
+    data: Mapping[str, object],
+    options: Mapping[str, object],
+    is_lights_on: bool,
+    minutes_into_period: float,
+    now_utc: datetime | None = None,
+) -> tuple[ZoneEnvironment, FusedChannelResult, FusedChannelResult]:
+    """Read and fuse all sensors bound to the primary Growbox zone."""
+    raw = read_growbox_raw_inputs(hass, data=data, options=options, now_utc=now_utc)
+    return fuse_growbox_raw_inputs(
+        raw,
+        is_lights_on=is_lights_on,
+        minutes_into_period=minutes_into_period,
+    )
+
+
+def read_lung_room_raw_inputs(
+    hass: HomeAssistant,
+    subentry: ConfigSubentry,
     *,
     now_utc: datetime | None = None,
     sensor_calibrations: Mapping[str, object] | None = None,
-) -> ZoneEnvironment | None:
-    """Read and fuse temperature, humidity, and window contacts for a Lung Room."""
-    if subentry is None:
-        return None
+) -> LungRoomZoneRawInputs:
+    """Read raw lung-room probe samples and window contacts before plausibility/fusion."""
     temp_samples = read_sensor_list(
         hass,
         subentry.data.get(CONF_ROOM_TEMP_SENSORS, ()),
@@ -569,14 +646,51 @@ def read_lung_room_zone(
                 open_sinces.append(since)
     # Use earliest open timestamp so open-window delay tracks longest continuously open one.
     win_since = min(open_sinces) if open_sinces else None
-    env, _, _ = fuse_zone_environment(
-        ZoneKind.LUNG_ROOM,
-        temperature_samples=temp_samples,
-        humidity_samples=rh_samples,
-        contact_open=win_open,
-        contact_open_since_utc=win_since,
-        contact_configured=bool(window_ids),
+    return LungRoomZoneRawInputs(
+        temp_samples=temp_samples,
+        rh_samples=rh_samples,
+        win_open=win_open,
+        win_since=win_since,
+        win_configured=bool(window_ids),
     )
+
+
+def fuse_lung_room_raw_inputs(
+    raw: LungRoomZoneRawInputs,
+    *,
+    temperature_samples: Sequence[SensorSample] | None = None,
+    humidity_samples: Sequence[SensorSample] | None = None,
+) -> tuple[ZoneEnvironment, FusedChannelResult, FusedChannelResult]:
+    """Fuse lung-room probe samples (optionally plausibility-filtered) into a ``ZoneEnvironment``."""
+    return fuse_zone_environment(
+        ZoneKind.LUNG_ROOM,
+        temperature_samples=(
+            raw.temp_samples if temperature_samples is None else temperature_samples
+        ),
+        humidity_samples=raw.rh_samples if humidity_samples is None else humidity_samples,
+        contact_open=raw.win_open,
+        contact_open_since_utc=raw.win_since,
+        contact_configured=raw.win_configured,
+    )
+
+
+def read_lung_room_zone(
+    hass: HomeAssistant,
+    subentry: ConfigSubentry | None,
+    *,
+    now_utc: datetime | None = None,
+    sensor_calibrations: Mapping[str, object] | None = None,
+) -> ZoneEnvironment | None:
+    """Read and fuse temperature, humidity, and window contacts for a Lung Room."""
+    if subentry is None:
+        return None
+    raw = read_lung_room_raw_inputs(
+        hass,
+        subentry,
+        now_utc=now_utc,
+        sensor_calibrations=sensor_calibrations,
+    )
+    env, _, _ = fuse_lung_room_raw_inputs(raw)
     return env
 
 

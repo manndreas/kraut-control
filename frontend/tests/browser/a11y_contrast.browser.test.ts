@@ -1020,7 +1020,20 @@ describe("WCAG 2.1 AA contrast across cockpit & operational cards (Light & Dark)
                 priority: "P1",
               }),
             ],
-            sensors: [makeActuatorSensor({ is_unavailable: true, value_label: "Unavailable" })],
+            sensors: [
+              makeActuatorSensor({ is_unavailable: true, value_label: "Unavailable" }),
+              makeActuatorSensor({
+                entity_id: "sensor.canopy_rh_implausible",
+                name: "Canopy RH",
+                metric: "rh",
+                value_label: "96%",
+                raw_value_label: "100%",
+                calibration_offset_label: "−4.0%",
+                is_implausible: true,
+                plausibility_reason: "saturated_rh",
+                plausibility_reason_label: "RH sensor saturated near 100%",
+              }),
+            ],
           }),
         }).hass;
         await waitForShadow(ac, ".ac-status-chip.is-fault");
@@ -1049,6 +1062,16 @@ describe("WCAG 2.1 AA contrast across cockpit & operational cards (Light & Dark)
           acRoot.querySelector(".ac-sensor-val.is-fault"),
           cardBg,
           `${mode} actuators sensor fault`,
+        );
+        assertTextContrast(
+          acRoot.querySelector(".ac-implausible-chip"),
+          cardBg,
+          `${mode} actuators implausible sensor chip`,
+        );
+        assertIconContrast(
+          acRoot.querySelector(".ac-implausible-chip ha-icon"),
+          cardBg,
+          `${mode} actuators implausible sensor icon`,
         );
       } finally {
         mAc.cleanup();

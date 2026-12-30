@@ -9,6 +9,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Sensor plausibility guards beyond staleness:**
+  - Added four conservative, clock-free engine detectors
+    (`engine/sensor_plausibility.py`) for control-active tent and Lung-Room
+    probes: pre-offset raw capacitive RH saturation (`>= 99%` for `30 min`
+    while drying, clearing below `98%`, exempted during `seedling` with a
+    propagation dome), `3 h` zero-variance flatlines during active climate
+    control, single-tick spike absorption plus persistent implausible jumps
+    (`> 5.0 °C` or `> 25.0%` RH within `2 min`, suppressed while a tent door or
+    Lung-Room window is open plus a `5 min` cooldown and during the `90 s`
+    startup grace window), and calibrated multi-probe disagreement.
+  - Added graceful degradation: multi-probe setups exclude only the faulty
+    probe seamlessly, while losing all control RH probes pauses RH-driven
+    moisture appliances safely without weakening `P0` emergency cutoffs or `P1`
+    thermal protection.
+  - Surfaced named `sensor_implausible`, `sensor_saturated_rh`,
+    `sensor_flatline`, `sensor_implausible_jump`, and
+    `lung_room_sensor_implausible` fault details in active alert banners, a
+    compact **Implausible** sensor badge and reason tooltip in **Regulated
+    devices**, factual plausibility notes in **AI Grow Check** live climate
+    context, and five closed-loop regression scenarios in
+    `tools/simulate_climate.py`.
 - **Per-sensor temperature & humidity calibration offsets with guided salt-test assistant:**
   - Added fault-safe per-probe calibration offsets (`±5.0 °C` temperature,
     `±15.0%` RH) for all bound tent, IR leaf, Lung-Room, and curing-container

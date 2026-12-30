@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import logging
 import math
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime, time, timedelta
 from types import MappingProxyType
@@ -19,16 +19,28 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.util import dt as dt_util
 
 from ..coercion import clamp_finite_float, ensure_utc, is_finite_number
-from ..const import CONF_SENSOR_CALIBRATIONS, DEFAULT_TICK_INTERVAL_SECONDS
+from ..const import (
+    CONF_PROPAGATION_DOME_USED,
+    CONF_SENSOR_CALIBRATIONS,
+    DEFAULT_SATURATED_RH_MIN_EXHAUST_PCT,
+    DEFAULT_TICK_INTERVAL_SECONDS,
+)
 from ..engine import (
+    ActuatorRole,
+    ActuatorStateSnapshot,
     IrrigationHintZone,
     LungRoomArbitrationResult,
     LungRoomAssistContext,
     OperatingMode,
     PhotoperiodWindow,
+    SensorPlausibilityFault,
+    SensorPlausibilityState,
     TickResult,
     TickSnapshot,
+    ZoneKind,
     apply_irrigation_action_hints,
+    collect_probe_disagreement_faults,
+    evaluate_sensor_plausibility,
     evaluate_tick,
     reconcile_lung_room_assist,
 )
@@ -36,9 +48,11 @@ from ..frontend import async_notify_frontend_update
 from ..repairs import sync_coordinator_repairs
 from ..runs.snapshot_service import has_due_scheduled_snapshot
 from ..telemetry import (
+    fuse_growbox_raw_inputs,
+    fuse_lung_room_raw_inputs,
     read_curing_containers,
-    read_growbox_zone,
-    read_lung_room_zone,
+    read_growbox_raw_inputs,
+    read_lung_room_raw_inputs,
     read_outdoor_zone,
     read_standalone_power_watts_optional,
 )
@@ -100,6 +114,10 @@ class TickInputs:
     temp_res: FusedChannelResult
     rh_res: FusedChannelResult
     snapshot: TickSnapshot
+    rh_sensor_implausible: bool = False
+    sensor_plausibility_faults: tuple[SensorPlausibilityFault, ...] = ()
+    lung_temp_res: FusedChannelResult | None = None
+    lung_rh_res: FusedChannelResult | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -168,7 +186,11 @@ async def async_execute_tick(coord: KrautControlCoordinator) -> GrowboxCoordinat
     )
 
     inp = read_tick_inputs(coord, now_utc=now_utc, local_dt=local_dt)
-    result = evaluate_tick(inp.snapshot, growbox_id=coord.entry.entry_id)
+    result = evaluate_tick(
+        inp.snapshot,
+        growbox_id=coord.entry.entry_id,
+        rh_sensor_implausible=inp.rh_sensor_implausible,
+    )
     result, room_arb = await arbitrate_lung_room(coord, inp, result)
     # Abort stored-state mutation and dispatch if unload began while awaiting room arbitration,
     # preventing phantom irrigation pulses, entry mutations, or bus events during shutdown.
@@ -190,6 +212,38 @@ async def async_execute_tick(coord: KrautControlCoordinator) -> GrowboxCoordinat
     return publish_tick(coord, inp, sync, room_arb)
 
 
+def _climate_activity_signals(
+    actuators: Sequence[ActuatorStateSnapshot],
+    *,
+    is_lung_room: bool = False,
+) -> tuple[bool, bool]:
+    """Derive ``(dehumidification_active, climate_activity_active)`` from live actuator states."""
+    vent_role = ActuatorRole.ROOM_VENTILATION if is_lung_room else ActuatorRole.EXHAUST_FAN
+    dehum_active = False
+    climate_active = False
+    for act in actuators:
+        if not act.is_on:
+            continue
+        if act.role in (ActuatorRole.DEHUMIDIFIER, ActuatorRole.COOLER):
+            dehum_active = True
+            climate_active = True
+        elif act.role in (ActuatorRole.HEATER, ActuatorRole.HUMIDIFIER):
+            climate_active = True
+        elif act.role is ActuatorRole.GROW_LIGHT:
+            if act.level_pct is None or (
+                is_finite_number(act.level_pct) and float(act.level_pct) > 0.0
+            ):
+                climate_active = True
+        elif act.role is vent_role:
+            if act.level_pct is None or (
+                is_finite_number(act.level_pct)
+                and float(act.level_pct) >= DEFAULT_SATURATED_RH_MIN_EXHAUST_PCT
+            ):
+                dehum_active = True
+                climate_active = True
+    return dehum_active, climate_active
+
+
 def read_tick_inputs(
     coord: KrautControlCoordinator, *, now_utc: datetime, local_dt: datetime
 ) -> TickInputs:
@@ -207,33 +261,124 @@ def read_tick_inputs(
         counters=coord.stored_state.counters,
     ).window
 
-    growbox_env, temp_res, rh_res = read_growbox_zone(
+    actuator_snaps = tuple(
+        adapter.read_snapshot(now_utc=safe_now_utc) for adapter in coord.adapters.values()
+    )
+    gb_dehum_active, gb_climate_active = _climate_activity_signals(actuator_snaps)
+    raw_dome = coord.entry.options.get(CONF_PROPAGATION_DOME_USED)
+    propagation_dome_used = raw_dome if isinstance(raw_dome, bool) else False
+
+    gb_raw = read_growbox_raw_inputs(
         coord.hass,
         data=coord.entry.data,
         options=coord.entry.options,
+        now_utc=safe_now_utc,
+    )
+    startup_grace = getattr(coord, "startup_grace", None)
+    in_startup_grace = bool(
+        startup_grace is not None
+        and callable(getattr(startup_grace, "in_grace_period", None))
+        and startup_grace.in_grace_period()
+    )
+    prev_gb_plausibility = getattr(coord, "plausibility_state", SensorPlausibilityState())
+    gb_plausibility = evaluate_sensor_plausibility(
+        prev_gb_plausibility,
+        temperature_samples=gb_raw.temp_samples,
+        humidity_samples=gb_raw.rh_samples,
+        now_utc=safe_now_utc,
+        zone=ZoneKind.GROWBOX,
+        phase=targets.phase,
+        propagation_dome_used=propagation_dome_used,
+        operating_mode=coord.stored_state.operating_mode,
+        is_lights_on=photo_win.is_lights_on,
+        contact_open=gb_raw.door_open,
+        suppress_jumps=in_startup_grace,
+        dehumidification_active=gb_dehum_active,
+        climate_activity_active=gb_climate_active,
+    )
+    if not coord.is_unloading and hasattr(coord, "plausibility_state"):
+        coord.plausibility_state = gb_plausibility.state
+
+    growbox_env, temp_res, rh_res = fuse_growbox_raw_inputs(
+        gb_raw,
         is_lights_on=photo_win.is_lights_on,
         minutes_into_period=photo_win.minutes_into_period,
-        now_utc=safe_now_utc,
+        temperature_samples=gb_plausibility.temperature_samples,
+        humidity_samples=gb_plausibility.humidity_samples,
     )
     raw_calibrations = coord.entry.options.get(CONF_SENSOR_CALIBRATIONS)
     calibrations: Mapping[str, object] | None = (
         raw_calibrations if isinstance(raw_calibrations, Mapping) else None
     )
-    lung_env = read_lung_room_zone(
-        coord.hass,
-        coord.lung_room_subentry,
-        now_utc=safe_now_utc,
-        sensor_calibrations=calibrations,
+
+    lung_env: ZoneEnvironment | None = None
+    lung_temp_res: FusedChannelResult | None = None
+    lung_rh_res: FusedChannelResult | None = None
+    lung_plausibility_faults: tuple[SensorPlausibilityFault, ...] = ()
+    lung_sub = coord.lung_room_subentry
+    if lung_sub is not None:
+        raw_room_adapters = getattr(coord, "room_adapters", None)
+        room_snaps = (
+            tuple(
+                adapter.read_snapshot(now_utc=safe_now_utc)
+                for adapter in raw_room_adapters.values()
+            )
+            if isinstance(raw_room_adapters, Mapping)
+            else ()
+        )
+        room_dehum_active, room_climate_active = _climate_activity_signals(
+            room_snaps,
+            is_lung_room=True,
+        )
+        lung_raw = read_lung_room_raw_inputs(
+            coord.hass,
+            lung_sub,
+            now_utc=safe_now_utc,
+            sensor_calibrations=calibrations,
+        )
+        prev_lung_plausibility = getattr(
+            coord, "lung_plausibility_state", SensorPlausibilityState()
+        )
+        lung_plausibility = evaluate_sensor_plausibility(
+            prev_lung_plausibility,
+            temperature_samples=lung_raw.temp_samples,
+            humidity_samples=lung_raw.rh_samples,
+            now_utc=safe_now_utc,
+            zone=ZoneKind.LUNG_ROOM,
+            operating_mode=coord.stored_state.operating_mode,
+            contact_open=lung_raw.win_open,
+            suppress_jumps=in_startup_grace,
+            dehumidification_active=room_dehum_active,
+            climate_activity_active=room_climate_active,
+        )
+        if not coord.is_unloading and hasattr(coord, "lung_plausibility_state"):
+            coord.lung_plausibility_state = lung_plausibility.state
+        lung_env, lung_temp_res, lung_rh_res = fuse_lung_room_raw_inputs(
+            lung_raw,
+            temperature_samples=lung_plausibility.temperature_samples,
+            humidity_samples=lung_plausibility.humidity_samples,
+        )
+        lung_plausibility_faults = (
+            *lung_plausibility.faults,
+            *collect_probe_disagreement_faults(
+                lung_temp_res,
+                lung_rh_res,
+                zone=ZoneKind.LUNG_ROOM,
+            ),
+        )
+
+    plausibility_faults: tuple[SensorPlausibilityFault, ...] = (
+        *gb_plausibility.faults,
+        *collect_probe_disagreement_faults(temp_res, rh_res, zone=ZoneKind.GROWBOX),
+        *lung_plausibility_faults,
     )
+
     outdoor_env = read_outdoor_zone(coord.hass, coord.entry.options, now_utc=safe_now_utc)
     jars = read_curing_containers(
         coord.hass,
         coord.curing_container_subentries,
         now_utc=safe_now_utc,
         sensor_calibrations=calibrations,
-    )
-    actuator_snaps = tuple(
-        adapter.read_snapshot(now_utc=safe_now_utc) for adapter in coord.adapters.values()
     )
 
     snapshot = TickSnapshot(
@@ -264,6 +409,10 @@ def read_tick_inputs(
         temp_res=temp_res,
         rh_res=rh_res,
         snapshot=snapshot,
+        rh_sensor_implausible=gb_plausibility.all_control_rh_implausible,
+        sensor_plausibility_faults=plausibility_faults,
+        lung_temp_res=lung_temp_res,
+        lung_rh_res=lung_rh_res,
     )
 
 
@@ -819,6 +968,8 @@ def publish_tick(
         in_startup_grace=in_grace,
         room_power_fault_entities=room_power_faults,
         now_utc=now_utc,
+        lung_temp_res=inp.lung_temp_res,
+        lung_rh_res=inp.lung_rh_res,
     )
     # Local import avoids circular import while coordinator/__init__.py imports async_execute_tick.
     from . import GrowboxCoordinatorData
@@ -850,6 +1001,7 @@ def publish_tick(
         device_fault_entities=fault_entities,
         device_fault_details=fault_details,
         room_power_fault_entities=room_power_faults,
+        sensor_plausibility_faults=inp.sensor_plausibility_faults,
     )
     if not coord.is_unloading:
         sync_coordinator_repairs(coord, coord_data)

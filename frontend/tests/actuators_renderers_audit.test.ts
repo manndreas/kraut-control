@@ -895,6 +895,119 @@ describe("actuators/renderers sensors section and loading skeleton", () => {
     expect(upperRow.hasAttribute("data-placement")).toBe(false);
     expect(upperRow.querySelector(".ac-placement-chip")).toBeNull();
     expect(upperRow.querySelector(".ac-name")?.textContent).toBe("sensor.upper_t");
+    expect(upperRow.querySelector("[data-sensor-implausible]")).toBeNull();
+  });
+
+  it("renders implausible sensor badge, reason fallbacks, calibration coexistence, and blank-entity guards", () => {
+    const onOpenMoreInfo = vi.fn();
+    const sensors: ActuatorOverviewSensor[] = [
+      {
+        entity_id: "sensor.canopy_rh",
+        name: "Canopy RH",
+        metric: "rh",
+        placement: "canopy",
+        placement_label: "Canopy",
+        is_control: true,
+        value_label: "97%",
+        raw_value_label: "100%",
+        calibration_offset_label: "−3.0%",
+        calibrated_at: "2026-01-15",
+        is_unavailable: false,
+        is_stale: false,
+        is_implausible: true,
+        plausibility_reason: "saturated_rh",
+        plausibility_reason_label: "Saturated RH (stuck near 100%)",
+      },
+      {
+        entity_id: "sensor.probe_flat",
+        name: "Canopy Temp",
+        metric: "temp",
+        placement: "canopy",
+        placement_label: "Canopy",
+        is_control: true,
+        value_label: "25.0 °C",
+        is_unavailable: false,
+        is_stale: false,
+        is_implausible: true,
+        plausibility_reason: "flatline",
+        plausibility_reason_label: "   ",
+      },
+      {
+        entity_id: "   ",
+        name: "   ",
+        metric: "rh",
+        placement: "lower",
+        placement_label: "Lower",
+        is_control: true,
+        value_label: "82%",
+        is_unavailable: false,
+        is_stale: false,
+        is_implausible: true,
+        plausibility_reason: null,
+        plausibility_reason_label: null,
+      },
+      {
+        entity_id: "sensor.healthy_t",
+        name: "Healthy Temp",
+        metric: "temp",
+        placement: "canopy",
+        placement_label: "Canopy",
+        is_control: true,
+        value_label: "24.2 °C",
+        is_unavailable: false,
+        is_stale: false,
+        is_implausible: false,
+      },
+    ];
+
+    const host = renderTemplate(
+      renderActuatorSensorsSection(sensors, false, makeLbl("de"), onOpenMoreInfo),
+    );
+    const rows = host.querySelectorAll<HTMLElement>(".ac-sensor-row");
+    expect(rows).toHaveLength(4);
+
+    // 1) Calibrated + saturated RH shows both calibration and implausible pills + fault value chip.
+    const satRow = rows[0];
+    expect(satRow.querySelector(".ac-icon-wrap")?.classList.contains("is-fault")).toBe(true);
+    expect(satRow.querySelector(".ac-sensor-val")?.classList.contains("is-fault")).toBe(true);
+    expect(satRow.querySelector('[data-sensor-cal="sensor.canopy_rh"]')).not.toBeNull();
+    const satWrap = satRow.querySelector<HTMLElement>(
+      '[data-sensor-implausible="sensor.canopy_rh"]',
+    );
+    expect(satWrap?.querySelector(".ac-implausible-chip")?.textContent?.trim()).toBe("Unplausibel");
+    expect(
+      satWrap?.querySelector(".ac-implausible-chip ha-icon")?.getAttribute("aria-hidden"),
+    ).toBe("true");
+    const satTip = satWrap?.querySelector<HTMLElement & { text?: string; label?: string }>(
+      "kc-tooltip",
+    );
+    expect(satTip?.text).toBe("Von Regelung ausgeschlossen: Saturated RH (stuck near 100%)");
+    expect(satTip?.label).toBe("Unplausibel: Canopy RH");
+
+    // 2) Whitespace-only plausibility_reason_label falls back to plausibility_reason.
+    const flatWrap = rows[1].querySelector<HTMLElement>(
+      '[data-sensor-implausible="sensor.probe_flat"]',
+    );
+    const flatTip = flatWrap?.querySelector<HTMLElement & { text?: string; label?: string }>(
+      "kc-tooltip",
+    );
+    expect(flatTip?.text).toBe("Von Regelung ausgeschlossen: flatline");
+    expect(flatTip?.label).toBe("Unplausibel: Canopy Temp");
+
+    // 3) Blank entity_id omits data-sensor-implausible attribute and falls back to badge text in tooltip.
+    const blankWrap = rows[2].querySelector<HTMLElement>(".ac-implausible-wrap");
+    expect(blankWrap?.hasAttribute("data-sensor-implausible")).toBe(false);
+    const blankTip = blankWrap?.querySelector<HTMLElement & { text?: string; label?: string }>(
+      "kc-tooltip",
+    );
+    expect(blankTip?.text).toBe("Von Regelung ausgeschlossen: Unplausibel");
+    expect(blankTip?.label).toBe("Unplausibel");
+
+    // 4) Healthy sensor renders identically with zero fault styling or implausible wrapper.
+    const healthyRow = rows[3];
+    expect(healthyRow.querySelector(".ac-icon-wrap")?.classList.contains("is-fault")).toBe(false);
+    expect(healthyRow.querySelector(".ac-sensor-val")?.classList.contains("is-fault")).toBe(false);
+    expect(healthyRow.querySelector(".ac-implausible-wrap")).toBeNull();
   });
 
   it("renders accessible loading skeleton with role='status', aria-busy, hidden placeholders, and header options", () => {

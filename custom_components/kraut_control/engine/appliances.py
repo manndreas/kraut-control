@@ -484,6 +484,49 @@ def _plan_moisture_appliances(
     snapshot = ctx.snapshot
     prev_loop = snapshot.counters.climate_loop
 
+    if ctx.rh_sensor_implausible:
+        # Pause moisture appliances safely when all control RH probes are implausible,
+        # preserving P0/P1 thermal overrides and avoiding blind humidifier/dehumidifier runs.
+        hum_prio = (
+            PriorityTier.P0_LIFE_AND_FLOOD_SAFETY
+            if ctx.light_decision.thermal_shutoff_active
+            else PriorityTier.P2_EQUIPMENT_AND_FILTER_GUARD
+        )
+        dehum_prio = (
+            PriorityTier.P0_LIFE_AND_FLOOD_SAFETY
+            if ctx.light_decision.thermal_shutoff_active
+            else PriorityTier.P1_CROP_AND_MOLD_GUARD
+            if needs.high_temp_override
+            else PriorityTier.P2_EQUIPMENT_AND_FILTER_GUARD
+        )
+        hum_cmds, dehum_cmds = compute_mutually_exclusive_pair(
+            snapshot,
+            MutuallyExclusiveSpec(
+                primary_role=ActuatorRole.HUMIDIFIER,
+                secondary_role=ActuatorRole.DEHUMIDIFIER,
+                want_primary=False,
+                want_secondary=False,
+                primary_prio=hum_prio,
+                secondary_prio=dehum_prio,
+                primary_active_reason="vpd_humidifying",
+                secondary_active_reason="dehumidifying",
+                target_level=_resolve_moisture_target_rh(ctx, needs),
+                empty_tank_ids=ctx.empty_tank_actuator_ids,
+                primary_empty_reason="humidifier_tank_empty_or_idle",
+                secondary_empty_reason="dehumidifier_tank_empty_or_idle",
+                primary_blocked_reason="sensor_implausible_rh_paused",
+                secondary_blocked_reason="sensor_implausible_rh_paused",
+            ),
+        )
+        return _MoistureApplianceOutcome(
+            hum_cmds=hum_cmds,
+            dehum_cmds=dehum_cmds,
+            want_hum=False,
+            want_dehum=False,
+            hum_exhaust_blocked=False,
+            vpd_headroom_defers_hum=False,
+        )
+
     dehum_above_midpoint, hum_below_midpoint = _resolve_moisture_latch_edges(ctx, needs)
     dehum_continue_latch = (
         has_dehum

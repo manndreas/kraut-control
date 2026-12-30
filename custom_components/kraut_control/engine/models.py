@@ -300,6 +300,14 @@ class RangeBand:
         return RangeBand(low=round(low, 4), high=round(high, 4))
 
 
+type PlausibilityFaultKind = Literal[
+    "saturated_rh",
+    "flatline",
+    "implausible_jump",
+    "probe_disagreement",
+]
+
+
 @dataclass(frozen=True, slots=True)
 class SensorSample:
     """Single environmental sensor input prior to fusion."""
@@ -311,6 +319,21 @@ class SensorSample:
     is_stale: bool = False
     raw_value: float | None = None
     calibration_offset: float | None = None
+    is_implausible: bool = False
+    plausibility_reason: PlausibilityFaultKind | None = None
+    transient_spike: bool = False
+
+
+@dataclass(frozen=True, slots=True)
+class SensorPlausibilityFault:
+    """Structured sensor plausibility fault detected beyond basic staleness."""
+
+    sensor_id: str
+    metric: Literal["temp", "rh"]
+    kind: PlausibilityFaultKind
+    zone: ZoneKind = ZoneKind.GROWBOX
+    raw_value: float | None = None
+    reference_value: float | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -323,6 +346,8 @@ class FusedChannelResult:
     unavailable_sensor_ids: tuple[str, ...] = ()
     stale_sensor_ids: tuple[str, ...] = ()
     monitor_only_sensor_ids: tuple[str, ...] = ()
+    implausible_sensor_ids: tuple[str, ...] = ()
+    implausible_reasons: tuple[tuple[str, str], ...] = ()
     probe_spread_detected: bool = False
     degraded: bool = False
     min_value: float | None = None
