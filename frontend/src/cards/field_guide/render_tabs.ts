@@ -126,6 +126,7 @@ export interface FieldGuideUiState {
   glossaryCategoryIdx: number | null;
   checklistOpenOverride: boolean | null;
   highlightedRecId: string | null;
+  highlightedChapterNum: string | null;
 }
 
 export const DEFAULT_FIELD_GUIDE_UI_STATE: Readonly<FieldGuideUiState> = Object.freeze({
@@ -140,6 +141,7 @@ export const DEFAULT_FIELD_GUIDE_UI_STATE: Readonly<FieldGuideUiState> = Object.
   glossaryCategoryIdx: null,
   checklistOpenOverride: null,
   highlightedRecId: null,
+  highlightedChapterNum: null,
 });
 
 export interface FieldGuideTabModuleMap {
@@ -356,11 +358,11 @@ function _focusScrolledTarget(el: HTMLElement): void {
 function _scrollToPendingChapter(
   root: ShadowRoot | null,
   pendingChapterNum: string,
-  onChapterScrolled: () => void,
+  onChapterScrolled: (matchedChapterNum: string | null) => void,
 ): void {
   const targetNum = _cleanText(pendingChapterNum);
   if (!targetNum) {
-    onChapterScrolled();
+    onChapterScrolled(null);
     return;
   }
   if (!root) return;
@@ -372,7 +374,7 @@ function _scrollToPendingChapter(
     }
   }
   if (chapterEl) {
-    onChapterScrolled();
+    onChapterScrolled(targetNum);
     chapterEl.scrollIntoView?.({
       behavior: prefersReducedMotion() ? "auto" : "smooth",
       block: "center",
@@ -385,7 +387,7 @@ function _scrollToPendingChapter(
   }
   // Clear unmatched deep-links once `.chapter-list` has mounted (never while lazy skeleton renders).
   if (root.querySelector(".chapter-list")) {
-    onChapterScrolled();
+    onChapterScrolled(null);
   }
 }
 
@@ -640,7 +642,7 @@ export function syncFieldGuideLayout(args: {
   symStrip: ScrollStripController;
   catStrip: ScrollStripController;
   pendingChapterNum: string | null;
-  onChapterScrolled: () => void;
+  onChapterScrolled: (matchedChapterNum: string | null) => void;
 }): void {
   const { root, changed, tab, ui, tabStrip, symStrip, catStrip } = args;
   const rawPrevUi = changed.get("_ui");
@@ -925,17 +927,19 @@ function _renderChaptersPanel(
     chapterPartIdx: ui.chapterPartIdx,
     glossaryCategoryIdx: ui.glossaryCategoryIdx,
     chapterAnchor: args.chapterAnchor,
+    highlightedChapterNum: ui.highlightedChapterNum,
     docsUrl: args.docsUrl,
     scrollLabels: { left: pre.scrollCatLeft, right: pre.scrollCatRight },
     callbacks: {
-      onSelectHandbookMode: (handbookMode) => patchUi({ handbookMode }, true),
-      onSearchInput: (search) => patchUi({ search }, true),
+      onSelectHandbookMode: (handbookMode) =>
+        patchUi({ handbookMode, highlightedChapterNum: null }, true),
+      onSearchInput: (search) => patchUi({ search, highlightedChapterNum: null }, true),
       onClearSearch: () => {
-        patchUi({ search: "" }, true);
+        patchUi({ search: "", highlightedChapterNum: null }, true);
         args.focusId("in-search");
       },
       onResetFilters: () => {
-        const patch: Partial<FieldGuideUiState> = { search: "" };
+        const patch: Partial<FieldGuideUiState> = { search: "", highlightedChapterNum: null };
         if (ui.handbookMode === "glossary") {
           patch.glossaryCategoryIdx = null;
         } else {
@@ -944,7 +948,8 @@ function _renderChaptersPanel(
         patchUi(patch, true);
         args.focusId("in-search");
       },
-      onSelectChapterPart: (chapterPartIdx) => patchUi({ chapterPartIdx }, true),
+      onSelectChapterPart: (chapterPartIdx) =>
+        patchUi({ chapterPartIdx, highlightedChapterNum: null }, true),
       onSelectGlossaryCategory: (glossaryCategoryIdx) => patchUi({ glossaryCategoryIdx }, true),
       onScrollCategories: (direction) => args.catStrip.scrollBy(direction),
       onCategoryScroll: () => args.catStrip.updateHints(),

@@ -2524,9 +2524,13 @@ test("Lit Climate Chart card supports Lung Room scope, tab order, Air VPD, mold 
   assert.ok(diagText.includes("+1.2 g/m³"));
   assert.ok(diagText.includes("Δ Drying Tent"));
   assert.ok(diagText.includes("−0.4 g/m³"));
-  // Tooltip must be mounted as sibling of button, NEVER nested inside <button>
+  // Tooltip must be mounted inside the chip span as a sibling of <button>, NEVER nested inside <button>
   assert.equal(diagGroup.querySelector("button kc-tooltip"), null);
-  assert.equal(diagGroup.querySelectorAll(".cc-diag-item > kc-tooltip.cc-diag-tip").length, 2);
+  assert.equal(
+    diagGroup.querySelectorAll(".cc-diag-item .cc-diag-chip.has-tip > kc-tooltip.cc-diag-tip")
+      .length,
+    2,
+  );
 
   // Clicking diagnostic chips dispatches hass-more-info
   requireEl<HTMLButtonElement>(diagGroup, '[data-diag="dew_point"]').click();

@@ -1741,17 +1741,32 @@ describe("renderActiveTabPanel dispatch, error/loading states, and tab integrati
     const cb = ch.captures.chapters[0].callbacks;
 
     cb.onSelectHandbookMode("glossary");
-    expect(ch.spies.patchUi).toHaveBeenLastCalledWith({ handbookMode: "glossary" }, true);
+    expect(ch.spies.patchUi).toHaveBeenLastCalledWith(
+      { handbookMode: "glossary", highlightedChapterNum: null },
+      true,
+    );
     cb.onSearchInput("vpd");
-    expect(ch.spies.patchUi).toHaveBeenLastCalledWith({ search: "vpd" }, true);
+    expect(ch.spies.patchUi).toHaveBeenLastCalledWith(
+      { search: "vpd", highlightedChapterNum: null },
+      true,
+    );
     cb.onClearSearch();
-    expect(ch.spies.patchUi).toHaveBeenLastCalledWith({ search: "" }, true);
+    expect(ch.spies.patchUi).toHaveBeenLastCalledWith(
+      { search: "", highlightedChapterNum: null },
+      true,
+    );
     expect(ch.spies.focusId).toHaveBeenLastCalledWith("in-search");
     cb.onResetFilters();
-    expect(ch.spies.patchUi).toHaveBeenLastCalledWith({ search: "", chapterPartIdx: null }, true);
+    expect(ch.spies.patchUi).toHaveBeenLastCalledWith(
+      { search: "", chapterPartIdx: null, highlightedChapterNum: null },
+      true,
+    );
     expect(ch.spies.focusId).toHaveBeenLastCalledWith("in-search");
     cb.onSelectChapterPart?.(2);
-    expect(ch.spies.patchUi).toHaveBeenLastCalledWith({ chapterPartIdx: 2 }, true);
+    expect(ch.spies.patchUi).toHaveBeenLastCalledWith(
+      { chapterPartIdx: 2, highlightedChapterNum: null },
+      true,
+    );
     cb.onSelectGlossaryCategory(3);
     expect(ch.spies.patchUi).toHaveBeenLastCalledWith({ glossaryCategoryIdx: 3 }, true);
     cb.onScrollCategories(-1);
@@ -1767,7 +1782,7 @@ describe("renderActiveTabPanel dispatch, error/loading states, and tab integrati
     renderToDiv(renderActiveTabPanel(gloss.args));
     gloss.captures.chapters[0].callbacks.onResetFilters();
     expect(gloss.spies.patchUi).toHaveBeenLastCalledWith(
-      { search: "", glossaryCategoryIdx: null },
+      { search: "", glossaryCategoryIdx: null, highlightedChapterNum: null },
       true,
     );
     expect(gloss.spies.focusId).toHaveBeenLastCalledWith("in-search");

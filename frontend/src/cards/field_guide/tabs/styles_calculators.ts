@@ -527,10 +527,16 @@ export const CALCULATORS_TAB_STYLES = css`
     box-shadow: inset 0 0 0 1.5px var(--kc-primary-accent);
   }
   .metric-label {
+    display: flex;
+    align-items: center;
+    min-height: 24px;
     font-size: var(--kc-font-xs);
     color: var(--kc-text-muted);
     line-height: 1.3;
     overflow-wrap: anywhere;
+  }
+  .metric-label.calc-tip-label {
+    display: flex;
   }
   .metric-value {
     font-size: 1.0625rem;
@@ -588,6 +594,8 @@ export const CALCULATORS_TAB_STYLES = css`
   .calc-status-pill > span {
     min-width: 0;
     overflow-wrap: anywhere;
+    /* Keep natural line-box leading so flex-start aligns the first text line with the 15px icon. */
+    text-box: normal;
   }
   .calc-status-pill ha-icon {
     display: inline-flex;
@@ -597,7 +605,7 @@ export const CALCULATORS_TAB_STYLES = css`
     height: var(--mdc-icon-size, 15px);
     line-height: 1;
     flex-shrink: 0;
-    margin-block-start: 1px;
+    margin-block-start: 0.5px;
   }
   .status-row {
     display: flex;

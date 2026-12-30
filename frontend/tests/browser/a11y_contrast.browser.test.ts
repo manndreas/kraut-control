@@ -2617,17 +2617,20 @@ describe("Real-Chromium computed-style & interaction regressions", () => {
         expect(actuatorChips, `${mode} status expected all 5 actuator chips`).toHaveLength(5);
         for (const chip of actuatorChips) {
           const tone = chip.dataset.actuatorTone ?? "unknown";
-          assertTextContrast(chip, cardBg, `${mode} status actuator chip (${tone})`);
+          assertTextContrast(
+            chip.querySelector(".st-act-lbl"),
+            cardBg,
+            `${mode} status actuator label (${tone})`,
+          );
           assertTextContrast(
             chip.querySelector(".st-act-val"),
             cardBg,
             `${mode} status actuator val (${tone})`,
           );
-          assertIconContrast(
-            chip.querySelector("ha-icon"),
-            cardBg,
-            `${mode} status actuator icon (${tone})`,
-          );
+          const statusIcon = chip.querySelector("ha-icon");
+          if (statusIcon) {
+            assertIconContrast(statusIcon, cardBg, `${mode} status actuator icon (${tone})`);
+          }
         }
 
         await waitForShadow(runCard, 'ha-card[data-run-compact="true"]');
@@ -3487,7 +3490,7 @@ describe("Real HA Core Light (#e5e5e5) & Dark contrast, tooltip halos, and RTL 3
         assertZeroOverflow(sRoot.querySelector("ha-card"));
         const chipWrap = queryRequired<HTMLElement>(
           sRoot,
-          ".kc-ctx-chip-wrap",
+          "[data-limited-settings]",
           `status @ ${width}px`,
         );
         const chipBtn = queryRequired<HTMLElement>(chipWrap, "button", `status @ ${width}px`);
@@ -3495,12 +3498,12 @@ describe("Real HA Core Light (#e5e5e5) & Dark contrast, tooltip halos, and RTL 3
         expect(chipBtn.getBoundingClientRect().height).toBeGreaterThanOrEqual(24);
         expect(
           rectsOverlap(tipHitbox(chipTip), chipBtn.getBoundingClientRect(), 0.5),
-          `status @ ${width}px: .kc-ctx-chip-wrap tooltip halo overlaps button`,
+          `status @ ${width}px: [data-limited-settings] tooltip halo overlaps button`,
         ).toBe(false);
 
         const hintLink = queryRequired<HTMLElement>(
           sRoot,
-          ".kc-ctx-hint-link",
+          "[data-action-hint] .kc-ctx-hint-link",
           `status @ ${width}px`,
         );
         const hintTip = queryRequired<HTMLElement>(

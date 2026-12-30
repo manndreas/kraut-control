@@ -212,6 +212,7 @@ export const KC_STATUS_CHIPS_STYLES = css`
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
+    text-box: normal;
   }
 
   .kc-ctx-hint-more {
@@ -467,11 +468,13 @@ export function renderStatusContextChips(
         .filter(Boolean)
         .join(" · ");
       limitedTpl = html`
-        <span class="kc-ctx-chip-wrap">
+        <span
+          class="${baseChip} ${toneCls} ${limited.detail ? "has-tip is-interactive" : ""}"
+          data-limited-settings=${severity}
+        >
           <button
             type="button"
-            class="${baseChip} ${toneCls}"
-            data-limited-settings=${severity}
+            class="kc-ctx-hint-link"
             title=${limitedTitle || nothing}
             @click=${onOpenLimitedSettings}
           >
@@ -588,11 +591,13 @@ export function renderStatusContextChips(
     if (onOpenPausedDevices) {
       const pausedTitle = [excludedSummary, labels.open_devices.trim()].filter(Boolean).join(" · ");
       pausedTpl = html`
-        <span class="kc-ctx-chip-wrap">
+        <span
+          class="${baseChip} kind-paused ${excludedSummary ? "has-tip is-interactive" : ""}"
+          data-paused-count=${countStr}
+        >
           <button
             type="button"
-            class="${baseChip} kind-paused"
-            data-paused-count=${countStr}
+            class="kc-ctx-hint-link"
             title=${pausedTitle || nothing}
             @click=${onOpenPausedDevices}
           >

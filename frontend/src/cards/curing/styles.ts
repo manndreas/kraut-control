@@ -865,13 +865,6 @@ export const CURING_CARD_STYLES = css`
     min-width: 0;
   }
 
-  .cur-cal-due-wrap {
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-    min-width: 0;
-  }
-
   .cur-cal-chip,
   .cur-cal-due-chip {
     font-variant-numeric: tabular-nums;

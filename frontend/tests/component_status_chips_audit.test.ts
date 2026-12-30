@@ -177,23 +177,24 @@ describe("status_chips component rendering and edge cases", () => {
         onOpenLimitedSettings: onOpenLimited,
       }),
     );
-    const warnWrap = clickableWarn.querySelector<HTMLElement>(".kc-ctx-chip-wrap");
-    const warnBtn = warnWrap?.querySelector<HTMLButtonElement>(
-      'button[data-limited-settings="warning"]',
+    const warnChip = clickableWarn.querySelector<HTMLElement>(
+      'span[data-limited-settings="warning"]',
     );
+    const warnBtn = warnChip?.querySelector<HTMLButtonElement>("button.kc-ctx-hint-link");
+    expect(warnChip).not.toBeNull();
     expect(warnBtn).not.toBeNull();
-    expect(warnBtn?.classList.contains("is-warning")).toBe(true);
-    expect(warnBtn?.classList.contains("kind-limited_warning")).toBe(true);
+    expect(warnChip?.classList.contains("is-warning")).toBe(true);
+    expect(warnChip?.classList.contains("kind-limited_warning")).toBe(true);
     expect(warnBtn?.getAttribute("title")).toBe(EN_LABELS.open_settings);
     expect(warnBtn?.querySelector("ha-icon")?.getAttribute("icon")).toBe(
       "mdi:alert-circle-outline",
     );
     expect(warnBtn?.querySelector(".kc-chip-truncate")?.textContent).toBe("Safety purge limited");
-    expect(warnWrap?.querySelector("kc-tooltip")).toBeNull();
+    expect(warnChip?.querySelector("kc-tooltip")).toBeNull();
     warnBtn?.click();
     expect(onOpenLimited).toHaveBeenCalledTimes(1);
 
-    // 2) Clickable info with detail and sibling <kc-tooltip> outside <button>
+    // 2) Clickable info with detail and embedded <kc-tooltip> inside chip span (sibling of <button>)
     const clickableInfo = renderIntoContainer(
       makeOpts({
         limitedChip: {
@@ -206,16 +207,16 @@ describe("status_chips component rendering and edge cases", () => {
         onOpenLimitedSettings: onOpenLimited,
       }),
     );
-    const infoWrap = clickableInfo.querySelector<HTMLElement>(".kc-ctx-chip-wrap");
-    const infoBtn = infoWrap?.querySelector<HTMLButtonElement>(
-      'button[data-limited-settings="info"]',
-    );
+    const infoChip = clickableInfo.querySelector<HTMLElement>('span[data-limited-settings="info"]');
+    const infoBtn = infoChip?.querySelector<HTMLButtonElement>("button.kc-ctx-hint-link");
+    expect(infoChip?.classList.contains("has-tip")).toBe(true);
+    expect(infoChip?.classList.contains("is-interactive")).toBe(true);
     expect(infoBtn?.querySelector("ha-icon")?.getAttribute("icon")).toBe("mdi:tune-variant");
     expect(infoBtn?.querySelector("kc-tooltip")).toBeNull();
     expect(infoBtn?.getAttribute("title")).toBe(
       `Exhaust: 40% (target 85%) · ${EN_LABELS.open_settings}`,
     );
-    const infoTip = infoWrap?.querySelector<HTMLElement>("kc-tooltip");
+    const infoTip = infoChip?.querySelector<HTMLElement>("kc-tooltip");
     expect(infoTip?.getAttribute("text")).toBe("Exhaust: 40% (target 85%)");
 
     // 3) Clickable with empty detail AND blank open_settings -> omits empty title=""
@@ -234,7 +235,7 @@ describe("status_chips component rendering and edge cases", () => {
     );
     expect(
       noTitle
-        .querySelector<HTMLButtonElement>("button[data-limited-settings]")
+        .querySelector<HTMLButtonElement>("[data-limited-settings] button")
         ?.hasAttribute("title"),
     ).toBe(false);
 
@@ -448,12 +449,13 @@ describe("status_chips component rendering and edge cases", () => {
         onOpenPausedDevices: onOpenPaused,
       }),
     );
-    const wrap1 = clickableNoNames.querySelector<HTMLElement>(".kc-ctx-chip-wrap");
-    const btn1 = wrap1?.querySelector<HTMLButtonElement>('button[data-paused-count="2"]');
+    const chip1 = clickableNoNames.querySelector<HTMLElement>('span[data-paused-count="2"]');
+    const btn1 = chip1?.querySelector<HTMLButtonElement>("button.kc-ctx-hint-link");
+    expect(chip1).not.toBeNull();
     expect(btn1).not.toBeNull();
     expect(btn1?.querySelector(".kc-chip-truncate")?.textContent).toBe("2 paused");
     expect(btn1?.getAttribute("title")).toBe(EN_LABELS.open_devices);
-    expect(wrap1?.querySelector("kc-tooltip")).toBeNull();
+    expect(chip1?.querySelector("kc-tooltip")).toBeNull();
     btn1?.click();
     expect(onOpenPaused).toHaveBeenCalledTimes(1);
 
@@ -471,11 +473,13 @@ describe("status_chips component rendering and edge cases", () => {
         onOpenPausedDevices: onOpenPaused,
       }),
     );
-    const wrap2 = clickableCustom.querySelector<HTMLElement>(".kc-ctx-chip-wrap");
-    const btn2 = wrap2?.querySelector<HTMLButtonElement>('button[data-paused-count="3"]');
+    const chip2 = clickableCustom.querySelector<HTMLElement>('span[data-paused-count="3"]');
+    const btn2 = chip2?.querySelector<HTMLButtonElement>("button.kc-ctx-hint-link");
+    expect(chip2?.classList.contains("has-tip")).toBe(true);
+    expect(chip2?.classList.contains("is-interactive")).toBe(true);
     expect(btn2?.querySelector(".kc-chip-truncate")?.textContent).toBe("3");
     expect(btn2?.getAttribute("title")).toBe("Humidifier, Fan");
-    const tip2 = wrap2?.querySelector<HTMLElement>("kc-tooltip");
+    const tip2 = chip2?.querySelector<HTMLElement>("kc-tooltip");
     expect(tip2?.getAttribute("label")).toBe("3");
     expect(tip2?.getAttribute("text")).toBe("Humidifier, Fan");
 
@@ -490,7 +494,7 @@ describe("status_chips component rendering and edge cases", () => {
     );
     expect(
       clickableNoTitle
-        .querySelector<HTMLButtonElement>('button[data-paused-count="1"]')
+        .querySelector<HTMLButtonElement>('[data-paused-count="1"] button')
         ?.hasAttribute("title"),
     ).toBe(false);
 

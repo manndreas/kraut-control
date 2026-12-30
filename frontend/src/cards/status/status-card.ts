@@ -1522,7 +1522,7 @@ export class KrautControlStatusCard extends KrautWidgetCard<
         ${summary ? html`<span class="st-lung-vals kc-tabular">${summary}</span>` : nothing}
       </span>
       ${
-        clickable
+        clickable && !feasHint
           ? html`
               <span class="st-lung-end">
                 <ha-icon
@@ -1536,6 +1536,9 @@ export class KrautControlStatusCard extends KrautWidgetCard<
       }
     `;
 
+    const onLungClick = () =>
+      navPath ? navigateToLovelacePath(navPath) : this._openMoreInfo(statusEid);
+
     const rowTpl = clickable
       ? html`
           <button
@@ -1544,7 +1547,7 @@ export class KrautControlStatusCard extends KrautWidgetCard<
             data-telemetry="lung-room"
             aria-label=${ariaLabel || nothing}
             title=${tooltipParts}
-            @click=${() => (navPath ? navigateToLovelacePath(navPath) : this._openMoreInfo(statusEid))}
+            @click=${onLungClick}
           >
             ${inner}
           </button>
@@ -1560,7 +1563,9 @@ export class KrautControlStatusCard extends KrautWidgetCard<
         `;
 
     return html`
-      <div class="st-lung-wrap ${hasDivider ? "has-divider" : ""} ${feasHint ? "has-tip" : ""}">
+      <div
+        class="st-lung-wrap ${hasDivider ? "has-divider" : ""} ${feasHint ? "has-tip" : ""} ${clickable ? "is-interactive" : "is-static"}"
+      >
         ${rowTpl}
         ${
           feasHint
@@ -1569,6 +1574,23 @@ export class KrautControlStatusCard extends KrautWidgetCard<
                 .text=${feasHint}
                 .label=${roomName}
               ></kc-tooltip>`
+            : nothing
+        }
+        ${
+          clickable && feasHint
+            ? html`
+                <span
+                  class="st-lung-end st-lung-end-btn"
+                  aria-hidden="true"
+                  @click=${onLungClick}
+                >
+                  <ha-icon
+                    class="st-lung-chevron"
+                    icon=${navPath ? "mdi:chevron-right" : "mdi:open-in-new"}
+                    aria-hidden="true"
+                  ></ha-icon>
+                </span>
+              `
             : nothing
         }
       </div>
@@ -1591,7 +1613,6 @@ export class KrautControlStatusCard extends KrautWidgetCard<
     const accent = roleAccentColor(chip.role);
     const eid = _trimmedNonEmpty(chip.entity_id);
     const actualLabel = typeof chip.actual_label === "string" ? chip.actual_label.trim() : "";
-    const icon = _trimmedNonEmpty(chip.icon) ?? "mdi:power-plug-outline";
     const visibleSummary = [label, actualLabel].filter(Boolean).join(" ");
     const ariaLabel = statusTag ? `${visibleSummary}${formatDashSep(lang)}${statusTag}` : undefined;
     const isMerged = group.count > 1;
@@ -1603,9 +1624,8 @@ export class KrautControlStatusCard extends KrautWidgetCard<
           : null;
 
     const content = html`
-      <ha-icon icon=${icon} aria-hidden="true"></ha-icon>
-      <span class="kc-chip-truncate">${label}</span>
-      <span class="st-act-val kc-tabular">${actualLabel}</span>
+      <span class="kc-chip-truncate st-act-lbl">${label}</span>
+      ${actualLabel ? html`<span class="st-act-val kc-tabular">${actualLabel}</span>` : nothing}
       ${
         statusIcon
           ? html`<ha-icon
@@ -1621,7 +1641,7 @@ export class KrautControlStatusCard extends KrautWidgetCard<
       return html`
         <button
           type="button"
-          class="kc-chip st-act-chip tone-${tone}"
+          class="st-act-chip tone-${tone}"
           style="--st-act-accent: ${accent};"
           data-actuator-role=${chip.role}
           data-actuator-tone=${tone}
@@ -1636,7 +1656,7 @@ export class KrautControlStatusCard extends KrautWidgetCard<
     }
     return html`
       <span
-        class="kc-chip st-act-chip tone-${tone}"
+        class="st-act-chip tone-${tone}"
         style="--st-act-accent: ${accent};"
         data-actuator-role=${chip.role}
         data-actuator-tone=${tone}
@@ -1650,9 +1670,7 @@ export class KrautControlStatusCard extends KrautWidgetCard<
   }
 
   private _renderMetricChip(opts: MetricChipOptions): TemplateResult {
-    const chipCls = opts.toneClass
-      ? `kc-chip st-metric-chip ${opts.toneClass}`
-      : "kc-chip st-metric-chip";
+    const chipCls = opts.toneClass ? `st-metric-chip ${opts.toneClass}` : "st-metric-chip";
     const eid = opts.entityId;
     if (eid) {
       return html`
@@ -1876,6 +1894,23 @@ export class KrautControlStatusCard extends KrautWidgetCard<
     const hasDevicesNav = Boolean(data.devices_nav && devicesNavPath);
     if (!hasTentRows && !data.lung_room && !hasDevicesNav) return nothing;
 
+    const renderActuatorRow = (embedded: boolean): TemplateResult => html`
+      <div
+        class="st-actuators-row${embedded ? " is-embedded" : ""}"
+        role="group"
+        aria-label=${t.actuators_region_label}
+      >
+        ${actuatorGroups.map(
+          (group, idx) => html`
+            ${idx > 0 ? html`<span class="st-act-sep" aria-hidden="true">·</span>` : nothing}
+            ${this._renderActuatorGroupChip(group, roleCounts, devicesPath, lang, t)}
+          `,
+        )}
+      </div>
+    `;
+
+    const hasNavStack = Boolean(data.lung_room || hasDevicesNav);
+
     return html`
       <div class="st-telemetry-block" data-telemetry-block="true">
         ${
@@ -1887,21 +1922,24 @@ export class KrautControlStatusCard extends KrautWidgetCard<
               `
             : nothing
         }
+        ${!hasDevicesNav && actuatorGroups.length > 0 ? renderActuatorRow(false) : nothing}
         ${
-          actuatorGroups.length > 0
+          hasNavStack
             ? html`
-                <div class="st-actuators-row" role="group" aria-label=${t.actuators_region_label}>
-                  ${actuatorGroups.map((group) =>
-                    this._renderActuatorGroupChip(group, roleCounts, devicesPath, lang, t),
-                  )}
+                <div class="st-nav-stack${metricChips.length > 0 || (!hasDevicesNav && actuatorGroups.length > 0) ? " has-divider" : ""}">
+                  ${data.lung_room ? this._renderLungRoomRow(data.lung_room, lang, t, false) : nothing}
+                  ${
+                    hasDevicesNav && data.devices_nav
+                      ? html`
+                          <div class="st-devices-block${actuatorGroups.length > 0 ? " has-actuators" : ""}">
+                            ${this._renderDevicesNavRow(data.devices_nav, devicesNavPath, lang)}
+                            ${actuatorGroups.length > 0 ? renderActuatorRow(true) : nothing}
+                          </div>
+                        `
+                      : nothing
+                  }
                 </div>
               `
-            : nothing
-        }
-        ${data.lung_room ? this._renderLungRoomRow(data.lung_room, lang, t, hasTentRows) : nothing}
-        ${
-          hasDevicesNav && data.devices_nav
-            ? this._renderDevicesNavRow(data.devices_nav, devicesNavPath, lang)
             : nothing
         }
       </div>
@@ -1912,6 +1950,7 @@ export class KrautControlStatusCard extends KrautWidgetCard<
     view: DerivedStatusView,
     resumeUnavailable: boolean,
     t: StatusLocaleStrings,
+    omitConflict = false,
   ): TemplateResult {
     const entryId = this._resolvedEntryId();
     const tel =
@@ -1940,7 +1979,7 @@ export class KrautControlStatusCard extends KrautWidgetCard<
       <div class="kc-card-footer st-footer">
         ${renderStatusContextChips({
           variant: "status",
-          conflictChip: view.conflictChip,
+          conflictChip: omitConflict ? null : view.conflictChip,
           limitedChip: view.limitedChip,
           actionHintChip: view.actionHintChip,
           startupGraceActive: view.startupGraceActive,
@@ -2105,6 +2144,17 @@ export class KrautControlStatusCard extends KrautWidgetCard<
     const cardCls = `tone-${effectiveTone} state-tone-${pres.tone}${
       this._config.show_telemetry === true ? " has-telemetry" : ""
     }`;
+    const attachedConflict =
+      this._config.show_telemetry === true && view.conflictChip !== null ? view.conflictChip : null;
+    const renderFooter =
+      showFooter &&
+      (!attachedConflict ||
+        view.showResume ||
+        view.activeTimers.length > 0 ||
+        view.hasExcluded ||
+        view.limitedChip !== null ||
+        view.actionHintChip !== null ||
+        view.startupGraceActive);
 
     return html`
       <ha-card class=${cardCls} @keydown=${this._fireConfirm.handleKeydown}>
@@ -2127,45 +2177,73 @@ export class KrautControlStatusCard extends KrautWidgetCard<
         }
         ${this._renderAlerts(visibleAlerts, t)}
 
-        <div class="st-main">
-          <button
-            type="button"
-            class="st-primary-btn"
-            aria-label=${primaryLabel}
-            aria-describedby=${subtitle ? "st-reason" : nothing}
-            title=${t.open_details}
-            @click=${() => this._openMoreInfo()}
-          >
-            <span class="st-icon-wrap" aria-hidden="true">
-              <ha-icon icon=${pres.icon} aria-hidden="true"></ha-icon>
-            </span>
-            <span class="st-text-col">
-              <span class="st-title-line">
-                <span class="st-state-title"
-                  >${titlePrefix}<span class="st-title-tail"
-                    >${titleTail}<ha-icon
-                      class="kc-drill-icon st-drill-icon"
-                      icon="mdi:open-in-new"
-                      aria-hidden="true"
-                    ></ha-icon></span
-                ></span>
+        <div class="st-hero${attachedConflict ? " has-conflict" : ""}">
+          <div class="st-main">
+            <button
+              type="button"
+              class="st-primary-btn"
+              aria-label=${primaryLabel}
+              aria-describedby=${subtitle ? "st-reason" : nothing}
+              title=${t.open_details}
+              @click=${() => this._openMoreInfo()}
+            >
+              <span class="st-icon-wrap" aria-hidden="true">
+                <ha-icon icon=${pres.icon} aria-hidden="true"></ha-icon>
               </span>
-              ${subtitle ? html`<span id="st-reason" class="st-reason">${subtitle}</span>` : nothing}
-            </span>
-          </button>
-
-          ${
-            prio
-              ? html`
-                <span class="st-meta-badges">
-                  <kc-priority-badge
-                    .priority=${prio}
-                    .lang=${lang}
-                    .fieldGuidePath=${this._resolvedFieldGuidePath()}
-                    .entryId=${this._resolvedEntryId()}
-                  ></kc-priority-badge>
+              <span class="st-text-col">
+                <span class="st-title-line">
+                  <span class="st-state-title"
+                    >${titlePrefix}<span class="st-title-tail"
+                      >${titleTail}<ha-icon
+                        class="kc-drill-icon st-drill-icon"
+                        icon="mdi:open-in-new"
+                        aria-hidden="true"
+                      ></ha-icon></span
+                  ></span>
                 </span>
-              `
+                ${subtitle ? html`<span id="st-reason" class="st-reason">${subtitle}</span>` : nothing}
+              </span>
+            </button>
+
+            ${
+              prio
+                ? html`
+                  <span class="st-meta-badges">
+                    <kc-priority-badge
+                      .priority=${prio}
+                      .lang=${lang}
+                      .fieldGuidePath=${this._resolvedFieldGuidePath()}
+                      .entryId=${this._resolvedEntryId()}
+                    ></kc-priority-badge>
+                  </span>
+                `
+                : nothing
+            }
+          </div>
+          ${
+            attachedConflict
+              ? html`
+                  <div
+                    class="st-conflict-strip"
+                    data-climate-conflict=${attachedConflict.kind}
+                  >
+                    <ha-icon
+                      class="st-conflict-icon"
+                      icon=${attachedConflict.icon || "mdi:scale-balance"}
+                      aria-hidden="true"
+                    ></ha-icon>
+                    <span class="st-conflict-label">${attachedConflict.label}</span>
+                    ${
+                      attachedConflict.detail
+                        ? html`<kc-tooltip
+                            class="st-conflict-tip"
+                            label=${attachedConflict.label}
+                            text=${attachedConflict.detail}
+                          ></kc-tooltip>`
+                        : nothing
+                    }
+                  </div>
+                `
               : nothing
           }
         </div>
@@ -2206,7 +2284,7 @@ export class KrautControlStatusCard extends KrautWidgetCard<
             : nothing
         }
 
-        ${showFooter ? this._renderFooter(view, resumeUnavailable, t) : nothing}
+        ${renderFooter ? this._renderFooter(view, resumeUnavailable, t, Boolean(attachedConflict)) : nothing}
 
         ${this._renderTelemetrySection(stateObj.state, this._resolvedLang(), t)}
 

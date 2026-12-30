@@ -56,6 +56,7 @@ import { buildSymptomPromptText, CALC_SLIDER_LIST, VALID_CALC_KINDS } from "./co
 import { FieldGuideHydrationController } from "./hydration_controller.ts";
 import { readLiveTent } from "./live.ts";
 import { FieldGuideLocaleController } from "./locale_controller.ts";
+import { prefersReducedMotion } from "./primitives.ts";
 import {
   adoptTabStyle,
   centerActivePhaseChart,
@@ -86,6 +87,8 @@ const DEFAULT_DOCS_BASE = "https://github.com/manndreas/kraut-control/blob/main/
 const DEFAULT_HARDWARE_RECIPES_URL =
   "https://github.com/manndreas/kraut-control/blob/main/docs/HARDWARE_RECIPES.md";
 const REC_HIGHLIGHT_MS = 1800;
+const CHAPTER_HIGHLIGHT_MS = 4000;
+const CHAPTER_SCROLL_SETTLE_MS = 180;
 
 // RFC 5646 lowercase tag for doc path segments (blocks traversal, queries, and fragments).
 const SAFE_DOCS_LANG_RE = /^[a-z]{2,8}(?:-[a-z0-9]{1,8})*$/;
@@ -194,7 +197,13 @@ export class KrautControlFieldGuideCard extends LitElement {
   private _tabInflight = new Map<FieldGuideTabKey, InflightTabLoad>();
   private _adoptedTabStyles = new Map<FieldGuideTabKey, CSSResult>();
   private _recHighlightTimer: ReturnType<typeof setTimeout> | null = null;
+  private _chapterHighlightTimer: ReturnType<typeof setTimeout> | null = null;
+  private _chapterScrollRaf: number | null = null;
+  private _chapterScrollTimer: ReturnType<typeof setTimeout> | null = null;
   private _setupResetSeq = 0;
+  private readonly _onLocationChanged = (): void => {
+    this._applyPendingDeepLink();
+  };
   private readonly _setupResetConfirm: ConfirmActionController<string>;
   private readonly _hydration: FieldGuideHydrationController;
   private readonly _localeCtrl: FieldGuideLocaleController;
@@ -242,6 +251,8 @@ export class KrautControlFieldGuideCard extends LitElement {
     this._hydration = new FieldGuideHydrationController(this, {
       onScopeChanged: () => {
         this._clearRecHighlight();
+        this._clearChapterHighlight();
+        this._clearPendingChapterFollowup();
         this._clearSetupResetState();
         this._pendingChapterNum = null;
         this._chapterSectionAnchor = null;
@@ -258,6 +269,9 @@ export class KrautControlFieldGuideCard extends LitElement {
         this._resetCalcState();
         this._aiCtrl.resetScope();
         this._restoreSessionState();
+        if (this.isConnected) {
+          this._applyPendingDeepLink();
+        }
       },
       onConfigApplied: (config, rawConfig) => this._onConfigApplied(config, rawConfig),
       onLanguageChanged: (rawLang) => {
@@ -436,6 +450,88 @@ export class KrautControlFieldGuideCard extends LitElement {
     unrefTimer(this._recHighlightTimer);
   }
 
+  private _clearChapterHighlight(): void {
+    if (this._chapterHighlightTimer !== null) {
+      clearTimeout(this._chapterHighlightTimer);
+      this._chapterHighlightTimer = null;
+    }
+    if (this._ui.highlightedChapterNum !== null) {
+      this._ui = { ...this._ui, highlightedChapterNum: null };
+    }
+  }
+
+  private _highlightChapter(chapterNum: string): void {
+    if (this._chapterHighlightTimer !== null) {
+      clearTimeout(this._chapterHighlightTimer);
+      this._chapterHighlightTimer = null;
+    }
+    if (this._ui.highlightedChapterNum !== chapterNum) {
+      this._ui = { ...this._ui, highlightedChapterNum: chapterNum };
+    }
+    this._chapterHighlightTimer = setTimeout(() => {
+      this._chapterHighlightTimer = null;
+      if (this.isConnected && this._ui.highlightedChapterNum === chapterNum) {
+        this._ui = { ...this._ui, highlightedChapterNum: null };
+      }
+    }, CHAPTER_HIGHLIGHT_MS);
+    unrefTimer(this._chapterHighlightTimer);
+  }
+
+  private _clearPendingChapterFollowup(): void {
+    if (this._chapterScrollRaf !== null && typeof cancelAnimationFrame === "function") {
+      cancelAnimationFrame(this._chapterScrollRaf);
+    }
+    this._chapterScrollRaf = null;
+    if (this._chapterScrollTimer !== null) {
+      clearTimeout(this._chapterScrollTimer);
+      this._chapterScrollTimer = null;
+    }
+  }
+
+  private _scheduleChapterScrollFollowup(chapterNum: string): void {
+    this._clearPendingChapterFollowup();
+    const runFollowup = (): void => {
+      if (!this.isConnected || this._tab !== "chapters" || this._ui.handbookMode !== "chapters") {
+        return;
+      }
+      const root = this.shadowRoot;
+      if (!root) return;
+      let chapterEl: HTMLElement | null = null;
+      for (const row of root.querySelectorAll<HTMLElement>("[data-chapter-num]")) {
+        if (row.dataset.chapterNum === chapterNum) {
+          chapterEl = row;
+          break;
+        }
+      }
+      if (!chapterEl || typeof chapterEl.scrollIntoView !== "function") return;
+      const rect =
+        typeof chapterEl.getBoundingClientRect === "function"
+          ? chapterEl.getBoundingClientRect()
+          : null;
+      const viewportH = typeof window !== "undefined" ? window.innerHeight : 0;
+      // Re-scroll only if HA's Lovelace view router or lazy sibling cards pushed the chapter out of view.
+      if (rect && rect.height > 0 && viewportH > 0 && (rect.top < 0 || rect.bottom > viewportH)) {
+        chapterEl.scrollIntoView({
+          behavior: prefersReducedMotion() ? "auto" : "smooth",
+          block: "center",
+        });
+      }
+    };
+    const armTimer = (): void => {
+      this._chapterScrollRaf = null;
+      this._chapterScrollTimer = setTimeout(() => {
+        this._chapterScrollTimer = null;
+        runFollowup();
+      }, CHAPTER_SCROLL_SETTLE_MS);
+      unrefTimer(this._chapterScrollTimer);
+    };
+    if (typeof requestAnimationFrame === "function") {
+      this._chapterScrollRaf = requestAnimationFrame(armTimer);
+    } else {
+      armTimer();
+    }
+  }
+
   private _clearSetupResetState(): void {
     this._setupResetSeq += 1;
     this._setupResetBusy = false;
@@ -508,6 +604,10 @@ export class KrautControlFieldGuideCard extends LitElement {
     this._aiCtrl.setSourcesOpen(false);
     this._aiCtrl.clearCopyState();
     this._clearRecHighlight();
+    if (tab !== "chapters") {
+      this._clearChapterHighlight();
+      this._clearPendingChapterFollowup();
+    }
     if (tab !== "setup" && !this._setupResetBusy) {
       this._setupResetConfirm.close(false);
       this._setupResetError = null;
@@ -594,9 +694,16 @@ export class KrautControlFieldGuideCard extends LitElement {
   }
 
   private _openHandbookChapter(chapterNum: string): void {
-    this._pendingChapterNum = _cleanText(chapterNum) || null;
+    const cleanNum = _cleanText(chapterNum) || null;
+    this._pendingChapterNum = cleanNum;
     this._chapterSectionAnchor = null;
-    this._ui = { ...this._ui, handbookMode: "chapters", search: "", chapterPartIdx: null };
+    this._ui = {
+      ...this._ui,
+      handbookMode: "chapters",
+      search: "",
+      chapterPartIdx: null,
+      highlightedChapterNum: cleanNum,
+    };
     this._selectTab("chapters");
     void this._ensureTabModule("chapters");
   }
@@ -643,6 +750,7 @@ export class KrautControlFieldGuideCard extends LitElement {
     if (link.chapterNum) {
       uiPatch.search = "";
       uiPatch.chapterPartIdx = null;
+      uiPatch.highlightedChapterNum = link.chapterNum;
       this._pendingChapterNum = link.chapterNum;
       this._chapterSectionAnchor = link.sectionAnchor
         ? { chapterNum: link.chapterNum, anchor: link.sectionAnchor }
@@ -665,17 +773,28 @@ export class KrautControlFieldGuideCard extends LitElement {
     if (Object.keys(uiPatch).length > 0) {
       this._ui = { ...this._ui, ...uiPatch };
     }
+    if (this.isConnected) {
+      void this._ensureTabModule(this._resolvedActiveTab());
+    }
     this._persistSessionState();
   }
 
   override connectedCallback(): void {
     super.connectedCallback();
+    if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
+      window.addEventListener("location-changed", this._onLocationChanged);
+    }
     this._applyPendingDeepLink();
     void this._ensureTabModule(this._resolvedActiveTab());
   }
 
   override disconnectedCallback(): void {
+    if (typeof window !== "undefined" && typeof window.removeEventListener === "function") {
+      window.removeEventListener("location-changed", this._onLocationChanged);
+    }
     this._clearRecHighlight();
+    this._clearChapterHighlight();
+    this._clearPendingChapterFollowup();
     this._clearSetupResetState();
     this._tabLoadGen += 1;
     this._tabLoadSeqByTab.clear();
@@ -943,8 +1062,12 @@ export class KrautControlFieldGuideCard extends LitElement {
       symStrip: this._symStrip,
       catStrip: this._catStrip,
       pendingChapterNum: this._pendingChapterNum,
-      onChapterScrolled: () => {
+      onChapterScrolled: (matchedChapterNum) => {
         this._pendingChapterNum = null;
+        if (matchedChapterNum) {
+          this._highlightChapter(matchedChapterNum);
+          this._scheduleChapterScrollFollowup(matchedChapterNum);
+        }
       },
     });
   }

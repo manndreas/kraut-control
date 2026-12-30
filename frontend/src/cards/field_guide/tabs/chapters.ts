@@ -34,6 +34,7 @@ export interface ChaptersTabArgs {
   chapterPartIdx?: number | null;
   glossaryCategoryIdx: number | null;
   chapterAnchor?: Readonly<{ chapterNum: string; anchor: string }> | null;
+  highlightedChapterNum?: string | null;
   docsUrl: (file: string) => string;
   scrollLabels?: { left: string; right: string };
   callbacks: ChaptersTabCallbacks;
@@ -341,9 +342,11 @@ function renderChapterRows(args: {
   externalSuffix: string;
   dashSep: string;
   chapterAnchor?: Readonly<{ chapterNum: string; anchor: string }> | null;
+  highlightedChapterNum?: string | null;
   docsUrl: ((file: string) => string) | undefined;
 }): TemplateResult[] {
   const rows: TemplateResult[] = [];
+  const cleanHighlightedNum = cleanText(args.highlightedChapterNum);
   let currentPart: string | null = null;
   for (let idx = 0; idx < args.chapters.length; idx += 1) {
     const ch = args.chapters[idx];
@@ -355,6 +358,7 @@ function renderChapterRows(args: {
     }
     const headingId = `hb-ch-heading-${idx}`;
     const chapterRef = ch.num && ch.title ? `${ch.num} ${ch.title}` : ch.title || ch.num;
+    const isHighlighted = Boolean(ch.num && cleanHighlightedNum && ch.num === cleanHighlightedNum);
     const anchor =
       args.chapterAnchor && ch.num && ch.num === args.chapterAnchor.chapterNum
         ? cleanText(args.chapterAnchor.anchor).replace(/^#/, "")
@@ -366,7 +370,7 @@ function renderChapterRows(args: {
     // alignment; `tabindex="-1"` allows programmatic deep-link focus without adding a Tab stop.
     rows.push(html`
       <article
-        class="chapter-row"
+        class=${isHighlighted ? "chapter-row is-highlighted" : "chapter-row"}
         data-chapter-num=${ch.num || nothing}
         data-section-anchor=${anchor || nothing}
         aria-labelledby=${headingId}
@@ -548,6 +552,7 @@ export function renderChaptersTab({
   chapterPartIdx = null,
   glossaryCategoryIdx,
   chapterAnchor = null,
+  highlightedChapterNum = null,
   docsUrl,
   scrollLabels,
   callbacks,
@@ -647,6 +652,7 @@ export function renderChaptersTab({
             externalSuffix,
             dashSep,
             chapterAnchor,
+            highlightedChapterNum,
             docsUrl,
           })
         : renderEmptyState(

@@ -4,7 +4,7 @@
  *
  * Rendering inside a native `<dialog>` opened via `showModal()` promotes the
  * lightbox into the browser's top layer, escaping card-level stacking contexts
- * (`:host(:focus-within) { z-index: 20 }`). Environments without `showModal`
+ * (`:host(:focus-within) { z-index: 2 }`). Environments without `showModal`
  * (e.g. jsdom) fall back cleanly to the `open` attribute.
  */
 
