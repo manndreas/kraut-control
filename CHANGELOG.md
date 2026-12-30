@@ -9,6 +9,59 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Material 3 dashboard redesign across all 14 custom cards & operational UX upgrades:**
+  - Upgraded the shared frontend design system (`styles/tokens.ts`,
+    `cards/chrome.ts`, `cards/base_card.ts`, `ADR-19`–`ADR-21`) with Home
+    Assistant-aligned Material 3 tonal surfaces, circular `36 px` tinted header
+    icon badges (`<h2>` landmarks, retiring outer `3 px` card-edge status
+    stripes), hybrid tonal alerts with `3 px` start accent, symmetric pill
+    centering with progressive `text-box: trim-both cap alphabetic`, subtle
+    shared motion tokens (including smooth bullet-gauge band transitions),
+    centralized `@media (forced-colors: active)` support, and native Top-Layer
+    `popover="manual"` `<kc-tooltip>` bubbles that never hide behind
+    neighbouring cards.
+  - Upgraded `<kc-priority-badge>` to hybrid tonal styling (neutral calm
+    `P3`/`P4`, semantic tinted `P0`–`P2`) with interactive hover/focus/tap
+    `P0`–`P4` tier previews and section-anchored deep links straight to the
+    priority-stack subsection of Field Guide Chapter 15.
+  - Redesigned **Status**, **Overview**, and **Nav** cards with a compact
+    `<= 520 px` mobile climate strip, merged identical healthy actuator pills
+    (auto-splitting on fault, hold, or limit), calm idle appliance readouts,
+    localized Advisor recommendations, named affected devices in
+    `device_fault` alerts, startup-grace chip, and a folded **Devices &
+    control** footer inside the Cockpit status card (removing the separate
+    single-row Cockpit navigation card).
+  - Redesigned **Actuators**, **Irrigation**, and **Drying & curing** with
+    borderless Material 3 tonal actuator tiles (`1`-column `< 680 px`,
+    `2`-column `>= 680 px`) aligned identically to the Lung Room status card
+    above it, omitting the empty Devices `logbook` when no actuators are bound.
+  - Redesigned **Climate History** (borderless plot, tinted target band,
+    dark-phase shading, aligned live endpoint dot, compact borderless legend,
+    and Drying/Curing default `RH`/`Temp` metric) and **Light Cycle** (inline
+    lamp, photoperiod, and flowering-guard header pills).
+  - Redesigned **Tent Camera** & **Lightbox** with a non-overlapping
+    live-region snapshot confirmation toast and 7-day compare panes/enlarge
+    button that open stored snapshots directly in the lightbox (even during
+    guarded flowering dark periods, preserving Invariant #4).
+  - Redesigned **Run**, **Journal**, and **Phase Tip** with compact Run header
+    count badges and prominent grow name, persisted actual completed phase
+    durations (`✓`, muting unconfirmed genetics-default phase-plan warnings),
+    symmetrically centered Energy headers, inline `timestamp · climate`
+    timeline metadata, collapsible Markdown/trichome edit sections, mobile
+    `8`-entry pagination, and a trimmed Phase Tip summary.
+  - Redesigned **Field Guide** with borderless top-level pill tabs (horizontal
+    scroll-snap on mobile), aligned external-link icons, `Temperature` column
+    header with day/night sun/moon icons, explicit `user-select: text`
+    copyability, headline-first glossary/chapter search ranking, an
+    admin-gated **Reset recommendations** button (`kraut_control/reset_setup_recommendations`)
+    in **My Setup**, and retirement of the redundant Settings Finder.
+  - Redesigned **Settings Hub** with a read-only **Hardware wiring** overview,
+    inline `genetics_type` editing, de-noised changed/reload/mid-run markings
+    with explanatory tooltips, desktop label-column wrapping for multi-entity
+    hardware rows, sticky rail `--header-height` stacking isolation, a mobile
+    `< 640 px` overflow menu, localized HA WebSocket/core error messages across
+    all cards, fixed the missing curing container icon (`mdi:bottle-tonic-outline`),
+    and added a `25 s` WS update timeout guard.
 - **Scheduled HA beta/dev compatibility CI, weekly link checker & release runbook:**
   - Added `.github/workflows/ha-compat.yml` (weekly + manual compatibility
     checks against Home Assistant beta/dev), `.github/workflows/link-check.yml`

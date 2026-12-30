@@ -17,8 +17,9 @@ WebSocket API (`kraut_control/dashboard_config`,
 `kraut_control/status_telemetry`, `kraut_control/ai_upload_photo`,
 `kraut_control/save_ai_check_to_journal`, `kraut_control/snooze_action_hint`,
 and the admin-only `kraut_control/settings_catalog`,
-`kraut_control/update_setting`, `kraut_control/export_settings`, and
-`kraut_control/import_settings`), paired with live server-push `subscribe_*`
+`kraut_control/update_setting`, `kraut_control/export_settings`,
+`kraut_control/import_settings`, `kraut_control/issue_report`, and
+`kraut_control/reset_setup_recommendations`), paired with live server-push `subscribe_*`
 subscriptions for all 13 reactive widget cards (while the Field Guide hydrates
 on load and reads live `hass.states`). The TypeScript + Lit `esbuild` frontend
 serves a tiny cache-busted ESM entry shell at
@@ -52,41 +53,51 @@ content-hashed card chunks from `/kraut_control_static/chunks/` on demand.
   and the **Pause (30 min)** button is omitted when no tent or room actuators
   are bound. Direct hardware toggles and rarely changed `EntityCategory.CONFIG`
   sliders stay off the main autopilot screen and live in the dedicated
-  **Settings** tab instead. Once `4` or more growboxes are configured, utility
-  tabs (**Lung Rooms**, **Field Guide**, and **Settings**) compact to icon-only
-  headers to keep the tab bar tidy.
+  **Settings** tab instead. The **Settings** tab uses a compact icon-only
+  header (`mdi:cog-outline`), and once `4` or more growboxes are configured,
+  **Lung Rooms** and **Field Guide** also compact to icon-only headers to keep
+  the tab bar tidy.
   - **Column 1 — Cockpit & Telemetry:** Hosts
-    `custom:kraut-control-status-card` (`show_telemetry: true`) with integrated
-    `P0`/`P1` and maintenance alerts, live pause/hold/inspection countdowns,
-    `P3` conflict, *"Limited by your settings"*, and live manual action hint
-    chips, a semantic accent bar, and inline **Resume Autopilot**, plus live
-    telemetry (**Stability**, configured **CO₂**, total **Power**, active
-    **Quiet hours** / **Door open** indicators, linked **Lung Room** intake
-    climate & feasibility, and clickable climate-actuator chips). Below sit
-    confirmation-guarded **Operating mode** and **Growth phase** tiles (plus
-    conditional **Manual target** tiles while **Operating mode** is `manual`),
-    **Pause (30 min)** *(when tent or room actuators are bound)* and
-    **Inspect (10 min)** *(when a grow light is configured)* tending buttons,
-    the **Navigation Jump Card** (`custom:kraut-control-nav-card` focused on
-    **Devices & control**), and a compact read-only **Run & journal** card
-    (`custom:kraut-control-run-card` with `compact: true`) linking directly to
-    `<tent>-journal` while surfacing run/phase identity, note & photo counts,
-    advisory harvest/phase-plan progress, cost forecast, and a clickable
-    carbon-filter bar deep-linking into the matching **Run & maintenance**
-    section.
+    `custom:kraut-control-status-card` (`show_telemetry: true`) with Material 3
+    tonal surfaces, a circular `36 px` tinted header icon badge, integrated
+    `P0`/`P1` and maintenance alerts (naming affected devices on faults), live
+    pause/hold/inspection countdowns, interactive `P0`–`P4` priority preview
+    tooltip linking directly to the priority-stack section of Field Guide
+    Ch. 15, `P3` conflict, *"Limited by your settings"*, startup-grace, and
+    live manual action hint chips, inline **Resume Autopilot**, a compact
+    `<= 520 px` mobile climate strip, live telemetry (**Stability**, configured
+    **CO₂**, total **Power**, active **Quiet hours** / **Door open**
+    indicators, linked **Lung Room** intake climate & feasibility, and merged
+    clickable climate-actuator chips), and a folded **Devices & control**
+    footer linking straight to `<tent>-devices` (`custom:kraut-control-nav-card`
+    remains available for custom dashboards). Below sit confirmation-guarded
+    **Operating mode** and **Growth phase** tiles (plus conditional **Manual
+    target** tiles while **Operating mode** is `manual`), **Pause (30 min)**
+    *(when tent or room actuators are bound)* and **Inspect (10 min)** *(when a
+    grow light is configured)* tending buttons, and a compact read-only **Run &
+    journal** card (`custom:kraut-control-run-card` with `compact: true`)
+    linking directly to `<tent>-journal` while surfacing run/phase identity,
+    compact note & photo count badges, advisory harvest/phase-plan progress,
+    cost forecast, and a clickable carbon-filter bar deep-linking into the
+    matching **Run & maintenance** section.
   - **Column 2 — Canopy & Root Zone:** Hosts
     `custom:kraut-control-climate-chart-card` (`Leaf VPD | Temp | RH` tabs,
-    conditional leaf **Dew spread** heading badge in mold-risk phases or low
-    margin, live target gauge, target band, dark shading, and `6h`–`7d` ranges
-    with instant push updates) paired with **Irrigation & substrate** (or
-    promoted **Drying & curing** during post-harvest `drying`/`curing` phases).
+    defaulting to `RH`/`Temp` during Drying & Curing, conditional leaf **Dew
+    spread** heading badge in mold-risk phases or low margin, smooth live
+    target gauge, borderless plot with tinted target band, dark shading,
+    compact borderless legend chips, and `6h`–`7d` ranges with instant push
+    updates) paired with **Irrigation & substrate** (or promoted **Drying &
+    curing** during post-harvest `drying`/`curing` phases).
   - **Column 3 — Lighting & Camera:** Hosts the 24-hour graphical Light Cycle
     card (`custom:kraut-control-light-cycle-card` with safety/mismatch and
-    active gradual lights-on shift banners, `Photoperiod` / `Autoflower` badge,
-    sunrise/sunset ramps, dedicated Pre-Dark Purge & Quiet Hours sub-tracks,
-    DST-safe countdown, and live `DLI` heading badge; on lightless tents with a
-    PPFD/Lux probe, a `DLI` tile is shown instead), paired with the optional
-    **Tent camera** card (or **Drying & curing** / **Irrigation & substrate**
+    active gradual lights-on shift banners, inline `Lamp` / `Photoperiod` /
+    `Autoflower` / flowering-guard pills, sunrise/sunset ramps, dedicated
+    Pre-Dark Purge & Quiet Hours sub-tracks, DST-safe countdown, and live `DLI`
+    heading badge; on lightless tents with a PPFD/Lux probe, a `DLI` tile is
+    shown instead), paired with the optional **Tent camera** card (with a
+    non-overlapping live-region snapshot toast and 7-day compare panes/enlarge
+    button opening stored snapshots in the lightbox even during guarded
+    flowering dark periods; or **Drying & curing** / **Irrigation & substrate**
     when no camera is configured; lightless drying tents promote **Drying &
     curing** to the top of Column 3).
   - **Run & Journal Subview (`<tent>-journal`):** Wide 2-column layout
@@ -95,43 +106,48 @@ content-hashed card chunks from `/kraut_control_static/chunks/` on demand.
       cultivar, genetics, plant count, substrate note, `dry_yield_grams`, and
       `g/kWh`) with inline editor (including `expected_harvest_day` and
       `harvest_slot_preference`), collapsed text-first `+ New entry` composer
-      with progressive preset/custom tags, optional Markdown details,
-      backdating, structured 3-segment trichome inputs (`clear / cloudy /
-      amber %`), run photo picker (up to `8` photos), and dark-period-guarded
-      live photo capture. Entries render in a phase-grouped timeline with
-      folded phase-change headers and unified `⋮` overflow actions (star,
-      inline edit, and delete across every entry). Also includes
-      dark-period-guarded **Snapshot now**, a phase progress bar, a collapsible
-      monthly calendar, `Timeline | Photos` tabs with a consistent **Starred**
-      toggle, a photo gallery with lightbox and timelapse playback, a unified
-      **Filter** drawer (search, tags, and **With photos**), a mobile jump
-      shortcut to the Run sidebar, and a contextual `MD` / `JSON` / `ZIP`
-      export drawer (see [docs/EXPORT_FORMAT.md](./EXPORT_FORMAT.md)).
+      with progressive preset/custom tags, optional collapsible Markdown
+      details, backdating, structured 3-segment trichome inputs (`clear /
+      cloudy / amber %`), run photo picker (up to `8` photos), and
+      dark-period-guarded live photo capture. Entries render in a phase-grouped
+      timeline (paginated at `8` entries on mobile `< 680 px`, `15` on desktop)
+      with inline `timestamp · climate` readouts, folded phase-change headers,
+      and unified `⋮` overflow actions (star, symmetric collapsible inline edit,
+      and delete across every entry). Also includes dark-period-guarded
+      **Snapshot now**, a phase progress bar, a collapsible monthly calendar,
+      `Timeline | Photos` tabs with a consistent **Starred** toggle, a photo
+      gallery with lightbox and timelapse playback, a unified **Filter** drawer
+      (search, tags, and **With photos**), a mobile jump shortcut to the Run
+      sidebar, and a contextual `MD` / `JSON` / `ZIP` export drawer (see
+      [docs/EXPORT_FORMAT.md](./EXPORT_FORMAT.md)).
     - *Sidebar:* Tabbed **Run & maintenance** card
       (`custom:kraut-control-run-card` pinned at the top with Tier-1 alerts
       above **Overview**, **Plan & harvest** — or **Plan** outside flowering —
       and capability-gated **Energy** tabs). Features clickable 1-line
       Harvest/Plan and Energy teasers, Current vs. Run average stability,
-      proportional **Phase plan**, flowering-stage **Harvest readiness** with
-      trichome quick-logger, live Lung Room `60/60` checks, and direct
-      **Finish run (Drying)** trigger, paired run/forecast energy KPIs &
-      **Power breakdown by device** bar, carbon-filter wear & guarded reset,
-      and inline-confirmed lifecycle actions (including optional dry-yield
-      entry when finishing drying). Followed by the live **Field Guide · Phase
-      Tip** card (`custom:kraut-control-phase-tip-card`, when Field Guide is
-      enabled).
+      proportional **Phase plan** tracking actual completed phase durations
+      (`✓`, muting unconfirmed genetics-default overdue alerts),
+      flowering-stage **Harvest readiness** with trichome quick-logger, live
+      Lung Room `60/60` checks, and direct **Finish run (Drying)** trigger,
+      paired run/forecast energy KPIs & **Power breakdown by device** bar,
+      carbon-filter wear & guarded reset, and inline-confirmed lifecycle
+      actions (including optional dry-yield entry when finishing drying).
+      Followed by the streamlined live **Field Guide · Phase Tip** card
+      (`custom:kraut-control-phase-tip-card`, when Field Guide is enabled).
   - **Devices & Control Subview (`<tent>-devices`):** Wide tent-scoped
     `custom:kraut-control-actuators-card` (`scope: tent`, `column_span: 2`)
-    grouped by role — showing composite HRV supply/extract rows, state-aware
-    **Actual → Target** display, localized reason, interactive `P0`–`P4`
-    tooltip linking to Field Guide Ch. 15, compact **"Limited"** (1-tap
-    `more-info` or admin **Settings** jump), **"At capacity"** (linking to
-    Field Guide **My Setup**), and **"Short-cycling / oversized"** chips,
-    pause/extend/resume controls (`30 min`, `2 h`, `24 h`, or *Until resumed*),
-    fault/pause badges, a grid-aligned **Climate sensors** list with per-probe
-    placement badges (including on monitor-only tents), and scope-isolated
-    **Resume all** — paired directly above a full-width 24-hour **Activity**
-    `logbook` card. See
+    rendering controlled actuators as borderless Material 3 tonal tiles
+    (`1`-column `< 680 px`, `2`-column `>= 680 px`) grouped by role — showing
+    composite HRV supply/extract rows, state-aware **Actual → Target** display,
+    localized reason, interactive `P0`–`P4` tooltip linking to Field Guide
+    Ch. 15, compact **"Limited"** (1-tap `more-info` or admin **Settings**
+    jump), **"At capacity"** (linking to Field Guide **My Setup**), and
+    **"Short-cycling / oversized"** chips, circular tonal pause/extend/resume
+    controls (`30 min`, `2 h`, `24 h`, or *Until resumed*), fault/pause badges,
+    a grid-aligned **Climate sensors** list with per-probe placement badges
+    (including on monitor-only tents), and scope-isolated **Resume all** —
+    paired above a full-width 24-hour **Activity** `logbook` card whenever at
+    least one actuator is bound. See
     [Where is each setting?](./CONTROLS.md#where-is-each-setting) for a
     complete lookup across live controls, the **Settings** tab, Options,
     Reconfigure, and Sub-entries.
@@ -184,42 +200,45 @@ content-hashed card chunks from `/kraut_control_static/chunks/` on demand.
     with opt-in uploaded photos or a dark-period-guarded camera snapshot).
   - **Calculators:** Four live-synced calculators — **PPFD ↔ DLI**, **VPD & dew
     point**, **Night & intake** (`g/m³` air exchange), and **EC & RO mix**.
-  - **Targets:** Phase & substrate matrices, progression & VWC charts, live
-    chips, and a collapsible `60/60` checklist (auto-opened during `drying` and
-    `curing`).
+  - **Targets:** Phase & substrate matrices (with day/night sun/moon icons in
+    the **Temperature** column), progression & VWC charts, live chips, and a
+    collapsible `60/60` checklist (auto-opened during `drying` and `curing`).
   - **My Setup** *(shown when growboxes are configured)*: Top-first
-    evidence-based upgrade recommendations, warmup progress bar, tent-scoped
-    `T0`–`T4` setup matrix, and a searchable **Where is each setting?** finder
-    with direct **Settings** tab handoff.
+    evidence-based upgrade recommendations with an admin-gated **Reset
+    recommendations** action, warmup progress bar, tent-scoped `T0`–`T4` setup
+    matrix, and a direct **Open Settings Hub** shortcut.
   - **Handbook:** 16 icon-indexed chapters (`00`–`15`) grouped across 3 part
     filters plus a searchable 103-term bilingual glossary with 7 category
-    filters.
+    filters, headline-first search ranking, and fully selectable/copyable text.
 - **Dedicated Admin-Only Settings Tab (`settings`):** Appended automatically
   for Home Assistant administrators as a top-level `mdi:cog-outline` tab
   hosting `custom:kraut-control-settings-card` (hidden from non-admin users in
   the built-in dashboard and protected by an administrator-only guard on
   standalone views):
   - Calm **Master-Detail workspace** on desktop (sticky left category rail
-    grouped into **Overview**, **Control & climate**, **Modules & room**, and
-    **Sensors & system**) collapsing into a compact category selector on mobile
-    (`360 px`+), paired with a single-scope switcher (each growbox,
-    deduplicated shared **Lung Room** scopes, and **Global**), bidirectional
-    return links back to the active growbox or Lung Rooms view, session state
-    memory, and instant cross-scope bilingual search across settings, terms,
-    and entity IDs.
+    offset cleanly below HA's header bar, grouped into **Overview**, **Control
+    & climate**, **Modules & room**, and **Sensors & system**) collapsing into
+    a compact category selector and `⋯` overflow menu on mobile (`< 640 px`),
+    paired with a single-scope switcher (each growbox, deduplicated shared
+    **Lung Room** scopes, and **Global**), bidirectional return links back to
+    the active growbox or Lung Rooms view, session state memory, and instant
+    cross-scope bilingual search across settings, terms, and entity IDs.
   - Progressive disclosure: **Active limits** Tier-1 banner & Smart View with
-    1-click jump, **Changed** Smart View with inline default captions, opt-in
-    **Expert** toggle hiding expert and HA-disabled controls until needed,
-    collapsible inactive contextual blocks (such as manual targets in Autopilot
-    or leaf-temp offsets when an IR sensor is active), paired Min/Max and
-    Start/End range controls, an inline **Shift lights-on time gradually**
-    trigger under **Light & photoperiod**, and compact **Hardware &
-    integration** sections.
+    1-click jump, **Changed** Smart View with calm inline default captions,
+    opt-in **Expert** toggle hiding expert and HA-disabled controls until
+    needed, collapsible inactive contextual blocks (such as manual targets in
+    Autopilot or leaf-temp offsets when an IR sensor is active), paired Min/Max
+    and Start/End range controls, an inline **Shift lights-on time gradually**
+    trigger under **Light & photoperiod**, inline **Genetics type** editing,
+    and a read-only **Hardware wiring** overview linking cleanly to Home
+    Assistant's native Reconfigure and Subentry flows.
   - Direct inline editing for both live `EntityCategory.CONFIG` entities and
-    validated scalar `entry.options` (with inline confirmation for
-    mid-run-risky or reloading edits and one-tap per-row reset to defaults),
-    plus a collapsible per-growbox **Export / Import** drawer for pure scalar
-    JSON backups and dry-run diff-previewed imports.
+    validated scalar `entry.options` (with tooltip-explained reload/mid-run
+    metadata, inline confirmation for mid-run-risky or reloading edits, `25 s`
+    WebSocket timeout protection, localized error reporting, and one-tap
+    per-row reset to defaults), plus a redacted **Report issue** action and a
+    collapsible per-growbox **Export / Import** drawer for pure scalar JSON
+    backups and dry-run diff-previewed imports.
 
 ## Zero-Setup Sidebar Dashboard (Default)
 
