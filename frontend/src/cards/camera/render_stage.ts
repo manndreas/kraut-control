@@ -33,6 +33,7 @@ export interface CompareStageRenderArgs {
   isMediaFailed?: (path: string | null | undefined) => boolean;
   t: CameraTranslateFn;
   onImageError: (path: string | null | undefined) => void;
+  onOpenCompare?: (side: "earlier" | "latest") => void;
 }
 
 export interface LiveStageRenderArgs {
@@ -290,6 +291,7 @@ function _renderComparePane(args: {
   mediaUrls: Readonly<Record<string, string>>;
   isMediaFailed?: (path: string | null | undefined) => boolean;
   onImageError: (path: string | null | undefined) => void;
+  onOpenCompare?: (side: "earlier" | "latest") => void;
 }): TemplateResult {
   const {
     side,
@@ -301,11 +303,57 @@ function _renderComparePane(args: {
     mediaUrls,
     isMediaFailed,
     onImageError,
+    onOpenCompare,
   } = args;
   const media = _resolveSnapshotMedia(snap, mediaUrls, isMediaFailed);
   const climate = snap ? formatSnapshotClimate(snap, lang) : "";
-  const imgAlt = caption.trim() || fallbackAlt;
+  const cleanCaption = caption.trim();
+  const imgAlt = cleanCaption || fallbackAlt;
   const failedLabel = media.failed ? mediaErrorLabel : "";
+
+  if (onOpenCompare && media.path) {
+    const fallbackBtnLabel = !cleanCaption
+      ? [fallbackAlt, failedLabel].filter(Boolean).join(" · ")
+      : "";
+    return html`
+      <button
+        type="button"
+        class="cam-compare-pane"
+        data-compare-side=${side}
+        aria-label=${fallbackBtnLabel || nothing}
+        @click=${() => onOpenCompare(side)}
+      >
+        ${
+          media.url
+            ? html`<img
+                src=${media.url}
+                alt=""
+                decoding="async"
+                @error=${() => onImageError(media.path)}
+              />`
+            : html`<span
+                class="cam-thumb-placeholder"
+                data-media-failed=${media.failed ? "true" : nothing}
+              >
+                <ha-icon
+                  icon=${media.failed ? "mdi:image-broken-variant" : "mdi:camera-outline"}
+                  aria-hidden="true"
+                ></ha-icon>
+                ${
+                  cleanCaption && failedLabel
+                    ? html`<span class="kc-sr-only">${failedLabel}</span>`
+                    : nothing
+                }
+              </span>`
+        }
+        <span class="cam-compare-caption">
+          <strong>${caption}</strong>
+          ${climate ? html`<span class="cam-compare-climate">${climate}</span>` : nothing}
+        </span>
+      </button>
+    `;
+  }
+
   return html`
     <div class="cam-compare-pane" data-compare-side=${side}>
       ${
@@ -338,7 +386,7 @@ function _renderComparePane(args: {
 
 /** Render the side-by-side Today vs. Earlier comparison panes. */
 export function renderCameraCompareStage(args: CompareStageRenderArgs): TemplateResult {
-  const { cam, lang, mediaUrls, isMediaFailed, t, onImageError } = args;
+  const { cam, lang, mediaUrls, isMediaFailed, t, onImageError, onOpenCompare } = args;
   const latest = _latestSnapshot(cam.recent_snapshots);
   const earlier = cam.compare_snapshot ?? null;
   const daysApart = _normalizePositiveInt(cam.compare_days_apart, _DEFAULT_COMPARE_DAYS_APART);
@@ -359,6 +407,7 @@ export function renderCameraCompareStage(args: CompareStageRenderArgs): Template
         mediaUrls,
         isMediaFailed,
         onImageError,
+        onOpenCompare,
       })}
       ${_renderComparePane({
         side: "latest",
@@ -370,6 +419,7 @@ export function renderCameraCompareStage(args: CompareStageRenderArgs): Template
         mediaUrls,
         isMediaFailed,
         onImageError,
+        onOpenCompare,
       })}
     </div>
   `;

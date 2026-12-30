@@ -26,6 +26,8 @@ export interface CameraCardConfig {
 
 export interface CameraLightboxState {
   kind: "snapshot" | "timelapse";
+  source?: "strip" | "compare";
+  compareSide?: "earlier" | "latest" | null;
   path: string;
   entryId: string | null;
   filePath: string | null;

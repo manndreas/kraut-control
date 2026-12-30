@@ -1049,4 +1049,148 @@ describe("renderCameraLightbox", () => {
       mountedDenseNullIdx.cleanup();
     }
   });
+
+  it("renders compare-source lightbox navigation counters cleanly across 2-frame, 1-frame, and non-finite index states", () => {
+    const onStep = vi.fn();
+    const compareCam = makeCameraItem({
+      compare_snapshot: makeCameraSnapshotItem({
+        entry_id: "cmp-old",
+        file_path: "snaps/d27.jpg",
+        image_url: "/api/snaps/d27.jpg",
+        run_day: 27,
+      }),
+      recent_snapshots: [
+        makeCameraSnapshotItem({
+          entry_id: "cmp-new",
+          file_path: "snaps/d34.jpg",
+          image_url: "/api/snaps/d34.jpg",
+          run_day: 34,
+        }),
+        makeCameraSnapshotItem({
+          entry_id: "cmp-mid",
+          file_path: "snaps/d33.jpg",
+          image_url: "/api/snaps/d33.jpg",
+          run_day: 33,
+        }),
+      ],
+    });
+
+    // 1) Compare source limits nav to the 2 compared frames (not all recent_snapshots) and resolves snapshotIndex.
+    const mountedEarlier = renderToShadow(
+      renderCameraLightbox(
+        makeLightboxArgs({
+          cam: compareCam,
+          lightbox: makeLightboxState({
+            source: "compare",
+            compareSide: "earlier",
+            path: "/api/snaps/d27.jpg",
+            snapshotIndex: 0,
+            title: "7d ago · Day 27",
+          }),
+          mediaUrls: { "/api/snaps/d27.jpg": "blob:cmp-old" },
+          onStep,
+        }),
+      ),
+    );
+    try {
+      expect(
+        mountedEarlier.shadow.querySelector(".kc-lb-nav .kc-tabular")?.textContent?.trim(),
+      ).toBe("1 / 2");
+      mountedEarlier.shadow
+        .querySelector<HTMLButtonElement>('[data-lightbox-next="true"]')
+        ?.click();
+      expect(onStep).toHaveBeenCalledWith(1);
+      assertStripAndLightboxA11yInvariants(mountedEarlier.shadow);
+    } finally {
+      mountedEarlier.cleanup();
+    }
+
+    // 2) Non-finite snapshotIndex falls back to compareSide ("latest" -> 2 / 2, "earlier" -> 1 / 2).
+    const mountedLatestFallback = renderToShadow(
+      renderCameraLightbox(
+        makeLightboxArgs({
+          cam: compareCam,
+          lightbox: makeLightboxState({
+            source: "compare",
+            compareSide: "latest",
+            path: "/api/snaps/d34.jpg",
+            snapshotIndex: null,
+          }),
+        }),
+      ),
+    );
+    try {
+      expect(
+        mountedLatestFallback.shadow.querySelector(".kc-lb-nav .kc-tabular")?.textContent?.trim(),
+      ).toBe("2 / 2");
+    } finally {
+      mountedLatestFallback.cleanup();
+    }
+
+    const mountedEarlierFallback = renderToShadow(
+      renderCameraLightbox(
+        makeLightboxArgs({
+          cam: compareCam,
+          lightbox: makeLightboxState({
+            source: "compare",
+            compareSide: "earlier",
+            path: "/api/snaps/d27.jpg",
+            snapshotIndex: Number.NaN,
+          }),
+        }),
+      ),
+    );
+    try {
+      expect(
+        mountedEarlierFallback.shadow.querySelector(".kc-lb-nav .kc-tabular")?.textContent?.trim(),
+      ).toBe("1 / 2");
+    } finally {
+      mountedEarlierFallback.cleanup();
+    }
+
+    // 3) Single valid compare frame (e.g. empty recent_snapshots or null compare_snapshot) hides Prev/Next nav.
+    const mountedSingleCompare = renderToShadow(
+      renderCameraLightbox(
+        makeLightboxArgs({
+          cam: makeCameraItem({
+            compare_snapshot: makeCameraSnapshotItem({ image_url: "/api/snaps/d27.jpg" }),
+            recent_snapshots: [],
+          }),
+          lightbox: makeLightboxState({
+            source: "compare",
+            compareSide: "earlier",
+            path: "/api/snaps/d27.jpg",
+            snapshotIndex: 0,
+          }),
+        }),
+      ),
+    );
+    try {
+      expect(mountedSingleCompare.shadow.querySelector(".kc-lb-nav")).toBeNull();
+    } finally {
+      mountedSingleCompare.cleanup();
+    }
+
+    const mountedArrayCompare = renderToShadow(
+      renderCameraLightbox(
+        makeLightboxArgs({
+          cam: makeCameraItem({
+            compare_snapshot: [] as unknown as CameraCardSnapshotItem,
+            recent_snapshots: [makeCameraSnapshotItem({ image_url: "/api/snaps/d34.jpg" })],
+          }),
+          lightbox: makeLightboxState({
+            source: "compare",
+            compareSide: "latest",
+            path: "/api/snaps/d34.jpg",
+            snapshotIndex: 0,
+          }),
+        }),
+      ),
+    );
+    try {
+      expect(mountedArrayCompare.shadow.querySelector(".kc-lb-nav")).toBeNull();
+    } finally {
+      mountedArrayCompare.cleanup();
+    }
+  });
 });

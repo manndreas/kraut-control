@@ -272,13 +272,17 @@ export const KC_MEDIA_LIGHTBOX_STYLES = css`
     max-width: calc(100vw - 24px);
     max-height: 92vh;
     max-height: 92dvh;
-    border-radius: var(--kc-radius-l, 12px);
-    border: 1px solid var(--kc-border-strong, rgba(127, 127, 127, 0.36));
+    border-radius: var(--kc-radius-l, 16px);
+    border: 1px solid var(--kc-divider);
     background: var(--kc-surface-card);
     color: var(--primary-text-color);
     box-shadow: 0 18px 48px rgba(0, 0, 0, 0.42);
     overflow: hidden;
     box-sizing: border-box;
+  }
+
+  dialog.kc-lightbox-dialog:modal {
+    overscroll-behavior: contain;
   }
 
   dialog.kc-lightbox-dialog:focus:not(:focus-visible) {
@@ -292,6 +296,8 @@ export const KC_MEDIA_LIGHTBOX_STYLES = css`
 
   dialog.kc-lightbox-dialog::backdrop {
     background: rgba(0, 0, 0, 0.72);
+    overflow: hidden;
+    overscroll-behavior: contain;
   }
 
   .kc-lightbox-surface {
@@ -312,8 +318,8 @@ export const KC_MEDIA_LIGHTBOX_STYLES = css`
     align-items: center;
     justify-content: space-between;
     flex-wrap: wrap;
-    gap: 8px 10px;
-    padding: 10px 14px;
+    gap: 8px 12px;
+    padding: 12px 16px;
     border-bottom: 1px solid var(--kc-divider);
     flex-shrink: 0;
     min-width: 0;
@@ -342,7 +348,7 @@ export const KC_MEDIA_LIGHTBOX_STYLES = css`
 
   .kc-lb-sub {
     font-size: var(--kc-font-xs);
-    color: var(--kc-text-muted, var(--secondary-text-color));
+    color: var(--kc-subtle-muted, var(--secondary-text-color));
     overflow-wrap: anywhere;
   }
 
@@ -350,7 +356,7 @@ export const KC_MEDIA_LIGHTBOX_STYLES = css`
     display: inline-flex;
     align-items: center;
     flex-wrap: wrap;
-    gap: 6px;
+    gap: 8px;
     flex: 0 1 auto;
     min-width: 0;
     max-width: 100%;
@@ -363,6 +369,7 @@ export const KC_MEDIA_LIGHTBOX_STYLES = css`
     height: min(65vh, 520px);
     min-height: min(200px, 35vh);
     background: #0d1117;
+    color-scheme: dark;
     display: flex;
     align-items: center;
     justify-content: center;
@@ -402,13 +409,13 @@ export const KC_MEDIA_LIGHTBOX_STYLES = css`
 
   /* Keep the retry control high-contrast over the always-dark #0d1117 stage in Light and Dark themes. */
   .kc-lb-error .kc-btn-secondary {
-    background: rgba(255, 255, 255, 0.12);
-    border-color: rgba(255, 255, 255, 0.42);
+    background: rgba(255, 255, 255, 0.14);
+    border: 1px solid rgba(255, 255, 255, 0.42);
     color: #fff;
   }
 
   .kc-lb-error .kc-btn-secondary:hover:not(:disabled) {
-    background: rgba(255, 255, 255, 0.22);
+    background: rgba(255, 255, 255, 0.24);
     border-color: rgba(255, 255, 255, 0.68);
     color: #fff;
   }
@@ -430,8 +437,9 @@ export const KC_MEDIA_LIGHTBOX_STYLES = css`
 
   .kc-lb-note {
     margin: 0;
-    padding: 10px 14px;
+    padding: 10px 16px;
     border-top: 1px solid var(--kc-divider);
+    background: var(--kc-surface-tonal);
     font-size: var(--kc-font-s);
     line-height: var(--kc-lh-normal);
     color: var(--primary-text-color);
@@ -444,7 +452,7 @@ export const KC_MEDIA_LIGHTBOX_STYLES = css`
     justify-content: space-between;
     flex-wrap: wrap;
     gap: 8px 10px;
-    padding: 8px 14px;
+    padding: 10px 16px;
     border-top: 1px solid var(--kc-divider);
     flex-shrink: 0;
     min-width: 0;
@@ -453,6 +461,21 @@ export const KC_MEDIA_LIGHTBOX_STYLES = css`
   .kc-lb-nav ha-icon:dir(rtl),
   :host(:dir(rtl)) .kc-lb-nav ha-icon {
     scale: -1 1;
+  }
+
+  @media (pointer: coarse) {
+    .kc-lb-head .kc-btn-secondary,
+    .kc-lb-nav .kc-btn-secondary,
+    .kc-lb-error .kc-btn-secondary {
+      min-height: 40px;
+    }
+
+    .kc-lb-head .kc-icon-btn {
+      width: 40px;
+      height: 40px;
+      min-width: 40px;
+      min-height: 40px;
+    }
   }
 
   @media (max-width: 520px) {
@@ -464,7 +487,7 @@ export const KC_MEDIA_LIGHTBOX_STYLES = css`
     }
 
     .kc-lb-head {
-      padding: 8px 10px;
+      padding: 10px 12px;
     }
 
     .kc-lb-stage {
@@ -472,8 +495,37 @@ export const KC_MEDIA_LIGHTBOX_STYLES = css`
       min-height: min(160px, 32vh);
     }
 
+    .kc-lb-note {
+      padding: 10px 12px;
+    }
+
     .kc-lb-nav {
-      padding: 8px 10px;
+      padding: 8px 12px;
+    }
+  }
+
+  @media (forced-colors: active) {
+    dialog.kc-lightbox-dialog {
+      border: 2px solid CanvasText;
+    }
+
+    .kc-lb-head {
+      border-bottom-color: CanvasText;
+    }
+
+    .kc-lb-note,
+    .kc-lb-nav {
+      border-top-color: CanvasText;
+    }
+
+    .kc-lb-error .kc-btn-secondary {
+      border: 1px solid ButtonBorder;
+      background: ButtonFace;
+      color: ButtonText;
+    }
+
+    .kc-lb-error .kc-btn-secondary:focus-visible {
+      outline: 2px solid Highlight;
     }
   }
 

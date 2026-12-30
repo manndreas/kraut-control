@@ -17,7 +17,7 @@ import { MediaLoaderController } from "../../controllers/media_loader.ts";
 import { extractHaErrorMessage } from "../../errors.ts";
 import { CAMERA_CARD_I18N, type CameraCardI18nKey } from "../../generated/i18n/camera_card.ts";
 import { defineElementOnce, registerCustomCard } from "../../registry.ts";
-import { formatDashSep } from "../../shared/format.ts";
+import { formatDashSep, isGermanLang } from "../../shared/format.ts";
 import {
   rememberActiveGrowbox,
   requestFieldGuideDeepLink,
@@ -40,6 +40,7 @@ import type {
   HomeAssistant,
 } from "../../types.ts";
 import { type ConfigResetAction, KrautWidgetCard } from "../base_card.ts";
+import { type IconBadgeTone, renderCardHeader, renderLiveRegion } from "../chrome.ts";
 import { cardMeta } from "../meta.ts";
 import {
   callHaService,
@@ -87,6 +88,13 @@ interface EffectiveBlockState {
   readonly rawForGuard: CameraCaptureBlockReason | null | undefined;
   readonly normalized: string;
   readonly isFlowering: boolean;
+}
+
+interface CompareLightboxEntry {
+  readonly side: "earlier" | "latest";
+  readonly snap: CameraCardSnapshotItem;
+  readonly caption: string;
+  readonly path: string;
 }
 
 function _isObject(raw: unknown): boolean {
@@ -395,7 +403,7 @@ export class KrautControlCameraCard extends KrautWidgetCard<
     this._lightbox = new MediaLightboxController<CameraLightboxState>(this, {
       dialogSelector: ".cam-lightbox",
       returnFallbackSelector:
-        '[data-strip-index="0"], [data-action="capture-snapshot"]:not([disabled]), [data-action="open-more-info"]:not([disabled])',
+        '[data-action="open-compare-lightbox"]:not([disabled]), [data-strip-index="0"], [data-action="capture-snapshot"]:not([disabled]), [data-action="open-more-info"]:not([disabled])',
       canStep: (lb) => lb.kind === "snapshot",
       onStep: (delta) => this._stepLightbox(delta),
       onClose: () => {
@@ -769,6 +777,48 @@ export class KrautControlCameraCard extends KrautWidgetCard<
       }
       return;
     }
+    if (lb.source === "compare") {
+      if (!_isObject(cam.compare_snapshot)) {
+        this._lightbox.close();
+        return;
+      }
+      const entries = this._collectCompareEntries(cam);
+      if (entries.length === 0) {
+        this._lightbox.close();
+        return;
+      }
+      const lbFilePath = _trimmedStr(lb.filePath);
+      let idx = lb.compareSide ? entries.findIndex((entry) => entry.side === lb.compareSide) : -1;
+      if (idx === -1 && lbFilePath) {
+        idx = entries.findIndex((entry) => _trimmedStr(entry.snap.file_path) === lbFilePath);
+      }
+      if (idx === -1) {
+        idx = entries.findIndex((entry) => _trimmedStr(entry.path) === _trimmedStr(lb.path));
+      }
+      if (idx === -1) {
+        idx = 0;
+      }
+      const activeEntry = entries[idx];
+      const prevPath = lb.path;
+      this._lightbox.update({
+        ...lb,
+        source: "compare",
+        compareSide: activeEntry.side,
+        path: activeEntry.path,
+        entryId: _trimmedStr(activeEntry.snap.entry_id) || null,
+        filePath: _trimmedStr(activeEntry.snap.file_path) || null,
+        title: activeEntry.caption,
+        subtitle: this._formatSnapshotSubtitle(activeEntry.snap),
+        snapshotIndex: idx,
+        starred: activeEntry.snap.starred === true,
+        note: _trimmedStr(activeEntry.snap.note) || null,
+        cameraLabel: _trimmedStr(activeEntry.snap.camera_label) || null,
+      });
+      if (activeEntry.path !== prevPath) {
+        this._media.enqueue(activeEntry.path, { priority: true });
+      }
+      return;
+    }
     const snaps = _collectSnapshots(cam.recent_snapshots);
     const lbFilePath = _trimmedStr(lb.filePath);
     const idx = lbFilePath
@@ -999,12 +1049,42 @@ export class KrautControlCameraCard extends KrautWidgetCard<
     );
   };
 
+  private _collectCompareEntries(cam: CameraCardCameraItem): CompareLightboxEntry[] {
+    const daysApart = _normalizePositiveInt(cam.compare_days_apart) ?? _DEFAULT_COMPARE_DAYS_APART;
+    const entries: CompareLightboxEntry[] = [];
+    const earlier = _isObject(cam.compare_snapshot) ? cam.compare_snapshot : null;
+    const earlierPath = _rawMediaPath(earlier?.image_url);
+    if (earlier && earlierPath) {
+      const earlierDay = _normalizePositiveInt(earlier.run_day) ?? 1;
+      entries.push({
+        side: "earlier",
+        snap: earlier,
+        caption: this._t("compare_earlier", { days: daysApart, day: earlierDay }),
+        path: earlierPath,
+      });
+    }
+    const latest = _collectSnapshots(cam.recent_snapshots)[0] ?? null;
+    const latestPath = _rawMediaPath(latest?.image_url);
+    if (latest && latestPath) {
+      const latestDay = _normalizePositiveInt(latest.run_day) ?? 1;
+      entries.push({
+        side: "latest",
+        snap: latest,
+        caption: this._t("compare_latest", { day: latestDay }),
+        path: latestPath,
+      });
+    }
+    return entries;
+  }
+
   private _openSnapshotLightbox = (snap: CameraCardSnapshotItem, index: number): void => {
     const imgUrl = _rawMediaPath(snap.image_url);
     if (!imgUrl) return;
     this._lightboxError = null;
     this._lightbox.open({
       kind: "snapshot",
+      source: "strip",
+      compareSide: null,
       path: imgUrl,
       entryId: _trimmedStr(snap.entry_id) || null,
       filePath: _trimmedStr(snap.file_path) || null,
@@ -1018,12 +1098,48 @@ export class KrautControlCameraCard extends KrautWidgetCard<
     this._media.enqueue(imgUrl, { priority: true });
   };
 
+  private _openCompareLightbox = (
+    cam: CameraCardCameraItem,
+    preferredSide?: "earlier" | "latest",
+  ): void => {
+    const entries = this._collectCompareEntries(cam);
+    if (entries.length === 0) return;
+    const matchedIdx = preferredSide
+      ? entries.findIndex((entry) => entry.side === preferredSide)
+      : 0;
+    const index = Math.max(matchedIdx, 0);
+    const entry = entries[index];
+    this._lightboxError = null;
+    this._lightbox.open({
+      kind: "snapshot",
+      source: "compare",
+      compareSide: entry.side,
+      path: entry.path,
+      entryId: _trimmedStr(entry.snap.entry_id) || null,
+      filePath: _trimmedStr(entry.snap.file_path) || null,
+      title: entry.caption,
+      subtitle: this._formatSnapshotSubtitle(entry.snap),
+      snapshotIndex: index,
+      starred: entry.snap.starred === true,
+      note: _trimmedStr(entry.snap.note) || null,
+      cameraLabel: _trimmedStr(entry.snap.camera_label) || null,
+    });
+    this._media.enqueue(entry.path, { priority: true });
+    for (const sibling of entries) {
+      if (sibling.path !== entry.path) {
+        this._media.enqueue(sibling.path);
+      }
+    }
+  };
+
   private _openTimelapseLightbox(cam: CameraCardCameraItem): void {
     const url = _resolveTimelapseUrl(cam);
     if (!url) return;
     this._lightboxError = null;
     this._lightbox.open({
       kind: "timelapse",
+      source: undefined,
+      compareSide: null,
       path: url,
       entryId: null,
       filePath: null,
@@ -1040,6 +1156,20 @@ export class KrautControlCameraCard extends KrautWidgetCard<
     const lb = this._lightbox.media;
     const cam = this._activeCamera();
     if (lb?.kind !== "snapshot" || !cam) return;
+    if (lb.source === "compare") {
+      const entries = this._collectCompareEntries(cam);
+      if (entries.length < 2) return;
+      const rawIdx =
+        typeof lb.snapshotIndex === "number" && Number.isFinite(lb.snapshotIndex)
+          ? Math.trunc(lb.snapshotIndex)
+          : lb.compareSide === "latest"
+            ? entries.length - 1
+            : 0;
+      const baseIdx = ((rawIdx % entries.length) + entries.length) % entries.length;
+      const nextIdx = (((baseIdx + delta) % entries.length) + entries.length) % entries.length;
+      this._openCompareLightbox(cam, entries[nextIdx].side);
+      return;
+    }
     const list = _collectSnapshots(cam.recent_snapshots);
     if (list.length < 2) return;
     const rawIdx =
@@ -1187,15 +1317,42 @@ export class KrautControlCameraCard extends KrautWidgetCard<
     return html`
       <ha-card class="is-chrome-state">
         <div class="cam-wrap" role="status" aria-busy="true" aria-label=${this._t("loading")}>
-          <div class="kc-skel-box cam-skel-row"></div>
+          <div class="kc-skel-row">
+            <div class="kc-skel-box kc-skel-circle"></div>
+            <div class="kc-skel-box cam-skel-row"></div>
+          </div>
           <div class="kc-skel-box cam-skel-stage"></div>
         </div>
       </ha-card>
     `;
   }
 
-  private _renderMetaRow(lastPhotoLabel: string, count: number, maxPhotos: number): TemplateResult {
-    const hasDiagnostics = Boolean(this._resolvedFieldGuidePath());
+  private _renderDiagnosticsButton(): TemplateResult | typeof nothing {
+    if (!this._resolvedFieldGuidePath()) return nothing;
+    return html`
+      <button
+        type="button"
+        class="kc-chip is-ok cam-diag-link"
+        data-action="open-diagnostics"
+        @click=${this._handleOpenDiagnostics}
+      >
+        <ha-icon icon="mdi:stethoscope" aria-hidden="true"></ha-icon>
+        <span>${this._t("diagnostics_btn")}</span>
+        <ha-icon
+          class="kc-drill-icon"
+          icon="mdi:chevron-right"
+          aria-hidden="true"
+        ></ha-icon>
+      </button>
+    `;
+  }
+
+  private _renderMetaRow(
+    lastPhotoLabel: string,
+    count: number,
+    maxPhotos: number,
+    includeDiagnostics: boolean,
+  ): TemplateResult {
     return html`
       <div class="cam-meta-row kc-tabular" data-camera-meta="true">
         <span class="cam-meta-info">
@@ -1205,26 +1362,7 @@ export class KrautControlCameraCard extends KrautWidgetCard<
             ${this._t("photo_count", { count, max: maxPhotos })}
           </span>
         </span>
-        ${
-          hasDiagnostics
-            ? html`
-                <button
-                  type="button"
-                  class="cam-diag-link"
-                  data-action="open-diagnostics"
-                  @click=${this._handleOpenDiagnostics}
-                >
-                  <ha-icon icon="mdi:stethoscope" aria-hidden="true"></ha-icon>
-                  <span>${this._t("diagnostics_btn")}</span>
-                  <ha-icon
-                    class="kc-drill-icon"
-                    icon="mdi:chevron-right"
-                    aria-hidden="true"
-                  ></ha-icon>
-                </button>
-              `
-            : nothing
-        }
+        ${includeDiagnostics ? this._renderDiagnosticsButton() : nothing}
       </div>
     `;
   }
@@ -1232,42 +1370,35 @@ export class KrautControlCameraCard extends KrautWidgetCard<
   private _renderHeader(
     data: CameraOverviewPayload,
     activeCam: CameraCardCameraItem,
-    lastPhotoLabel: string,
-    snapshotCount: number,
-    maxPhotos: number,
   ): TemplateResult {
     const phaseText = _trimmedStr(data.phase_label) || _trimmedStr(data.phase);
     const runDay = _normalizePositiveInt(data.run_day);
     const headingText = _trimmedStr(activeCam.label) || this._t("heading");
-    return html`
-      <div class="cam-header">
-        <div class="cam-head-left">
-          <div class="cam-title-row">
-            <ha-icon
-              class="cam-title-icon"
-              icon="mdi:camera-outline"
-              aria-hidden="true"
-            ></ha-icon>
-            <h2 class="cam-title">${headingText}</h2>
-            ${
-              runDay !== null
-                ? html`<span
-                    class="kc-chip is-compact kc-chip-truncate cam-phase-chip kc-tabular"
-                    data-camera-phase-chip="true"
-                  >
-                    ${
-                      phaseText
-                        ? this._t("day_phase", { day: runDay, phase: phaseText })
-                        : this._t("day_short", { day: runDay })
-                    }
-                  </span>`
-                : nothing
-            }
-          </div>
-          ${this._renderMetaRow(lastPhotoLabel, snapshotCount, maxPhotos)}
-        </div>
-      </div>
-    `;
+    const block = _resolveEffectiveBlockReason(data);
+    const camAvailable = isCameraAvailable(activeCam, this._widget.hass);
+    const darkProtected = !canLiveViewNow(block.rawForGuard, this._allowDarkLiveOptIn);
+    const badgeTone: IconBadgeTone = !camAvailable ? "warn" : darkProtected ? "info" : "ok";
+    const headerIcon = camAvailable ? "mdi:camera-outline" : "mdi:camera-off-outline";
+
+    return renderCardHeader({
+      icon: headerIcon,
+      badgeTone,
+      title: headingText,
+      titleSuffix:
+        runDay !== null
+          ? html`<span
+              class="kc-chip is-compact kc-chip-truncate cam-phase-chip kc-tabular"
+              data-camera-phase-chip="true"
+            >
+              ${
+                phaseText
+                  ? this._t("day_phase", { day: runDay, phase: phaseText })
+                  : this._t("day_short", { day: runDay })
+              }
+            </span>`
+          : nothing,
+      trailing: this._renderDiagnosticsButton(),
+    });
   }
 
   private _renderCameraTabs(
@@ -1456,13 +1587,32 @@ export class KrautControlCameraCard extends KrautWidgetCard<
     data: CameraOverviewPayload,
     activeCam: CameraCardCameraItem,
     inCompareMode: boolean,
+    compareEntriesCount: number,
   ): TemplateResult {
+    if (inCompareMode) {
+      const compareEnlargeLabel = isGermanLang(this._lang())
+        ? "Vergleichs-Snapshots vergrößern"
+        : "Enlarge comparison snapshots";
+      return html`
+        <button
+          type="button"
+          class="kc-icon-btn cam-fullscreen-btn is-compare"
+          data-action="open-compare-lightbox"
+          aria-label=${compareEnlargeLabel}
+          title=${compareEnlargeLabel}
+          ?disabled=${compareEntriesCount === 0}
+          @click=${() => this._openCompareLightbox(activeCam)}
+        >
+          <ha-icon icon="mdi:fullscreen" aria-hidden="true"></ha-icon>
+        </button>
+      `;
+    }
     const block = _resolveEffectiveBlockReason(data);
     const fullscreenBlocked = !canLiveViewNow(block.rawForGuard, this._allowDarkLiveOptIn);
     return html`
       <button
         type="button"
-        class="kc-icon-btn cam-fullscreen-btn ${inCompareMode ? "is-compare" : ""}"
+        class="kc-icon-btn cam-fullscreen-btn"
         data-action="open-more-info"
         aria-label=${
           fullscreenBlocked
@@ -1568,34 +1718,40 @@ export class KrautControlCameraCard extends KrautWidgetCard<
       : this._t("no_photos_yet");
     const hasServiceTarget = Boolean(this._serviceTarget());
     const hasCompare = _isObject(activeCam.compare_snapshot);
+    const inCompareMode = this._compareMode && hasCompare;
+    const compareEntriesCount = inCompareMode ? this._collectCompareEntries(activeCam).length : 0;
     const hasJournal = Boolean(this._resolvedJournalPath());
     const isMediaFailed = (p: string | null | undefined) => this._media.hasFailed(p);
     const lbMedia = this._lightbox.media;
-    const activeStripIndex = lbMedia?.kind === "snapshot" ? lbMedia.snapshotIndex : null;
+    const activeStripIndex =
+      lbMedia?.kind === "snapshot" && lbMedia.source !== "compare" ? lbMedia.snapshotIndex : null;
 
     return html`
       <ha-card>
         <div class="cam-wrap">
-          ${
-            this._widget.error
+          ${renderLiveRegion({
+            content: this._widget.error
               ? renderCardErrorBox({
                   message: `${this._t("load_error")} ${this._widget.error}`,
                   retryLabel: this._t("retry"),
                   onRetry: this._handleRetry,
                   retryAction: "retry",
                 })
-              : nothing
-          }
-          ${
-            showHeader
-              ? this._renderHeader(data, activeCam, lastPhotoLabel, snapshotCount, maxPhotos)
-              : nothing
-          }
+              : nothing,
+            role: null,
+            politeness: "assertive",
+          })}
+          ${showHeader ? this._renderHeader(data, activeCam) : nothing}
           ${this._renderCameraTabs(cameras, activeCam)}
+          ${renderLiveRegion({
+            content: this._renderToast(hasJournal),
+            role: null,
+            politeness: this._toast?.kind === "error" ? "assertive" : "polite",
+          })}
 
           <div class="cam-stage-wrap">
             ${
-              this._compareMode && hasCompare
+              inCompareMode
                 ? renderCameraCompareStage({
                     cam: activeCam,
                     lang,
@@ -1603,6 +1759,7 @@ export class KrautControlCameraCard extends KrautWidgetCard<
                     isMediaFailed,
                     t: this._t,
                     onImageError: (p) => this._media.onImageError(p),
+                    onOpenCompare: (side) => this._openCompareLightbox(activeCam, side),
                   })
                 : renderCameraLiveStage({
                     data,
@@ -1633,11 +1790,10 @@ export class KrautControlCameraCard extends KrautWidgetCard<
                     onNativeStreamError: () => this._handleNativeStreamError(activeCam.entity_id),
                   })
             }
-            ${this._renderStageFullscreenBtn(data, activeCam, this._compareMode && hasCompare)}
-            ${this._renderToast(hasJournal)}
+            ${this._renderStageFullscreenBtn(data, activeCam, inCompareMode, compareEntriesCount)}
           </div>
 
-          ${!showHeader ? this._renderMetaRow(lastPhotoLabel, snapshotCount, maxPhotos) : nothing}
+          ${this._renderMetaRow(lastPhotoLabel, snapshotCount, maxPhotos, !showHeader)}
 
           ${this._renderActions(
             data,

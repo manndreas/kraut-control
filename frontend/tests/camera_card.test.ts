@@ -704,7 +704,7 @@ test("camera card handles multi-camera switching, roving tablist ARIA, capture t
   tabs[0].dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
   await settle(card);
   assert.equal(tabs[1].getAttribute("aria-selected"), "true");
-  assert.equal(requireEl(root, "h2.cam-title").textContent?.trim(), "Side View");
+  assert.equal(requireEl(root, "h2.kc-card-title").textContent?.trim(), "Side View");
   assert.ok(
     requireEl<HTMLImageElement>(root, ".cam-stage-img")
       .getAttribute("src")
@@ -742,9 +742,16 @@ test("camera card handles multi-camera switching, roving tablist ARIA, capture t
   tabs[1].dispatchEvent(new KeyboardEvent("keydown", { key: "Home", bubbles: true }));
   await settle(card);
   assert.equal(tabs[0].getAttribute("aria-selected"), "true");
-  assert.equal(requireEl(root, "h2.cam-title").textContent?.trim(), "Top View");
+  assert.equal(requireEl(root, "h2.kc-card-title").textContent?.trim(), "Top View");
 
-  // Compare view toggle on Top View updates aria-pressed, captions, climate, and fullscreen .is-compare
+  // Compare view toggle on Top View updates aria-pressed, captions, climate, and switches maximize button to compare lightbox
+  let moreInfoEntity: string | null = null;
+  const onMoreInfo = (ev: Event): void => {
+    moreInfoEntity = extractMoreInfoEntityId(ev);
+  };
+  card.addEventListener("hass-more-info", onMoreInfo);
+  pendingRestores.push(() => card.removeEventListener("hass-more-info", onMoreInfo));
+
   const compareBtn = requireEl<HTMLButtonElement>(root, '[data-action="toggle-compare"]');
   const fsBtn = requireEl<HTMLButtonElement>(
     root,
@@ -759,26 +766,55 @@ test("camera card handles multi-camera switching, roving tablist ARIA, capture t
   await settle(card);
   assert.equal(compareBtn.getAttribute("aria-pressed"), "true");
   assert.match(compareBtn.textContent || "", /Live view/);
-  assert.equal(fsBtn.classList.contains("is-compare"), true);
+  const compareEnlargeBtn = requireEl<HTMLButtonElement>(
+    root,
+    '.cam-stage-wrap [data-action="open-compare-lightbox"]',
+  );
+  assert.equal(compareEnlargeBtn.classList.contains("is-compare"), true);
+  assert.equal(compareEnlargeBtn.getAttribute("aria-label"), "Enlarge comparison snapshots");
+  assert.equal(root.querySelector('.cam-stage-wrap [data-action="open-more-info"]'), null);
+
   const compareGrid = requireEl(root, '[data-camera-compare="true"]');
-  const earlierPane = requireEl(compareGrid, '[data-compare-side="earlier"]');
+  const earlierPane = requireEl<HTMLButtonElement>(compareGrid, '[data-compare-side="earlier"]');
+  assert.equal(earlierPane.tagName, "BUTTON");
   assert.equal(requireEl(earlierPane, "strong").textContent?.trim(), "7d ago · Day 27");
   assert.equal(
     requireEl(earlierPane, ".cam-compare-climate").textContent?.trim(),
     "24.5\u00a0°C · 54% · 1.18\u00a0kPa",
   );
-  const latestPane = requireEl(compareGrid, '[data-compare-side="latest"]');
+  const latestPane = requireEl<HTMLButtonElement>(compareGrid, '[data-compare-side="latest"]');
+  assert.equal(latestPane.tagName, "BUTTON");
   assert.equal(requireEl(latestPane, "strong").textContent?.trim(), "Latest · Day 34");
   assert.equal(
     requireEl(latestPane, ".cam-compare-climate").textContent?.trim(),
     "24.5\u00a0°C · 54% · 1.18\u00a0kPa",
   );
 
-  // Open lightbox then switch camera -> auto-exits compare, closes lightbox, shows disabled timelapse hint
-  requireEl<HTMLButtonElement>(root, '[data-strip-index="0"]').click();
+  // Clicking compare maximize button opens compared stored snapshots in lightbox (NOT hass-more-info)
+  compareEnlargeBtn.click();
   await settle(card);
-  assert.ok(root.querySelector('[data-camera-lightbox="true"]'));
+  assert.equal(moreInfoEntity, null);
+  const compareDialog = requireEl<HTMLDialogElement>(root, 'dialog[data-camera-lightbox="true"]');
+  assert.equal(requireEl(compareDialog, "h2#cam-lb-title").textContent?.trim(), "7d ago · Day 27");
+  assert.equal(requireEl(compareDialog, ".kc-lb-nav .kc-tabular").textContent?.trim(), "1 / 2");
+  requireEl<HTMLButtonElement>(compareDialog, '[data-lightbox-next="true"]').click();
+  await settle(card);
+  assert.equal(requireEl(compareDialog, "h2#cam-lb-title").textContent?.trim(), "Latest · Day 34");
+  assert.equal(requireEl(compareDialog, ".kc-lb-nav .kc-tabular").textContent?.trim(), "2 / 2");
+  requireEl<HTMLButtonElement>(compareDialog, '[data-close-lightbox="true"]').click();
+  await settle(card);
 
+  // Clicking latest compare pane opens the latest frame directly with Prev stepping to earlier
+  latestPane.click();
+  await settle(card);
+  assert.equal(moreInfoEntity, null);
+  assert.equal(requireEl(root, "h2#cam-lb-title").textContent?.trim(), "Latest · Day 34");
+  assert.equal(requireEl(root, ".kc-lb-nav .kc-tabular").textContent?.trim(), "2 / 2");
+  requireEl<HTMLButtonElement>(root, '[data-lightbox-prev="true"]').click();
+  await settle(card);
+  assert.equal(requireEl(root, "h2#cam-lb-title").textContent?.trim(), "7d ago · Day 27");
+
+  // Switch camera while compare lightbox open -> auto-exits compare, closes lightbox, shows disabled timelapse hint
   requireEl<HTMLButtonElement>(root, '[data-camera-tab="camera.tent_side"]').click();
   await settle(card);
   assert.equal(root.querySelector('[data-camera-compare="true"]'), null);
@@ -791,13 +827,7 @@ test("camera card handles multi-camera switching, roving tablist ARIA, capture t
     "Timelapse needs at least 2 photos from this camera.",
   );
 
-  // Fullscreen more-info dispatches hass-more-info for currently active camera
-  let moreInfoEntity: string | null = null;
-  const onMoreInfo = (ev: Event): void => {
-    moreInfoEntity = extractMoreInfoEntityId(ev);
-  };
-  card.addEventListener("hass-more-info", onMoreInfo);
-  pendingRestores.push(() => card.removeEventListener("hass-more-info", onMoreInfo));
+  // Fullscreen more-info dispatches hass-more-info for currently active camera in live mode
   requireEl<HTMLButtonElement>(root, '[data-action="open-more-info"]').click();
   assert.equal(moreInfoEntity, "camera.tent_side");
 });
@@ -1459,7 +1489,7 @@ test("camera card preserves compact meta row when show_header is false, wires Di
   const root = getRoot(card);
 
   // Header hidden, compact meta row visible with snapshot count + timestamp
-  assert.equal(root.querySelector(".cam-header"), null);
+  assert.equal(root.querySelector(".kc-card-header"), null);
   const metaRow = requireEl(root, '[data-camera-meta="true"]');
   assert.match(metaRow.textContent || "", /14 \/ 500 photos/);
   assert.ok(
@@ -1564,9 +1594,10 @@ test("camera card formats German (DE) labels, DIN 5008 climate/units, dark-perio
     "14 / 500 Fotos",
   );
   assert.equal(
-    requireEl(root, '.cam-meta-row [data-action="open-diagnostics"]').textContent?.trim(),
+    requireEl(root, '.kc-card-header [data-action="open-diagnostics"]').textContent?.trim(),
     "Diagnose",
   );
+  assert.equal(root.querySelector('.cam-meta-row [data-action="open-diagnostics"]'), null);
   assert.equal(requireEl(root, '[role="tablist"]').getAttribute("aria-label"), "Kameras");
   assert.match(
     requireEl(root, '[data-camera-tab="camera.tent_side"]').getAttribute("aria-label") || "",
@@ -1581,12 +1612,16 @@ test("camera card formats German (DE) labels, DIN 5008 climate/units, dark-perio
     /Tag 34 · Frühe Blüte.*Markiert/,
   );
 
-  // Compare view uses German captions and decimal comma climate
+  // Compare view uses German captions, decimal comma climate, and German compare-lightbox maximize label
   const compareBtn = requireEl<HTMLButtonElement>(root, '[data-action="toggle-compare"]');
   assert.equal(compareBtn.textContent?.trim(), "Vergleich (7\u00a0T.)");
   compareBtn.click();
   await settle(card);
   assert.equal(compareBtn.textContent?.trim(), "Live-Ansicht");
+  assert.equal(
+    requireEl(root, '[data-action="open-compare-lightbox"]').getAttribute("aria-label"),
+    "Vergleichs-Snapshots vergrößern",
+  );
   const earlierDe = requireEl(root, '[data-compare-side="earlier"]');
   assert.equal(requireEl(earlierDe, "strong").textContent?.trim(), "Vor 7\u00a0T. · Tag 27");
   assert.equal(
@@ -1612,7 +1647,8 @@ test("camera card formats German (DE) labels, DIN 5008 climate/units, dark-perio
     /Snapshot gespeichert/,
   );
 
-  // Flowering dark period renders German protected copy + DIN 5008 en-dash fullscreen aria-label
+  // Flowering dark period renders German protected copy + DIN 5008 en-dash fullscreen aria-label,
+  // while 7-day compare still allows enlarging stored historical snapshots without live stream
   pushEvent(
     makePayload({
       language: "de",
@@ -1629,10 +1665,36 @@ test("camera card formats German (DE) labels, DIN 5008 climate/units, dark-perio
     requireEl(root, '.cam-action-group kc-tooltip[label="Snapshot"]').getAttribute("text"),
     "Während der Blüte-Dunkelphase zum Schutz vor Störlicht gesperrt.",
   );
+  const liveFsDark = requireEl<HTMLButtonElement>(root, '[data-action="open-more-info"]');
+  assert.equal(liveFsDark.disabled, true);
   assert.equal(
-    requireEl(root, '[data-action="open-more-info"]').getAttribute("aria-label"),
+    liveFsDark.getAttribute("aria-label"),
     "Kameradetails öffnen – Dunkelphase geschützt",
   );
+
+  let darkMoreInfoFired = false;
+  const onDarkMoreInfo = (): void => {
+    darkMoreInfoFired = true;
+  };
+  card.addEventListener("hass-more-info", onDarkMoreInfo);
+  pendingRestores.push(() => card.removeEventListener("hass-more-info", onDarkMoreInfo));
+
+  requireEl<HTMLButtonElement>(root, '[data-action="toggle-compare"]').click();
+  await settle(card);
+  const compareBtnDark = requireEl<HTMLButtonElement>(
+    root,
+    '[data-action="open-compare-lightbox"]',
+  );
+  assert.equal(compareBtnDark.disabled, false);
+  compareBtnDark.click();
+  await settle(card);
+  assert.equal(darkMoreInfoFired, false);
+  assert.equal(requireEl(root, "h2#cam-lb-title").textContent?.trim(), "Vor 7\u00a0T. · Tag 27");
+  requireEl<HTMLButtonElement>(root, '[data-close-lightbox="true"]').click();
+  await settle(card);
+  requireEl<HTMLButtonElement>(root, '[data-action="toggle-compare"]').click();
+  await settle(card);
+  assert.equal(requireEl<HTMLButtonElement>(root, '[data-action="open-more-info"]').disabled, true);
 
   // Non-flowering dark period renders German opt-in & pause buttons
   pushEvent(

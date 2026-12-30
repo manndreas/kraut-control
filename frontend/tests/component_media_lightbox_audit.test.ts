@@ -785,10 +785,14 @@ describe("renderMediaLightbox", () => {
       );
       expect(dialog.querySelector(".kc-lb-nav")).toBeNull();
 
-      // Verify responsive mobile, reduced-motion, RTL, and dark-stage contrast CSS rules exist
+      // Verify responsive mobile, reduced-motion, Forced Colors, coarse pointer, scroll containment, RTL, and dark-stage contrast CSS rules exist
       const cssText = KC_MEDIA_LIGHTBOX_STYLES.cssText;
       expect(cssText).toContain("@media (max-width: 520px)");
       expect(cssText).toContain("@media (prefers-reduced-motion: reduce)");
+      expect(cssText).toContain("@media (forced-colors: active)");
+      expect(cssText).toContain("@media (pointer: coarse)");
+      expect(cssText).toContain("overscroll-behavior: contain");
+      expect(cssText).toContain("var(--kc-surface-tonal)");
       expect(cssText).toContain(".kc-lb-error .kc-btn-secondary:focus-visible");
       expect(cssText).toContain("overflow-y: auto");
       expect(cssText).toContain("scale: -1 1");
