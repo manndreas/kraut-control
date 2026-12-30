@@ -24,6 +24,7 @@ from ..const import (
     JOURNAL_TAG_NOTE,
     JOURNAL_TAG_PHASE_CHANGE,
     JOURNAL_TAG_SNAPSHOT,
+    MAX_CUTTINGS_COUNT,
     MAX_JOURNAL_CONTENT_LENGTH,
     MAX_JOURNAL_ENTRIES_PER_RUN,
     MAX_JOURNAL_SNAPSHOT_PATHS,
@@ -41,6 +42,7 @@ from ..engine.models import (
     GrowthPhase,
     OperatingMode,
     PersistentCounters,
+    RunType,
 )
 
 _LOGGER = logging.getLogger(__name__)
@@ -55,6 +57,13 @@ _FLOWER_PHASES: Final[frozenset[GrowthPhase]] = frozenset(
     {GrowthPhase.STRETCH, GrowthPhase.EARLY_FLOWER, GrowthPhase.LATE_FLOWER}
 )
 MAX_PHASE_CHANGE_ENTRIES_PER_RUN: Final = 100
+
+
+def normalize_cuttings_count(raw: object) -> int | None:
+    """Return a validated integer cuttings count in ``1..MAX_CUTTINGS_COUNT``, else ``None``."""
+    if isinstance(raw, bool) or not isinstance(raw, int):
+        return None
+    return raw if 1 <= raw <= MAX_CUTTINGS_COUNT else None
 
 
 def normalize_journal_title(raw: object) -> str | None:
@@ -167,12 +176,14 @@ class RunJournalEntry:
     canopy_rh_pct: float | None = None
     leaf_vpd_kpa: float | None = None
     burped_container_ids: tuple[str, ...] = ()
+    cuttings_count: int | None = None
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "timestamp_utc", ensure_utc(self.timestamp_utc))
         object.__setattr__(self, "tags", normalize_journal_tags(self.tags))
         object.__setattr__(self, "title", normalize_journal_title(self.title))
         object.__setattr__(self, "content", normalize_journal_content(self.content))
+        object.__setattr__(self, "cuttings_count", normalize_cuttings_count(self.cuttings_count))
         deduped_media: list[JournalMedia] = []
         seen_paths: set[str] = set()
         for item in self.media:
@@ -207,6 +218,7 @@ class RunJournalEntry:
             or self.trichome_reading is not None
             or self.ai_metadata is not None
             or self.burped_container_ids
+            or self.cuttings_count is not None
             or len(self.media) != 1
             or self.tags != (JOURNAL_TAG_SNAPSHOT,)
         ):
@@ -214,6 +226,11 @@ class RunJournalEntry:
         m = self.media[0]
         slot_key = m.slot_key.strip() if m.slot_key is not None else ""
         return m.source == "camera" and bool(slot_key) and slot_key not in _NON_SCHEDULED_SLOT_KEYS
+
+
+def sum_journal_cuttings(entries: Sequence[RunJournalEntry]) -> int:
+    """Return total cuttings taken across all journal entries in a run."""
+    return sum(entry.cuttings_count for entry in entries if entry.cuttings_count is not None)
 
 
 def sort_dedup_journal(entries: Sequence[RunJournalEntry]) -> list[RunJournalEntry]:
@@ -358,7 +375,7 @@ class PhaseRecord:
 
 @dataclass(frozen=True, slots=True)
 class RunMetadata:
-    """Optional cultivar, genetics, substrate, harvest-target, and yield metadata for a run."""
+    """Optional cultivar, genetics, substrate, harvest-target, lineage, and yield metadata."""
 
     run_name: str | None = None
     cultivar: str | None = None
@@ -369,6 +386,10 @@ class RunMetadata:
     dry_yield_grams: float | None = None
     expected_harvest_day: int | None = None
     harvest_slot_preference: str = HARVEST_SLOT_ANY_TIME
+    run_type: str = RunType.STANDARD.value
+    source_mother_entry_id: str | None = None
+    source_mother_run_id: str | None = None
+    source_mother_label: str | None = None
 
 
 def compute_yield_grams_per_kwh(

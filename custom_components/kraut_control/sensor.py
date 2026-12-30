@@ -90,10 +90,12 @@ from .engine import (
     LungRoomArbitrationResult,
     LungRoomStatus,
     ProjectedRunCost,
+    RunType,
     ZoneEnvironment,
     ZoneKind,
     evaluate_ventilation_feasibility,
     is_manual_inspection_light_active,
+    normalize_run_type,
 )
 from .engine.models import PsychrometricMetrics, VentilationFeasibility
 from .entity import KrautControlEntity
@@ -1337,9 +1339,10 @@ def _format_projected_cost_attributes(
     phase: str,
     genetics: str,
     role_energy: dict[str, float],
+    run_type: RunType = RunType.STANDARD,
 ) -> dict[str, object]:
     """Format completed phase-aware cost projection attributes."""
-    return {
+    attrs: dict[str, object] = {
         "warmup_complete": True,
         "avg_daily_kwh": projection.avg_daily_kwh,
         "avg_daily_cost": projection.avg_daily_cost,
@@ -1364,6 +1367,9 @@ def _format_projected_cost_attributes(
         "phase": phase,
         "genetics": genetics,
     }
+    if run_type is RunType.MOTHER:
+        attrs["run_type"] = RunType.MOTHER.value
+    return attrs
 
 
 class KrautControlProjectedRunCostSensor(KrautControlEntity, SensorEntity):
@@ -1391,7 +1397,8 @@ class KrautControlProjectedRunCostSensor(KrautControlEntity, SensorEntity):
             return (True, currency, None)
         phase = self.coordinator.stored_state.active_phase
         genetics = self._resolve_genetics()
-        forecast = self._compute_projection_for_data(data, genetics=genetics)
+        run_type = self._resolve_run_type()
+        forecast = self._compute_projection_for_data(data, genetics=genetics, run_type=run_type)
         if (proj := forecast.projection) is None:
             return (
                 True,
@@ -1400,6 +1407,7 @@ class KrautControlProjectedRunCostSensor(KrautControlEntity, SensorEntity):
                 False,
                 phase.value,
                 genetics.value,
+                run_type.value,
                 forecast.assumed_remaining_days,
             )
         return (
@@ -1409,6 +1417,7 @@ class KrautControlProjectedRunCostSensor(KrautControlEntity, SensorEntity):
             True,
             phase.value,
             genetics.value,
+            run_type.value,
             proj.forecast_method,
             proj.assumed_remaining_days,
         )
@@ -1432,11 +1441,16 @@ class KrautControlProjectedRunCostSensor(KrautControlEntity, SensorEntity):
         meta_val: object = raw_meta if isinstance(raw_meta, GeneticsType) else opt_str(raw_meta)
         return entry_genetics(meta_val or self.coordinator.entry.data.get(CONF_GENETICS_TYPE))
 
+    def _resolve_run_type(self) -> RunType:
+        meta = getattr(self.coordinator.stored_state, "current_run_metadata", None)
+        return normalize_run_type(getattr(meta, "run_type", None))
+
     def _compute_projection_for_data(
         self,
         data: GrowboxCoordinatorData,
         *,
         genetics: GeneticsType | None = None,
+        run_type: RunType | None = None,
     ) -> RunEnergyProjection:
         autoflower_h = _safe_float(
             self.coordinator.entry.options.get(
@@ -1461,6 +1475,7 @@ class KrautControlProjectedRunCostSensor(KrautControlEntity, SensorEntity):
             run_history=getattr(stored, "run_history", None) or (),
             cache=cache,
             state_revision=getattr(self.coordinator, "state_revision", None),
+            run_type=run_type if run_type is not None else self._resolve_run_type(),
         )
 
     def _compute_projection(self, *, genetics: GeneticsType | None = None) -> RunEnergyProjection:
@@ -1495,10 +1510,11 @@ class KrautControlProjectedRunCostSensor(KrautControlEntity, SensorEntity):
             return None
         phase = self.coordinator.stored_state.active_phase
         genetics = self._resolve_genetics()
-        forecast = self._compute_projection_for_data(data, genetics=genetics)
+        run_type = self._resolve_run_type()
+        forecast = self._compute_projection_for_data(data, genetics=genetics, run_type=run_type)
         role_energy = _positive_role_energy(data.result.counters.energy.role_energy_kwh)
         if forecast.projection is None:
-            return {
+            warmup_attrs: dict[str, object] = {
                 "warmup_complete": False,
                 "elapsed_hours": round(_non_negative_finite(forecast.elapsed_hours), 1) + 0.0,
                 "assumed_remaining_days": forecast.assumed_remaining_days,
@@ -1506,11 +1522,15 @@ class KrautControlProjectedRunCostSensor(KrautControlEntity, SensorEntity):
                 "genetics": genetics.value,
                 "role_energy_kwh": role_energy,
             }
+            if run_type is RunType.MOTHER:
+                warmup_attrs["run_type"] = RunType.MOTHER.value
+            return warmup_attrs
         return _format_projected_cost_attributes(
             projection=forecast.projection,
             phase=phase.value,
             genetics=genetics.value,
             role_energy=role_energy,
+            run_type=run_type,
         )
 
 

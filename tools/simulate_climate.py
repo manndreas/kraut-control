@@ -2252,6 +2252,22 @@ def _build_scenario_registry() -> Mapping[str, ScenarioSpec]:
             ),
         ),
         ScenarioSpec(
+            name="propagation_clone_rooting_safe",
+            description=(
+                "6h Propagation clone rooting under a propagation dome (~80-85% RH) verifying "
+                "safe climate control and zero false saturated_rh or flatline probe lockouts."
+            ),
+            config=SimulationConfig(
+                phase=GrowthPhase.PROPAGATION,
+                hours=6,
+                step_seconds=60,
+                lung_temp_c=23.0,
+                lung_rh_pct=65.0,
+                led_heat_c_min=0.25,
+                propagation_dome_used=True,
+            ),
+        ),
+        ScenarioSpec(
             name="growbox_fire_shutdown_hot_flower",
             description=(
                 "6h Early Flower with heat spike and Growbox smoke alarm overriding thermal "

@@ -455,7 +455,7 @@ def _collect_climate_recommendations(
     if ctx.hum_pct >= _BOTTLENECK_PCT_THRESHOLD and cap_by_key["humidification"].tier == TIER_NONE:
         hum_code = (
             "add_dome_or_humidifier"
-            if active_phase is GrowthPhase.SEEDLING
+            if active_phase in (GrowthPhase.PROPAGATION, GrowthPhase.SEEDLING)
             and not bool(entry.options.get(CONF_PROPAGATION_DOME_USED, False))
             else "add_humidifier"
         )

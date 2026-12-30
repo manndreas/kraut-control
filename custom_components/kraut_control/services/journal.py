@@ -12,6 +12,7 @@ from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.typing import VolDictType
 
 from ..const import (
+    MAX_CUTTINGS_COUNT,
     MAX_JOURNAL_BODY_LENGTH,
     MAX_JOURNAL_CONTENT_LENGTH,
     MAX_JOURNAL_TEXT_LENGTH,
@@ -24,6 +25,7 @@ from .const import (
     ATTR_ATTACH_SNAPSHOT,
     ATTR_CAMERA_ENTITY_ID,
     ATTR_CURING_CONTAINER_IDS,
+    ATTR_CUTTINGS_COUNT,
     ATTR_ENTRY_ID,
     ATTR_EXCLUDE_FROM_TIMELAPSE,
     ATTR_JOURNAL_BODY,
@@ -82,6 +84,14 @@ def _trichome_pct(value: object) -> int:
     if not 0 <= pct <= 100:
         raise vol.Invalid("Trichome percentage must be between 0 and 100")
     return pct
+
+
+def _cuttings_count(value: object) -> int:
+    """Validate cuttings count as an exact integer in ``1..MAX_CUTTINGS_COUNT``."""
+    count = _strict_int(value)
+    if not 1 <= count <= MAX_CUTTINGS_COUNT:
+        raise vol.Invalid(f"Cuttings count must be between 1 and {MAX_CUTTINGS_COUNT}")
+    return count
 
 
 def _str_list(value: object) -> list[str]:
@@ -180,6 +190,7 @@ _ADD_JOURNAL_ENTRY_FIELDS: Final[VolDictType] = {
     vol.Optional(ATTR_TRICHOME_CLEAR_PCT): _trichome_pct,
     vol.Optional(ATTR_TRICHOME_CLOUDY_PCT): _trichome_pct,
     vol.Optional(ATTR_TRICHOME_AMBER_PCT): _trichome_pct,
+    vol.Optional(ATTR_CUTTINGS_COUNT): _cuttings_count,
     vol.Optional(ATTR_ATTACH_SNAPSHOT, default=False): cv.boolean,
     vol.Optional(ATTR_USE_LATEST_SNAPSHOT, default=False): cv.boolean,
     vol.Optional(ATTR_SNAPSHOT_PATHS): _str_list,
@@ -205,6 +216,7 @@ _UPDATE_JOURNAL_ENTRY_FIELDS: Final[VolDictType] = {
     vol.Optional(ATTR_TRICHOME_CLEAR_PCT): vol.Any(None, _trichome_pct),
     vol.Optional(ATTR_TRICHOME_CLOUDY_PCT): vol.Any(None, _trichome_pct),
     vol.Optional(ATTR_TRICHOME_AMBER_PCT): vol.Any(None, _trichome_pct),
+    vol.Optional(ATTR_CUTTINGS_COUNT): vol.Any(None, _cuttings_count),
     vol.Optional(ATTR_TIMESTAMP): _timestamp_value,
     vol.Optional(ATTR_SNAPSHOT_PATHS): vol.Any(None, _str_list),
     vol.Optional(ATTR_EXCLUDE_FROM_TIMELAPSE): cv.boolean,
@@ -235,6 +247,7 @@ async def _handle_add_journal_entry(hass: HomeAssistant, call: ServiceCall) -> S
     trichome_clear = _opt_validated(data, ATTR_TRICHOME_CLEAR_PCT, _trichome_pct)
     trichome_cloudy = _opt_validated(data, ATTR_TRICHOME_CLOUDY_PCT, _trichome_pct)
     trichome_amber = _opt_validated(data, ATTR_TRICHOME_AMBER_PCT, _trichome_pct)
+    cuttings_count = _opt_validated(data, ATTR_CUTTINGS_COUNT, _cuttings_count)
     attach_snapshot = bool(_opt_validated(data, ATTR_ATTACH_SNAPSHOT, cv.boolean))
     use_latest_snapshot = bool(_opt_validated(data, ATTR_USE_LATEST_SNAPSHOT, cv.boolean))
     snapshot_paths = _opt_validated(data, ATTR_SNAPSHOT_PATHS, _str_list)
@@ -258,6 +271,7 @@ async def _handle_add_journal_entry(hass: HomeAssistant, call: ServiceCall) -> S
             trichome_clear_pct=trichome_clear,
             trichome_cloudy_pct=trichome_cloudy,
             trichome_amber_pct=trichome_amber,
+            cuttings_count=cuttings_count,
             attach_snapshot=attach_snapshot,
             use_latest_snapshot=use_latest_snapshot,
             snapshot_paths=snapshot_paths,
@@ -305,6 +319,9 @@ async def _handle_update_journal_entry(hass: HomeAssistant, call: ServiceCall) -
     trichome_amber = _unset_or_validated(
         data, ATTR_TRICHOME_AMBER_PCT, _trichome_pct, allow_none=True
     )
+    cuttings_count = _unset_or_validated(
+        data, ATTR_CUTTINGS_COUNT, _cuttings_count, allow_none=True
+    )
     timestamp = _unset_or_validated(data, ATTR_TIMESTAMP, _timestamp_value)
     snapshot_paths = _unset_or_validated(data, ATTR_SNAPSHOT_PATHS, _str_list, allow_none=True)
     exclude_from_timelapse = _unset_or_validated(data, ATTR_EXCLUDE_FROM_TIMELAPSE, cv.boolean)
@@ -327,6 +344,7 @@ async def _handle_update_journal_entry(hass: HomeAssistant, call: ServiceCall) -
             trichome_clear_pct=trichome_clear,
             trichome_cloudy_pct=trichome_cloudy,
             trichome_amber_pct=trichome_amber,
+            cuttings_count=cuttings_count,
             timestamp=timestamp,
             snapshot_paths=snapshot_paths,
             exclude_from_timelapse=exclude_from_timelapse,

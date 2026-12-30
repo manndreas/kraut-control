@@ -35,7 +35,10 @@ from custom_components.kraut_control.const import (
     EXPORT_DIR_NAME,
     HARVEST_SLOT_ANY_TIME,
     HARVEST_SLOT_END_OF_DARK,
+    JOURNAL_TAG_CUTTINGS,
+    JOURNAL_TAG_SNAPSHOT,
     MAX_CAMERA_LABEL_LENGTH,
+    MAX_CUTTINGS_COUNT,
     MAX_EXPECTED_HARVEST_DAY,
     MAX_JOURNAL_ENTRIES_PER_RUN,
     MAX_JOURNAL_SNAPSHOT_PATHS,
@@ -61,6 +64,7 @@ from custom_components.kraut_control.engine.models import (
     LightsOnShiftState,
     OperatingMode,
     PersistentCounters,
+    RunType,
     UnmetDemandCounters,
 )
 from custom_components.kraut_control.identifiers import (
@@ -83,10 +87,12 @@ from custom_components.kraut_control.persistence import (
     async_migrate_entry,
     bound_run_journal,
     compute_yield_grams_per_kwh,
+    normalize_cuttings_count,
     normalize_journal_tags,
     partition_bounded_journal,
     seed_initial_run_state,
     sort_dedup_journal,
+    sum_journal_cuttings,
 )
 from custom_components.kraut_control.persistence.codec import (
     _LOCKED_ZONE_STATUSES,
@@ -167,7 +173,7 @@ def test_immutable_identifiers_never_depend_on_mutable_names() -> None:
 async def test_store_roundtrip_and_corrupted_payload_resilience(hass: HomeAssistant) -> None:
     """Verify atomic v1.2 Store save/load/remove and graceful fallback on malformed values."""
     assert (CONFIG_ENTRY_VERSION, CONFIG_ENTRY_MINOR_VERSION) == (1, 2)
-    assert (STORAGE_VERSION, STORAGE_MINOR_VERSION) == (1, 5)
+    assert (STORAGE_VERSION, STORAGE_MINOR_VERSION) == (1, 6)
 
     store = KrautControlStore(hass, "entry_123")
     assert store.key == f"{DOMAIN}.entry_123"
@@ -3183,3 +3189,124 @@ async def test_v1_5_journal_title_content_lossless_migration_and_auto_persist(
         reloaded = await store.async_load()
     save_mock.assert_not_awaited()
     assert len(reloaded.current_run_journal) == 3
+
+
+async def test_mother_lineage_and_cuttings_codec_roundtrip_and_v1_5_compat(
+    hass: HomeAssistant,
+) -> None:
+    """Verify cuttings_count bounds, bare-snapshot protection, mother metadata codec, and v1.5 load."""
+    t0 = datetime(2026, 11, 1, 9, 0, tzinfo=UTC)
+
+    # Cuttings count normalization rejects bools, non-ints, <= 0, and > MAX_CUTTINGS_COUNT.
+    assert normalize_cuttings_count(1) == 1
+    assert normalize_cuttings_count(MAX_CUTTINGS_COUNT) == MAX_CUTTINGS_COUNT
+    for invalid in (None, True, False, 0, -5, MAX_CUTTINGS_COUNT + 1, 12.0, "12"):
+        assert normalize_cuttings_count(invalid) is None
+
+    # Setting cuttings_count graduates a scheduled snapshot out of bare-eviction eligibility.
+    bare_snap = RunJournalEntry(
+        entry_id="snap-bare",
+        timestamp_utc=t0,
+        run_day=5,
+        phase=GrowthPhase.EARLY_VEG.value,
+        phase_day=5,
+        tags=(JOURNAL_TAG_SNAPSHOT,),
+        media=(JournalMedia(file_path="a.jpg", captured_at=t0, slot_key="2026-11-01_noon"),),
+    )
+    assert bare_snap.is_bare_scheduled_snapshot() is True
+    cuttings_snap = replace(bare_snap, cuttings_count=8)
+    assert cuttings_snap.is_bare_scheduled_snapshot() is False
+
+    # Cuttings-only entry (empty content) survives codec round-trip and sums cleanly.
+    cut_entry = RunJournalEntry(
+        entry_id="cut-1",
+        timestamp_utc=t0,
+        run_day=20,
+        phase=GrowthPhase.EARLY_VEG.value,
+        phase_day=20,
+        tags=(JOURNAL_TAG_CUTTINGS,),
+        cuttings_count=12,
+    )
+    cut_dict = journal_entry_to_dict(cut_entry)
+    assert cut_dict["cuttings_count"] == 12
+    reloaded_cut = journal_entry_from_dict(cut_dict, fallback_idx=1)
+    assert reloaded_cut == cut_entry
+
+    plain_entry = RunJournalEntry(
+        entry_id="note-1",
+        timestamp_utc=t0 + timedelta(hours=1),
+        run_day=20,
+        phase=GrowthPhase.EARLY_VEG.value,
+        phase_day=20,
+        tags=("note",),
+        content="Fed mother plant",
+    )
+    assert "cuttings_count" not in journal_entry_to_dict(plain_entry)
+    assert (
+        sum_journal_cuttings((cut_entry, plain_entry, replace(cut_entry, cuttings_count=6))) == 18
+    )
+
+    # Standard metadata omits run_type and unset lineage keys for compact snapshots.
+    std_meta_dict = run_metadata_to_dict(RunMetadata(run_name="Standard Run"))
+    assert "run_type" not in std_meta_dict
+    assert "source_mother_entry_id" not in std_meta_dict
+    assert "source_mother_run_id" not in std_meta_dict
+    assert "source_mother_label" not in std_meta_dict
+
+    # Mother metadata & lineage round-trip and bound lineage strings to 128 chars.
+    long_label = "  " + ("M" * 200) + "  "
+    mother_meta = RunMetadata(
+        run_name="Mother Tent",
+        run_type=RunType.MOTHER.value,
+        source_mother_entry_id="  entry_mom_1  ",
+        source_mother_run_id="  run-002  ",
+        source_mother_label=long_label,
+    )
+    encoded_meta = run_metadata_to_dict(mother_meta)
+    assert encoded_meta["run_type"] == "mother"
+    assert encoded_meta["source_mother_entry_id"] == "entry_mom_1"
+    assert encoded_meta["source_mother_run_id"] == "run-002"
+    assert encoded_meta["source_mother_label"] == "M" * 128
+
+    state = StoredGrowboxState(
+        active_phase=GrowthPhase.PROPAGATION,
+        current_run_metadata=mother_meta,
+        current_run_journal=[cut_entry, plain_entry],
+    )
+    store = KrautControlStore(hass, "entry_mother_v1_6")
+    await store.async_save(state)
+    loaded = await store.async_load()
+    assert loaded.active_phase is GrowthPhase.PROPAGATION
+    assert loaded.current_run_metadata.run_type == "mother"
+    assert loaded.current_run_metadata.source_mother_entry_id == "entry_mom_1"
+    assert loaded.current_run_metadata.source_mother_run_id == "run-002"
+    assert loaded.current_run_metadata.source_mother_label == "M" * 128
+    assert loaded.current_run_journal[0].cuttings_count == 12
+    assert loaded.current_run_journal[1].cuttings_count is None
+
+    # Legacy v1.5 stored payloads without run_type / lineage / cuttings_count load with defaults.
+    v1_5_payload = {
+        "active_phase": "early_veg",
+        "operating_mode": "autopilot",
+        "current_run_metadata": {
+            "run_name": "Legacy v1.5 Run",
+            "cultivar": "Skunk",
+        },
+        "current_run_journal": [
+            {
+                "entry_id": "legacy-j1",
+                "timestamp_utc": t0.isoformat(),
+                "run_day": 3,
+                "phase": "early_veg",
+                "phase_day": 3,
+                "tags": ["note"],
+                "content": "Existing entry",
+            }
+        ],
+    }
+    legacy_state = StoredGrowboxState.from_dict(v1_5_payload)
+    assert legacy_state.current_run_metadata.run_type == RunType.STANDARD.value
+    assert legacy_state.current_run_metadata.source_mother_entry_id is None
+    assert legacy_state.current_run_metadata.source_mother_run_id is None
+    assert legacy_state.current_run_metadata.source_mother_label is None
+    assert legacy_state.current_run_journal[0].cuttings_count is None

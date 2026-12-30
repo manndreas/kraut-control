@@ -63,6 +63,7 @@ from custom_components.kraut_control.engine.models import (
     LungRoomStatus,
     ManualTargetMode,
     OperatingMode,
+    RunType,
     SensorPlacement,
     StandbyReleasePolicy,
     SubstrateType,
@@ -302,6 +303,7 @@ def test_translations_match_strings_and_enum_options() -> None:
         "journal_category": set(JOURNAL_PRESET_TAGS),
         "harvest_slot_preference": set(HARVEST_SLOT_PREFERENCES),
         "digest_section": set(ALL_DIGEST_SECTIONS),
+        "run_type": {e.value for e in RunType},
     }
     assert set(selectors) == set(expected_selectors)
     assert "camera_card_type" not in selectors

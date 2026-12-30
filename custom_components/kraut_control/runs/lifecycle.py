@@ -48,6 +48,8 @@ from ..engine import (
     GrowthPhase,
     OperatingMode,
     PersistentCounters,
+    RunType,
+    normalize_run_type,
 )
 from ..engine.models import UnmetDemandCounters
 from ..identifiers import entry_display_name
@@ -285,6 +287,10 @@ def build_run_summary(
     dry_yield_grams: float | None = None,
     expected_harvest_day: int | None = None,
     harvest_slot_preference: str = HARVEST_SLOT_ANY_TIME,
+    run_type: str | RunType = RunType.STANDARD,
+    source_mother_entry_id: str | None = None,
+    source_mother_run_id: str | None = None,
+    source_mother_label: str | None = None,
     electricity_price_per_kwh: float | None = None,
     currency: str | None = None,
     phase_history: tuple[PhaseRecord, ...] = (),
@@ -310,6 +316,7 @@ def build_run_summary(
         if role and (rounded := _optional_positive_energy_kwh(raw_kwh)) is not None
     )
     resolved_run_number = max(1, run_number) if is_strict_int(run_number) else 1
+    resolved_run_type = normalize_run_type(run_type)
     return LastRunSummary(
         finished_at=now_utc,
         total_days=view.total_days,
@@ -326,10 +333,22 @@ def build_run_summary(
             plant_count=optional_positive_int(plant_count),
             substrate_note=opt_str(substrate_note),
             dry_yield_grams=optional_positive_float(dry_yield_grams),
-            expected_harvest_day=optional_harvest_day(expected_harvest_day),
-            harvest_slot_preference=(
-                clean_harvest_slot_preference(harvest_slot_preference) or HARVEST_SLOT_ANY_TIME
+            expected_harvest_day=(
+                None
+                if resolved_run_type is RunType.MOTHER
+                else optional_harvest_day(expected_harvest_day)
             ),
+            harvest_slot_preference=(
+                HARVEST_SLOT_ANY_TIME
+                if resolved_run_type is RunType.MOTHER
+                else (
+                    clean_harvest_slot_preference(harvest_slot_preference) or HARVEST_SLOT_ANY_TIME
+                )
+            ),
+            run_type=resolved_run_type.value,
+            source_mother_entry_id=opt_str(source_mother_entry_id),
+            source_mother_run_id=opt_str(source_mother_run_id),
+            source_mother_label=opt_str(source_mother_label),
         ),
         started_at=counters.run_started_at,
         electricity_price_per_kwh=resolved_price,
@@ -394,6 +413,10 @@ def archive_active_cultivation_run(
         dry_yield_grams=resolved_yield,
         expected_harvest_day=meta.expected_harvest_day,
         harvest_slot_preference=meta.harvest_slot_preference,
+        run_type=meta.run_type,
+        source_mother_entry_id=meta.source_mother_entry_id,
+        source_mother_run_id=meta.source_mother_run_id,
+        source_mother_label=meta.source_mother_label,
         electricity_price_per_kwh=price,
         currency=hass.config.currency,
         phase_history=tuple(closed_phases),
@@ -772,6 +795,10 @@ def apply_start_new_run(
     plant_count: int | None = None,
     substrate_note: str | None = None,
     keep_phase_plan: bool = False,
+    run_type: str | RunType = RunType.STANDARD,
+    source_mother_entry_id: str | None = None,
+    source_mother_run_id: str | None = None,
+    source_mother_label: str | None = None,
     primary_camera_id: str | None = None,
     evicted_journal_entries: list[RunJournalEntry] | None = None,
 ) -> LastRunSummary | None:
@@ -800,6 +827,7 @@ def apply_start_new_run(
     clamped_day = _clamp_phase_day(phase_day)
     start_ts = now_utc - timedelta(days=clamped_day - 1)
     resolved_genetics = _resolve_genetics(genetics_type, entry)
+    resolved_run_type = normalize_run_type(run_type)
     state.current_run_metadata = RunMetadata(
         run_name=opt_str(run_name),
         cultivar=opt_str(cultivar),
@@ -808,8 +836,15 @@ def apply_start_new_run(
         plant_count=optional_positive_int(plant_count),
         substrate_note=opt_str(substrate_note),
         dry_yield_grams=None,
+        expected_harvest_day=None,
+        harvest_slot_preference=HARVEST_SLOT_ANY_TIME,
+        run_type=resolved_run_type.value,
+        source_mother_entry_id=opt_str(source_mother_entry_id),
+        source_mother_run_id=opt_str(source_mother_run_id),
+        source_mother_label=opt_str(source_mother_label),
     )
-    if not keep_phase_plan:
+    # Mother runs are perpetual vegetative cycles and never carry a phase-duration plan.
+    if resolved_run_type is RunType.MOTHER or not keep_phase_plan:
         state.current_run_phase_plan = {}
     state.current_run_phase_actual_days = {}
 
@@ -1127,6 +1162,10 @@ def _merge_run_metadata(
     dry_yield_grams: object = UNSET,
     expected_harvest_day: object = UNSET,
     harvest_slot_preference: object = UNSET,
+    run_type: object = UNSET,
+    source_mother_entry_id: object = UNSET,
+    source_mother_run_id: object = UNSET,
+    source_mother_label: object = UNSET,
 ) -> RunMetadata:
     next_name = opt_str(run_name) if run_name is not UNSET else base.run_name
     next_cultivar = opt_str(cultivar) if cultivar is not UNSET else base.cultivar
@@ -1146,16 +1185,42 @@ def _merge_run_metadata(
         if dry_yield_grams is not UNSET
         else base.dry_yield_grams
     )
+    next_run_type = (
+        normalize_run_type(run_type) if run_type is not UNSET else normalize_run_type(base.run_type)
+    )
     next_harvest_day = (
-        optional_harvest_day(expected_harvest_day)
-        if expected_harvest_day is not UNSET
-        else base.expected_harvest_day
+        None
+        if next_run_type is RunType.MOTHER
+        else (
+            optional_harvest_day(expected_harvest_day)
+            if expected_harvest_day is not UNSET
+            else base.expected_harvest_day
+        )
     )
     next_slot_pref = (
-        parsed_pref
-        if harvest_slot_preference is not UNSET
-        and (parsed_pref := clean_harvest_slot_preference(harvest_slot_preference)) is not None
-        else base.harvest_slot_preference
+        HARVEST_SLOT_ANY_TIME
+        if next_run_type is RunType.MOTHER
+        else (
+            parsed_pref
+            if harvest_slot_preference is not UNSET
+            and (parsed_pref := clean_harvest_slot_preference(harvest_slot_preference)) is not None
+            else base.harvest_slot_preference
+        )
+    )
+    next_mother_entry = (
+        opt_str(source_mother_entry_id)
+        if source_mother_entry_id is not UNSET
+        else base.source_mother_entry_id
+    )
+    next_mother_run = (
+        opt_str(source_mother_run_id)
+        if source_mother_run_id is not UNSET
+        else base.source_mother_run_id
+    )
+    next_mother_label = (
+        opt_str(source_mother_label)
+        if source_mother_label is not UNSET
+        else base.source_mother_label
     )
     return RunMetadata(
         run_name=next_name,
@@ -1167,6 +1232,10 @@ def _merge_run_metadata(
         dry_yield_grams=next_yield,
         expected_harvest_day=next_harvest_day,
         harvest_slot_preference=next_slot_pref,
+        run_type=next_run_type.value,
+        source_mother_entry_id=next_mother_entry,
+        source_mother_run_id=next_mother_run,
+        source_mother_label=next_mother_label,
     )
 
 
@@ -1185,6 +1254,10 @@ def apply_update_run_metadata(
     expected_harvest_day: object = UNSET,
     harvest_slot_preference: object = UNSET,
     harvest_ready_marked: object = UNSET,
+    run_type: object = UNSET,
+    source_mother_entry_id: object = UNSET,
+    source_mother_run_id: object = UNSET,
+    source_mother_label: object = UNSET,
 ) -> tuple[bool, str, RunMetadata, str | None]:
     """Update metadata on the active run or an archived run.
 
@@ -1209,6 +1282,10 @@ def apply_update_run_metadata(
             dry_yield_grams=dry_yield_grams,
             expected_harvest_day=expected_harvest_day,
             harvest_slot_preference=harvest_slot_preference,
+            run_type=run_type,
+            source_mother_entry_id=source_mother_entry_id,
+            source_mother_run_id=source_mother_run_id,
+            source_mother_label=source_mother_label,
         )
         updated_summary = replace(target_run, metadata=updated_meta)
         state.update_archived_run(updated_summary)
@@ -1229,6 +1306,10 @@ def apply_update_run_metadata(
         dry_yield_grams=dry_yield_grams,
         expected_harvest_day=expected_harvest_day,
         harvest_slot_preference=harvest_slot_preference,
+        run_type=run_type,
+        source_mother_entry_id=source_mother_entry_id,
+        source_mother_run_id=source_mother_run_id,
+        source_mother_label=source_mother_label,
     )
     prev_slot_pref = state.current_run_metadata.harvest_slot_preference
     state.current_run_metadata = updated_meta
@@ -1242,6 +1323,11 @@ def apply_update_run_metadata(
             state.harvest_ready_marked = next_ready
             state.harvest_slot_fired_at = None
             state.harvest_slot_active_window_end = None
+    if normalize_run_type(updated_meta.run_type) is RunType.MOTHER:
+        state.harvest_ready_marked = False
+        state.harvest_slot_fired_at = None
+        state.harvest_slot_active_window_end = None
+        state.current_run_phase_plan = {}
     # During Drying/Curing the active run_id is already archived; mirror edits there too.
     if runs_of(state).current_already_archived:
         latest = runs_of(state).require_latest_archived()

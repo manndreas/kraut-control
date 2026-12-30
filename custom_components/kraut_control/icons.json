@@ -187,6 +187,7 @@
           "early_veg": "mdi:sprout",
           "late_flower": "mdi:flower",
           "late_veg": "mdi:leaf",
+          "propagation": "mdi:content-cut",
           "seedling": "mdi:seed-outline",
           "stretch": "mdi:arrow-expand-up"
         }

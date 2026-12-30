@@ -40,6 +40,8 @@ function makeEditDraft(overrides: Partial<EntryEditDraft> = {}): EntryEditDraft 
     trichomeAmber: "",
     showTrichomes: false,
     hadTrichomeReading: false,
+    cuttingsCount: "",
+    hadCuttingsCount: false,
     snapshotPaths: [],
     mediaTimelapseExclusions: {},
     photoPickerOpen: false,

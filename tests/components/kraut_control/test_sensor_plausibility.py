@@ -1315,3 +1315,74 @@ def test_flatline_suppressed_and_reset_in_standby_and_passive_curing_but_active_
         climate_activity_active=True,
     )
     assert [f.kind for f in manual_curing.faults] == ["flatline"]
+
+
+def test_propagation_phase_exempts_saturated_rh_but_keeps_jump_and_flatline_guards() -> None:
+    """Propagation exempts Growbox RH probes from saturated_rh (with or without dome), not Lung Room."""
+    for dome_used in (False, True):
+        s0 = evaluate_sensor_plausibility(
+            SensorPlausibilityState(),
+            temperature_samples=(_sample("sensor.t", 25.0),),
+            humidity_samples=(_sample("sensor.rh", 99.8),),
+            now_utc=_T0,
+            zone=ZoneKind.GROWBOX,
+            phase=GrowthPhase.PROPAGATION,
+            propagation_dome_used=dome_used,
+            dehumidification_active=True,
+        )
+        s1 = evaluate_sensor_plausibility(
+            s0.state,
+            temperature_samples=(_sample("sensor.t", 25.1),),
+            humidity_samples=(_sample("sensor.rh", 99.9),),
+            now_utc=_T0 + timedelta(seconds=DEFAULT_SATURATED_RH_HOLD_SECONDS + 60),
+            zone=ZoneKind.GROWBOX,
+            phase=GrowthPhase.PROPAGATION,
+            propagation_dome_used=dome_used,
+            dehumidification_active=True,
+        )
+        assert not s1.faults
+        assert s1.all_control_rh_implausible is False
+
+    # Lung-Room probes are NOT exempt during Growbox propagation.
+    lr0 = evaluate_sensor_plausibility(
+        SensorPlausibilityState(),
+        temperature_samples=(),
+        humidity_samples=(_sample("sensor.lr_rh", 99.5),),
+        now_utc=_T0,
+        zone=ZoneKind.LUNG_ROOM,
+        phase=GrowthPhase.PROPAGATION,
+        propagation_dome_used=True,
+        dehumidification_active=True,
+    )
+    lr1 = evaluate_sensor_plausibility(
+        lr0.state,
+        temperature_samples=(),
+        humidity_samples=(_sample("sensor.lr_rh", 99.5),),
+        now_utc=_T0 + timedelta(seconds=DEFAULT_SATURATED_RH_HOLD_SECONDS + 60),
+        zone=ZoneKind.LUNG_ROOM,
+        phase=GrowthPhase.PROPAGATION,
+        propagation_dome_used=True,
+        dehumidification_active=True,
+    )
+    assert [f.kind for f in lr1.faults] == ["saturated_rh"]
+
+    # Flatline and implausible_jump remain fully active in PROPAGATION.
+    f0 = evaluate_sensor_plausibility(
+        SensorPlausibilityState(),
+        temperature_samples=(_sample("sensor.t", 25.0),),
+        humidity_samples=(),
+        now_utc=_T0,
+        zone=ZoneKind.GROWBOX,
+        phase=GrowthPhase.PROPAGATION,
+        climate_activity_active=True,
+    )
+    f1 = evaluate_sensor_plausibility(
+        f0.state,
+        temperature_samples=(_sample("sensor.t", 25.0),),
+        humidity_samples=(),
+        now_utc=_T0 + timedelta(seconds=DEFAULT_FLATLINE_HOLD_SECONDS + 60),
+        zone=ZoneKind.GROWBOX,
+        phase=GrowthPhase.PROPAGATION,
+        climate_activity_active=True,
+    )
+    assert [f.kind for f in f1.faults] == ["flatline"]

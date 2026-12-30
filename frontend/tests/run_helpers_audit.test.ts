@@ -424,6 +424,7 @@ describe("cards/run/helpers phaseIcon and roleEnergyColor safety", () => {
     };
     const backendPhases = Object.keys(iconsJson.entity.select.growth_phase.state).sort();
     const expectedPhases: readonly GrowthPhaseKey[] = [
+      "propagation",
       "seedling",
       "early_veg",
       "late_veg",
@@ -439,6 +440,7 @@ describe("cards/run/helpers phaseIcon and roleEnergyColor safety", () => {
     expect(phaseIcon(undefined)).toBe(iconsJson.entity.select.growth_phase.default);
     expect(phaseIcon(null)).toBe("mdi:sprout-outline");
 
+    expect(phaseIcon("propagation")).toBe("mdi:content-cut");
     expect(phaseIcon("seedling")).toBe("mdi:sprout-outline");
     expect(phaseIcon("early_veg")).toBe("mdi:leaf");
     expect(phaseIcon("late_veg")).toBe("mdi:leaf");

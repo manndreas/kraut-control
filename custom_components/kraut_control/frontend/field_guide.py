@@ -161,6 +161,7 @@ _CHAPTER_MAP: Final[Mapping[str, ChapterMeta]] = MappingProxyType({ch.key: ch fo
 
 _PHASE_CHAPTER: Final[Mapping[GrowthPhase, str]] = MappingProxyType(
     {
+        GrowthPhase.PROPAGATION: "propagation",
         GrowthPhase.SEEDLING: "genetics",
         GrowthPhase.EARLY_VEG: "light",
         GrowthPhase.LATE_VEG: "training",

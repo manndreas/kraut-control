@@ -19,6 +19,7 @@ plants are ready (optional per-run phase plans are strictly advisory).
 
 | Phase | Photoperiod (`Photoperiod` / `Autoflower`) | Day Temp | Night Temp | Target RH | Hard Max RH | Min Dew-Point Spread | Target Leaf VPD | Target DLI (`mol/m²/d`) |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| **Propagation / Cloning** | `18/6` / `18–20h` | `24.5–26.0 °C` | `22.0–23.5 °C` | `68%`* | `68%`* | `1.5 °C` | `0.30–0.60 kPa` | `6–12` |
 | **Seedling / Clone** | `18/6` / `18–20h` | `24.0–25.0 °C` | `21.5–22.5 °C` | `65–68%`* | `68%`* | `2.5 °C` | `0.40–0.80 kPa` | `12–18` |
 | **Early Vegetative** | `18/6` / `18–20h` | `24.5–25.5 °C` | `21.0–22.0 °C` | `60–65%` | `68%` | `2.5 °C` | `0.80–1.00 kPa` | `20–30` |
 | **Late Vegetative** | `18/6` / `18–20h` | `24.5–25.5 °C` | `20.5–21.5 °C` | `55–60%` | `65%` | `2.5 °C` | `0.90–1.20 kPa` | `30–40` |
@@ -29,13 +30,18 @@ plants are ready (optional per-run phase plans are strictly advisory).
 | **Curing / Standby** | `0/24` (Hard Lock)‡ | `17.0–21.0 °C` | `17.0–21.0 °C` | `58–62%` | `64%` | `3.0 °C` | — | — |
 
 *\*Without an activated carbon filter or when **Propagation dome used** is
-enabled in Options, Seedling targets `65–72% RH` (`75%` hard maximum). When
-**Activated carbon filter installed** is enabled without a dome, Seedling RH is
-capped at `68%`: above `~60% RH`, water vapor competes with organic odor
-molecules for carbon micropores, and odor-adsorption capacity drops sharply
-above `68–70% RH` (Rudisill et al., 1992). KrautControl also tracks quadratic
-humidity-weighted filter wear above `60% RH` against an `8,000 h` service-life
-reference.*
+enabled in Options, **Propagation / Cloning** targets `75–85% RH` (`88%` hard
+maximum, `1.5 °C` dew-point spread) and **Seedling / Clone** targets `65–72% RH`
+(`75%` hard maximum). When **Activated carbon filter installed** is enabled
+without a dome, both phases cap tent RH at `68%`: above `~60% RH`, water vapor
+competes with organic odor molecules for carbon micropores, and odor-adsorption
+capacity drops sharply above `68–70% RH` (Rudisill et al., 1992). KrautControl
+also tracks quadratic humidity-weighted filter wear above `60% RH` against an
+`8,000 h` service-life reference. Because high humidity during clone rooting is
+physically expected, **Propagation / Cloning** (and **Seedling / Clone** with a
+propagation dome) exempts capacitive RH probes from the `saturated_rh`
+plausibility lockout while keeping `P1` mold ceilings, jump, and flatline
+guards armed.*
 
 *†Target Leaf VPD bands govern the active lights-on transpiration period; at
 night stomata close, so `target_rh_pct`, dew-point spread, and hard RH ceilings
@@ -46,6 +52,28 @@ air/surface VPD.*
 monitoring (with grow lights locked off). Switching **Operating mode** to
 **Manual** enables active room/tent conditioning during Curing while keeping
 grow lights locked off.*
+
+## Mother-Plant Mode (`run_type: mother`)
+
+Dedicated vegetative mother tents do not follow a finite seed-to-harvest
+timeline. Starting a run with `run_type: mother` (via the **Run & Maintenance**
+card's **New run** confirmation bar or `kraut_control.start_new_run`) or
+switching an active run via `kraut_control.update_run_metadata` puts that run
+into perpetual vegetative mode:
+
+- **Permanent vegetative targets:** Runs stay on vegetative `18/6` photoperiod
+  and climate profiles (`early_veg` by default) with no planned run end.
+- **No harvest or phase-plan deadlines:** Phase-plan timelines,
+  `phase_plan_due` reminders, harvest readiness windows, and Run-Plan Calendar
+  flip/harvest milestones are hidden and suppressed automatically.
+- **30-day rolling energy rate:** Instead of projecting remaining days to
+  harvest, the electricity forecast switches to a `rolling_30d` 30-day rolling
+  cost model based on measured daily energy consumption.
+- **Cuttings log & genetics lineage:** Log cutting batches in the Grow Journal
+  with the `cuttings` preset tag and optional `cuttings_count` (`1–500`) to
+  track cumulative cuttings taken per mother run, and link new clone runs back
+  to their source mother growbox or custom mother label for full genetics
+  lineage across cards and exported grow reports.
 
 ## Manual Target Mode (`operating_mode: manual`)
 
@@ -94,9 +122,10 @@ grow-light intensity** (`10–100%`) as `EntityCategory.CONFIG` controls:
   heat-limited dimming.
 - **`phase_preset` (Phase-based presets):** Automatically scales fixture output
   to the active phase's horticultural preset (capped by **Maximum grow-light
-  intensity**): *Seedling* `35%`, *Early Veg* `55%`, *Late Veg* `75%`,
-  *Stretch* `85%`, *Early / Mid Flower* `100%`, *Late Flower* `95%`,
-  *Drying / Curing* `0%` (or a custom phase recipe's `target_light_intensity_pct`).
+  intensity**): *Propagation / Cloning* `25%`, *Seedling* `35%`, *Early Veg*
+  `55%`, *Late Veg* `75%`, *Stretch* `85%`, *Early / Mid Flower* `100%`, *Late
+  Flower* `95%`, *Drying / Curing* `0%` (or a custom phase recipe's
+  `target_light_intensity_pct`).
 - **`ppfd_target` (Opt-in sensor-guided PPFD control):** Unlocked when a
   canopy PPFD/Lux sensor is linked. Whenever measured PPFD falls outside the
   active phase's target PPFD band `[low, high]`, KrautControl slews fixture

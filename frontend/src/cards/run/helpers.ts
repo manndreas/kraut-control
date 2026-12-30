@@ -150,10 +150,43 @@ type EnergyRoleKey =
 const _DEFAULT_PHASE_ICON = "mdi:sprout-outline";
 const _DEFAULT_ROLE_ENERGY_COLOR = "#64748b";
 
-// Keep all 8 GrowthPhaseKey entries mapped to stage-grouped badge icons;
+export type StartNewInitialPhase = "propagation" | "seedling" | "early_veg" | "late_veg";
+
+export const START_NEW_INITIAL_PHASES: readonly StartNewInitialPhase[] = Object.freeze([
+  "propagation",
+  "seedling",
+  "early_veg",
+  "late_veg",
+]);
+
+const _START_NEW_PHASE_LABELS_EN: Readonly<Record<StartNewInitialPhase, string>> = Object.freeze({
+  propagation: "Propagation / cloning",
+  seedling: "Seedling",
+  early_veg: "Early veg",
+  late_veg: "Late veg",
+});
+
+const _START_NEW_PHASE_LABELS_DE: Readonly<Record<StartNewInitialPhase, string>> = Object.freeze({
+  propagation: "Anzucht / Stecklinge",
+  seedling: "Sämling",
+  early_veg: "Frühe Vegi",
+  late_veg: "Späte Vegi",
+});
+
+/** Localize one of the selectable initial phases for the Start New Run form. */
+export function startNewInitialPhaseLabel(
+  phase: StartNewInitialPhase,
+  lang: string | null | undefined,
+): string {
+  const table = isGermanLang(lang) ? _START_NEW_PHASE_LABELS_DE : _START_NEW_PHASE_LABELS_EN;
+  return table[phase];
+}
+
+// Keep all 9 GrowthPhaseKey entries mapped to stage-grouped badge icons;
 // null-prototype freeze blocks Object.prototype leaks and runtime mutation.
 const PHASE_ICONS: Readonly<Record<GrowthPhaseKey, string>> = Object.freeze(
   Object.assign(Object.create(null) as Record<GrowthPhaseKey, string>, {
+    propagation: "mdi:content-cut",
     seedling: "mdi:sprout-outline",
     early_veg: "mdi:leaf",
     late_veg: "mdi:leaf",

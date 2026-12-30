@@ -35,6 +35,7 @@ from custom_components.kraut_control.const import (
     CONF_ROOM_NAME,
     CONF_RUN_NAME,
     CONF_RUN_NOTES,
+    CONF_SOURCE_MOTHER_LABEL,
     CONF_SUBSTRATE_NOTE,
     CONF_ZONE_NAME,
     EXPORT_DIR_NAME,
@@ -266,6 +267,7 @@ def test_module_exports_and_to_redact_immutability() -> None:
         CONF_ROOM_NAME,
         CONF_RUN_NAME,
         CONF_RUN_NOTES,
+        CONF_SOURCE_MOTHER_LABEL,
         CONF_SUBSTRATE_NOTE,
         CONF_ZONE_NAME,
         "access_token",
@@ -1090,3 +1092,29 @@ async def test_diagnostics_redacts_binding_name_room_key_heat_wave_and_outdoor_f
         hass, cast(KrautControlConfigEntry, entry_no_eid)
     )
     assert diag_no_eid["runtime"]["snapshot"]["outdoor_forecast"] == {"days": [], "entity_id": None}
+
+
+async def test_diagnostics_redacts_source_mother_label_in_runtime_state(
+    hass: HomeAssistant,
+) -> None:
+    """User-supplied source_mother_label in run metadata is always redacted in diagnostics."""
+    entry = make_growbox_entry(name="Clone Tent")
+    entry.mock_state(hass, ConfigEntryState.LOADED)
+    state = StoredGrowboxState(
+        active_phase=GrowthPhase.PROPAGATION,
+        current_run_metadata=RunMetadata(
+            run_name="Clone Batch 1",
+            source_mother_entry_id="mom_entry_id",
+            source_mother_run_id="run-001",
+            source_mother_label="Secret Cellar Mother Plant",
+        ),
+    )
+    entry.runtime_data = _make_runtime_data(data=_sample_coordinator_data(), state=state)
+
+    diag = await async_get_config_entry_diagnostics(hass, cast(KrautControlConfigEntry, entry))
+    serialized = json.dumps(diag, allow_nan=False)
+    assert "Secret Cellar Mother Plant" not in serialized
+    meta = diag["runtime"]["stored_state"]["current_run_metadata"]
+    assert meta[CONF_SOURCE_MOTHER_LABEL] == REDACTED
+    assert meta["source_mother_entry_id"] == "mom_entry_id"
+    assert meta["source_mother_run_id"] == "run-001"

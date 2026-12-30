@@ -1103,3 +1103,61 @@ async def test_finish_run_drying_then_curing_preserves_completed_drying_calendar
         assert late_flower_ev.end <= drying_ev.start <= drying_ev.end <= curing_ev.start
     finally:
         await hass.config_entries.async_unload(entry_id)
+
+
+async def test_calendar_mother_mode_and_propagation_phase(
+    hass: HomeAssistant,
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    """Mother mode emits open-ended active span without flip/harvest; propagation keeps flip."""
+    # 1) Mother mode: open-ended active span + completed phases + calibration; NO flip/harvest/upcoming.
+    entry_id, _cal_eid, coord = await _setup_calendar_growbox(
+        hass,
+        freezer,
+        initial_phase="early_veg",
+        phase_day=10,
+        options={
+            CONF_SENSOR_CALIBRATIONS: {
+                "sensor.cal_temp": {"offset": 0.2, "calibrated_at": "2026-06-01"},
+            }
+        },
+    )
+    try:
+        await coord.async_update_run_metadata(run_type="mother")
+        events = build_run_plan_events(hass, coord, now_utc=_BASE_DT)
+        by_key = _events_by_uid_suffix(events, entry_id)
+
+        assert "phase_active:early_veg" in by_key
+        mother_ev = by_key["phase_active:early_veg"]
+        assert "Mother plant" in mother_ev.summary
+        assert mother_ev.description is not None
+        assert "Perpetual vegetative mother plant" in mother_ev.description
+        assert isinstance(mother_ev.start, date) and isinstance(mother_ev.end, date)
+        assert (mother_ev.end - mother_ev.start).days >= 30
+
+        assert not any(key.startswith("phase_end:") for key in by_key)
+        assert not any(key.startswith("phase_planned:") for key in by_key)
+        assert "milestone:flip_to_flower" not in by_key
+        assert "milestone:harvest_window" not in by_key
+        assert not any(key.startswith("harvest_slot:") for key in by_key)
+        assert any(key.startswith("sensor_calibration:") for key in by_key)
+    finally:
+        await hass.config_entries.async_unload(entry_id)
+
+    # 2) Standard run starting in Propagation includes flip_to_flower and harvest window.
+    prop_entry_id, _prop_cal, prop_coord = await _setup_calendar_growbox(
+        hass,
+        freezer,
+        initial_phase="propagation",
+        phase_day=2,
+    )
+    try:
+        prop_events = build_run_plan_events(hass, prop_coord, now_utc=_BASE_DT)
+        prop_by_key = _events_by_uid_suffix(prop_events, prop_entry_id)
+        assert "phase_active:propagation" in prop_by_key
+        assert "phase_end:propagation" in prop_by_key
+        assert "phase_planned:seedling" in prop_by_key
+        assert "milestone:flip_to_flower" in prop_by_key
+        assert "milestone:harvest_window" in prop_by_key
+    finally:
+        await hass.config_entries.async_unload(prop_entry_id)

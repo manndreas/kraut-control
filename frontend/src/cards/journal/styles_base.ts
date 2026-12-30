@@ -205,6 +205,28 @@ export const JOURNAL_BASE_STYLES = css`
     color: color-mix(in srgb, #8b5cf6 62%, var(--primary-text-color, #212121));
   }
 
+  .jr-mother-badge {
+    gap: 3px;
+    background: var(--kc-tint-ok);
+    color: var(--primary-text-color);
+    font-weight: 600;
+    --mdc-icon-size: 13px;
+  }
+
+  .jr-mother-badge ha-icon {
+    color: var(--primary-text-color, #212121);
+    color: color-mix(in srgb, #10b981 70%, var(--primary-text-color, #212121));
+  }
+
+  .jr-lineage-inline {
+    font-weight: 500;
+    color: var(--kc-subtle-muted);
+  }
+
+  .jr-cuttings-fact {
+    font-weight: 500;
+  }
+
   .jr-run-facts {
     display: flex;
     flex-wrap: wrap;

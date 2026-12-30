@@ -1573,3 +1573,78 @@ def test_build_live_context_markdown_selection_and_bare_str(hass: HomeAssistant)
         "### Energy & Power",
         "### Recent Grow Journal Notes (1 of 1)",
     ]
+
+
+def test_ai_context_propagation_dome_mother_mode_cuttings_and_no_lineage_leak(
+    hass: HomeAssistant,
+) -> None:
+    """Propagation dome works in PROPAGATION; mother mode + cuttings appear without leaking lineage."""
+    from custom_components.kraut_control.persistence import RunMetadata
+
+    now = datetime(2026, 6, 15, 12, 0, tzinfo=UTC)
+
+    # 1) Propagation phase with dome active reports 'propagation dome active'.
+    prop_entry = make_growbox_entry(
+        entry_id="prop-ai-entry",
+        name="Clone Dome Tent",
+        options={CONF_PROPAGATION_DOME_USED: True},
+    )
+    prop_state = StoredGrowboxState(
+        active_phase=GrowthPhase.PROPAGATION,
+        current_run_metadata=RunMetadata(
+            run_type="standard",
+            source_mother_entry_id="secret-mother-entry-99",
+            source_mother_run_id="run-secret-77",
+            source_mother_label="TOP_SECRET_MOTHER_LABEL_DO_NOT_LEAK",
+        ),
+    )
+    prop_coord = _make_coord(
+        entry=prop_entry,
+        stored_state=prop_state,
+        data=_make_coord_data(now),
+    )
+    md_prop = build_live_context_markdown(
+        hass,
+        prop_coord,
+        selected_sections=[AI_SECTION_LIVE_CLIMATE],
+    )
+    assert "propagation dome active" in md_prop
+    assert "TOP_SECRET_MOTHER_LABEL_DO_NOT_LEAK" not in md_prop
+    assert "secret-mother-entry-99" not in md_prop
+    assert "run-secret-77" not in md_prop
+
+    # 2) Mother mode reports run type and cuttings counts (live header + journal notes).
+    mother_entry = make_growbox_entry(entry_id="mother-ai-entry", name="Mother Tent")
+    mother_state = StoredGrowboxState(
+        active_phase=GrowthPhase.EARLY_VEG,
+        current_run_metadata=RunMetadata(
+            run_type="mother",
+            source_mother_label="SHOULD_NEVER_LEAK",
+        ),
+        current_run_journal=[
+            RunJournalEntry(
+                entry_id="cut-1",
+                timestamp_utc=now - timedelta(days=2),
+                run_day=45,
+                phase=GrowthPhase.EARLY_VEG.value,
+                phase_day=45,
+                tags=("cuttings",),
+                content="Took strong lower branches",
+                cuttings_count=14,
+            ),
+        ],
+    )
+    mother_coord = _make_coord(
+        entry=mother_entry,
+        stored_state=mother_state,
+        data=_make_coord_data(now),
+    )
+    md_mother = build_live_context_markdown(
+        hass,
+        mother_coord,
+        selected_sections=[AI_SECTION_LIVE_CLIMATE, AI_SECTION_JOURNAL],
+    )
+    assert "**Run type:** `mother`" in md_mother
+    assert "**Cuttings taken:** 14" in md_mother
+    assert "14 cuttings" in md_mother
+    assert "SHOULD_NEVER_LEAK" not in md_mother

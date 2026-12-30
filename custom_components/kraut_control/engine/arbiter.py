@@ -66,6 +66,7 @@ _PHASE_SENSITIVITY_RANK: Final[Mapping[GrowthPhase, int]] = MappingProxyType(
         GrowthPhase.LATE_VEG: 5,
         GrowthPhase.EARLY_VEG: 6,
         GrowthPhase.SEEDLING: 7,
+        GrowthPhase.PROPAGATION: 8,
     }
 )
 

@@ -21,7 +21,9 @@ from ...engine import (
     GrowthPhase,
     PersistentCounters,
     ProjectedRunCost,
+    RunType,
     estimate_remaining_run_days,
+    normalize_run_type,
     project_run_electricity_cost,
 )
 
@@ -326,6 +328,7 @@ def _build_energy_cache_lookup(
     now_utc: datetime,
     active_phase: GrowthPhase,
     genetics: GeneticsType,
+    run_type: RunType,
     price_per_kwh: float | None,
     autoflower_hours_on: float,
     active_hours_on: float | None,
@@ -343,6 +346,7 @@ def _build_energy_cache_lookup(
                 now_utc,
                 active_phase.value,
                 genetics.value,
+                run_type.value,
                 price_per_kwh,
                 autoflower_hours_on,
                 active_hours_on,
@@ -360,6 +364,7 @@ def _build_energy_cache_lookup(
             now_utc,
             active_phase.value,
             genetics.value,
+            run_type.value,
             price_per_kwh,
             autoflower_hours_on,
             active_hours_on,
@@ -428,9 +433,11 @@ def compute_run_energy_projection(
     run_history: Sequence[LastRunSummary] | None = None,
     cache: ReadModelCache | None = None,
     state_revision: int | None = None,
+    run_type: RunType = RunType.STANDARD,
 ) -> RunEnergyProjection:
     """Compute the phase-aware run-cost forecast used by sensors and the run card."""
     safe_now = ensure_utc(now_utc)
+    resolved_run_type = normalize_run_type(run_type)
     safe_price = _sanitize_non_negative_float(price_per_kwh)
     safe_autoflower_hours = _sanitize_autoflower_hours(autoflower_hours_on)
     safe_active_hours = _sanitize_optional_bounded(active_hours_on, maximum=_MAX_HOURS_PER_DAY)
@@ -446,6 +453,7 @@ def compute_run_energy_projection(
             now_utc=safe_now,
             active_phase=active_phase,
             genetics=genetics,
+            run_type=resolved_run_type,
             price_per_kwh=safe_price,
             autoflower_hours_on=safe_autoflower_hours,
             active_hours_on=safe_active_hours,
@@ -495,13 +503,18 @@ def compute_run_energy_projection(
             completed_phase_rates=completed_rates or None,
             prior_phase_rates=prior_rates or None,
             light_dim_curve=energy.light_dim_curve or None,
+            run_type=resolved_run_type,
         )
 
     remaining = (
         projection.assumed_remaining_days
         if projection is not None
         else estimate_remaining_run_days(
-            active_phase, genetics, phase_day=phase_day, phase_plan=phase_plan
+            active_phase,
+            genetics,
+            phase_day=phase_day,
+            phase_plan=phase_plan,
+            run_type=resolved_run_type,
         )
     )
     forecast = RunEnergyProjection(projection, elapsed_hours, phase_day, remaining)

@@ -28,6 +28,7 @@ from ..const import (
     MAX_VALID_TEMP_C,
     MIN_VALID_RH_PCT,
     MIN_VALID_TEMP_C,
+    PROPAGATION_MIN_DEW_POINT_SPREAD_C,
 )
 from .models import (
     EffectivePhaseTargets,
@@ -56,6 +57,18 @@ _MANUAL_VPD_MAX_KPA: Final = 2.2
 
 PHASE_PROFILES: Final[Mapping[GrowthPhase, PhaseProfile]] = MappingProxyType(
     {
+        GrowthPhase.PROPAGATION: PhaseProfile(
+            phase=GrowthPhase.PROPAGATION,
+            photoperiod_hours_on=18.0,
+            day_temp_c=RangeBand(24.5, 26.0),
+            night_temp_c=RangeBand(22.0, 23.5),
+            target_rh_pct=RangeBand(75.0, 85.0),
+            hard_max_rh_pct=88.0,
+            target_leaf_vpd_kpa=RangeBand(0.3, 0.6),
+            target_dli_mol_m2_d=RangeBand(6.0, 12.0),
+            min_dew_point_spread_c=PROPAGATION_MIN_DEW_POINT_SPREAD_C,
+            default_light_intensity_pct=25.0,
+        ),
         GrowthPhase.SEEDLING: PhaseProfile(
             phase=GrowthPhase.SEEDLING,
             photoperiod_hours_on=18.0,
@@ -203,6 +216,7 @@ SUBSTRATE_PROFILES: Final[Mapping[SubstrateType, SubstrateProfile]] = MappingPro
 )
 
 PLAN_PHASES: Final[tuple[GrowthPhase, ...]] = (
+    GrowthPhase.PROPAGATION,
     GrowthPhase.SEEDLING,
     GrowthPhase.EARLY_VEG,
     GrowthPhase.LATE_VEG,
@@ -258,9 +272,13 @@ def _apply_akf_rh_cap(
     clamp_target_band: bool = True,
     fallback_akf_cap_active: bool = False,
 ) -> tuple[RangeBand, float, bool]:
-    """Apply AKF RH ceiling (relaxed only for Seedling domes) and clamp into valid bounds."""
-    # Propagation dome only relaxes AKF RH ceilings during Seedling, never Veg/Flower/Drying.
-    dome_active = propagation_dome_used and phase is GrowthPhase.SEEDLING
+    """Apply carbon-filter RH ceiling (relaxed only for Propagation/Seedling domes) and clamp."""
+    # Propagation dome relaxes the carbon-filter RH ceiling only during Propagation and Seedling,
+    # never Veg/Flower/Drying.
+    dome_active = propagation_dome_used and phase in (
+        GrowthPhase.PROPAGATION,
+        GrowthPhase.SEEDLING,
+    )
     safe_raw_max = _clamp(
         _finite_or(raw_max_rh, PHASE_PROFILES[phase].hard_max_rh_pct),
         MIN_VALID_RH_PCT,

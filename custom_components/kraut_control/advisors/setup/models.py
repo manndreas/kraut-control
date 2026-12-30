@@ -137,6 +137,7 @@ _PRIORITY_VALUES: Final[Mapping[str, ExportRecommendationPriority]] = MappingPro
 )
 _GROWTH_PHASE_VALUES: Final[Mapping[str, ExportGrowthPhase]] = MappingProxyType(
     {
+        "propagation": "propagation",
         "seedling": "seedling",
         "early_veg": "early_veg",
         "late_veg": "late_veg",

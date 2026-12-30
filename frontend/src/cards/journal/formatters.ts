@@ -53,6 +53,7 @@ export type JournalPresetTagId =
   | "training"
   | "defoliation"
   | "transplant"
+  | "cuttings"
   | "ipm"
   | "milestone"
   | "trichome_check"
@@ -98,6 +99,7 @@ export interface JournalEntryDraft {
   trichomeCloudy: string;
   trichomeAmber: string;
   showTrichomes: boolean;
+  cuttingsCount: string;
   snapshotPaths: string[];
   photoPickerOpen: boolean;
   photoPickerVisibleCount: number;
@@ -107,7 +109,42 @@ export interface EntryEditDraft extends JournalEntryDraft {
   entryId: string;
   initialTimestampLocal: string;
   hadTrichomeReading: boolean;
+  hadCuttingsCount: boolean;
   mediaTimelapseExclusions: Record<string, boolean>;
+}
+
+export interface ParsedOptionalCuttingsCount {
+  readonly provided: boolean;
+  readonly valid: boolean;
+  readonly value: number | null;
+}
+
+const _STRICT_UNSIGNED_INT_RE = /^\d+$/;
+export const MIN_CUTTINGS_COUNT = 1;
+export const MAX_CUTTINGS_COUNT = 500;
+
+/** Parse and validate an optional cuttings-count string (whole number in 1..500). */
+export function parseOptionalCuttingsCount(raw: string): ParsedOptionalCuttingsCount {
+  const trimmed = _trimStr(raw);
+  if (!trimmed) {
+    return { provided: false, valid: true, value: null };
+  }
+  if (!_STRICT_UNSIGNED_INT_RE.test(trimmed)) {
+    return { provided: true, valid: false, value: null };
+  }
+  const parsed = Number(trimmed);
+  const valid =
+    Number.isSafeInteger(parsed) && parsed >= MIN_CUTTINGS_COUNT && parsed <= MAX_CUTTINGS_COUNT;
+  return {
+    provided: true,
+    valid,
+    value: valid ? parsed : null,
+  };
+}
+
+/** True when `tags` includes the preset `cuttings` tag (case-insensitively). */
+export function hasCuttingsTag(tags: readonly string[] | null | undefined): boolean {
+  return Boolean(tags?.some((tag) => normalizeTagInput(tag).toLowerCase() === "cuttings"));
 }
 
 const _DEFAULT_TAG_COLOR = "#607d8b";
@@ -136,6 +173,7 @@ export function createDefaultComposerDraft(): JournalEntryDraft {
     trichomeCloudy: "",
     trichomeAmber: "",
     showTrichomes: false,
+    cuttingsCount: "",
     snapshotPaths: [],
     photoPickerOpen: false,
     photoPickerVisibleCount: PHOTO_PICKER_PAGE_SIZE,
@@ -149,11 +187,12 @@ export function entryDraftHasContent(opts: {
   snapshotCount?: number;
   attachLivePhoto?: boolean;
   trichomesProvided?: boolean;
+  cuttingsCountProvided?: boolean;
   tags?: readonly string[] | null;
 }): boolean {
   if (_trimStr(opts.title) || _trimStr(opts.content)) return true;
   if (_safeNonNegativeInt(opts.snapshotCount) > 0) return true;
-  if (opts.attachLivePhoto || opts.trichomesProvided) return true;
+  if (opts.attachLivePhoto || opts.trichomesProvided || opts.cuttingsCountProvided) return true;
   return Boolean(opts.tags?.some((tag) => _trimStr(tag).toLowerCase() === "phase_change"));
 }
 
@@ -178,6 +217,7 @@ export const TAG_COLORS: Readonly<Record<JournalPresetTagId, string>> = Object.f
     training: "#43a047",
     defoliation: "#43a047",
     transplant: "#43a047",
+    cuttings: "#43a047",
     ipm: "#d97706",
     milestone: "#d97706",
     trichome_check: "#d97706",
@@ -204,6 +244,7 @@ const _TAG_ICONS: Readonly<Record<JournalPresetTagId, string>> = Object.freeze(
     training: "mdi:content-cut",
     defoliation: "mdi:leaf-off",
     transplant: "mdi:pot-outline",
+    cuttings: "mdi:sprout",
     ipm: "mdi:shield-bug-outline",
     milestone: "mdi:flag-variant-outline",
     trichome_check: "mdi:magnify",
@@ -295,6 +336,10 @@ export function classifyPhotoRemoval(
     content: entry.content,
     snapshotCount: remainingPhotoCount,
     trichomesProvided: Boolean(entry.trichome_reading),
+    cuttingsCountProvided:
+      typeof entry.cuttings_count === "number" &&
+      Number.isFinite(entry.cuttings_count) &&
+      entry.cuttings_count > 0,
     tags: entry.tags,
   });
   return hasOtherContent ? "delete_keep_entry" : "delete_permanent";

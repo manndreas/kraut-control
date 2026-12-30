@@ -9,6 +9,7 @@
     },
     "growth_phase": {
       "options": {
+        "propagation": "Anzucht / Stecklinge",
         "seedling": "Sämling / Steckling",
         "early_veg": "Frühe Vegi",
         "late_veg": "Späte Vegi",
@@ -132,6 +133,7 @@
         "training": "Training (LST / Topping)",
         "defoliation": "Entlauben / Lollipopping",
         "transplant": "Umtopfen",
+        "cuttings": "Stecklinge",
         "ipm": "IPM / Pflanzenschutz",
         "milestone": "Meilenstein",
         "trichome_check": "Trichom-Check",
@@ -151,6 +153,12 @@
         "climate_stability": "Klima & 24-Std.-Stabilität",
         "events_limits": "Ereignisse, Übersteuerungen & aktive Limits",
         "todos": "Anstehende Aufgaben & Hinweise"
+      }
+    },
+    "run_type": {
+      "options": {
+        "standard": "Standard-Durchgang",
+        "mother": "Mutterpflanze (Dauer-Vegi)"
       }
     }
   },
@@ -1084,6 +1092,7 @@
       "growth_phase": {
         "name": "Wachstumsphase",
         "state": {
+          "propagation": "Anzucht / Stecklinge",
           "seedling": "Sämling / Steckling",
           "early_veg": "Frühe Vegi",
           "late_veg": "Späte Vegi",
@@ -1435,9 +1444,13 @@
       "name": "Neuen Durchgang starten",
       "description": "Archiviert einen aktiven Anbau-Durchgang (ohne Trocknungsdaten zu überschreiben) und setzt Durchgangs-/Phasentag sowie Durchgangsenergie zurück.",
       "fields": {
+        "run_type": {
+          "name": "Durchgangstyp",
+          "description": "Standard-Anbauzyklus oder dauerhafte vegetative Mutterpflanze (blendet Phasenplan und Erntereife aus)."
+        },
         "initial_phase": {
           "name": "Start-Wachstumsphase",
-          "description": "Phase, die für den neuen Durchgang aktiviert wird."
+          "description": "Phase für den neuen Durchgang (Standard: Frühe Vegi bei Mutterpflanzen bzw. Sämling / Steckling bei Standard-Durchgängen)."
         },
         "run_name": {
           "name": "Durchgangs- / Sortenname",
@@ -1462,6 +1475,18 @@
         "substrate_note": {
           "name": "Substrat- & Topfnotiz",
           "description": "Optionale Angabe zu Substrat und Topfgröße (z. B. 11 L Bio-Erde)."
+        },
+        "source_mother_entry_id": {
+          "name": "Quell-Mutterzelt (Entry-ID)",
+          "description": "Optionale KrautControl-Konfigurationseintrags-ID des Mutterpflanzen-Zelts, aus dem diese Stecklinge stammen."
+        },
+        "source_mother_run_id": {
+          "name": "Quell-Mutter-Durchgangs-ID",
+          "description": "Optionale Durchgangs-ID der Mutterpflanze (wird bei verknüpftem, geladenem Mutterzelt automatisch ergänzt)."
+        },
+        "source_mother_label": {
+          "name": "Quell-Mutterpflanze (Bezeichnung)",
+          "description": "Optionale lesbare Bezeichnung der Mutterpflanze für diesen Durchgang (wird bei verknüpftem Mutterzelt automatisch ergänzt)."
         },
         "phase_day": {
           "name": "Start-Phasentag",
@@ -1556,6 +1581,22 @@
         "harvest_ready_marked": {
           "name": "Durchgang als erntereif markieren",
           "description": "Freiwillige Markierung, die bei gewählter Einstellung „Ende der Dunkelphase“ den einmaligen Auslöser harvest_slot_open für die laufende Blüte scharfschaltet (schaltet Phasen niemals automatisch um)."
+        },
+        "run_type": {
+          "name": "Durchgangstyp",
+          "description": "Wechselt zwischen Standard-Durchgang und Mutterpflanze (Dauer-Vegi; leert aktiven Phasenplan und Erntereife)."
+        },
+        "source_mother_entry_id": {
+          "name": "Quell-Mutterzelt (Entry-ID)",
+          "description": "KrautControl-Konfigurationseintrags-ID des Mutterpflanzen-Zelts (zum Löschen leeren Text übergeben)."
+        },
+        "source_mother_run_id": {
+          "name": "Quell-Mutter-Durchgangs-ID",
+          "description": "Durchgangs-ID der Quell-Mutterpflanze (wird bei Verknüpfung eines geladenen Mutterzelts automatisch ergänzt; zum Löschen leeren Text übergeben)."
+        },
+        "source_mother_label": {
+          "name": "Quell-Mutterpflanze (Bezeichnung)",
+          "description": "Lesbare Bezeichnung der Quell-Mutterpflanze (zum Löschen leeren Text übergeben)."
         }
       }
     },
@@ -1721,6 +1762,10 @@
           "name": "Trichome bernstein (%)",
           "description": "Optionaler Anteil bernsteinfarbener Trichom-Köpfe (0–100; klar + milchig + bernstein müssen 100 % ergeben)."
         },
+        "cuttings_count": {
+          "name": "Genommene Stecklinge",
+          "description": "Optionale Anzahl genommener Stecklinge in diesem Eintrag (1–500; fügt automatisch das Tag „Stecklinge“ hinzu)."
+        },
         "attach_snapshot": {
           "name": "Live-Kamera-Foto anhängen",
           "description": "Nimmt bei eingeschaltetem Licht einen neuen Zeltkamera-Snapshot auf (wird in Dunkelphasen und Blüte-Nächten strikt übersprungen)."
@@ -1799,6 +1844,10 @@
           "name": "Trichome bernstein (%)",
           "description": "Aktualisierter Anteil bernsteinfarbener Trichom-Köpfe (0–100; Summe muss 100 % sein, oder alle drei auf null zum Löschen)."
         },
+        "cuttings_count": {
+          "name": "Genommene Stecklinge",
+          "description": "Aktualisierte Anzahl genommener Stecklinge (1–500 oder null zum Entfernen)."
+        },
         "timestamp": {
           "name": "Zeitstempel",
           "description": "Aktualisierter ISO-Zeitstempel innerhalb des Durchgangszeitraums (berechnet Durchgangstag, Phase und Recorder-Klimakontext neu)."
@@ -1861,6 +1910,10 @@
       "name": "Phasenplan festlegen",
       "description": "Aktualisiert die geplanten Tage pro Wachstumsphase für die Durchgangs-Timeline, optionale Hinweise und die Stromprognose (schaltet Phasen niemals automatisch um).",
       "fields": {
+        "propagation": {
+          "name": "Anzucht / Stecklinge (Tage)",
+          "description": "Geplante Tage in Anzucht / Stecklinge (1–365)."
+        },
         "seedling": {
           "name": "Sämling / Steckling (Tage)",
           "description": "Geplante Tage in Sämling / Steckling (1–365)."
@@ -2339,10 +2392,16 @@
       "message": "Das Gerät {actuator} wird nicht von Growbox {growbox} oder ihrem verknüpften Lung Room geregelt."
     },
     "journal_text_empty": {
-      "message": "Ein Tagebuch-Eintrag benötigt mindestens eine Notiz, Markdown-Details, ein Foto, eine Trichom-Messung oder einen Lüftungs-Eintrag."
+      "message": "Ein Tagebuch-Eintrag benötigt mindestens eine Notiz, Markdown-Details, ein Foto, eine Trichom-Messung, eine Stecklingsanzahl oder einen Lüftungs-Eintrag."
     },
     "invalid_trichome_reading": {
       "message": "Trichom-Anteile müssen ganze Zahlen zwischen 0 und 100 sein und zusammen genau 100 % ergeben."
+    },
+    "invalid_cuttings_count": {
+      "message": "Die Stecklingsanzahl muss eine ganze Zahl zwischen 1 und {max} sein."
+    },
+    "invalid_mother_initial_phase": {
+      "message": "Mutterpflanzen-Durchgänge müssen in einer vegetativen Phase (Anzucht, Sämling, frühe oder späte Vegi) starten, nicht in {phase}."
     },
     "journal_ai_check_limit_reached": {
       "message": "In diesem Durchgang wurde das Maximum von {limit} gespeicherten KI-Grow-Checks erreicht. Bitte zuerst einen älteren KI-Eintrag löschen, bevor ein neuer gespeichert wird."

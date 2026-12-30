@@ -193,6 +193,8 @@ function makeEditDraft(overrides: Partial<EntryEditDraft> = {}): EntryEditDraft 
     trichomeAmber: "",
     hadTrichomeReading: false,
     showTrichomes: false,
+    cuttingsCount: "",
+    hadCuttingsCount: false,
     ...overrides,
   };
 }
@@ -307,6 +309,7 @@ describe("journal/formatters", () => {
       training: "#43a047",
       defoliation: "#43a047",
       transplant: "#43a047",
+      cuttings: "#43a047",
       ipm: "#d97706",
       milestone: "#d97706",
       trichome_check: "#d97706",
@@ -451,6 +454,7 @@ describe("journal/formatters", () => {
       trichomeCloudy: "",
       trichomeAmber: "",
       showTrichomes: false,
+      cuttingsCount: "",
       snapshotPaths: [],
       photoPickerOpen: false,
       photoPickerVisibleCount: 24,

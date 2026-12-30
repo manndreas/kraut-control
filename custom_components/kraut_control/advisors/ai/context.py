@@ -57,12 +57,14 @@ from ...engine.models import (
     ControllerStatus,
     GeneticsType,
     GrowthPhase,
+    RunType,
     UnmetDemandCounters,
     ZoneKind,
+    normalize_run_type,
 )
 from ...engine.psychrometrics import evaluate_ventilation_feasibility
 from ...identifiers import custom_recipe_label, entry_display_name, friendly_entity_name
-from ...persistence import sort_dedup_journal
+from ...persistence import sort_dedup_journal, sum_journal_cuttings
 from ...runs.context import format_climate_triplet
 from ...runs.repository import runs_of
 from ...telemetry import _iter_entity_ids
@@ -399,9 +401,9 @@ def _collect_active_target_modifiers(
         default=DEFAULT_CARBON_FILTER_INSTALLED,
     ):
         modifiers.append("no carbon filter installed")
-    if (
-        _bool_option(entry.options.get(CONF_PROPAGATION_DOME_USED), default=False)
-        and phase is GrowthPhase.SEEDLING
+    if _bool_option(entry.options.get(CONF_PROPAGATION_DOME_USED), default=False) and phase in (
+        GrowthPhase.PROPAGATION,
+        GrowthPhase.SEEDLING,
     ):
         modifiers.append("propagation dome active")
     if not targets.is_manual_targets:
@@ -574,10 +576,17 @@ def _render_live_climate_section(hass: HomeAssistant, coord: KrautControlCoordin
     counters = _effective_counters(coord)
     run_day = _days_since(counters.run_started_at, now_utc)
     phase_day = _days_since(counters.phase_started_at, now_utc)
-    lines.append(
+    run_type = normalize_run_type(state.current_run_metadata.run_type)
+    total_cuttings = sum_journal_cuttings(_active_run_journal_entries(coord))
+    run_header = (
         f"- **Growbox:** {gb_name} | **Phase:** `{phase.value}` (day {phase_day}, run day {run_day}) "
         f"| **Genetics:** `{genetics}` | **Mode:** `{state.operating_mode.value}`"
     )
+    if run_type is RunType.MOTHER:
+        run_header += " | **Run type:** `mother` (perpetual vegetative mother plant)"
+    if total_cuttings > 0:
+        run_header += f" | **Cuttings taken:** {total_cuttings}"
+    lines.append(run_header)
 
     if data is None:
         lines.append("- **Live telemetry:** unavailable (controller has not completed a tick yet).")
@@ -879,6 +888,8 @@ def _format_journal_note_line(item: RunJournalEntry) -> str:
     ]
     if clean_tags:
         meta.append(", ".join(clean_tags))
+    if item.cuttings_count is not None:
+        meta.append(f"{item.cuttings_count} cuttings")
     if item.trichome_reading is not None:
         tr = item.trichome_reading
         meta.append(

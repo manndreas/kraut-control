@@ -1035,3 +1035,120 @@ async def test_run_overview_stability_limiting_fallback_and_utc_server_now(
     assert res_sanitized["stability_run_avg_pct"] is None
     assert res_sanitized["limiting_factor"] == "optimal"
     assert res_sanitized["server_now_utc"] == "2026-06-16T09:15:00+00:00"
+
+
+async def test_run_overview_mother_mode_available_mothers_and_propagation_phase_plan_gating(
+    hass: HomeAssistant,
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    """Verify mother mode payload, available_mothers sorting, and propagation gating in phase_plan."""
+    await hass.config.async_set_time_zone("UTC")
+    now = datetime(2026, 6, 20, 12, 0, tzinfo=UTC)
+    freezer.move_to(now)
+
+    hass.states.async_set("sensor.m_z_t", "24.5")
+    hass.states.async_set("sensor.m_z_h", "60.0")
+    hass.states.async_set("sensor.m_a_t", "24.5")
+    hass.states.async_set("sensor.m_a_h", "60.0")
+    hass.states.async_set("sensor.m_a_p", "110.0")
+    hass.states.async_set("sensor.c_t", "25.0")
+    hass.states.async_set("sensor.c_h", "70.0")
+
+    mother_z = make_growbox_entry(
+        entry_id="01KRAUT_RO_MZ",
+        name="Zeta Mother",
+        temp_sensors=("sensor.m_z_t",),
+        humidity_sensors=("sensor.m_z_h",),
+        initial_phase=GrowthPhase.EARLY_VEG.value,
+    )
+    mother_a = make_growbox_entry(
+        entry_id="01KRAUT_RO_MA",
+        name="Alpha Mother",
+        temp_sensors=("sensor.m_a_t",),
+        humidity_sensors=("sensor.m_a_h",),
+        initial_phase=GrowthPhase.EARLY_VEG.value,
+        options={CONF_POWER_SENSOR: "sensor.m_a_p"},
+    )
+    clone_entry = make_growbox_entry(
+        entry_id="01KRAUT_RO_CL",
+        name="Clone Tent",
+        temp_sensors=("sensor.c_t",),
+        humidity_sensors=("sensor.c_h",),
+        initial_phase=GrowthPhase.SEEDLING.value,
+    )
+    for item in (mother_z, mother_a, clone_entry):
+        item.add_to_hass(hass)
+        assert await hass.config_entries.async_setup(item.entry_id)
+    await hass.async_block_till_done()
+
+    # Configure mother tents (Alpha has cultivar + energy + cuttings; Zeta has no cultivar).
+    mz_coord = mother_z.runtime_data.coordinator
+    await mz_coord.async_start_new_run(run_type="mother")
+
+    ma_coord = mother_a.runtime_data.coordinator
+    await ma_coord.async_start_new_run(run_type="mother", cultivar="Amnesia Core")
+    ma_coord.stored_state.counters = replace(
+        ma_coord.stored_state.counters,
+        run_started_at=now - timedelta(days=6),
+        phase_started_at=now - timedelta(days=6),
+        energy=replace(
+            ma_coord.stored_state.counters.energy,
+            energy_kwh_current_run=15.0,
+            lifetime_energy_kwh=15.0,
+        ),
+    )
+    await ma_coord.async_refresh()
+
+    # 1) Mother tent overview: phase_plan=None, harvest_readiness=None, rolling_30d, total_cuttings=0,
+    #    available_mothers excludes self and lists Zeta Mother.
+    ma_resp = build_run_overview_response(hass, growbox="Alpha Mother", language="en")
+    assert_matches_typeddict(ma_resp, RunOverviewPayload, label="mother_alpha_overview")
+    assert ma_resp["run_type"] == "mother"
+    assert ma_resp["phase_plan"] is None
+    assert ma_resp["harvest_readiness"] is None
+    assert ma_resp["total_cuttings_taken"] == 0
+    assert ma_resp["energy"] is not None
+    assert ma_resp["energy"]["forecast_method"] == "rolling_30d"
+    assert ma_resp["energy"]["assumed_remaining_days"] == 30
+    assert [m["growbox"] for m in ma_resp["available_mothers"]] == ["Zeta Mother"]
+    assert ma_resp["available_mothers"][0]["label"] == "Zeta Mother"
+
+    await ma_coord.async_add_journal_entry(cuttings_count=10)
+    ma_resp_after = build_run_overview_response(hass, growbox="Alpha Mother", language="en")
+    assert ma_resp_after["total_cuttings_taken"] == 10
+
+    # 2) Standard seed run (starting in seedling): 7-phase timeline (no propagation!), total 102 d,
+    #    available_mothers sorted alphabetically [Alpha Mother, Zeta Mother], total_cuttings omitted.
+    seed_resp = build_run_overview_response(hass, growbox="Clone Tent", language="en")
+    assert_matches_typeddict(seed_resp, RunOverviewPayload, label="standard_seed_overview")
+    assert seed_resp["run_type"] == "standard"
+    assert "total_cuttings_taken" not in seed_resp
+    assert seed_resp["phase_plan"] is not None
+    seed_phases = [item["phase"] for item in seed_resp["phase_plan"]["items"]]
+    assert "propagation" not in seed_phases
+    assert len(seed_phases) == 7
+    assert seed_resp["phase_plan"]["total_planned_days"] == 102
+    assert [m["growbox"] for m in seed_resp["available_mothers"]] == [
+        "Alpha Mother",
+        "Zeta Mother",
+    ]
+    assert seed_resp["available_mothers"][0]["label"] == "Alpha Mother · Amnesia Core"
+    assert seed_resp["available_mothers"][0]["cultivar"] == "Amnesia Core"
+
+    # 3) Clone run starting in propagation + linked mother: 8-phase timeline (includes propagation,
+    #    total 112 d) and exposes source_mother_* fields.
+    cl_coord = clone_entry.runtime_data.coordinator
+    await cl_coord.async_start_new_run(
+        initial_phase=GrowthPhase.PROPAGATION,
+        source_mother_entry_id=mother_a.entry_id,
+    )
+    clone_resp = build_run_overview_response(hass, growbox="Clone Tent", language="en")
+    assert_matches_typeddict(clone_resp, RunOverviewPayload, label="clone_prop_overview")
+    assert clone_resp["source_mother_entry_id"] == mother_a.entry_id
+    assert clone_resp["source_mother_run_id"] == ma_coord.stored_state.current_run_id
+    assert clone_resp["source_mother_label"] == "Alpha Mother · Amnesia Core"
+    assert clone_resp["phase_plan"] is not None
+    clone_phases = [item["phase"] for item in clone_resp["phase_plan"]["items"]]
+    assert clone_phases[0] == "propagation"
+    assert len(clone_phases) == 8
+    assert clone_resp["phase_plan"]["total_planned_days"] == 112

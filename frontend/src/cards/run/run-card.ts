@@ -36,6 +36,7 @@ import {
   KC_INPUT_STYLES,
   KC_KPI_TILE_STYLES,
   KC_SEGMENTED_STYLES,
+  KC_SELECT_STYLES,
   KC_TOKENS,
 } from "../../styles/tokens.ts";
 import { showToast } from "../../toast.ts";
@@ -76,6 +77,7 @@ import { renderEnergyBlock } from "./render_energy.ts";
 import { renderHarvestReadinessBlock } from "./render_harvest.ts";
 import {
   type ConfirmBarScope,
+  createDefaultStartNewDraft,
   type RunActionScope,
   renderActionErrorBanner,
   renderHarvestSlotAlert,
@@ -88,6 +90,7 @@ import {
   renderRunTopAlerts,
   renderStabilityGrid,
   type ScopedActionError,
+  type StartNewRunDraft,
 } from "./render_lifecycle.ts";
 import {
   parsePhasePlanDaysDraft,
@@ -222,6 +225,7 @@ export class KrautControlRunCard extends KrautWidgetCard<RunCardConfig, RunOverv
     KC_CARD_CHROME_STYLES,
     KC_BUTTON_STYLES,
     KC_INPUT_STYLES,
+    KC_SELECT_STYLES,
     KC_ALERT_STYLES,
     KC_CHIP_STYLES,
     KC_SEGMENTED_STYLES,
@@ -250,6 +254,7 @@ export class KrautControlRunCard extends KrautWidgetCard<RunCardConfig, RunOverv
     _trichomeNote: { state: true },
     _savingTrichomes: { state: true },
     _dryYieldDraft: { state: true },
+    _startNewDraft: { state: true },
   };
 
   private _pendingConfirmRunId: string | null = null;
@@ -269,6 +274,7 @@ export class KrautControlRunCard extends KrautWidgetCard<RunCardConfig, RunOverv
     onClose: () => {
       this._pendingConfirmRunId = null;
       this._dryYieldDraft = "";
+      this._startNewDraft = createDefaultStartNewDraft();
     },
   });
 
@@ -288,6 +294,7 @@ export class KrautControlRunCard extends KrautWidgetCard<RunCardConfig, RunOverv
   declare private _trichomeNote: string;
   declare private _savingTrichomes: boolean;
   declare private _dryYieldDraft: string;
+  declare private _startNewDraft: StartNewRunDraft;
 
   constructor() {
     super({
@@ -311,6 +318,7 @@ export class KrautControlRunCard extends KrautWidgetCard<RunCardConfig, RunOverv
     this._trichomeNote = "";
     this._savingTrichomes = false;
     this._dryYieldDraft = "";
+    this._startNewDraft = createDefaultStartNewDraft();
   }
 
   protected override _normalizeConfig(
@@ -476,6 +484,7 @@ export class KrautControlRunCard extends KrautWidgetCard<RunCardConfig, RunOverv
       this._actionError = null;
       this._closeAllEditors(true);
       this._dryYieldDraft = "";
+      this._startNewDraft = createDefaultStartNewDraft();
       this._confirm.close(false);
     } else {
       if (initialTabChanged) {
@@ -738,7 +747,8 @@ export class KrautControlRunCard extends KrautWidgetCard<RunCardConfig, RunOverv
       }
       if (
         pending === "finish_drying" &&
-        (phase === "drying" ||
+        (data.run_type === "mother" ||
+          phase === "drying" ||
           phase === "curing" ||
           (this._activeTab === "plan" && !data.harvest_readiness))
       ) {
@@ -781,6 +791,7 @@ export class KrautControlRunCard extends KrautWidgetCard<RunCardConfig, RunOverv
     if (!this._isAdmin() || this._busyAction !== null) return;
     this._actionError = null;
     this._dryYieldDraft = "";
+    this._startNewDraft = createDefaultStartNewDraft();
     const returnPrimary =
       action === "reset_plan"
         ? '[data-phase-plan-reset="true"]'
@@ -840,10 +851,41 @@ export class KrautControlRunCard extends KrautWidgetCard<RunCardConfig, RunOverv
     }
   }
 
+  private _buildStartNewServiceData(data: RunOverviewPayload): Record<string, unknown> {
+    const draft = this._startNewDraft;
+    const serviceData: Record<string, unknown> = {
+      initial_phase: draft.initialPhase,
+    };
+    if (draft.runType === "mother") {
+      serviceData.run_type = "mother";
+      return serviceData;
+    }
+    const motherEntryId = _trimmedStr(draft.sourceMotherEntryId);
+    if (motherEntryId) {
+      serviceData.source_mother_entry_id = motherEntryId;
+      const matched = Array.isArray(data.available_mothers)
+        ? data.available_mothers.find((item) => _trimmedStr(item.entry_id) === motherEntryId)
+        : undefined;
+      if (matched) {
+        const matchedRunId = _trimmedStr(matched.run_id);
+        const matchedLabel = _trimmedStr(matched.label);
+        if (matchedRunId) serviceData.source_mother_run_id = matchedRunId;
+        if (matchedLabel) serviceData.source_mother_label = matchedLabel;
+      }
+      return serviceData;
+    }
+    const customLabel = _trimmedStr(draft.sourceMotherLabel);
+    if (customLabel) {
+      serviceData.source_mother_label = customLabel;
+    }
+    return serviceData;
+  }
+
   private _buildConfirmSpec(
     action: RunConfirmAction,
     growboxName: string,
     finishCuringData: Record<string, unknown>,
+    startNewData: Record<string, unknown>,
   ): {
     service: string;
     serviceData: Record<string, unknown>;
@@ -868,7 +910,7 @@ export class KrautControlRunCard extends KrautWidgetCard<RunCardConfig, RunOverv
       case "start_new":
         return {
           service: "start_new_run",
-          serviceData: { initial_phase: "seedling" },
+          serviceData: startNewData,
           toast: this._t("toast_start_new", { growbox: growboxName }),
           scope: "lifecycle",
         };
@@ -912,7 +954,9 @@ export class KrautControlRunCard extends KrautWidgetCard<RunCardConfig, RunOverv
         finishCuringData.dry_yield_grams = parsedYield.value;
       }
     }
-    const spec = this._buildConfirmSpec(action, growboxName, finishCuringData);
+    const startNewData =
+      action === "start_new" ? this._buildStartNewServiceData(data) : { initial_phase: "seedling" };
+    const spec = this._buildConfirmSpec(action, growboxName, finishCuringData, startNewData);
 
     await this._runServiceAction({
       hass,
@@ -977,6 +1021,7 @@ export class KrautControlRunCard extends KrautWidgetCard<RunCardConfig, RunOverv
   ): TemplateResult | typeof nothing {
     return renderRunConfirmBar({
       data,
+      lang: this._lang(),
       fallbackGrowbox: this._config.growbox,
       scope,
       pendingAction: this._confirm.pending,
@@ -984,6 +1029,10 @@ export class KrautControlRunCard extends KrautWidgetCard<RunCardConfig, RunOverv
       dryYieldDraft: this._dryYieldDraft,
       onDryYieldInput: (val) => {
         this._dryYieldDraft = val;
+      },
+      startNewDraft: this._startNewDraft,
+      onStartNewChange: (patch) => {
+        this._startNewDraft = { ...this._startNewDraft, ...patch };
       },
       t: this._t,
       onCancel: this._confirm.cancel,
@@ -1405,6 +1454,17 @@ export class KrautControlRunCard extends KrautWidgetCard<RunCardConfig, RunOverv
           onOpenMoreInfo: this._openMoreInfo,
         })}
 
+        ${
+          data.run_type === "mother"
+            ? html`
+                <div class="run-mother-note" data-mother-mode-note="true">
+                  <ha-icon icon="mdi:information-outline" aria-hidden="true"></ha-icon>
+                  <span>${this._t("mother_mode_note")}</span>
+                </div>
+              `
+            : nothing
+        }
+
         ${renderOverviewTeasers({
           data,
           lang,
@@ -1433,6 +1493,7 @@ export class KrautControlRunCard extends KrautWidgetCard<RunCardConfig, RunOverv
           hasAdminTarget
             ? renderLifecycleBlock({
                 phase: data.phase,
+                runType: data.run_type,
                 pendingAction: this._confirm.pending,
                 busy: this._busyAction !== null,
                 t: this._t,

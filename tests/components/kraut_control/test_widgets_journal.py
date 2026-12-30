@@ -10,6 +10,7 @@ from typing import Literal, cast
 from unittest.mock import patch
 
 import pytest
+from freezegun.api import FrozenDateTimeFactory
 from homeassistant.core import HomeAssistant
 
 from custom_components.kraut_control.cameras import ConfiguredCamera
@@ -1314,3 +1315,74 @@ async def test_journal_entity_id_resolution_and_german_locale(hass: HomeAssistan
     assert_matches_typeddict(resp_by_id, JournalPayload, label="de_entity_run_id")
     assert resp_by_id["selected_run"]["status"] == "active"
     assert resp_by_id["selected_run"]["run_id"] == "run-001"
+
+
+async def test_journal_widget_cuttings_preset_mother_summary_and_archived_lineage(
+    hass: HomeAssistant,
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    """Journal widget exposes cuttings preset icon, cuttings_count, run_type, and mother lineage."""
+    await hass.config.async_set_time_zone("UTC")
+    freezer.move_to("2026-06-20T12:00:00+00:00")
+    hass.states.async_set("sensor.mj_t", "24.0")
+    hass.states.async_set("sensor.mj_h", "60.0")
+    entry = make_growbox_entry(
+        entry_id="01KRAUT_J_MOTHER",
+        name="Mother Journal Tent",
+        temp_sensors=("sensor.mj_t",),
+        humidity_sensors=("sensor.mj_h",),
+        initial_phase=GrowthPhase.EARLY_VEG.value,
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+    coord = entry.runtime_data.coordinator
+    await coord.async_start_new_run(
+        run_type="mother",
+        cultivar="Skunk #1",
+        source_mother_entry_id="ext-mother-1",
+        source_mother_run_id="run-000",
+        source_mother_label="Original Mother",
+    )
+    await coord.async_add_journal_entry(title="Took 9 clones", cuttings_count=9)
+    await coord.async_add_journal_entry(title="Plain note", content="Fed light veg")
+
+    active_resp = build_journal_response(hass, growbox="Mother Journal Tent", language="en")
+    assert_matches_typeddict(active_resp, JournalPayload, label="mother_active_journal")
+    _assert_strict_json_payload(active_resp)
+
+    cuttings_preset = next(tag for tag in active_resp["preset_tags"] if tag["id"] == "cuttings")
+    assert cuttings_preset["icon"] == "mdi:sprout"
+    assert cuttings_preset["label"] == "Cuttings"
+
+    sel = active_resp["selected_run"]
+    assert sel["run_type"] == "mother"
+    assert sel["total_cuttings_taken"] == 9
+    assert sel["source_mother_entry_id"] == "ext-mother-1"
+    assert sel["source_mother_run_id"] == "run-000"
+    assert sel["source_mother_label"] == "Original Mother"
+
+    by_title = {item.get("title"): item for item in active_resp["timeline"]}
+    assert by_title["Took 9 clones"]["cuttings_count"] == 9
+    assert by_title["Took 9 clones"]["primary_tag"] == "cuttings"
+    assert by_title["Took 9 clones"]["primary_icon"] == "mdi:sprout"
+    assert "cuttings_count" not in by_title["Plain note"]
+
+    # Archive the mother run by starting a new standard run and verify archived summary preserves all fields.
+    archived_run_id = coord.stored_state.current_run_id
+    await coord.async_start_new_run(run_type="standard")
+    arch_resp = build_journal_response(
+        hass,
+        growbox="Mother Journal Tent",
+        run_id=archived_run_id,
+        language="en",
+    )
+    assert_matches_typeddict(arch_resp, JournalPayload, label="mother_archived_journal")
+    arch_sel = arch_resp["selected_run"]
+    assert arch_sel["status"] == "completed"
+    assert arch_sel["run_type"] == "mother"
+    assert arch_sel["total_cuttings_taken"] == 9
+    assert arch_sel["source_mother_entry_id"] == "ext-mother-1"
+    assert arch_sel["source_mother_run_id"] == "run-000"
+    assert arch_sel["source_mother_label"] == "Original Mother"

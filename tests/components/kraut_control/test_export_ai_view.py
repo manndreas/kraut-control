@@ -70,12 +70,17 @@ def _sample_full_payload() -> dict[str, Any]:
                 "run_name": "Summer Run",
                 "display_name": "Summer Run (Northern Kraut)",
                 "status": "active",
+                "run_type": "mother",
                 "active_phase": "late_flower",
                 "genetics_type": "photoperiod",
                 "cultivar": "Northern Kraut",
                 "breeder": "Alpine Seeds",
                 "plant_count": 2,
                 "substrate_note": "Coco 70/30",
+                "source_mother_entry_id": "01SECRETMOTHERENTRYID0001",
+                "source_mother_run_id": "run-002",
+                "source_mother_label": "Private Mother Room #1",
+                "total_cuttings_taken": 14,
                 "dry_yield_grams": 185.5,
                 "yield_grams_per_kwh": 1.48,
                 "expected_harvest_day": 65,
@@ -259,6 +264,9 @@ def test_allowlist_constants_align_with_export_schema_and_exclude_private_fields
         "timelapse_paths",
         "drying_finished_at",
         "expected_harvest_day",
+        "source_mother_entry_id",
+        "source_mother_run_id",
+        "source_mother_label",
     ):
         assert forbidden_run not in _AI_RUN_BASE_KEYS
         assert forbidden_run not in _AI_RUN_ENERGY_KEYS
@@ -299,6 +307,9 @@ def test_privacy_allowlist_strips_sensitive_and_unknown_fields_at_every_level() 
         "timelapse_paths",
         "drying_finished_at",
         "expected_harvest_day",
+        "source_mother_entry_id",
+        "source_mother_run_id",
+        "source_mother_label",
         "future_run_secret",
     ):
         assert private_key not in min_run

@@ -81,6 +81,7 @@ const _FORECAST_METHOD_RECORD: Readonly<Record<RunForecastMethod, RunCardI18nKey
   phase_history: "forecast_method_phase_history",
   dim_curve: "forecast_method_dim_curve",
   actual_final: "forecast_method_actual_final",
+  rolling_30d: "forecast_method_rolling_30d",
 };
 
 // Copy the exhaustive key record into a Map so unknown strings and Object.prototype keys never match.
@@ -180,6 +181,7 @@ function _resolveForecastPresentation(
   projectedCostEntityId: string | null,
   lang: string,
   t: RunTranslate,
+  isRolling30d: boolean,
 ): ForecastPresentation {
   const titleParts: Array<string | null> = [tariffHint];
   const projectedCost = _nonNegativeFinite(energy.projected_cost);
@@ -225,7 +227,14 @@ function _resolveForecastPresentation(
       titleParts.push(t(methodKey));
     }
 
-    if (remainingDays === 0) {
+    if (isRolling30d) {
+      const avgDailyCost = _nonNegativeFinite(energy.avg_daily_cost);
+      if (avgDailyCost !== null) {
+        sub = t("cost_rolling_30d_sub", {
+          daily: formatCurrency(avgDailyCost, energy.currency, lang),
+        });
+      }
+    } else if (remainingDays === 0) {
       sub = t("cost_forecast_final");
     } else if (remainingDays !== null) {
       const avgDailyCost = _nonNegativeFinite(energy.avg_daily_cost);
@@ -491,6 +500,8 @@ export function renderEnergyBlock(ctx: RenderEnergyBlockContext): TemplateResult
     genetics: geneticsLabel,
   });
 
+  const isRolling30d = energy.forecast_method === "rolling_30d" || data.run_type === "mother";
+
   const forecast = _resolveForecastPresentation(
     energy,
     tariffHint,
@@ -498,6 +509,7 @@ export function renderEnergyBlock(ctx: RenderEnergyBlockContext): TemplateResult
     projectedCostEntityId,
     lang,
     t,
+    isRolling30d,
   );
   const livePowerPill = _renderLivePowerPill(energy, openHint, lang, t, onOpenMoreInfo);
 
@@ -540,7 +552,7 @@ export function renderEnergyBlock(ctx: RenderEnergyBlockContext): TemplateResult
 
         ${_renderEnergyTile({
           kpiKey: "projected_cost",
-          label: t("cost_forecast_label"),
+          label: isRolling30d ? t("cost_rolling_30d_title") : t("cost_forecast_label"),
           value: forecast.value,
           range: forecast.range,
           sub: forecast.sub,

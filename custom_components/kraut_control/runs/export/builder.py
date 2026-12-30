@@ -34,7 +34,13 @@ from ...const import (
     STATISTICS_SOURCE_RECORDER_LTS,
 )
 from ...docs_links import export_schema_url
-from ...engine.models import GeneticsType, GrowthPhase, PersistentCounters
+from ...engine.models import (
+    GeneticsType,
+    GrowthPhase,
+    PersistentCounters,
+    RunType,
+    normalize_run_type,
+)
 from ...identifiers import entry_display_name
 from ...models import KrautControlConfigEntry
 from ...persistence import (
@@ -44,6 +50,7 @@ from ...persistence import (
     RunMetadata,
     StoredGrowboxState,
     compute_yield_grams_per_kwh,
+    sum_journal_cuttings,
 )
 from ...persistence.codec.primitives import (
     finite_optional_round,
@@ -376,6 +383,13 @@ def _merge_post_harvest_export_media(
             )
         )
         archived_dict["journal"] = existing_journal
+        merged_cuttings = sum(
+            cnt
+            for item in existing_journal
+            if is_strict_int(cnt := item.get("cuttings_count")) and cnt > 0
+        )
+        if merged_cuttings > 0:
+            archived_dict["total_cuttings_taken"] = merged_cuttings
 
 
 def _phase_record_to_export_dict(
@@ -519,6 +533,16 @@ def _build_export_run_dict(
     }
     if active_phase is not None:
         out["active_phase"] = active_phase
+    if normalize_run_type(meta.run_type) is RunType.MOTHER:
+        out["run_type"] = "mother"
+    if (mother_entry_id := opt_str(meta.source_mother_entry_id)) is not None:
+        out["source_mother_entry_id"] = mother_entry_id
+    if (mother_run_id := opt_str(meta.source_mother_run_id)) is not None:
+        out["source_mother_run_id"] = mother_run_id
+    if (mother_label := opt_str(meta.source_mother_label)) is not None:
+        out["source_mother_label"] = mother_label
+    if include_journal_and_media and (total_cuttings := sum_journal_cuttings(journal)) > 0:
+        out["total_cuttings_taken"] = total_cuttings
     clean_timelapses = {
         cam_clean: path_clean
         for cam_id, rel_path in timelapse_paths

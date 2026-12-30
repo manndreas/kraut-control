@@ -9,6 +9,7 @@
     },
     "growth_phase": {
       "options": {
+        "propagation": "Propagation / cloning",
         "seedling": "Seedling / clone",
         "early_veg": "Early veg",
         "late_veg": "Late veg",
@@ -132,6 +133,7 @@
         "training": "Training (LST / Topping)",
         "defoliation": "Defoliation / Lollipopping",
         "transplant": "Transplant",
+        "cuttings": "Cuttings",
         "ipm": "IPM / pest & health",
         "milestone": "Milestone",
         "trichome_check": "Trichome check",
@@ -151,6 +153,12 @@
         "climate_stability": "Climate & 24h stability",
         "events_limits": "Events, overrides & active limits",
         "todos": "Actionable to-dos & reminders"
+      }
+    },
+    "run_type": {
+      "options": {
+        "standard": "Standard grow run",
+        "mother": "Mother plant (perpetual veg)"
       }
     }
   },
@@ -1084,6 +1092,7 @@
       "growth_phase": {
         "name": "Growth phase",
         "state": {
+          "propagation": "Propagation / cloning",
           "seedling": "Seedling / clone",
           "early_veg": "Early veg",
           "late_veg": "Late veg",
@@ -1435,9 +1444,13 @@
       "name": "Start new grow run",
       "description": "Archives any active cultivation run (preserving drying metrics) and resets run/phase day and energy counters for a fresh grow.",
       "fields": {
+        "run_type": {
+          "name": "Run type",
+          "description": "Standard cultivation cycle or perpetual vegetative mother plant (hides phase plan and harvest readiness)."
+        },
         "initial_phase": {
           "name": "Initial growth phase",
-          "description": "Phase to activate for the new run."
+          "description": "Phase to activate for the new run (defaults to Early veg for mother plants and Seedling / clone for standard runs)."
         },
         "run_name": {
           "name": "Run / strain name",
@@ -1462,6 +1475,18 @@
         "substrate_note": {
           "name": "Substrate & pot note",
           "description": "Optional substrate or pot-size note (e.g. 11 L organic soil)."
+        },
+        "source_mother_entry_id": {
+          "name": "Source mother growbox entry ID",
+          "description": "Optional KrautControl config entry ID of the mother-plant tent this clone batch originated from."
+        },
+        "source_mother_run_id": {
+          "name": "Source mother run ID",
+          "description": "Optional mother run ID (auto-filled from the loaded source mother growbox when omitted)."
+        },
+        "source_mother_label": {
+          "name": "Source mother label",
+          "description": "Optional human-readable mother-plant label stored on this run (auto-filled when a loaded mother growbox is linked)."
         },
         "phase_day": {
           "name": "Starting phase day",
@@ -1556,6 +1581,22 @@
         "harvest_ready_marked": {
           "name": "Mark run harvest-ready",
           "description": "Opt-in grower flag enabling the one-shot harvest_slot_open trigger for the active flowering run when harvest slot preference is set to End of dark period (never switches phases automatically)."
+        },
+        "run_type": {
+          "name": "Run type",
+          "description": "Switch between Standard grow run and Mother plant (perpetual veg; clears active phase plan and harvest readiness)."
+        },
+        "source_mother_entry_id": {
+          "name": "Source mother growbox entry ID",
+          "description": "KrautControl config entry ID of the source mother-plant tent (pass an empty string to clear)."
+        },
+        "source_mother_run_id": {
+          "name": "Source mother run ID",
+          "description": "Source mother run ID (auto-filled when linking a loaded mother growbox; pass an empty string to clear)."
+        },
+        "source_mother_label": {
+          "name": "Source mother label",
+          "description": "Human-readable source mother-plant label (pass an empty string to clear)."
         }
       }
     },
@@ -1721,6 +1762,10 @@
           "name": "Trichomes amber (%)",
           "description": "Optional percentage of amber trichome heads (0–100; clear + cloudy + amber must total 100%)."
         },
+        "cuttings_count": {
+          "name": "Cuttings taken",
+          "description": "Optional number of cuttings taken in this entry (1–500; automatically adds the cuttings tag)."
+        },
         "attach_snapshot": {
           "name": "Attach live camera snapshot",
           "description": "Capture a new tent-camera JPEG snapshot while lights are on (strictly skipped during dark periods and flowering nights)."
@@ -1799,6 +1844,10 @@
           "name": "Trichomes amber (%)",
           "description": "Updated percentage of amber trichome heads (0–100; sum must equal 100%, or pass null for all three to clear)."
         },
+        "cuttings_count": {
+          "name": "Cuttings taken",
+          "description": "Updated number of cuttings taken (1–500, or pass null to clear)."
+        },
         "timestamp": {
           "name": "Entry timestamp",
           "description": "Updated ISO date/time within the run bounds (recalculates run day, phase, and Recorder climate context)."
@@ -1861,6 +1910,10 @@
       "name": "Set phase-duration plan",
       "description": "Updates planned duration (days) per growth phase for the active run's timeline, advisory reminders, and energy forecast (never switches phases automatically).",
       "fields": {
+        "propagation": {
+          "name": "Propagation / cloning (days)",
+          "description": "Planned days in Propagation / cloning (1–365)."
+        },
         "seedling": {
           "name": "Seedling / clone (days)",
           "description": "Planned days in Seedling / clone (1–365)."
@@ -2339,10 +2392,16 @@
       "message": "Actuator {actuator} is not managed by growbox {growbox} or its linked Lung Room."
     },
     "journal_text_empty": {
-      "message": "Journal entry requires at least a note, Markdown details, a photo, a trichome reading, or a burping record."
+      "message": "Journal entry requires at least a note, Markdown details, a photo, a trichome reading, a cuttings count, or a burping record."
     },
     "invalid_trichome_reading": {
       "message": "Trichome percentages must be whole numbers between 0 and 100 that sum to exactly 100%."
+    },
+    "invalid_cuttings_count": {
+      "message": "Cuttings count must be a whole number between 1 and {max}."
+    },
+    "invalid_mother_initial_phase": {
+      "message": "Mother-plant runs must start in a vegetative phase (propagation, seedling, early veg, or late veg), not {phase}."
     },
     "journal_ai_check_limit_reached": {
       "message": "This grow run already has the maximum of {limit} saved AI Grow Check entries. Delete an older AI entry before saving a new one."

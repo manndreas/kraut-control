@@ -79,6 +79,7 @@ All numbers in this handbook match KrautControl's built-in horticultural presets
 
 | Phase | Photoperiod (Photo / Auto) | Day Temp | Night Temp | Target RH | Leaf VPD | Target DLI (`mol/m²/d`) |
 | --- | --- | --- | --- | --- | --- | --- |
+| **Propagation / Cloning** | `18/6` / `18–20 h` | `24.5–26.0 °C` | `22.0–23.5 °C` | `68%`* | `0.30–0.60 kPa` | `6–12` |
 | **Seedling / Clone** | `18/6` / `18–20 h` | `24.0–25.0 °C` | `21.5–22.5 °C` | `65–68%`* | `0.40–0.80 kPa` | `12–18` |
 | **Early Veg** | `18/6` / `18–20 h` | `24.5–25.5 °C` | `21.0–22.0 °C` | `60–65%` | `0.80–1.00 kPa` | `20–30` |
 | **Late Veg** | `18/6` / `18–20 h` | `24.5–25.5 °C` | `20.5–21.5 °C` | `55–60%` | `0.90–1.20 kPa` | `30–40` |
@@ -88,7 +89,7 @@ All numbers in this handbook match KrautControl's built-in horticultural presets
 | **Drying (`60/60`)** | `0/24` (locked off) | `18.0–20.0 °C` | `18.0–20.0 °C` | `55–60%` | `0.75–1.05 kPa` | — |
 | **Curing / Standby** | `0/24` (off) | `17.0–21.0 °C` | `17.0–21.0 °C` | `58–62%` (`64%` max) | — | — |
 
-*\*Up to `65–72%` (`75%` max) with a propagation dome or without an activated carbon filter. Leaf VPD bands apply to the active lights-on transpiration period; at night stomata close, so dew-point spread and RH ceilings take priority (during `60/60` Drying, `0.75–1.05 kPa` represents air/surface VPD).*
+*\*With a propagation dome or without an activated carbon filter: `75–85%` (`88%` max) in Propagation / Cloning and `65–72%` (`75%` max) in Seedling / Clone. Leaf VPD bands apply to the active lights-on transpiration period; at night stomata close, so dew-point spread and RH ceilings take priority (during `60/60` Drying, `0.75–1.05 kPa` represents air/surface VPD).*
 
 ## Recommended Standard Works & Further Reading
 

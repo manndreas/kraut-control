@@ -43,6 +43,7 @@ from custom_components.kraut_control.engine import (
     GeneticsType,
     GrowthPhase,
     LightsOnShiftState,
+    RunType,
     TrichomeSample,
     evaluate_harvest_readiness,
 )
@@ -1628,3 +1629,50 @@ async def test_coordinator_harvest_readiness_uses_projected_later_shift_transiti
     assert ev_after.slot_window.window_end_utc == datetime(2026, 6, 15, 6, 30, tzinfo=UTC)
     assert ev_after.slot_window.is_open_now is True
     assert ev_after.slot_window.minutes_until_close == 25.0
+
+
+def test_mother_run_type_suppresses_harvest_readiness_and_slot_trigger() -> None:
+    """Mother-plant runs force harvest relevance and slot trigger eligibility to False."""
+    standard = evaluate_harvest_readiness(
+        active_phase=GrowthPhase.LATE_FLOWER,
+        genetics=GeneticsType.PHOTOPERIOD,
+        run_day=90,
+        flower_day=62,
+        expected_harvest_day=65,
+        harvest_slot_preference=HARVEST_SLOT_END_OF_DARK,
+        harvest_ready_marked=True,
+        trichome_samples=(TrichomeSample(_BASE_TS, 62, 10, 75, 15),),
+        now_utc=_EVAL_NOW_UTC,
+        local_dt=_EVAL_NOW_UTC,
+        lights_on_time=time(6, 0),
+        hours_on=12.0,
+        lock_light_off=False,
+        has_lung_room=False,
+        lung_room_temp_c=None,
+        lung_room_rh_pct=None,
+        run_type=RunType.STANDARD,
+    )
+    assert standard.is_relevant is True
+    assert standard.slot_trigger_eligible is True
+
+    mother = evaluate_harvest_readiness(
+        active_phase=GrowthPhase.LATE_FLOWER,
+        genetics=GeneticsType.PHOTOPERIOD,
+        run_day=90,
+        flower_day=62,
+        expected_harvest_day=65,
+        harvest_slot_preference=HARVEST_SLOT_END_OF_DARK,
+        harvest_ready_marked=True,
+        trichome_samples=(TrichomeSample(_BASE_TS, 62, 10, 75, 15),),
+        now_utc=_EVAL_NOW_UTC,
+        local_dt=_EVAL_NOW_UTC,
+        lights_on_time=time(6, 0),
+        hours_on=12.0,
+        lock_light_off=False,
+        has_lung_room=False,
+        lung_room_temp_c=None,
+        lung_room_rh_pct=None,
+        run_type=RunType.MOTHER,
+    )
+    assert mother.is_relevant is False
+    assert mother.slot_trigger_eligible is False

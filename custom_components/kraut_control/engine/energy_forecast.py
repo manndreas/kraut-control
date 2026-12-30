@@ -12,8 +12,9 @@ from ..const import (
     DEFAULT_AUTOFLOWER_HOURS_ON,
     DEFAULT_FORECAST_DRYING_BASELINE_FACTOR,
     DEFAULT_FORECAST_INITIAL_LIGHT_SHARE,
+    DEFAULT_MOTHER_ENERGY_ROLLING_DAYS,
 )
-from .models import ActuatorRole, GeneticsType, GrowthPhase
+from .models import ActuatorRole, GeneticsType, GrowthPhase, RunType
 from .profiles import PHASE_PROFILES, PLAN_PHASES
 
 _MIN_PHASE_PLAN_DAYS: Final = 1
@@ -29,6 +30,7 @@ _CURRENT_MODEL_WEIGHT: Final = 0.25
 
 DEFAULT_PHOTOPERIOD_PHASE_DAYS: Final[Mapping[GrowthPhase, int]] = MappingProxyType(
     {
+        GrowthPhase.PROPAGATION: 10,
         GrowthPhase.SEEDLING: 15,
         GrowthPhase.EARLY_VEG: 15,
         GrowthPhase.LATE_VEG: 10,
@@ -41,6 +43,7 @@ DEFAULT_PHOTOPERIOD_PHASE_DAYS: Final[Mapping[GrowthPhase, int]] = MappingProxyT
 
 DEFAULT_AUTOFLOWER_PHASE_DAYS: Final[Mapping[GrowthPhase, int]] = MappingProxyType(
     {
+        GrowthPhase.PROPAGATION: 10,
         GrowthPhase.SEEDLING: 14,
         GrowthPhase.EARLY_VEG: 13,
         GrowthPhase.LATE_VEG: 7,
@@ -87,19 +90,26 @@ def is_phase_plan_due(
     phase_day: int,
     genetics: GeneticsType,
     custom_plan: Mapping[str, int] | None = None,
+    run_type: RunType = RunType.STANDARD,
 ) -> tuple[bool, int | None]:
     """Return ``(is_due, planned_days)`` when ``phase_day`` exceeds the phase's planned days.
 
     ``phase_day`` is 1-indexed (day 1 = first 24h), so ``phase_day > planned`` fires once the
     full planned duration has elapsed rather than prematurely on the final morning.
     """
-    if active_phase not in PLAN_PHASES:
+    if run_type is RunType.MOTHER or active_phase not in PLAN_PHASES:
         return False, None
     planned = resolve_phase_plan_days(genetics, custom_plan)[active_phase]
     return int(phase_day) > planned, planned
 
 
-type ForecastMethod = Literal["light_index", "phase_history", "dim_curve", "actual_final"]
+type ForecastMethod = Literal[
+    "light_index",
+    "phase_history",
+    "dim_curve",
+    "actual_final",
+    "rolling_30d",
+]
 type PhaseForecastSource = Literal["current_measured", "prior_history", "dim_curve", "light_index"]
 
 
@@ -137,8 +147,11 @@ def estimate_remaining_run_days(
     *,
     phase_day: int = 1,
     phase_plan: Mapping[str, int] | None = None,
+    run_type: RunType = RunType.STANDARD,
 ) -> int:
     """Return typical or planned remaining run days adjusted for elapsed days in ``phase``."""
+    if run_type is RunType.MOTHER:
+        return DEFAULT_MOTHER_ENERGY_ROLLING_DAYS
     return sum(
         days
         for _, days in _remaining_days_by_phase(
@@ -625,6 +638,50 @@ def _project_phase_segment(
     )
 
 
+def _project_mother_rolling_cost(
+    *,
+    safe_kwh: float,
+    safe_price: float,
+    safe_elapsed_hours: float,
+    elapsed_days: float,
+    min_warmup_hours: float,
+    phase_energy_kwh: float | None,
+    phase_energy_hours: float | None,
+) -> ProjectedRunCost | None:
+    """Project an ongoing 30-day rolling electricity budget for continuous mother plants."""
+    if (
+        safe_elapsed_hours < max(_MIN_WARMUP_FLOOR_HOURS, float(min_warmup_hours))
+        or safe_kwh <= 0.0
+    ):
+        return None
+    direct_daily_kwh = _resolve_direct_phase_daily_kwh(phase_energy_kwh, phase_energy_hours)
+    daily_kwh = direct_daily_kwh if direct_daily_kwh is not None else (safe_kwh / elapsed_days)
+    horizon = DEFAULT_MOTHER_ENERGY_ROLLING_DAYS
+    rolling_kwh = daily_kwh * horizon
+    rolling_cost = rolling_kwh * safe_price
+    daily_cost = daily_kwh * safe_price
+    if not (
+        math.isfinite(daily_kwh)
+        and math.isfinite(rolling_kwh)
+        and math.isfinite(rolling_cost)
+        and math.isfinite(daily_cost)
+    ):
+        return None
+    rounded_cost = round(rolling_cost, 2)
+    return ProjectedRunCost(
+        projected_total_cost=rounded_cost,
+        projected_total_kwh=round(rolling_kwh, 2),
+        avg_daily_kwh=round(daily_kwh, 2),
+        avg_daily_cost=round(daily_cost, 2),
+        assumed_remaining_days=horizon,
+        elapsed_days=round(elapsed_days, 2),
+        projected_total_cost_low=rounded_cost,
+        projected_total_cost_high=rounded_cost,
+        forecast_method="rolling_30d",
+        phase_breakdown=(),
+    )
+
+
 def project_run_electricity_cost(
     *,
     current_energy_kwh: float,
@@ -644,11 +701,13 @@ def project_run_electricity_cost(
     completed_phase_rates: Mapping[str, float] | None = None,
     prior_phase_rates: Mapping[str, float] | None = None,
     light_dim_curve: Mapping[int, float] | Sequence[tuple[int, float]] | None = None,
+    run_type: RunType = RunType.STANDARD,
 ) -> ProjectedRunCost | None:
     """Project total run electricity cost using phase-aware light-index scaling and history.
 
     Returns ``None`` before ``min_warmup_hours`` of runtime have elapsed (except in
     ``CURING``, where ``assumed_remaining_days == 0`` so actual accrued cost is final).
+    For ``RunType.MOTHER`` runs, projects an ongoing 30-day rolling electricity budget instead.
     """
     if not (
         math.isfinite(current_energy_kwh)
@@ -657,14 +716,24 @@ def project_run_electricity_cost(
         and math.isfinite(min_warmup_hours)
     ):
         return None
-    remaining_segments = _remaining_days_by_phase(
-        phase, genetics, phase_day=phase_day, phase_plan=phase_plan
-    )
-    remaining_days = sum(days for _, days in remaining_segments)
     safe_kwh = max(0.0, float(current_energy_kwh))
     safe_price = max(0.0, float(price_per_kwh))
     safe_elapsed_hours = max(0.0, float(elapsed_hours))
     elapsed_days = safe_elapsed_hours / 24.0
+    if run_type is RunType.MOTHER:
+        return _project_mother_rolling_cost(
+            safe_kwh=safe_kwh,
+            safe_price=safe_price,
+            safe_elapsed_hours=safe_elapsed_hours,
+            elapsed_days=elapsed_days,
+            min_warmup_hours=min_warmup_hours,
+            phase_energy_kwh=phase_energy_kwh,
+            phase_energy_hours=phase_energy_hours,
+        )
+    remaining_segments = _remaining_days_by_phase(
+        phase, genetics, phase_day=phase_day, phase_plan=phase_plan
+    )
+    remaining_days = sum(days for _, days in remaining_segments)
 
     if remaining_days == 0:
         # Require >= 1h runtime before dividing to avoid exploding daily averages on fresh runs.

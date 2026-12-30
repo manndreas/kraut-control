@@ -21,6 +21,7 @@ from custom_components.kraut_control.const import (
     CONF_ROOM_TEMP_SENSORS,
     DEFAULT_APPLIANCE_SATURATION_SECONDS,
     DEFAULT_MIN_DEW_POINT_SPREAD_C,
+    DEFAULT_MOTHER_ENERGY_ROLLING_DAYS,
     DEFAULT_ROOM_TO_TENT_GAIN,
     MAX_ROOM_TO_TENT_GAIN,
     MIN_ROOM_TO_TENT_GAIN,
@@ -46,6 +47,7 @@ from custom_components.kraut_control.engine import (
     PersistentCounters,
     PriorityTier,
     ProjectedRunCost,
+    RunType,
     SharedLungRoomTargets,
     arbitrate_lung_room,
     estimate_remaining_run_days,
@@ -1201,9 +1203,8 @@ def test_phase_plan_defaults_overrides_due_and_remaining_days() -> None:
 
     # Overrunning a non-drying phase yields 0 remaining days for the active phase and omits it
     # from the forecast breakdown, whereas overrunning DRYING retains a 1-day floor.
-    expected_after_seedling = sum(
-        DEFAULT_PHOTOPERIOD_PHASE_DAYS[p] for p in PLAN_PHASES if p is not GrowthPhase.SEEDLING
-    )
+    after_seedling_phases = PLAN_PHASES[PLAN_PHASES.index(GrowthPhase.SEEDLING) + 1 :]
+    expected_after_seedling = sum(DEFAULT_PHOTOPERIOD_PHASE_DAYS[p] for p in after_seedling_phases)
     assert (
         estimate_remaining_run_days(GrowthPhase.SEEDLING, GeneticsType.PHOTOPERIOD, phase_day=20)
         == expected_after_seedling
@@ -1219,15 +1220,18 @@ def test_phase_plan_defaults_overrides_due_and_remaining_days() -> None:
     assert proj_overrun is not None
     assert proj_overrun.assumed_remaining_days == expected_after_seedling
     assert [seg.phase for seg in proj_overrun.phase_breakdown] == [
-        p.value for p in PLAN_PHASES if p is not GrowthPhase.SEEDLING
+        p.value for p in after_seedling_phases
     ]
 
     assert (
         estimate_remaining_run_days(GrowthPhase.DRYING, GeneticsType.PHOTOPERIOD, phase_day=25) == 1
     )
     assert estimate_remaining_run_days(
-        GrowthPhase.SEEDLING, GeneticsType.PHOTOPERIOD, phase_day=0
+        GrowthPhase.PROPAGATION, GeneticsType.PHOTOPERIOD, phase_day=0
     ) == sum(DEFAULT_PHOTOPERIOD_PHASE_DAYS.values())
+    assert estimate_remaining_run_days(
+        GrowthPhase.PROPAGATION, GeneticsType.AUTOFLOWER, phase_day=1
+    ) == sum(DEFAULT_AUTOFLOWER_PHASE_DAYS.values())
     assert estimate_remaining_run_days(GrowthPhase.CURING, GeneticsType.PHOTOPERIOD) == 0
 
 
@@ -1766,3 +1770,99 @@ def test_energy_forecast_overflow_and_non_finite_guards() -> None:
     assert proj_direct_overflow.phase_breakdown[0].source == "light_index"
     assert proj_direct_overflow.phase_breakdown[0].projected_daily_kwh == pytest.approx(5.0)
     assert math.isfinite(proj_direct_overflow.projected_total_kwh)
+
+
+def test_mother_run_type_suppresses_phase_plan_and_uses_rolling_30d_forecast() -> None:
+    """Mother plants suppress phase-plan alerts and project a rolling 30-day energy budget."""
+    assert is_phase_plan_due(
+        active_phase=GrowthPhase.LATE_VEG,
+        phase_day=120,
+        genetics=GeneticsType.PHOTOPERIOD,
+        run_type=RunType.MOTHER,
+    ) == (False, None)
+    assert (
+        estimate_remaining_run_days(
+            GrowthPhase.LATE_VEG,
+            GeneticsType.PHOTOPERIOD,
+            phase_day=120,
+            run_type=RunType.MOTHER,
+        )
+        == DEFAULT_MOTHER_ENERGY_ROLLING_DAYS
+    )
+
+    # Warmup gate and zero-energy gate still apply in mother mode.
+    assert (
+        project_run_electricity_cost(
+            current_energy_kwh=2.0,
+            elapsed_hours=12.0,
+            price_per_kwh=0.35,
+            phase=GrowthPhase.LATE_VEG,
+            genetics=GeneticsType.PHOTOPERIOD,
+            run_type=RunType.MOTHER,
+        )
+        is None
+    )
+    assert (
+        project_run_electricity_cost(
+            current_energy_kwh=0.0,
+            elapsed_hours=48.0,
+            price_per_kwh=0.35,
+            phase=GrowthPhase.LATE_VEG,
+            genetics=GeneticsType.PHOTOPERIOD,
+            run_type=RunType.MOTHER,
+        )
+        is None
+    )
+
+    # Direct phase energy rate (>= 12 h) overrides run average for rolling 30-day cost.
+    proj_direct = project_run_electricity_cost(
+        current_energy_kwh=120.0,
+        elapsed_hours=480.0,  # 20d -> 6.0 kWh/d run avg
+        price_per_kwh=0.30,
+        phase=GrowthPhase.EARLY_VEG,
+        genetics=GeneticsType.PHOTOPERIOD,
+        phase_energy_kwh=2.5,
+        phase_energy_hours=24.0,  # 2.5 kWh/d current phase rate
+        run_type=RunType.MOTHER,
+    )
+    assert proj_direct is not None
+    assert proj_direct.forecast_method == "rolling_30d"
+    assert proj_direct.assumed_remaining_days == 30
+    assert proj_direct.avg_daily_kwh == 2.5
+    assert proj_direct.avg_daily_cost == 0.75
+    assert proj_direct.projected_total_kwh == 75.0
+    assert proj_direct.projected_total_cost == 22.5
+    assert proj_direct.projected_total_cost_low == 22.5
+    assert proj_direct.projected_total_cost_high == 22.5
+    assert proj_direct.elapsed_days == 20.0
+    assert proj_direct.phase_breakdown == ()
+
+    # Without direct phase rate (< 12 h), falls back to run average (30 kWh / 10d = 3.0 kWh/d).
+    proj_fallback = project_run_electricity_cost(
+        current_energy_kwh=30.0,
+        elapsed_hours=240.0,
+        price_per_kwh=0.40,
+        phase=GrowthPhase.EARLY_VEG,
+        genetics=GeneticsType.PHOTOPERIOD,
+        phase_energy_kwh=1.0,
+        phase_energy_hours=6.0,
+        run_type=RunType.MOTHER,
+    )
+    assert proj_fallback is not None
+    assert proj_fallback.forecast_method == "rolling_30d"
+    assert proj_fallback.avg_daily_kwh == 3.0
+    assert proj_fallback.projected_total_kwh == 90.0
+    assert proj_fallback.projected_total_cost == 36.0
+
+    # Overflowing tariff/energy values fail closed to None.
+    assert (
+        project_run_electricity_cost(
+            current_energy_kwh=1e308,
+            elapsed_hours=48.0,
+            price_per_kwh=100.0,
+            phase=GrowthPhase.EARLY_VEG,
+            genetics=GeneticsType.PHOTOPERIOD,
+            run_type=RunType.MOTHER,
+        )
+        is None
+    )

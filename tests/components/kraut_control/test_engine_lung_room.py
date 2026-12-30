@@ -5337,3 +5337,27 @@ def test_reconcile_sibling_preemption_all_axes_warm_temp_limit_and_optimal_ident
             ),
         )
         assert rec_opt is raw_opt
+
+
+def test_arbiter_handles_propagation_phase_and_ranks_below_seedling_and_flower() -> None:
+    """Shared Lung-Room arbitration supports PROPAGATION and ranks it below Seedling/Flower."""
+    targets = SharedLungRoomTargets(dehumidifier_id="dehum.room", humidifier_id="hum.room")
+    prop_demand = _make_demand(
+        growbox_id="clone_tent",
+        phase=GrowthPhase.PROPAGATION,
+        request_humidify=True,
+        target_room_rh_pct=60.0,
+    )
+    seedling_demand = _make_demand(
+        growbox_id="seedling_tent",
+        phase=GrowthPhase.SEEDLING,
+        request_dehumidify=True,
+        target_room_dehum_rh_pct=55.0,
+    )
+    arb = arbitrate_lung_room((prop_demand, seedling_demand), targets)
+    assert arb.moisture_winner_id == "seedling_tent"
+    assert arb.winning_growbox_id == "seedling_tent"
+
+    solo = arbitrate_lung_room((prop_demand,), targets)
+    assert solo.winning_growbox_id == "clone_tent"
+    assert solo.status is LungRoomStatus.HUMIDIFYING

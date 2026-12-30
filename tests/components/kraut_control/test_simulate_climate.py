@@ -1512,6 +1512,14 @@ def test_scenario_regression_sensor_plausibility_guards() -> None:
     assert dome_safe.rh_implausible_ticks == 0
     assert dome_safe.dehum_paused_implausible_ticks == 0
 
+    prop_safe = _cached_scenario("propagation_clone_rooting_safe")
+    assert prop_safe.plausibility_fault_counts.get("saturated_rh", 0) == 0
+    assert prop_safe.rh_implausible_ticks == 0
+    assert prop_safe.dehum_paused_implausible_ticks == 0
+    assert prop_safe.final_stability_score >= 90.0
+    assert prop_safe.simultaneous_heat_and_cool_ticks == 0
+    assert prop_safe.simultaneous_hum_and_dehum_ticks == 0
+
 
 def test_sensor_fault_and_door_open_window_validation() -> None:
     """SensorFault and DoorOpenWindow reject invalid bounds, metrics, and fault kinds."""

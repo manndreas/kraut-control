@@ -42,14 +42,19 @@ from ...engine import (
     ActuatorRole,
     GeneticsType,
     GrowthPhase,
+    RunType,
     carbon_filter_wear_multiplier,
     default_phase_plan_days,
     is_phase_plan_due,
+    normalize_run_type,
     resolve_phase_plan_days,
 )
 from ...entity_state import is_present_but_unavailable
 from ...i18n import t_or
+from ...identifiers import entry_display_name
+from ...persistence import sum_journal_cuttings
 from ...runs.metrics import resolve_run_display_name
+from ...runs.repository import merged_active_run_journal
 from ...runs.snapshots import unique_run_media
 from ..schemas import (
     RunCarbonFilterPayload,
@@ -59,14 +64,17 @@ from ..schemas import (
     RunHarvestReadinessPayload,
     RunLatestTrichomeReading,
     RunLimitingFactor,
+    RunMotherOption,
     RunOverviewPayload,
     RunPhasePlanItem,
     RunPhasePlanPayload,
     RunPhasePlanStatus,
+    RunTypeKind,
 )
 from .common import (
     VALID_LIMITING_FACTORS,
     WidgetContext,
+    _loaded_entries,
     is_note_journal_entry,
     resolve_widget_context,
 )
@@ -217,6 +225,7 @@ def _build_energy_payload(
     now_utc: datetime,
     active_phase: GrowthPhase,
     genetics: GeneticsType,
+    run_type: RunType,
     targets: EffectivePhaseTargets,
     custom_plan: Mapping[str, int] | None,
     data: GrowboxCoordinatorData | None,
@@ -266,6 +275,7 @@ def _build_energy_payload(
         run_history=stored.run_history,
         cache=coord.read_model_cache,
         state_revision=coord.state_revision,
+        run_type=run_type,
     )
     projection = forecast.projection
     projected_cost = (
@@ -372,11 +382,25 @@ def _build_phase_plan_payload(
             if phase_key is not None and is_strict_int(raw_days) and 1 <= raw_days <= 365:
                 completed_days_by_phase[phase_key.lower()] = raw_days
 
+    include_propagation = (
+        active_phase is GrowthPhase.PROPAGATION
+        or GrowthPhase.PROPAGATION.value in completed_days_by_phase
+        or (isinstance(custom_plan, Mapping) and GrowthPhase.PROPAGATION.value in custom_plan)
+    )
+    # Keep standard seed runs on their 7-phase timeline unless propagation is active/used/planned.
+    visible_phases = (
+        PLAN_PHASES
+        if include_propagation
+        else tuple(phase for phase in PLAN_PHASES if phase is not GrowthPhase.PROPAGATION)
+    )
+
     active_idx = (
-        PLAN_PHASES.index(active_phase) if active_phase in PLAN_PHASES else len(PLAN_PHASES)
+        visible_phases.index(active_phase)
+        if active_phase in visible_phases
+        else len(visible_phases)
     )
     items: list[RunPhasePlanItem] = []
-    for idx, phase in enumerate(PLAN_PHASES):
+    for idx, phase in enumerate(visible_phases):
         planned = resolved[phase]
         is_custom = planned != defaults[phase]
         status: RunPhasePlanStatus
@@ -525,6 +549,50 @@ def _build_carbon_filter_payload(
     }
 
 
+def _collect_available_mothers(
+    hass: HomeAssistant,
+    *,
+    exclude_entry_id: str,
+    lang: str,
+) -> list[RunMotherOption]:
+    """Return active mother-plant growboxes from other loaded entries for lineage linking."""
+    options: list[RunMotherOption] = []
+    for other in _loaded_entries(hass):
+        if other.entry_id == exclude_entry_id:
+            continue
+        other_state = other.runtime_data.coordinator.stored_state
+        other_meta = other_state.current_run_metadata
+        if normalize_run_type(other_meta.run_type) is not RunType.MOTHER:
+            continue
+        gb_name = entry_display_name(other)
+        run_number = _optional_positive_int(other_state.run_counter) or 1
+        other_run_id = _opt_str(other_state.current_run_id) or f"run-{run_number:03d}"
+        cultivar = _opt_str(other_meta.cultivar)
+        run_name = _opt_str(other_meta.run_name)
+        display_name = resolve_run_display_name(
+            run_name=run_name,
+            cultivar=cultivar,
+            started_at=_optional_utc(other_state.counters.run_started_at),
+            run_number=run_number,
+            run_id=other_run_id,
+            lang=lang,
+        )
+        subject = cultivar or run_name
+        label = f"{gb_name} · {subject}" if subject else gb_name
+        option: RunMotherOption = {
+            "entry_id": other.entry_id,
+            "run_id": other_run_id,
+            "growbox": gb_name,
+            "display_name": display_name,
+            "label": label,
+        }
+        if cultivar is not None:
+            option["cultivar"] = cultivar
+        options.append(option)
+    options.sort(key=lambda item: (item["growbox"].casefold(), item["entry_id"]))
+    return options
+
+
 def build_run_overview_response(
     hass: HomeAssistant,
     *,
@@ -569,9 +637,10 @@ def build_run_overview_response(
     run_day = _days_since(counters.run_started_at, now_utc)
 
     # Strip whitespace-only run metadata so blank strings never shadow config-entry genetics.
-    genetics = entry_genetics(
-        _opt_str(stored.current_run_metadata.genetics_type) or entry.data.get(CONF_GENETICS_TYPE)
-    )
+    meta = stored.current_run_metadata
+    run_type = normalize_run_type(meta.run_type)
+    run_type_kind: RunTypeKind = "mother" if run_type is RunType.MOTHER else "standard"
+    genetics = entry_genetics(_opt_str(meta.genetics_type) or entry.data.get(CONF_GENETICS_TYPE))
 
     temp_unavail = is_present_but_unavailable(hass, ctx.entity_id("canopy_temperature"))
     rh_unavail = is_present_but_unavailable(hass, ctx.entity_id("canopy_humidity"))
@@ -600,6 +669,7 @@ def build_run_overview_response(
             now_utc=now_utc,
             active_phase=active_phase,
             genetics=genetics,
+            run_type=run_type,
             targets=targets,
             custom_plan=custom_plan,
             data=data,
@@ -613,21 +683,29 @@ def build_run_overview_response(
         counters=counters,
         data=data,
     )
-    phase_plan_payload = _build_phase_plan_payload(
-        ctx,
-        stored=stored,
-        custom_plan=custom_plan,
-        active_phase=active_phase,
-        phase_day=phase_day,
-        genetics=genetics,
+    phase_plan_payload = (
+        None
+        if run_type is RunType.MOTHER
+        else _build_phase_plan_payload(
+            ctx,
+            stored=stored,
+            custom_plan=custom_plan,
+            active_phase=active_phase,
+            phase_day=phase_day,
+            genetics=genetics,
+        )
     )
-    harvest_readiness_payload = _build_harvest_readiness_payload(
-        ctx,
-        counters=counters,
-        now_utc=now_utc,
-        local_dt=local_dt,
-        cfg=cfg,
-        targets=targets,
+    harvest_readiness_payload = (
+        None
+        if run_type is RunType.MOTHER
+        else _build_harvest_readiness_payload(
+            ctx,
+            counters=counters,
+            now_utc=now_utc,
+            local_dt=local_dt,
+            cfg=cfg,
+            targets=targets,
+        )
     )
     active_shift = coord.resolve_effective_photoperiod(
         now_utc,
@@ -643,8 +721,14 @@ def build_run_overview_response(
         1 for item in stored.current_run_journal if is_note_journal_entry(item)
     )
     journal_photo_count = len(unique_run_media(stored.current_run_journal))
+    total_cuttings = sum_journal_cuttings(merged_active_run_journal(stored))
+    available_mothers = _collect_available_mothers(
+        hass,
+        exclude_entry_id=entry.entry_id,
+        lang=resolved_lang,
+    )
 
-    return {
+    payload: RunOverviewPayload = {
         "found": True,
         "language": resolved_lang,
         "entry_id": entry.entry_id,
@@ -657,6 +741,7 @@ def build_run_overview_response(
         "phase_day": phase_day,
         "run_day": run_day,
         "genetics_type": genetics.value,
+        "run_type": run_type_kind,
         "stability_current_pct": stability_current,
         "stability_run_avg_pct": stability_run_avg,
         "stability_level": stability.level,
@@ -680,3 +765,14 @@ def build_run_overview_response(
         "settings_path": _opt_str(nav.settings_path) if is_admin is True else None,
         "server_now_utc": now_utc.isoformat(),
     }
+    if (source_entry_id := _opt_str(meta.source_mother_entry_id)) is not None:
+        payload["source_mother_entry_id"] = source_entry_id
+    if (source_run_id := _opt_str(meta.source_mother_run_id)) is not None:
+        payload["source_mother_run_id"] = source_run_id
+    if (source_label := _opt_str(meta.source_mother_label)) is not None:
+        payload["source_mother_label"] = source_label
+    if run_type is RunType.MOTHER or total_cuttings > 0:
+        payload["total_cuttings_taken"] = total_cuttings
+    if available_mothers:
+        payload["available_mothers"] = available_mothers
+    return payload

@@ -509,8 +509,11 @@ def evaluate_sensor_plausibility(
         cooldown_seconds=thresholds.door_jump_cooldown_seconds,
     )
     jump_suppressed = door_suppressed or suppress_jumps
-    dome_suppressed = (
-        zone is ZoneKind.GROWBOX and phase is GrowthPhase.SEEDLING and propagation_dome_used
+    # High humidity during clone propagation or under a seedling dome is physically expected,
+    # so skip saturated_rh lockout while P1 mold ceilings and jump/flatline guards remain active.
+    dome_suppressed = zone is ZoneKind.GROWBOX and (
+        phase is GrowthPhase.PROPAGATION
+        or (phase is GrowthPhase.SEEDLING and propagation_dome_used)
     )
     light_transition = (
         prev_state.last_lights_on is not None

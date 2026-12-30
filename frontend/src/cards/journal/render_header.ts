@@ -422,8 +422,18 @@ function _buildIdentityItems(run: JournalRunSummary, L: JournalCardLabels): Temp
   const plantCount = _safeNonNegativeInt(run.plant_count);
   const substrateNote = _trimStr(run.substrate_note);
   const activePhaseLabel = _trimStr(run.active_phase_label);
+  const isMother = run.run_type === "mother";
+  const sourceMotherLabel = _trimStr(run.source_mother_label);
 
   const items: TemplateResult[] = [];
+  if (isMother) {
+    items.push(html`
+      <span class="kc-chip is-compact jr-mother-badge" data-mother-badge="true">
+        <ha-icon icon="mdi:sprout" aria-hidden="true"></ha-icon>
+        <span>${L.mother_badge}</span>
+      </span>
+    `);
+  }
   if (cultivar) {
     items.push(
       html`<span class="jr-meta-inline">
@@ -441,6 +451,13 @@ function _buildIdentityItems(run: JournalRunSummary, L: JournalCardLabels): Temp
         data-genetics-type=${geneticsType}
       >
         ${geneticsLabel}
+      </span>
+    `);
+  }
+  if (sourceMotherLabel) {
+    items.push(html`
+      <span class="jr-meta-inline jr-lineage-inline" data-lineage-badge="true">
+        ${L.lineage_label.replaceAll("{mother}", () => sourceMotherLabel)}
       </span>
     `);
   }
@@ -521,6 +538,14 @@ function _buildFactItems(
     items.push(html`
       <span class="jr-fact is-efficiency" data-efficiency-badge="true">
         ${formatDecimal(run.yield_grams_per_kwh, 2, lang)} g/kWh
+      </span>
+    `);
+  }
+  const cuttingsTotal = _safeNonNegativeInt(run.total_cuttings_taken);
+  if (cuttingsTotal > 0) {
+    items.push(html`
+      <span class="jr-fact jr-cuttings-fact" data-cuttings-total="true">
+        ${L.cuttings_total_kpi.replaceAll("{count}", () => String(cuttingsTotal))}
       </span>
     `);
   }

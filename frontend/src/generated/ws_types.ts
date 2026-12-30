@@ -74,7 +74,9 @@ export type RunCarbonFilterStatus = "ok" | "warning" | "replace";
 
 export type RunCarbonFilterSeverity = "ok" | "warning" | "error";
 
-export type RunForecastMethod = "light_index" | "phase_history" | "dim_curve" | "actual_final";
+export type RunTypeKind = "standard" | "mother";
+
+export type RunForecastMethod = "light_index" | "phase_history" | "dim_curve" | "actual_final" | "rolling_30d";
 
 export type LightsOnShiftDirection = "later" | "earlier";
 
@@ -573,6 +575,11 @@ export interface JournalRunSummary {
   yield_grams_per_kwh?: number | null;
   expected_harvest_day?: number | null;
   harvest_slot_preference?: HarvestSlotPreference;
+  run_type?: RunTypeKind;
+  source_mother_entry_id?: string | null;
+  source_mother_run_id?: string | null;
+  source_mother_label?: string | null;
+  total_cuttings_taken?: number;
   started_at: string | null;
   finished_at: string | null;
   total_days: number;
@@ -666,6 +673,7 @@ export interface JournalTimelineItem {
   media: JournalMediaItem[];
   ai_metadata?: JournalAiMetadata | null;
   trichome_reading?: JournalTrichomeReading | null;
+  cuttings_count?: number | null;
   canopy_temp_c: number | null;
   canopy_rh_pct: number | null;
   leaf_vpd_kpa: number | null;
@@ -970,6 +978,15 @@ export interface CuringOverviewPayload {
   empty_message?: string;
 }
 
+export interface RunMotherOption {
+  entry_id: string;
+  run_id: string;
+  growbox: string;
+  display_name: string;
+  cultivar?: string | null;
+  label: string;
+}
+
 export interface RunEnergyRoleItem {
   role: string;
   label: string;
@@ -1087,6 +1104,12 @@ export interface RunOverviewPayload {
   phase_day?: number;
   run_day?: number;
   genetics_type?: string;
+  run_type?: RunTypeKind;
+  source_mother_entry_id?: string | null;
+  source_mother_run_id?: string | null;
+  source_mother_label?: string | null;
+  total_cuttings_taken?: number;
+  available_mothers?: RunMotherOption[];
   stability_current_pct?: number | null;
   stability_run_avg_pct?: number | null;
   stability_level?: RunStabilityLevel;

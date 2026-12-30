@@ -271,7 +271,8 @@ describe("field_guide/tabs/targets.ts exports, semantic structure, and WCAG 2.1 
       phaseTable.querySelectorAll<HTMLElement>('tbody td[data-label="RH"]'),
     );
     expect(rhCells[0].getAttribute("aria-describedby")).toBe("targets-akf-note");
-    expect(rhCells[1].getAttribute("aria-describedby")).toBeNull();
+    expect(rhCells[1].getAttribute("aria-describedby")).toBe("targets-akf-note");
+    expect(rhCells[2].getAttribute("aria-describedby")).toBeNull();
 
     // Checklist: no heading inside <summary>, <ol role="list">, aria-hidden decorative step numbers
     const summary = host.querySelector<HTMLElement>("summary.targets-check-summary");
@@ -399,19 +400,19 @@ describe("field_guide/tabs/targets.ts prototype safety and regional locale fallb
   it("resolves regional tags (de-DE, de_AT, DE) and blocks prototype property leaks on WS locale maps", () => {
     const phases: PhaseReference[] = [
       {
-        ...FALLBACK_PHASES[0],
+        ...FALLBACK_PHASES[1],
         names: { de: "Keimling DE", en: "Seedling EN" },
       },
       {
-        ...FALLBACK_PHASES[1],
+        ...FALLBACK_PHASES[2],
         names: { "de-DE": "Frühe Vegi DE-DE", de: "Frühe Vegi Base", en: "Early Veg EN" },
       },
       {
-        ...FALLBACK_PHASES[2],
+        ...FALLBACK_PHASES[3],
         names: { de: "   ", en: "Late Veg EN Fallback" },
       },
       {
-        ...FALLBACK_PHASES[3],
+        ...FALLBACK_PHASES[4],
         names: undefined,
       },
     ];
@@ -590,7 +591,7 @@ describe("field_guide/tabs/targets.ts non-finite, out-of-range, and inverted num
     const phases: PhaseReference[] = [
       // 1. Inverted unclipped_rh_pct [72, 65] still triggers AKF cap -> 65–68%*
       {
-        ...FALLBACK_PHASES[0],
+        ...FALLBACK_PHASES[1],
         phase: "inverted_akf",
         names: { en: "Inverted AKF" },
         unclipped_rh_pct: [72, 65],
@@ -602,7 +603,7 @@ describe("field_guide/tabs/targets.ts non-finite, out-of-range, and inverted num
       },
       // 2. Non-finite unclipped_rh_pct falls back to target_rh_pct; hard_max_rh_pct > 68 triggers cap
       {
-        ...FALLBACK_PHASES[1],
+        ...FALLBACK_PHASES[2],
         phase: "fallback_rh_cap",
         names: { en: "Fallback RH Cap" },
         unclipped_rh_pct: [Number.NaN, 74],
@@ -613,7 +614,7 @@ describe("field_guide/tabs/targets.ts non-finite, out-of-range, and inverted num
       },
       // 3. Both RH bands invalid, finite hard_max_rh_pct > 68 -> caps hard_max but no `*` or dangling AKF note
       {
-        ...FALLBACK_PHASES[2],
+        ...FALLBACK_PHASES[3],
         phase: "invalid_rh_finite_hard_max",
         names: { en: "No RH Band" },
         unclipped_rh_pct: [Number.NaN, Number.NaN],
@@ -625,7 +626,7 @@ describe("field_guide/tabs/targets.ts non-finite, out-of-range, and inverted num
       },
       // 4. Both RH bands invalid AND hard_max_rh_pct non-finite -> leaves untouched without crashing
       {
-        ...FALLBACK_PHASES[3],
+        ...FALLBACK_PHASES[4],
         phase: "all_rh_invalid",
         names: { en: "All RH Invalid" },
         unclipped_rh_pct: undefined,
@@ -635,7 +636,7 @@ describe("field_guide/tabs/targets.ts non-finite, out-of-range, and inverted num
       },
       // 5. Non-finite hard_max_rh_pct with valid rawRh when AKF disabled -> hardMaxRh falls back to rawRh[1]
       {
-        ...FALLBACK_PHASES[4],
+        ...FALLBACK_PHASES[5],
         phase: "valid_rh_nan_hardmax",
         names: { en: "Valid RH NaN HardMax" },
         unclipped_rh_pct: [65, 72],
@@ -884,7 +885,7 @@ describe("field_guide/tabs/targets.ts non-finite, out-of-range, and inverted num
 
     // 2. Lights off with phase missing night_temp_c falls back to dayBand
     const phaseNoNight: PhaseReference = {
-      ...FALLBACK_PHASES[4],
+      ...FALLBACK_PHASES[5],
       night_temp_c: [Number.NaN, 20],
     };
     const { host: noNightHost } = renderTab({

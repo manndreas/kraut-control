@@ -1911,3 +1911,83 @@ def test_write_signature_gating_on_stability_and_projected_cost(hass: HomeAssist
         )
         proj._handle_coordinator_update()
         assert proj_write.call_count == 2
+
+
+def test_projected_run_cost_sensor_mother_mode_rolling_30d_and_warmup_attrs(
+    hass: HomeAssistant,
+) -> None:
+    """Mother-mode projected cost sensor uses rolling_30d and exposes run_type='mother' only in mother mode."""
+    from custom_components.kraut_control.persistence import RunMetadata
+
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        title="Mother Cost Tent",
+        data={CONF_NAME: "Mother Cost Tent", CONF_GENETICS_TYPE: GeneticsType.PHOTOPERIOD.value},
+        options={CONF_ELECTRICITY_PRICE_PER_KWH: 0.40},
+    )
+    state = StoredGrowboxState(
+        active_phase=GrowthPhase.EARLY_VEG,
+        current_run_metadata=RunMetadata(run_type="mother"),
+    )
+    # 1) Warmup (< 24 h): native_value is None, assumed_remaining_days=30, run_type='mother'.
+    fake_warmup = _FakeCoordinator(
+        hass,
+        entry,
+        stored_state=state,
+        data=_make_data(
+            counters=PersistentCounters(
+                run_started_at=_BASE_NOW - timedelta(hours=6),
+                phase_started_at=_BASE_NOW - timedelta(hours=6),
+                energy=EnergyCounters(energy_kwh_current_run=1.0),
+            )
+        ),
+    )
+    sensor_w = sensor_mod.KrautControlProjectedRunCostSensor(_as_coord(fake_warmup))
+    assert sensor_w.native_value is None
+    w_attrs = sensor_w.extra_state_attributes
+    assert w_attrs is not None
+    assert w_attrs["warmup_complete"] is False
+    assert w_attrs["assumed_remaining_days"] == 30
+    assert w_attrs["run_type"] == "mother"
+
+    # 2) Post-warmup (>= 24 h): 5 days at 3 kWh/d -> 90 kWh * 0.40 = 36.0 EUR rolling 30d.
+    fake_ready = _FakeCoordinator(
+        hass,
+        entry,
+        stored_state=state,
+        data=_make_data(
+            counters=PersistentCounters(
+                run_started_at=_BASE_NOW - timedelta(days=5),
+                phase_started_at=_BASE_NOW - timedelta(days=5),
+                energy=EnergyCounters(
+                    energy_kwh_current_run=15.0,
+                    phase_energy_kwh=15.0,
+                    phase_energy_hours=120.0,
+                ),
+            )
+        ),
+    )
+    sensor_r = sensor_mod.KrautControlProjectedRunCostSensor(_as_coord(fake_ready))
+    assert sensor_r.native_value == pytest.approx(36.0, abs=0.05)
+    r_attrs = sensor_r.extra_state_attributes
+    assert r_attrs is not None
+    assert r_attrs["warmup_complete"] is True
+    assert r_attrs["forecast_method"] == "rolling_30d"
+    assert r_attrs["assumed_remaining_days"] == 30
+    assert r_attrs["run_type"] == "mother"
+
+    # 3) Standard run omits 'run_type' from projected cost attributes.
+    std_state = StoredGrowboxState(
+        active_phase=GrowthPhase.EARLY_VEG,
+        current_run_metadata=RunMetadata(run_type="standard"),
+    )
+    fake_std = _FakeCoordinator(
+        hass,
+        entry,
+        stored_state=std_state,
+        data=fake_ready.data,
+    )
+    sensor_s = sensor_mod.KrautControlProjectedRunCostSensor(_as_coord(fake_std))
+    s_attrs = sensor_s.extra_state_attributes
+    assert s_attrs is not None
+    assert "run_type" not in s_attrs

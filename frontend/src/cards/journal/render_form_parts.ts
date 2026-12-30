@@ -15,6 +15,7 @@ import {
   normalizeTagInput,
   type OptionalTrichomeDraftState,
   PHOTO_PICKER_PAGE_SIZE,
+  parseOptionalCuttingsCount,
   parseOptionalTrichomeDraft,
   partitionPresetTags,
   tagColor,
@@ -52,6 +53,13 @@ export interface TrichomeFieldsOptions {
   showSumHint?: boolean;
   labels: JournalCardLabels;
   onChange: (field: TrichomeFieldKey, value: string) => void;
+}
+
+export interface CuttingsCountFieldOptions {
+  entryId: string | null;
+  value: string;
+  labels: JournalCardLabels;
+  onInput: (value: string) => void;
 }
 
 export interface PickedPhotosOptions {
@@ -491,6 +499,55 @@ export function renderTrichomeFields(opts: TrichomeFieldsOptions): TemplateResul
               )}</span>`
             : nothing
       }
+    </div>
+  `;
+}
+
+/** Render the contextual cuttings-count integer input (1..500) with live validation feedback. */
+export function renderCuttingsCountField(opts: CuttingsCountFieldOptions): TemplateResult {
+  const { value, labels: L } = opts;
+  const editEntryId = _resolveEditEntryId(opts.entryId);
+  const isEdit = editEntryId !== null;
+  const domId = isEdit ? _toDomIdSuffix(editEntryId) : "";
+  const inputId = isEdit ? `jr-edit-cuttings-${domId}` : "jr-composer-cuttings";
+  const errId = isEdit ? `jr-edit-cuttings-err-${domId}` : "jr-composer-cuttings-err";
+  const parsed = parseOptionalCuttingsCount(value);
+  const isInvalid = parsed.provided && !parsed.valid;
+
+  return html`
+    <div class="jr-cuttings-box" data-cuttings-field=${isEdit ? editEntryId : "composer"}>
+      <div class="jr-field">
+        <label class="kc-field-label" for=${inputId}>${L.cuttings_count_label}</label>
+        <input
+          id=${inputId}
+          name="cuttings_count"
+          class="kc-input kc-tabular jr-cuttings-input"
+          type="text"
+          inputmode="numeric"
+          autocomplete="off"
+          autocorrect="off"
+          autocapitalize="none"
+          spellcheck="false"
+          enterkeyhint="done"
+          data-cuttings-count-input="true"
+          placeholder=${_nonEmptyAttr(L.cuttings_count_placeholder)}
+          aria-invalid=${isInvalid ? "true" : "false"}
+          aria-describedby=${isInvalid ? errId : nothing}
+          .value=${live(value)}
+          @input=${(ev: Event) => opts.onInput((ev.currentTarget as HTMLInputElement).value)}
+        />
+      </div>
+      <div class="kc-live-region ${isInvalid ? "" : "is-empty"}" role="alert">
+        ${
+          isInvalid
+            ? html`<span
+                id=${errId}
+                class="jr-trichome-err"
+                data-cuttings-count-err="true"
+              >${L.cuttings_count_range_error}</span>`
+            : nothing
+        }
+      </div>
     </div>
   `;
 }

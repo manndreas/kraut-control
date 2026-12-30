@@ -136,6 +136,7 @@ const _DEFAULT_PHASE_VISUAL_META: Readonly<PhaseVisualMeta> = Object.freeze({
 const _PHASE_VISUAL_META: Readonly<Record<GrowthPhaseKey, Readonly<PhaseVisualMeta>>> =
   Object.freeze(
     Object.assign(Object.create(null) as Record<GrowthPhaseKey, Readonly<PhaseVisualMeta>>, {
+      propagation: Object.freeze({ icon: "mdi:content-cut", tone: "veg" } as const),
       seedling: Object.freeze({ icon: "mdi:sprout", tone: "veg" } as const),
       early_veg: Object.freeze({ icon: "mdi:leaf", tone: "veg" } as const),
       late_veg: Object.freeze({ icon: "mdi:leaf", tone: "veg" } as const),

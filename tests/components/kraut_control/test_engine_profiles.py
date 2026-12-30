@@ -22,6 +22,7 @@ from custom_components.kraut_control.const import (
     MAX_VALID_TEMP_C,
     MIN_VALID_RH_PCT,
     MIN_VALID_TEMP_C,
+    PROPAGATION_MIN_DEW_POINT_SPREAD_C,
 )
 from custom_components.kraut_control.engine import (
     ActuatorCommand,
@@ -35,6 +36,7 @@ from custom_components.kraut_control.engine import (
     PersistentCounters,
     PriorityTier,
     RangeBand,
+    RunType,
     SubstrateType,
     TickResult,
     ZoneEnvironment,
@@ -42,6 +44,7 @@ from custom_components.kraut_control.engine import (
     estimate_remaining_run_days,
     get_phase_profile,
     get_substrate_profile,
+    normalize_run_type,
     project_run_electricity_cost,
     resolve_effective_targets,
     resolve_manual_targets,
@@ -165,6 +168,7 @@ def test_all_phase_and_substrate_preset_invariants() -> None:
     assert set(PHASE_PROFILES) == set(GrowthPhase)
     assert set(SUBSTRATE_PROFILES) == set(SubstrateType)
     assert PLAN_PHASES == (
+        GrowthPhase.PROPAGATION,
         GrowthPhase.SEEDLING,
         GrowthPhase.EARLY_VEG,
         GrowthPhase.LATE_VEG,
@@ -225,10 +229,16 @@ def test_all_phase_and_substrate_preset_invariants() -> None:
             assert profile.target_dli_mol_m2_d is not None
             assert profile.target_leaf_vpd_kpa is not None
             assert 0.0 < profile.default_light_intensity_pct <= 100.0
-            assert profile.min_dew_point_spread_c == DEFAULT_MIN_DEW_POINT_SPREAD_C
+            expected_veg_spread = (
+                PROPAGATION_MIN_DEW_POINT_SPREAD_C
+                if phase is GrowthPhase.PROPAGATION
+                else DEFAULT_MIN_DEW_POINT_SPREAD_C
+            )
+            assert profile.min_dew_point_spread_c == expected_veg_spread
 
     # Active cultivation phases progressively tighten mold ceilings and raise VPD through flower.
     active_phases = (
+        GrowthPhase.PROPAGATION,
         GrowthPhase.SEEDLING,
         GrowthPhase.EARLY_VEG,
         GrowthPhase.LATE_VEG,
@@ -1091,3 +1101,67 @@ def test_resolve_manual_targets_preserves_light_and_safety_invariants(
     assert flower_manual.hours_on == 12.0
     assert flower_manual.hours_off == 12.0
     assert flower_manual.min_dew_point_spread_c == LATE_FLOWER_MIN_DEW_POINT_SPREAD_C
+
+
+def test_propagation_profile_and_dome_carbon_filter_interaction() -> None:
+    """Propagation profile relaxes carbon-filter RH ceiling only when a dome is used."""
+    prof = get_phase_profile(GrowthPhase.PROPAGATION)
+    assert prof.photoperiod_hours_on == 18.0
+    assert prof.day_temp_c == RangeBand(24.5, 26.0)
+    assert prof.night_temp_c == RangeBand(22.0, 23.5)
+    assert prof.target_rh_pct == RangeBand(75.0, 85.0)
+    assert prof.hard_max_rh_pct == 88.0
+    assert prof.target_leaf_vpd_kpa == RangeBand(0.3, 0.6)
+    assert prof.target_dli_mol_m2_d == RangeBand(6.0, 12.0)
+    assert prof.min_dew_point_spread_c == PROPAGATION_MIN_DEW_POINT_SPREAD_C
+    assert prof.default_light_intensity_pct == 25.0
+
+    # With carbon filter and no dome: RH target & ceiling clamp to 68%.
+    capped = resolve_effective_targets(
+        GrowthPhase.PROPAGATION,
+        carbon_filter_installed=True,
+        propagation_dome_used=False,
+    )
+    assert capped.akf_rh_cap_active is True
+    assert capped.effective_max_rh_pct == 68.0
+    assert capped.target_rh_pct == RangeBand(68.0, 68.0)
+
+    # With propagation dome active: full 75-85% RH target and 88% ceiling apply.
+    with_dome = resolve_effective_targets(
+        GrowthPhase.PROPAGATION,
+        carbon_filter_installed=True,
+        propagation_dome_used=True,
+    )
+    assert with_dome.akf_rh_cap_active is False
+    assert with_dome.effective_max_rh_pct == 88.0
+    assert with_dome.target_rh_pct == RangeBand(75.0, 85.0)
+
+    # Without carbon filter: full 75-85% RH target and 88% ceiling apply even without dome.
+    no_filter = resolve_effective_targets(
+        GrowthPhase.PROPAGATION,
+        carbon_filter_installed=False,
+        propagation_dome_used=False,
+    )
+    assert no_filter.akf_rh_cap_active is False
+    assert no_filter.effective_max_rh_pct == 88.0
+    assert no_filter.target_rh_pct == RangeBand(75.0, 85.0)
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        (RunType.MOTHER, RunType.MOTHER),
+        (RunType.STANDARD, RunType.STANDARD),
+        ("mother", RunType.MOTHER),
+        ("  MOTHER \t", RunType.MOTHER),
+        ("standard", RunType.STANDARD),
+        ("unknown", RunType.STANDARD),
+        ("", RunType.STANDARD),
+        (None, RunType.STANDARD),
+        (123, RunType.STANDARD),
+        (True, RunType.STANDARD),
+    ],
+)
+def test_normalize_run_type(raw: object, expected: RunType) -> None:
+    """Verify RunType normalization handles enums, strings, whitespace, and invalid values."""
+    assert normalize_run_type(raw) is expected

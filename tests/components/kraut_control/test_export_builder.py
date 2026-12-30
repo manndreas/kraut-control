@@ -27,6 +27,7 @@ from custom_components.kraut_control.engine.models import (
     OperatingMode,
     PersistentCounters,
     RoleLoadCounters,
+    RunType,
     UnmetDemandCounters,
 )
 from custom_components.kraut_control.persistence import (
@@ -1390,3 +1391,75 @@ async def test_export_current_during_post_harvest_merges_archived_and_drying_fra
     assert [s["file_path"] for s in run_out["snapshots"]] == expected_paths
     assert [j["entry_id"] for j in run_out["journal"]] == ["cult_1", "cult_2", "dry_1", "dry_2"]
     assert seen_camera_groups == [expected_paths]
+
+
+async def test_export_mother_run_lineage_cuttings_and_schema_validation(
+    hass: HomeAssistant,
+) -> None:
+    """Mother mode, lineage fields, and cuttings totals export cleanly and pass schema validation."""
+    t0 = datetime(2026, 8, 1, 10, 0, tzinfo=UTC)
+    schema = json.loads(OUTPUT_PATH.read_text(encoding="utf-8"))
+    entry = make_growbox_entry(name="Mother Tent")
+    state = StoredGrowboxState(
+        active_phase=GrowthPhase.PROPAGATION,
+        counters=PersistentCounters(run_started_at=t0, phase_started_at=t0),
+        current_run_metadata=RunMetadata(
+            run_name="Mother #1",
+            cultivar="Alpine Kraut",
+            run_type=RunType.MOTHER.value,
+            source_mother_entry_id="mom_entry_1",
+            source_mother_run_id="run-001",
+            source_mother_label="Original Mother",
+        ),
+        current_run_phase_history=[PhaseRecord(phase=GrowthPhase.PROPAGATION.value, started_at=t0)],
+        current_run_journal=[
+            RunJournalEntry(
+                entry_id="cut-1",
+                timestamp_utc=t0 + timedelta(days=5),
+                run_day=5,
+                phase=GrowthPhase.PROPAGATION.value,
+                phase_day=5,
+                tags=("cuttings",),
+                content="First batch of clones",
+                cuttings_count=10,
+            ),
+            RunJournalEntry(
+                entry_id="cut-2",
+                timestamp_utc=t0 + timedelta(days=12),
+                run_day=12,
+                phase=GrowthPhase.PROPAGATION.value,
+                phase_day=12,
+                tags=("cuttings",),
+                content="Second batch",
+                cuttings_count=6,
+            ),
+        ],
+    )
+
+    payload = await async_build_growbox_export(
+        hass,
+        entry,
+        state,
+        run_selection=RUN_SELECTION_CURRENT,
+        include_statistics=False,
+        include_timelapse=False,
+        include_setup_advisor=False,
+        now_utc=t0 + timedelta(days=15),
+    )
+    run_out = payload["runs"][0]
+    assert run_out["run_type"] == "mother"
+    assert run_out["source_mother_entry_id"] == "mom_entry_1"
+    assert run_out["source_mother_run_id"] == "run-001"
+    assert run_out["source_mother_label"] == "Original Mother"
+    assert run_out["total_cuttings_taken"] == 16
+    assert run_out["journal"][0]["cuttings_count"] == 10
+    assert run_out["journal"][1]["cuttings_count"] == 6
+    _validate_against_schema(payload, schema, root=schema)
+    _assert_payload_matches_typeddicts(payload)
+
+    # Post-harvest journal merge recalculates total_cuttings_taken when extra cuttings entries merge.
+    archived_copy: ExportRun = cast(ExportRun, {**run_out, "journal": [run_out["journal"][0]]})
+    archived_copy["total_cuttings_taken"] = 10
+    extra_copy: ExportRun = cast(ExportRun, {**run_out, "journal": [run_out["journal"][1]]})
+    _merge_post_harvest_export_media(archived_copy, extra_copy)
+    assert archived_copy["total_cuttings_taken"] == 16

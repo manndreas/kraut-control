@@ -1810,3 +1810,36 @@ def test_field_guide_manual_targets_disabled_axes_and_non_finite_deviations() ->
         curing_burp_thresholds=[("NaN Jar", math.nan), ("Inf Jar", -math.inf)],
     )
     assert devs_non_finite == []
+
+
+def test_field_guide_propagation_phase_tips_and_reference_en_de() -> None:
+    """Field guide phase reference and phase tips support GrowthPhase.PROPAGATION in EN and DE."""
+    ref_no_dome = serialize_phase_reference(
+        carbon_filter_installed=True,
+        propagation_dome_used=False,
+    )
+    assert ref_no_dome[0]["phase"] == "propagation"
+    assert ref_no_dome[0]["akf_rh_cap_active"] is True
+    assert ref_no_dome[0]["hard_max_rh_pct"] == 68.0
+    assert ref_no_dome[0]["unclipped_rh_pct"] == [75.0, 85.0]
+
+    ref_dome = serialize_phase_reference(
+        carbon_filter_installed=True,
+        propagation_dome_used=True,
+    )
+    assert ref_dome[0]["phase"] == "propagation"
+    assert ref_dome[0]["akf_rh_cap_active"] is False
+    assert ref_dome[0]["hard_max_rh_pct"] == 88.0
+    assert ref_dome[0]["target_rh_pct"] == [75.0, 85.0]
+
+    for lang, expected_marker in (("en", "**When to advance:**"), ("de", "**Wann weiter:**")):
+        tip = build_phase_tip_payload(
+            GrowthPhase.PROPAGATION,
+            genetics=GeneticsType.PHOTOPERIOD,
+            substrates=[SubstrateType.COCO_ROCKWOOL],
+            language=lang,
+            propagation_dome_used=True,
+        )
+        assert_matches_typeddict(tip, PhaseTipContent, label=f"prop_tip_{lang}")
+        assert "02" in tip["chapter_label"]
+        assert any(expected_marker in line for line in tip["tips"])

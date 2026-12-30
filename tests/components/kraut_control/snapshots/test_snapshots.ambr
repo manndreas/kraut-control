@@ -1599,6 +1599,52 @@
                     'akf_rh_cap_active': True,
                     'autoflower_h': 18.0,
                     'day_temp_c': list([
+                      24.5,
+                      26.0,
+                    ]),
+                    'default_light_pct': 25.0,
+                    'dew_point_spread_c': 1.5,
+                    'dli_mol_m2_d': list([
+                      6.0,
+                      12.0,
+                    ]),
+                    'hard_max_rh_pct': 68.0,
+                    'leaf_vpd_kpa': list([
+                      0.3,
+                      0.6,
+                    ]),
+                    'names': dict({
+                      'de': 'Anzucht / Stecklinge',
+                      'en': 'Propagation / cloning',
+                    }),
+                    'night_temp_c': list([
+                      22.0,
+                      23.5,
+                    ]),
+                    'phase': 'propagation',
+                    'photoperiod_h': 18.0,
+                    'ppfd_12h': None,
+                    'ppfd_18h': list([
+                      93,
+                      185,
+                    ]),
+                    'ppfd_auto': list([
+                      93,
+                      185,
+                    ]),
+                    'target_rh_pct': list([
+                      68.0,
+                      68.0,
+                    ]),
+                    'unclipped_rh_pct': list([
+                      75.0,
+                      85.0,
+                    ]),
+                  }),
+                  dict({
+                    'akf_rh_cap_active': True,
+                    'autoflower_h': 18.0,
+                    'day_temp_c': list([
                       24.0,
                       25.0,
                     ]),
@@ -3036,6 +3082,7 @@
         'early_veg': 15,
         'late_flower': 7,
         'late_veg': 10,
+        'propagation': 10,
         'seedling': 15,
         'stretch': 20,
       }),
@@ -4457,6 +4504,7 @@
     'area_id': None,
     'capabilities': dict({
       <SelectEntityCapabilityAttribute.OPTIONS: 'options'>: list([
+        'propagation',
         'seedling',
         'early_veg',
         'late_veg',
@@ -4502,6 +4550,7 @@
     'attributes': ReadOnlyDict({
       <EntityStateAttribute.FRIENDLY_NAME: 'friendly_name'>: 'Snapshot Growbox Growth phase',
       <SelectEntityCapabilityAttribute.OPTIONS: 'options'>: list([
+        'propagation',
         'seedling',
         'early_veg',
         'late_veg',
@@ -5818,6 +5867,7 @@
         'early_veg': 15,
         'late_flower': 7,
         'late_veg': 10,
+        'propagation': 10,
         'seedling': 15,
         'stretch': 20,
       }),

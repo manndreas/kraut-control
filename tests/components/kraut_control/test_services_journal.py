@@ -903,3 +903,104 @@ async def test_service_multi_target_response_shapes_for_add_update_and_delete(
     del_items = _as_dict_list(del_payload["deleted"])
     assert [item["growbox"] for item in del_items] == ["Tent Alpha", "Tent Bravo"]
     assert all(item["entry_id"] == shared_id for item in del_items)
+
+
+async def test_journal_cuttings_count_validation_autotag_and_update_clear(
+    hass: HomeAssistant,
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    """Journal add/update supports cuttings_count validation, auto-tagging, and clearing."""
+    await hass.config.async_set_time_zone("UTC")
+    freezer.move_to("2026-06-20T12:00:00+00:00")
+    entry = await setup_journal_tent(
+        hass,
+        name="Mother Cuttings Tent",
+        phase=GrowthPhase.EARLY_VEG.value,
+    )
+    coord = entry.runtime_data.coordinator
+    status_eid = status_entity_id(hass, entry.entry_id)
+
+    # 1) Cuttings-only entry (no title/content) succeeds and auto-tags with 'cuttings'.
+    add_resp = await hass.services.async_call(
+        DOMAIN,
+        SERVICE_ADD_JOURNAL_ENTRY,
+        {"entity_id": status_eid, "cuttings_count": 12},
+        blocking=True,
+        return_response=True,
+    )
+    add_entry = _as_dict(_as_dict(add_resp)["entry"])
+    assert add_entry["cuttings_count"] == 12
+    assert add_entry["tags"] == ["cuttings"]
+    cuttings_entry_id = str(add_entry["entry_id"])
+
+    # 2) Explicit custom tag + cuttings_count keeps custom tag AND auto-includes 'cuttings'.
+    add_custom = await hass.services.async_call(
+        DOMAIN,
+        SERVICE_ADD_JOURNAL_ENTRY,
+        {
+            "entity_id": status_eid,
+            "title": "Trimmed canopy",
+            "tags": ["training"],
+            "cuttings_count": 6,
+        },
+        blocking=True,
+        return_response=True,
+    )
+    custom_entry = _as_dict(_as_dict(add_custom)["entry"])
+    assert custom_entry["cuttings_count"] == 6
+    assert "training" in custom_entry["tags"]
+    assert "cuttings" in custom_entry["tags"]
+
+    # 3) Update cuttings_count on a regular note auto-adds 'cuttings' tag; clearing to None works
+    #    when title/content remains, and fails with journal_text_empty when nothing remains.
+    note_resp = await hass.services.async_call(
+        DOMAIN,
+        SERVICE_ADD_JOURNAL_ENTRY,
+        {"entity_id": status_eid, "content": "Prepared rooting tray"},
+        blocking=True,
+        return_response=True,
+    )
+    note_id = str(_as_dict(_as_dict(note_resp)["entry"])["entry_id"])
+    upd_set = await hass.services.async_call(
+        DOMAIN,
+        SERVICE_UPDATE_JOURNAL_ENTRY,
+        {"entity_id": status_eid, "entry_id": note_id, "cuttings_count": 8},
+        blocking=True,
+        return_response=True,
+    )
+    upd_set_entry = _as_dict(_as_dict(upd_set)["entry"])
+    assert upd_set_entry["cuttings_count"] == 8
+    assert "cuttings" in upd_set_entry["tags"]
+
+    upd_clear = await hass.services.async_call(
+        DOMAIN,
+        SERVICE_UPDATE_JOURNAL_ENTRY,
+        {"entity_id": status_eid, "entry_id": note_id, "cuttings_count": None},
+        blocking=True,
+        return_response=True,
+    )
+    assert "cuttings_count" not in _as_dict(_as_dict(upd_clear)["entry"])
+
+    with pytest.raises(ServiceValidationError) as empty_err:
+        await hass.services.async_call(
+            DOMAIN,
+            SERVICE_UPDATE_JOURNAL_ENTRY,
+            {"entity_id": status_eid, "entry_id": cuttings_entry_id, "cuttings_count": None},
+            blocking=True,
+        )
+    assert empty_err.value.translation_key == "journal_text_empty"
+
+    # 4) Schema and coordinator validation reject invalid cuttings_count values.
+    for bad_val in (0, -5, 501, True, 2.5, "abc"):
+        with pytest.raises(vol.Invalid):
+            ADD_JOURNAL_ENTRY_SCHEMA({"entity_id": "all", "cuttings_count": bad_val})
+        with pytest.raises(vol.Invalid):
+            UPDATE_JOURNAL_ENTRY_SCHEMA(
+                {"entity_id": "all", "entry_id": note_id, "cuttings_count": bad_val}
+            )
+    with pytest.raises(ServiceValidationError) as bad_coord_err:
+        await coord.async_add_journal_entry(content="Bad count", cuttings_count=501)
+    assert bad_coord_err.value.translation_key == "invalid_cuttings_count"
+    with pytest.raises(ServiceValidationError) as bad_upd_err:
+        await coord.async_update_journal_entry(entry_id=note_id, cuttings_count=0)
+    assert bad_upd_err.value.translation_key == "invalid_cuttings_count"

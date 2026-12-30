@@ -1589,3 +1589,59 @@ async def test_digest_nominal_seedling_manual_and_informational_limits_do_not_tr
     m_ev = await _build(hass, m_coord, include_sections=[DIGEST_SECTION_EVENTS_LIMITS])
     assert m_ev["events_limits"]["active_limits"] == []
     assert m_ev["has_attention_items"] is False
+
+
+async def test_digest_mother_mode_suppresses_harvest_and_phase_plan_todos_and_surfaces_cuttings(
+    hass: HomeAssistant,
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    """Mother mode suppresses phase-plan/harvest todos, badges header, and reports cuttings count."""
+    await hass.config.async_set_time_zone("UTC")
+    now_utc = datetime(2026, 6, 15, 8, 30, tzinfo=UTC)
+    freezer.move_to(now_utc.isoformat())
+
+    entry = await _setup_tent(
+        hass,
+        entry_id="01KRAUTDIGEST0000000016",
+        name="Mother Digest Tent",
+        initial_phase="early_veg",
+    )
+    coord = entry.runtime_data.coordinator
+    # Switch to mother mode and seed an old phase start + cuttings journal entries.
+    await coord.async_update_run_metadata(run_type="mother", cultivar="GG4 Mother")
+    coord.stored_state.current_run_phase_plan = {"early_veg": 15}
+    coord.stored_state.harvest_ready_marked = True
+    coord.stored_state.counters = replace(
+        coord.stored_state.counters,
+        run_started_at=now_utc - timedelta(days=90),
+        phase_started_at=now_utc - timedelta(days=90),
+    )
+    await coord.async_add_journal_entry(title="Batch 1", cuttings_count=10)
+    await coord.async_add_journal_entry(title="Batch 2", cuttings_count=6)
+
+    digest_en = await _build(hass, coord, language="en")
+    assert digest_en["run"]["run_type"] == "mother"
+    assert digest_en["run"]["total_cuttings_taken"] == 16
+    assert "Mother plant" in digest_en["message"]
+    assert "16 cuttings" in digest_en["message"]
+    todo_codes = {item["code"] for item in digest_en["todos"]}
+    assert "phase_plan_due" not in todo_codes
+    assert not any(code.startswith("harvest_") for code in todo_codes)
+
+    digest_de = await _build(hass, coord, language="de")
+    assert "Mutterpflanze" in digest_de["message"]
+    assert "16 Stecklinge" in digest_de["message"]
+
+    # Standard run with cuttings logged still reports total_cuttings_taken without mother run_type.
+    std_entry = await _setup_tent(
+        hass,
+        entry_id="01KRAUTDIGEST0000000017",
+        name="Standard Cuttings Tent",
+        initial_phase="early_veg",
+    )
+    std_coord = std_entry.runtime_data.coordinator
+    await std_coord.async_add_journal_entry(cuttings_count=4)
+    std_digest = await _build(hass, std_coord, language="en")
+    assert "run_type" not in std_digest["run"]
+    assert std_digest["run"]["total_cuttings_taken"] == 4
+    assert "4 cuttings" in std_digest["message"]

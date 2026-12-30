@@ -31,7 +31,11 @@ from ..const import (
     CONF_PLANT_COUNT,
     CONF_RUN_NAME,
     CONF_RUN_NOTES,
+    CONF_RUN_TYPE,
     CONF_SAVE_EXPORT,
+    CONF_SOURCE_MOTHER_ENTRY_ID,
+    CONF_SOURCE_MOTHER_LABEL,
+    CONF_SOURCE_MOTHER_RUN_ID,
     CONF_SUBSTRATE_NOTE,
     DEFAULT_PHASE_DAY,
     DOMAIN,
@@ -46,7 +50,7 @@ from ..const import (
     STATISTICS_RESOLUTION_HOUR,
     STATISTICS_RESOLUTIONS,
 )
-from ..engine import PLAN_PHASES, GeneticsType, GrowthPhase, OperatingMode
+from ..engine import PLAN_PHASES, GeneticsType, GrowthPhase, OperatingMode, RunType
 from ..frontend import build_dashboard_config
 from ..identifiers import entry_display_name
 from ..runs.export import (
@@ -129,6 +133,8 @@ _GENETICS_TYPE_VALUES: Final[tuple[str, ...]] = tuple(genetics.value for genetic
 _GENETICS_TYPE_SET: Final[frozenset[str]] = frozenset(_GENETICS_TYPE_VALUES)
 _OPERATING_MODE_VALUES: Final[tuple[str, ...]] = tuple(mode.value for mode in OperatingMode)
 _OPERATING_MODE_SET: Final[frozenset[str]] = frozenset(_OPERATING_MODE_VALUES)
+_RUN_TYPE_VALUES: Final[tuple[str, ...]] = tuple(rt.value for rt in RunType)
+_RUN_TYPE_SET: Final[frozenset[str]] = frozenset(_RUN_TYPE_VALUES)
 _HARVEST_SLOT_PREFERENCE_SET: Final[frozenset[str]] = frozenset(HARVEST_SLOT_PREFERENCES)
 _EXPORT_FORMAT_SET: Final[frozenset[str]] = frozenset(EXPORT_FORMATS)
 _TARGET_SERVICE_KEYS: Final[frozenset[str]] = frozenset(
@@ -155,6 +161,10 @@ class _RunMetadataPatch:
     expected_harvest_day: int | None | UnsetType
     harvest_slot_preference: str | UnsetType
     harvest_ready_marked: bool | UnsetType
+    run_type: str | UnsetType
+    source_mother_entry_id: str | None | UnsetType
+    source_mother_run_id: str | None | UnsetType
+    source_mother_label: str | None | UnsetType
 
 
 @dataclass(frozen=True, slots=True)
@@ -257,6 +267,11 @@ def _parse_operating_mode(value: object) -> OperatingMode:
 def _parse_genetics_type(value: object) -> str:
     """Validate a ``GeneticsType`` string value."""
     return _choice(value, allowed=_GENETICS_TYPE_SET, field=CONF_GENETICS_TYPE)
+
+
+def _parse_run_type(value: object) -> str:
+    """Validate a ``RunType`` string value."""
+    return _choice(value, allowed=_RUN_TYPE_SET, field=CONF_RUN_TYPE)
 
 
 def _parse_harvest_slot_preference(value: object) -> str:
@@ -366,6 +381,14 @@ def _parse_metadata_patch(data: Mapping[str, object]) -> _RunMetadataPatch:
             data, CONF_HARVEST_SLOT_PREFERENCE, _parse_harvest_slot_preference
         ),
         harvest_ready_marked=_unset_or_validated(data, CONF_HARVEST_READY_MARKED, cv.boolean),
+        run_type=_unset_or_validated(data, CONF_RUN_TYPE, _parse_run_type),
+        source_mother_entry_id=_unset_or_nullable(
+            data, CONF_SOURCE_MOTHER_ENTRY_ID, _RUN_TEXT_VALIDATOR
+        ),
+        source_mother_run_id=_unset_or_nullable(
+            data, CONF_SOURCE_MOTHER_RUN_ID, _RUN_TEXT_VALIDATOR
+        ),
+        source_mother_label=_unset_or_nullable(data, CONF_SOURCE_MOTHER_LABEL, _RUN_TEXT_VALIDATOR),
     )
 
 
@@ -445,6 +468,10 @@ def _serialize_updated_run_metadata(
             if target_run_id == coord.stored_state.current_run_id
             else False
         ),
+        "run_type": meta.run_type,
+        "source_mother_entry_id": meta.source_mother_entry_id,
+        "source_mother_run_id": meta.source_mother_run_id,
+        "source_mother_label": meta.source_mother_label,
         "yield_grams_per_kwh": g_per_kwh,
     }
 
@@ -491,15 +518,17 @@ async def _async_export_coordinator(
 
 _START_NEW_RUN_FIELDS: Final[VolDictType] = {
     **cv.TARGET_SERVICE_FIELDS,
-    vol.Optional(CONF_INITIAL_PHASE, default=GrowthPhase.SEEDLING.value): vol.In(
-        list(_GROWTH_PHASE_VALUES)
-    ),
+    vol.Optional(CONF_RUN_TYPE, default=RunType.STANDARD.value): vol.In(list(_RUN_TYPE_VALUES)),
+    vol.Optional(CONF_INITIAL_PHASE): vol.In(list(_GROWTH_PHASE_VALUES)),
     vol.Optional(CONF_RUN_NAME): _RUN_TEXT_VALIDATOR,
     vol.Optional(CONF_GENETICS_TYPE): vol.In(list(_GENETICS_TYPE_VALUES)),
     vol.Optional(CONF_CULTIVAR): _RUN_TEXT_VALIDATOR,
     vol.Optional(CONF_BREEDER): _RUN_TEXT_VALIDATOR,
     vol.Optional(CONF_PLANT_COUNT): _start_plant_count,
     vol.Optional(CONF_SUBSTRATE_NOTE): _SUBSTRATE_NOTE_VALIDATOR,
+    vol.Optional(CONF_SOURCE_MOTHER_ENTRY_ID): _RUN_TEXT_VALIDATOR,
+    vol.Optional(CONF_SOURCE_MOTHER_RUN_ID): _RUN_TEXT_VALIDATOR,
+    vol.Optional(CONF_SOURCE_MOTHER_LABEL): _RUN_TEXT_VALIDATOR,
     vol.Optional(CONF_PHASE_DAY, default=DEFAULT_PHASE_DAY): _phase_day,
     vol.Optional(CONF_OPERATING_MODE): vol.In(list(_OPERATING_MODE_VALUES)),
     vol.Optional(ATTR_KEEP_PHASE_PLAN, default=False): cv.boolean,
@@ -536,6 +565,10 @@ _UPDATE_RUN_METADATA_FIELDS: Final[VolDictType] = {
     vol.Optional(CONF_EXPECTED_HARVEST_DAY): vol.Any(None, _expected_harvest_day),
     vol.Optional(CONF_HARVEST_SLOT_PREFERENCE): vol.In(list(HARVEST_SLOT_PREFERENCES)),
     vol.Optional(CONF_HARVEST_READY_MARKED): cv.boolean,
+    vol.Optional(CONF_RUN_TYPE): vol.In(list(_RUN_TYPE_VALUES)),
+    vol.Optional(CONF_SOURCE_MOTHER_ENTRY_ID): vol.Any(None, _RUN_TEXT_VALIDATOR),
+    vol.Optional(CONF_SOURCE_MOTHER_RUN_ID): vol.Any(None, _RUN_TEXT_VALIDATOR),
+    vol.Optional(CONF_SOURCE_MOTHER_LABEL): vol.Any(None, _RUN_TEXT_VALIDATOR),
 }
 UPDATE_RUN_METADATA_SCHEMA: Final = vol.Schema(_UPDATE_RUN_METADATA_FIELDS)
 
@@ -576,9 +609,10 @@ async def _handle_start_new_run(hass: HomeAssistant, call: ServiceCall) -> None:
     """Archive any active run and start a fresh run on all targeted growboxes."""
     await async_require_admin_if_user(hass, call.context)
     data = call.data
-    phase = _parse_with_default(
-        data, CONF_INITIAL_PHASE, _parse_growth_phase, default=GrowthPhase.SEEDLING
+    run_type = _parse_with_default(
+        data, CONF_RUN_TYPE, _parse_run_type, default=RunType.STANDARD.value
     )
+    phase = _opt_validated(data, CONF_INITIAL_PHASE, _parse_growth_phase)
     op_mode = _opt_validated(data, CONF_OPERATING_MODE, _parse_operating_mode)
     run_name = _opt_validated(data, CONF_RUN_NAME, _RUN_TEXT_VALIDATOR)
     phase_day = _parse_with_default(data, CONF_PHASE_DAY, _phase_day, default=DEFAULT_PHASE_DAY)
@@ -587,6 +621,9 @@ async def _handle_start_new_run(hass: HomeAssistant, call: ServiceCall) -> None:
     breeder = _opt_validated(data, CONF_BREEDER, _RUN_TEXT_VALIDATOR)
     plant_count = _opt_validated(data, CONF_PLANT_COUNT, _start_plant_count)
     substrate_note = _opt_validated(data, CONF_SUBSTRATE_NOTE, _SUBSTRATE_NOTE_VALIDATOR)
+    source_mother_entry_id = _opt_validated(data, CONF_SOURCE_MOTHER_ENTRY_ID, _RUN_TEXT_VALIDATOR)
+    source_mother_run_id = _opt_validated(data, CONF_SOURCE_MOTHER_RUN_ID, _RUN_TEXT_VALIDATOR)
+    source_mother_label = _opt_validated(data, CONF_SOURCE_MOTHER_LABEL, _RUN_TEXT_VALIDATOR)
     keep_phase_plan = _parse_bool(data, ATTR_KEEP_PHASE_PLAN, default=False)
     for coord in _resolve_target_coordinators(hass, call):
         await coord.async_start_new_run(
@@ -600,6 +637,10 @@ async def _handle_start_new_run(hass: HomeAssistant, call: ServiceCall) -> None:
             plant_count=plant_count,
             substrate_note=substrate_note,
             keep_phase_plan=keep_phase_plan,
+            run_type=run_type,
+            source_mother_entry_id=source_mother_entry_id,
+            source_mother_run_id=source_mother_run_id,
+            source_mother_label=source_mother_label,
         )
 
 
@@ -648,6 +689,10 @@ async def _handle_update_run_metadata(hass: HomeAssistant, call: ServiceCall) ->
             expected_harvest_day=patch.expected_harvest_day,
             harvest_slot_preference=patch.harvest_slot_preference,
             harvest_ready_marked=patch.harvest_ready_marked,
+            run_type=patch.run_type,
+            source_mother_entry_id=patch.source_mother_entry_id,
+            source_mother_run_id=patch.source_mother_run_id,
+            source_mother_label=patch.source_mother_label,
         )
         updated.append(
             _serialize_updated_run_metadata(
