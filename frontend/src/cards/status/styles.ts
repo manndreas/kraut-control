@@ -123,6 +123,20 @@ export const STATUS_CARD_STYLES = css`
   }
 
   /* Tier 2 — Primary Controller Status (compact matches HA tile; telemetry uses M3 tonal panel) */
+  .st-hero {
+    min-width: 0;
+  }
+
+  .st-hero:has(kc-tooltip[data-open]) {
+    position: relative;
+    z-index: 50;
+  }
+
+  ha-card.has-telemetry .st-hero {
+    border-radius: var(--kc-radius-m);
+    background: var(--kc-surface-tonal);
+  }
+
   .st-main {
     display: flex;
     align-items: flex-start;
@@ -134,8 +148,51 @@ export const STATUS_CARD_STYLES = css`
   ha-card.has-telemetry .st-main {
     padding-block: 9px;
     padding-inline: 10px 12px;
-    border-radius: var(--kc-radius-m);
-    background: var(--kc-surface-tonal);
+  }
+
+  .st-conflict-strip {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    min-width: 0;
+    padding-block: 7px;
+    padding-inline: 12px;
+    border-block-start: 1px solid var(--kc-divider);
+    border-radius: 0 0 var(--kc-radius-m) var(--kc-radius-m);
+    background: color-mix(in srgb, var(--info-color, #039be5) 9%, transparent);
+    font-size: var(--kc-font-xs, 0.78rem);
+    line-height: 1.3;
+    color: var(--primary-text-color);
+  }
+
+  .st-conflict-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 15px;
+    height: 15px;
+    line-height: 1;
+    --mdc-icon-size: 15px;
+    color: var(--kc-info-accent);
+    flex-shrink: 0;
+  }
+
+  .st-conflict-label {
+    flex: 1 1 auto;
+    min-width: 0;
+    font-weight: 600;
+    overflow-wrap: anywhere;
+  }
+
+  .st-conflict-tip {
+    --kc-tip-size: 17px;
+    --kc-tip-font-size: 10px;
+    --kc-tip-gap: 0px;
+    --kc-tip-offset-y: 0px;
+    --kc-tip-border: color-mix(in srgb, var(--primary-text-color, #212121) 52%, transparent);
+    --kc-tip-bg: color-mix(in srgb, var(--primary-text-color, #212121) 6%, transparent);
+    --kc-tip-color: var(--primary-text-color, #212121);
+    flex-shrink: 0;
   }
 
   .st-primary-btn {
@@ -427,67 +484,109 @@ export const STATUS_CARD_STYLES = css`
     min-height: 36px;
   }
 
-  /* Tier 4 — Optional Cockpit Telemetry, Merged Climate Actuators, Lung-Room & Devices Footer */
+  /* Tier 4 — Optional Cockpit Telemetry, Typographic Metrics, Lung-Room & Integrated Devices Block */
   .st-telemetry-block {
-    margin-block-start: 10px;
+    margin-block-start: 8px;
     display: flex;
     flex-direction: column;
     gap: 8px;
     min-width: 0;
   }
 
-  .st-telemetry-row,
-  .st-actuators-row {
+  .st-telemetry-row {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 6px;
+    gap: 2px 10px;
+    margin-inline: -4px;
     min-width: 0;
   }
 
-  /* Borderless Material 3 tonal metric chips (passive telemetry stays calm and neutral). */
-  .kc-chip.st-metric-chip,
-  .kc-chip.st-metric-chip.is-ok,
-  .kc-chip.st-metric-chip.is-info,
-  .kc-chip.st-metric-chip.is-quiet {
+  .st-nav-stack {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
     min-width: 0;
+  }
+
+  .st-nav-stack.has-divider {
+    padding-block-start: 10px;
+    border-block-start: 1px solid var(--kc-divider);
+  }
+
+  /* Flat typographic telemetry items (0 pills at rest; warn/error retain subtle semantic tint). */
+  .st-metric-chip {
+    appearance: none;
+    box-sizing: border-box;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    min-width: 0;
+    max-width: 100%;
+    min-height: 28px;
+    margin: 0;
+    padding-block: 4px;
+    padding-inline: 6px;
     border: none;
-    background: var(--kc-surface-tonal);
+    border-radius: var(--kc-radius-s, 8px);
+    background: transparent;
+    color: var(--primary-text-color);
+    font: inherit;
+    font-size: var(--kc-font-xs, 0.78rem);
     font-weight: 500;
+    line-height: 1.25;
+    text-align: start;
+    white-space: nowrap;
+    --mdc-icon-size: 15px;
+    transition: background-color var(--kc-dur-normal, 160ms)
+      var(--kc-ease-standard, cubic-bezier(0.2, 0, 0, 1));
   }
 
-  /* Restore clickable hover feedback above (0,3,0) calm-telemetry overrides without overriding warn/error tones. */
-  button.kc-chip.st-metric-chip:not(.is-warn, .is-error):hover:where(:not(:disabled)) {
-    background: var(--kc-surface-tonal-hover);
+  button.st-metric-chip {
+    cursor: pointer;
+  }
+
+  .st-metric-chip > ha-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: var(--mdc-icon-size, 15px);
+    height: var(--mdc-icon-size, 15px);
+    line-height: 1;
+    flex-shrink: 0;
+  }
+
+  button.st-metric-chip:not(.is-warn, .is-error):hover:where(:not(:disabled)) {
+    background: var(--kc-state-hover);
     color: var(--primary-text-color);
   }
 
-  .kc-chip.st-metric-chip.is-ok > ha-icon:not(.kc-drill-icon) {
+  .st-metric-chip.is-ok > ha-icon:not(.kc-drill-icon) {
     color: var(--kc-ok-accent);
   }
 
-  .kc-chip.st-metric-chip.is-info > ha-icon:not(.kc-drill-icon) {
+  .st-metric-chip.is-info > ha-icon:not(.kc-drill-icon) {
     color: var(--kc-primary-accent);
   }
 
-  .kc-chip.st-metric-chip.is-quiet > ha-icon:not(.kc-drill-icon) {
+  .st-metric-chip.is-quiet > ha-icon:not(.kc-drill-icon) {
     color: color-mix(in srgb, #8b5cf6 74%, var(--primary-text-color, #212121));
   }
 
-  .kc-chip.st-metric-chip[data-telemetry="co2"] > ha-icon {
+  .st-metric-chip[data-telemetry="co2"] > ha-icon {
     --mdc-icon-size: 16px;
   }
 
-  .kc-chip.st-metric-chip.is-warn {
-    border: none;
+  .st-metric-chip.is-warn {
+    padding-inline: 8px;
     background: var(--kc-tint-warn);
   }
 
-  .kc-chip.st-metric-chip.is-warn > ha-icon:not(.kc-drill-icon) {
+  .st-metric-chip.is-warn > ha-icon:not(.kc-drill-icon) {
     color: var(--kc-warn-accent);
   }
 
-  button.kc-chip.st-metric-chip.is-warn:hover:where(:not(:disabled)) {
+  button.st-metric-chip.is-warn:hover:where(:not(:disabled)) {
     background: color-mix(
       in srgb,
       var(--warning-color, #ffa600) 22%,
@@ -495,16 +594,16 @@ export const STATUS_CARD_STYLES = css`
     );
   }
 
-  .kc-chip.st-metric-chip.is-error {
-    border: none;
+  .st-metric-chip.is-error {
+    padding-inline: 8px;
     background: var(--kc-tint-error);
   }
 
-  .kc-chip.st-metric-chip.is-error > ha-icon:not(.kc-drill-icon) {
+  .st-metric-chip.is-error > ha-icon:not(.kc-drill-icon) {
     color: var(--kc-error-accent);
   }
 
-  button.kc-chip.st-metric-chip.is-error:hover:where(:not(:disabled)) {
+  button.st-metric-chip.is-error:hover:where(:not(:disabled)) {
     background: color-mix(in srgb, var(--error-color, #e53935) 22%, var(--kc-surface-card, #fff));
   }
 
@@ -523,16 +622,31 @@ export const STATUS_CARD_STYLES = css`
     font-weight: 400;
   }
 
-  /* Lung-Room intake bridge row (borderless M3 tonal surface + sibling <kc-tooltip> clearance) */
+  /* Lung-Room intake bridge row (borderless M3 tonal surface with embedded <kc-tooltip>) */
   .st-lung-wrap {
+    box-sizing: border-box;
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: 6px;
     min-width: 0;
+    min-height: 36px;
+    border-radius: var(--kc-radius-m);
+    background: var(--kc-surface-tonal);
+    transition: background-color var(--kc-dur-normal, 160ms)
+      var(--kc-ease-standard, cubic-bezier(0.2, 0, 0, 1));
   }
 
   .st-lung-wrap.has-divider {
-    padding-block-start: 2px;
+    margin-block-start: 2px;
+  }
+
+  .st-lung-wrap.is-interactive:hover {
+    background: var(--kc-surface-tonal-hover);
+  }
+
+  .st-lung-wrap.is-interactive:hover .st-lung-chevron {
+    opacity: 1;
+    color: var(--kc-primary-accent);
   }
 
   .st-lung-row {
@@ -550,40 +664,53 @@ export const STATUS_CARD_STYLES = css`
     padding-inline: 10px 12px;
     border: none;
     border-radius: var(--kc-radius-m);
-    background: var(--kc-surface-tonal);
+    background: transparent;
     color: var(--primary-text-color);
     font: inherit;
     font-size: var(--kc-font-xs, 0.78rem);
     line-height: 1.3;
     text-align: start;
     cursor: pointer;
-    transition: background-color var(--kc-dur-normal, 160ms)
-      var(--kc-ease-standard, cubic-bezier(0.2, 0, 0, 1));
   }
 
   .st-lung-wrap.has-tip .st-lung-row {
+    padding-inline-end: 4px;
+  }
+
+  .st-lung-wrap.has-tip.is-static {
     padding-inline-end: 10px;
   }
 
   .st-lung-tip {
-    --kc-tip-size: 15px;
+    --kc-tip-size: 17px;
     --kc-tip-font-size: 10px;
     --kc-tip-gap: 0px;
     --kc-tip-offset-y: 0px;
+    --kc-tip-border: color-mix(in srgb, var(--primary-text-color, #212121) 52%, transparent);
+    --kc-tip-bg: color-mix(in srgb, var(--primary-text-color, #212121) 6%, transparent);
+    --kc-tip-color: var(--primary-text-color, #212121);
     flex-shrink: 0;
+  }
+
+  .st-lung-end-btn {
+    appearance: none;
+    box-sizing: border-box;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 36px;
+    margin: 0;
+    padding-block: 8px;
+    padding-inline: 4px 12px;
+    border: none;
+    border-radius: 0 var(--kc-radius-m) var(--kc-radius-m) 0;
+    background: transparent;
+    color: inherit;
+    cursor: pointer;
   }
 
   .st-lung-row.is-static {
     cursor: default;
-  }
-
-  button.st-lung-row:hover:where(:not(:disabled)) {
-    background: var(--kc-surface-tonal-hover);
-  }
-
-  button.st-lung-row:hover:where(:not(:disabled)) .st-lung-chevron {
-    opacity: 1;
-    color: var(--kc-primary-accent);
   }
 
   .st-lung-main {
@@ -651,7 +778,15 @@ export const STATUS_CARD_STYLES = css`
     scale: -1 1;
   }
 
-  /* Folded Devices & Control borderless tonal footer row */
+  /* Folded Devices & Control borderless tonal block with integrated actuator subline */
+  .st-devices-block {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    border-radius: var(--kc-radius-m);
+    background: var(--kc-surface-tonal);
+  }
+
   .st-devices-nav-row {
     appearance: none;
     box-sizing: border-box;
@@ -668,7 +803,7 @@ export const STATUS_CARD_STYLES = css`
     padding-inline: 10px 12px;
     border: none;
     border-radius: var(--kc-radius-m);
-    background: var(--kc-surface-tonal);
+    background: transparent;
     color: var(--primary-text-color);
     font: inherit;
     font-size: var(--kc-font-s);
@@ -677,6 +812,12 @@ export const STATUS_CARD_STYLES = css`
     cursor: pointer;
     transition: background-color var(--kc-dur-normal, 160ms)
       var(--kc-ease-standard, cubic-bezier(0.2, 0, 0, 1));
+  }
+
+  .st-devices-block.has-actuators .st-devices-nav-row {
+    min-height: 34px;
+    padding-block: 8px 4px;
+    border-radius: var(--kc-radius-m) var(--kc-radius-m) 0 0;
   }
 
   .st-devices-nav-row:hover:where(:not(:disabled)) {
@@ -755,56 +896,97 @@ export const STATUS_CARD_STYLES = css`
     color: var(--kc-primary-accent);
   }
 
-  /* Live climate actuator chips (borderless Material 3 tonal pills) */
-  .kc-chip.st-act-chip {
+  /* Live climate actuator typographic subline (embedded flush beneath "Geräte & Regelung" title) */
+  .st-actuators-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 2px 3px;
     min-width: 0;
-    min-height: 26px;
-    border: none;
-    font-weight: 500;
   }
 
-  .kc-chip.st-act-chip.tone-active {
-    background: color-mix(in srgb, var(--st-act-accent, #06b6d4) 14%, var(--kc-surface-card, #fff));
+  .st-actuators-row.is-embedded {
+    /* 10px row padding + 16px icon + 6px gap = 32px text edge; -5px absorbs button inline padding. */
+    padding-block: 0 7px;
+    padding-inline: 27px 12px;
+  }
+
+  .st-act-sep {
+    color: var(--kc-subtle-muted);
+    opacity: 0.45;
+    font-size: var(--kc-font-xs, 0.78rem);
+    user-select: none;
+    flex-shrink: 0;
+  }
+
+  .st-act-chip {
+    appearance: none;
+    box-sizing: border-box;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    min-width: 0;
+    max-width: 100%;
+    min-height: 24px;
+    margin: 0;
+    padding-block: 2px;
+    padding-inline: 5px;
+    border: none;
+    border-radius: var(--kc-radius-s, 8px);
+    background: transparent;
+    color: var(--kc-subtle-muted);
+    font: inherit;
+    font-size: var(--kc-font-xs, 0.78rem);
+    font-weight: 400;
+    line-height: 1.3;
+    text-align: start;
+    white-space: nowrap;
+    transition: background-color var(--kc-dur-normal, 160ms)
+      var(--kc-ease-standard, cubic-bezier(0.2, 0, 0, 1));
+  }
+
+  button.st-act-chip {
+    cursor: pointer;
+  }
+
+  .st-act-chip .st-act-lbl {
+    font-weight: 600;
     color: var(--primary-text-color);
   }
 
-  /* 64% accent mix keeps bright role accents (#f59e0b / #38bdf8) >= 3.6:1 even on hover in Light mode. */
-  .kc-chip.st-act-chip.tone-active > ha-icon {
-    color: color-mix(in srgb, var(--st-act-accent, #06b6d4) 64%, var(--primary-text-color, #212121));
-  }
-
-  button.kc-chip.st-act-chip.tone-active:hover:where(:not(:disabled)) {
-    background: color-mix(in srgb, var(--st-act-accent, #06b6d4) 22%, var(--kc-surface-card, #fff));
-  }
-
-  .kc-chip.st-act-chip.tone-idle {
-    background: var(--kc-surface-tonal);
+  .st-act-chip.tone-idle .st-act-lbl {
+    font-weight: 500;
     color: var(--kc-subtle-muted);
   }
 
-  .kc-chip.st-act-chip.tone-idle > ha-icon {
+  .st-act-val {
+    flex-shrink: 0;
+    white-space: nowrap;
+    font-weight: 400;
     color: var(--kc-subtle-muted);
   }
 
-  button.kc-chip.st-act-chip.tone-idle:hover:where(:not(:disabled)) {
+  button.st-act-chip:not(.tone-warn, .tone-error):hover:where(:not(:disabled)) {
     background: var(--kc-surface-tonal-hover);
     color: var(--primary-text-color);
   }
 
-  button.kc-chip.st-act-chip.tone-idle:hover:where(:not(:disabled)) .st-act-val {
+  button.st-act-chip.tone-idle:hover:where(:not(:disabled)) .st-act-lbl,
+  button.st-act-chip.tone-idle:hover:where(:not(:disabled)) .st-act-val {
     color: var(--primary-text-color);
   }
 
-  .kc-chip.st-act-chip.tone-warn {
+  .st-act-chip.tone-warn {
+    padding-inline: 7px;
     background: var(--kc-tint-warn);
     color: var(--primary-text-color);
   }
 
-  .kc-chip.st-act-chip.tone-warn > ha-icon {
+  .st-act-chip.tone-warn .st-act-status-icon {
     color: var(--kc-warn-accent);
   }
 
-  button.kc-chip.st-act-chip.tone-warn:hover:where(:not(:disabled)) {
+  button.st-act-chip.tone-warn:hover:where(:not(:disabled)) {
     background: color-mix(
       in srgb,
       var(--warning-color, #ffa600) 22%,
@@ -812,45 +994,31 @@ export const STATUS_CARD_STYLES = css`
     );
   }
 
-  .kc-chip.st-act-chip.tone-info {
-    background: var(--kc-tint-info);
-    color: var(--primary-text-color);
+  .st-act-chip.tone-info .st-act-lbl {
+    color: color-mix(in srgb, var(--info-color, #039be5) 52%, var(--primary-text-color, #212121));
   }
 
-  .kc-chip.st-act-chip.tone-info > ha-icon {
-    color: var(--kc-info-accent);
-  }
-
-  button.kc-chip.st-act-chip.tone-info:hover:where(:not(:disabled)) {
-    background: color-mix(in srgb, var(--info-color, #039be5) 22%, var(--kc-surface-card, #fff));
-  }
-
-  .kc-chip.st-act-chip.tone-error {
+  .st-act-chip.tone-error {
+    padding-inline: 7px;
     background: var(--kc-tint-error);
     color: var(--primary-text-color);
   }
 
-  .kc-chip.st-act-chip.tone-error > ha-icon {
+  .st-act-chip.tone-error .st-act-status-icon {
     color: var(--kc-error-accent);
   }
 
-  button.kc-chip.st-act-chip.tone-error:hover:where(:not(:disabled)) {
+  button.st-act-chip.tone-error:hover:where(:not(:disabled)) {
     background: color-mix(in srgb, var(--error-color, #e53935) 22%, var(--kc-surface-card, #fff));
   }
 
-  .st-act-val {
-    flex-shrink: 0;
-    white-space: nowrap;
-    font-weight: 600;
-    color: var(--primary-text-color);
-  }
-
-  .kc-chip.st-act-chip.tone-idle .st-act-val {
-    font-weight: 500;
-    color: var(--kc-subtle-muted);
-  }
-
   .st-act-status-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 13px;
+    height: 13px;
+    line-height: 1;
     --mdc-icon-size: 13px;
     flex-shrink: 0;
   }
@@ -914,15 +1082,15 @@ export const STATUS_CARD_STYLES = css`
   }
 
   @media (forced-colors: active) {
-    ha-card.has-telemetry .st-main,
+    ha-card.has-telemetry .st-hero,
     .st-icon-wrap,
-    .st-lung-row.is-static {
+    .st-lung-wrap.is-static {
       border: 1px solid CanvasText;
     }
 
     .st-climate-tile,
-    button.st-lung-row,
-    .st-devices-nav-row {
+    .st-lung-wrap.is-interactive,
+    .st-devices-block {
       border: 1px solid ButtonBorder;
     }
   }
@@ -930,7 +1098,9 @@ export const STATUS_CARD_STYLES = css`
   @media (prefers-reduced-motion: reduce) {
     .st-primary-btn,
     .st-climate-tile,
-    .st-lung-row,
+    .st-metric-chip,
+    .st-act-chip,
+    .st-lung-wrap,
     .st-lung-chevron,
     .st-devices-nav-row {
       transition: none;

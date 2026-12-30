@@ -5,7 +5,6 @@
 
 import { describe, expect, it } from "vitest";
 
-import { roleAccentColor } from "../src/cards/actuators/helpers.ts";
 import { KrautControlStatusCard } from "../src/cards/status/status-card.ts";
 import { STATUS_CARD_STYLES } from "../src/cards/status/styles.ts";
 import { KC_STATUS_TONE_STYLES, KC_TOKENS } from "../src/styles/tokens.ts";
@@ -475,14 +474,10 @@ describe("status/styles.ts tile-adjacent geometry, container queries, typography
 
   it("restores clickable calm metric-chip hover without clobbering warn/error states and guards 360px wrapping", () => {
     expect(cleanCss).toContain(
-      "button.kc-chip.st-metric-chip:not(.is-warn, .is-error):hover:where(:not(:disabled))",
+      "button.st-metric-chip:not(.is-warn, .is-error):hover:where(:not(:disabled))",
     );
-    expect(cleanCss).toContain(
-      "button.kc-chip.st-metric-chip.is-warn:hover:where(:not(:disabled))",
-    );
-    expect(cleanCss).toContain(
-      "button.kc-chip.st-metric-chip.is-error:hover:where(:not(:disabled))",
-    );
+    expect(cleanCss).toContain("button.st-metric-chip.is-warn:hover:where(:not(:disabled))");
+    expect(cleanCss).toContain("button.st-metric-chip.is-error:hover:where(:not(:disabled))");
 
     expect(getPropertyValue(getRuleBody(rawCss, ".st-main"), "min-width")).toBe("0");
     expect(getPropertyValue(getRuleBody(rawCss, ".st-state-title"), "overflow-wrap")).toBe(
@@ -495,7 +490,7 @@ describe("status/styles.ts tile-adjacent geometry, container queries, typography
     expect(getPropertyValue(getRuleBody(rawCss, ".st-telemetry-error-msg"), "overflow-wrap")).toBe(
       "anywhere",
     );
-    expect(getPropertyValue(getRuleBody(rawCss, ".st-lung-wrap"), "gap")).toBe("8px");
+    expect(getPropertyValue(getRuleBody(rawCss, ".st-lung-wrap"), "gap")).toBe("6px");
   });
 });
 
@@ -677,87 +672,239 @@ describe("status/styles.ts WCAG 2.1 AA contrast across Light, HA Core Light, Dar
     }
   });
 
-  it("clears >= 3.0:1 icon and >= 4.5:1 text contrast on all active actuator roles (rest & hover)", () => {
-    const roles = [
-      "grow_light",
-      "exhaust_fan",
-      "humidifier",
-      "heater",
-      "cooler",
-      "shading_cover",
-      "unknown_role",
-    ] as const;
-
-    const restBgExpr = getPropertyValue(
-      getRuleBody(rawCss, ".kc-chip.st-act-chip.tone-active"),
+  it("clears >= 3.0:1 icon and >= 4.5:1 text contrast on flat typographic actuator chips (rest & hover) and conflict strip", () => {
+    const devicesBlockBgExpr = getPropertyValue(
+      getRuleBody(rawCss, ".st-devices-block"),
       "background",
     );
-    const hoverBgExpr = getPropertyValue(
-      getRuleBody(rawCss, "button.kc-chip.st-act-chip.tone-active:hover:where(:not(:disabled))"),
+    const calmHoverBgExpr = getPropertyValue(
+      getRuleBody(
+        rawCss,
+        "button.st-act-chip:not(.tone-warn, .tone-error):hover:where(:not(:disabled))",
+      ),
       "background",
     );
-    const iconExpr = getPropertyValue(
-      getRuleBody(rawCss, ".kc-chip.st-act-chip.tone-active > ha-icon"),
+    const activeLblExpr = getPropertyValue(
+      getRuleBody(rawCss, ".st-act-chip .st-act-lbl"),
       "color",
     );
+    const idleLblExpr = getPropertyValue(
+      getRuleBody(rawCss, ".st-act-chip.tone-idle .st-act-lbl"),
+      "color",
+    );
+    const infoLblExpr = getPropertyValue(
+      getRuleBody(rawCss, ".st-act-chip.tone-info .st-act-lbl"),
+      "color",
+    );
+    const valExpr = getPropertyValue(getRuleBody(rawCss, ".st-act-val"), "color");
+    const warnBgExpr = getPropertyValue(
+      getRuleBody(rawCss, ".st-act-chip.tone-warn"),
+      "background",
+    );
+    const warnHoverBgExpr = getPropertyValue(
+      getRuleBody(rawCss, "button.st-act-chip.tone-warn:hover:where(:not(:disabled))"),
+      "background",
+    );
+    const warnIconExpr = getPropertyValue(
+      getRuleBody(rawCss, ".st-act-chip.tone-warn .st-act-status-icon"),
+      "color",
+    );
+    const errorBgExpr = getPropertyValue(
+      getRuleBody(rawCss, ".st-act-chip.tone-error"),
+      "background",
+    );
+    const errorHoverBgExpr = getPropertyValue(
+      getRuleBody(rawCss, "button.st-act-chip.tone-error:hover:where(:not(:disabled))"),
+      "background",
+    );
+    const errorIconExpr = getPropertyValue(
+      getRuleBody(rawCss, ".st-act-chip.tone-error .st-act-status-icon"),
+      "color",
+    );
+    const conflictBgExpr = getPropertyValue(
+      getRuleBody(rawCss, ".st-conflict-strip"),
+      "background",
+    );
+    const conflictIconExpr = getPropertyValue(getRuleBody(rawCss, ".st-conflict-icon"), "color");
 
     for (const theme of THEMES) {
       const env = { ...theme.vars, ...hostTokens };
-      for (const role of roles) {
-        const roleEnv = { ...env, "--st-act-accent": roleAccentColor(role) };
-        for (const [label, bgExpr] of [
-          ["rest", restBgExpr],
-          ["hover", hoverBgExpr],
+      const textEnv = { "--primary-text-color": "#212121", ...env };
+      const tonalBg = compositeOver(evalCssColor(devicesBlockBgExpr, env), theme.cardBg);
+      const calmHoverBg = compositeOver(evalCssColor(calmHoverBgExpr, env), tonalBg);
+
+      for (const [surfaceName, bg] of [
+        ["card rest", theme.cardBg],
+        ["embedded tonal rest", tonalBg],
+        ["calm hover", calmHoverBg],
+      ] as const) {
+        const activeLbl = compositeOver(evalCssColor(activeLblExpr, textEnv), bg);
+        const infoLbl = compositeOver(evalCssColor(infoLblExpr, env), bg);
+        expect(
+          contrastRatio(activeLbl, bg),
+          `${theme.name}: actuator active label (${surfaceName})`,
+        ).toBeGreaterThanOrEqual(4.5);
+        expect(
+          contrastRatio(infoLbl, bg),
+          `${theme.name}: actuator info label (${surfaceName})`,
+        ).toBeGreaterThanOrEqual(4.5);
+      }
+
+      for (const [surfaceName, bg] of [
+        ["card rest", theme.cardBg],
+        ["embedded tonal rest", tonalBg],
+      ] as const) {
+        const idleLbl = compositeOver(evalCssColor(idleLblExpr, env), bg);
+        const valText = compositeOver(evalCssColor(valExpr, env), bg);
+        expect(
+          contrastRatio(idleLbl, bg),
+          `${theme.name}: actuator idle label (${surfaceName})`,
+        ).toBeGreaterThanOrEqual(4.5);
+        expect(
+          contrastRatio(valText, bg),
+          `${theme.name}: actuator value (${surfaceName})`,
+        ).toBeGreaterThanOrEqual(4.5);
+      }
+
+      for (const [toneName, restExpr, hoverExpr, iconExpr] of [
+        ["warn", warnBgExpr, warnHoverBgExpr, warnIconExpr],
+        ["error", errorBgExpr, errorHoverBgExpr, errorIconExpr],
+      ] as const) {
+        for (const [stateName, bgExpr] of [
+          ["rest", restExpr],
+          ["hover", hoverExpr],
         ] as const) {
-          const bg = compositeOver(evalCssColor(bgExpr, roleEnv), theme.cardBg);
-          const icon = compositeOver(evalCssColor(iconExpr, roleEnv), bg);
-          const text = compositeOver(
-            evalCssColor("var(--primary-text-color, #212121)", roleEnv),
-            bg,
-          );
+          const bg = compositeOver(evalCssColor(bgExpr, env), tonalBg);
+          const icon = compositeOver(evalCssColor(iconExpr, env), bg);
+          const text = compositeOver(evalCssColor("var(--primary-text-color, #212121)", env), bg);
           expect(
             contrastRatio(icon, bg),
-            `${theme.name}: actuator ${role} (${label}) icon`,
+            `${theme.name}: actuator tone-${toneName} (${stateName}) status icon`,
           ).toBeGreaterThanOrEqual(3.0);
           expect(
             contrastRatio(text, bg),
-            `${theme.name}: actuator ${role} (${label}) text`,
+            `${theme.name}: actuator tone-${toneName} (${stateName}) text`,
           ).toBeGreaterThanOrEqual(4.5);
         }
       }
+
+      // Attached hero conflict strip on tonal hero surface
+      const conflictBg = compositeOver(evalCssColor(conflictBgExpr, env), tonalBg);
+      const conflictIcon = compositeOver(evalCssColor(conflictIconExpr, env), conflictBg);
+      const conflictText = compositeOver(
+        evalCssColor("var(--primary-text-color, #212121)", env),
+        conflictBg,
+      );
+      expect(
+        contrastRatio(conflictIcon, conflictBg),
+        `${theme.name}: .st-conflict-strip icon`,
+      ).toBeGreaterThanOrEqual(3.0);
+      expect(
+        contrastRatio(conflictText, conflictBg),
+        `${theme.name}: .st-conflict-strip text`,
+      ).toBeGreaterThanOrEqual(4.5);
     }
   });
 
-  it("clears >= 4.5:1 text and >= 3.0:1 icon contrast on metric chips and idle/warn/info/error actuator chips", () => {
+  it("clears >= 4.5:1 text and >= 3.0:1 icon contrast on flat typographic metric chips (calm, warn, error)", () => {
+    const calmHoverBgExpr = getPropertyValue(
+      getRuleBody(
+        rawCss,
+        "button.st-metric-chip:not(.is-warn, .is-error):hover:where(:not(:disabled))",
+      ),
+      "background",
+    );
     const okIconExpr = getPropertyValue(
-      getRuleBody(rawCss, ".kc-chip.st-metric-chip.is-ok > ha-icon:not(.kc-drill-icon)"),
+      getRuleBody(rawCss, ".st-metric-chip.is-ok > ha-icon:not(.kc-drill-icon)"),
+      "color",
+    );
+    const infoIconExpr = getPropertyValue(
+      getRuleBody(rawCss, ".st-metric-chip.is-info > ha-icon:not(.kc-drill-icon)"),
       "color",
     );
     const quietIconExpr = getPropertyValue(
-      getRuleBody(rawCss, ".kc-chip.st-metric-chip.is-quiet > ha-icon:not(.kc-drill-icon)"),
+      getRuleBody(rawCss, ".st-metric-chip.is-quiet > ha-icon:not(.kc-drill-icon)"),
       "color",
     );
-    const idleIconExpr = getPropertyValue(
-      getRuleBody(rawCss, ".kc-chip.st-act-chip.tone-idle > ha-icon"),
+    const warnBgExpr = getPropertyValue(
+      getRuleBody(rawCss, ".st-metric-chip.is-warn"),
+      "background",
+    );
+    const warnHoverBgExpr = getPropertyValue(
+      getRuleBody(rawCss, "button.st-metric-chip.is-warn:hover:where(:not(:disabled))"),
+      "background",
+    );
+    const warnIconExpr = getPropertyValue(
+      getRuleBody(rawCss, ".st-metric-chip.is-warn > ha-icon:not(.kc-drill-icon)"),
       "color",
     );
+    const errorBgExpr = getPropertyValue(
+      getRuleBody(rawCss, ".st-metric-chip.is-error"),
+      "background",
+    );
+    const errorHoverBgExpr = getPropertyValue(
+      getRuleBody(rawCss, "button.st-metric-chip.is-error:hover:where(:not(:disabled))"),
+      "background",
+    );
+    const errorIconExpr = getPropertyValue(
+      getRuleBody(rawCss, ".st-metric-chip.is-error > ha-icon:not(.kc-drill-icon)"),
+      "color",
+    );
+    const lblColorExpr = getPropertyValue(getRuleBody(rawCss, ".st-metric-lbl"), "color");
+    const valColorExpr = getPropertyValue(getRuleBody(rawCss, ".st-metric-val"), "color");
 
     for (const theme of THEMES) {
       const env = { ...theme.vars, ...hostTokens };
-      const recessed = compositeOver(evalCssColor("var(--kc-surface-recessed)", env), theme.cardBg);
-      for (const [name, expr] of [
-        ["metric is-ok icon", okIconExpr],
-        ["metric is-quiet icon", quietIconExpr],
-        ["act tone-idle icon", idleIconExpr],
+      const textEnv = { "--primary-text-color": "#212121", ...env };
+      const calmHoverBg = compositeOver(evalCssColor(calmHoverBgExpr, env), theme.cardBg);
+      for (const [surfaceName, bg] of [
+        ["card rest", theme.cardBg],
+        ["calm hover", calmHoverBg],
       ] as const) {
-        const fg = compositeOver(evalCssColor(expr, env), recessed);
-        expect(contrastRatio(fg, recessed), `${theme.name}: ${name}`).toBeGreaterThanOrEqual(3.0);
+        for (const [name, expr] of [
+          ["metric is-ok icon", okIconExpr],
+          ["metric is-info icon", infoIconExpr],
+          ["metric is-quiet icon", quietIconExpr],
+        ] as const) {
+          const fg = compositeOver(evalCssColor(expr, env), bg);
+          expect(
+            contrastRatio(fg, bg),
+            `${theme.name}: ${name} (${surfaceName})`,
+          ).toBeGreaterThanOrEqual(3.0);
+        }
+        const lblFg = compositeOver(evalCssColor(lblColorExpr, env), bg);
+        const valFg = compositeOver(evalCssColor(valColorExpr, textEnv), bg);
+        expect(
+          contrastRatio(lblFg, bg),
+          `${theme.name}: .st-metric-lbl (${surfaceName})`,
+        ).toBeGreaterThanOrEqual(4.5);
+        expect(
+          contrastRatio(valFg, bg),
+          `${theme.name}: .st-metric-val (${surfaceName})`,
+        ).toBeGreaterThanOrEqual(4.5);
       }
-      const mutedFg = compositeOver(evalCssColor("var(--kc-text-muted)", env), recessed);
-      expect(
-        contrastRatio(mutedFg, recessed),
-        `${theme.name}: recessed --kc-text-muted`,
-      ).toBeGreaterThanOrEqual(4.5);
+
+      for (const [toneName, restExpr, hoverExpr, iconExpr] of [
+        ["warn", warnBgExpr, warnHoverBgExpr, warnIconExpr],
+        ["error", errorBgExpr, errorHoverBgExpr, errorIconExpr],
+      ] as const) {
+        for (const [stateName, bgExpr] of [
+          ["rest", restExpr],
+          ["hover", hoverExpr],
+        ] as const) {
+          const bg = compositeOver(evalCssColor(bgExpr, env), theme.cardBg);
+          const icon = compositeOver(evalCssColor(iconExpr, env), bg);
+          const text = compositeOver(evalCssColor("var(--primary-text-color, #212121)", env), bg);
+          expect(
+            contrastRatio(icon, bg),
+            `${theme.name}: metric is-${toneName} (${stateName}) icon`,
+          ).toBeGreaterThanOrEqual(3.0);
+          expect(
+            contrastRatio(text, bg),
+            `${theme.name}: metric is-${toneName} (${stateName}) text`,
+          ).toBeGreaterThanOrEqual(4.5);
+        }
+      }
     }
   });
 });

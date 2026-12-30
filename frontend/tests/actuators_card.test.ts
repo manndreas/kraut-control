@@ -2615,16 +2615,16 @@ describe("detached lifecycle safety and settings/lung-room navigation", () => {
     });
     const root = requireShadowRoot(el);
 
-    const calChipWrap = root.querySelector('[data-sensor-cal="sensor.canopy_rh"]');
-    assert.ok(calChipWrap);
-    assert.equal(requireEl(calChipWrap, ".ac-cal-chip").textContent?.trim(), "Cal −3.5%");
-    const calTip = calChipWrap.querySelector("kc-tooltip") as HTMLElement & { text?: string };
+    const calChip = requireEl(root, '[data-sensor-cal="sensor.canopy_rh"]');
+    assert.ok(calChip.classList.contains("ac-cal-chip"));
+    assert.equal(calChip.querySelector("span")?.textContent?.trim(), "Cal −3.5%");
+    const calTip = calChip.querySelector("kc-tooltip") as HTMLElement & { text?: string };
     assert.ok(calTip?.text?.includes("Raw 62.0% → 58.5% (−3.5%)"));
     assert.ok(calTip?.text?.includes("2025-01-10"));
 
-    const dueWrap = root.querySelector('[data-sensor-cal-due="sensor.canopy_rh"]');
-    assert.ok(dueWrap);
-    assert.equal(requireEl(dueWrap, ".ac-cal-due-chip").textContent?.trim(), "Recalibration due");
+    const dueChip = requireEl(root, '[data-sensor-cal-due="sensor.canopy_rh"]');
+    assert.ok(dueChip.classList.contains("ac-cal-due-chip"));
+    assert.equal(dueChip.querySelector("span")?.textContent?.trim(), "Recalibration due");
 
     // Uncalibrated sensor has zero calibration chips
     assert.equal(root.querySelector('[data-sensor-cal="sensor.canopy_temp"]'), null);
@@ -2682,9 +2682,10 @@ describe("detached lifecycle safety and settings/lung-room navigation", () => {
     assert.notEqual(satRow.querySelector(".ac-icon-wrap.is-fault"), null);
     assert.notEqual(satRow.querySelector(".ac-sensor-val.is-fault"), null);
     assert.notEqual(satRow.querySelector('[data-sensor-cal="sensor.canopy_rh_sat"]'), null);
-    const satWrap = requireEl(satRow, '[data-sensor-implausible="sensor.canopy_rh_sat"]');
-    assert.equal(requireEl(satWrap, ".ac-implausible-chip").textContent?.trim(), "Implausible");
-    const satTip = requireElement(satWrap, "kc-tooltip", KrautControlTooltip);
+    const satChip = requireEl(satRow, '[data-sensor-implausible="sensor.canopy_rh_sat"]');
+    assert.ok(satChip.classList.contains("ac-implausible-chip"));
+    assert.equal(satChip.querySelector("span")?.textContent?.trim(), "Implausible");
+    const satTip = requireElement(satChip, "kc-tooltip", KrautControlTooltip);
     assert.equal(satTip.text, "Excluded from control: RH sensor saturated near 100%");
     assert.equal(satTip.label, "Implausible: Canopy RH");
 

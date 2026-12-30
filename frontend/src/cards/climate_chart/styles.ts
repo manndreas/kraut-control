@@ -747,7 +747,8 @@ export const CLIMATE_CHART_STYLES = css`
   .cc-diag-chip.is-static {
     cursor: default;
   }
-  .cc-diag-chip ha-icon:first-child {
+  .cc-diag-chip > ha-icon:first-child,
+  .cc-diag-chip .kc-chip-main > ha-icon:first-child {
     color: var(--kc-primary-accent);
   }
   .cc-diag-chip .kc-drill-icon {
@@ -755,7 +756,9 @@ export const CLIMATE_CHART_STYLES = css`
     color: var(--kc-subtle-muted);
   }
   button.cc-diag-chip:hover:where(:not(:disabled)) .kc-drill-icon,
-  button.cc-diag-chip:focus-visible .kc-drill-icon {
+  button.cc-diag-chip:focus-visible .kc-drill-icon,
+  .cc-diag-chip.is-interactive:hover .kc-drill-icon,
+  .cc-diag-chip .kc-chip-main:focus-visible .kc-drill-icon {
     color: var(--kc-primary-accent);
   }
   .cc-diag-lbl {
@@ -764,6 +767,7 @@ export const CLIMATE_CHART_STYLES = css`
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+    text-box: normal;
   }
   .cc-diag-val {
     font-weight: 600;

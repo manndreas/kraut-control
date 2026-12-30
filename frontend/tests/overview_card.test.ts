@@ -1439,7 +1439,7 @@ describe("climate KPIs, status row, context chips, and EN/DE formatting", () => 
 
     const limitBtn = queryRequired<HTMLButtonElement>(
       adminCard,
-      'button[data-limited-settings="info"]',
+      '[data-limited-settings="info"] button',
     );
     limitBtn.click();
     expect(pushedPaths.at(-1)).toBe("/kraut-control/settings");
@@ -1461,7 +1461,7 @@ describe("climate KPIs, status row, context chips, and EN/DE formatting", () => 
         }),
       }).hass,
     });
-    expect(shadowRootOf(nonAdminCard).querySelector("button[data-limited-settings]")).toBeNull();
+    expect(shadowRootOf(nonAdminCard).querySelector("[data-limited-settings] button")).toBeNull();
     expect(
       shadowRootOf(nonAdminCard).querySelector('span[data-limited-settings="info"]'),
     ).not.toBeNull();
@@ -1479,7 +1479,7 @@ describe("climate KPIs, status row, context chips, and EN/DE formatting", () => 
         }),
       }).hass,
     });
-    expect(shadowRootOf(nullPathCard).querySelector("button[data-limited-settings]")).toBeNull();
+    expect(shadowRootOf(nullPathCard).querySelector("[data-limited-settings] button")).toBeNull();
     expect(
       shadowRootOf(nullPathCard).querySelector('span[data-limited-settings="info"]'),
     ).not.toBeNull();

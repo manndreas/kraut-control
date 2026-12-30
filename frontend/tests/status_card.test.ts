@@ -1318,7 +1318,7 @@ describe("Status card Tier-1 alerts, Tier-3 timers, conflicts, limits, and actio
     const root = getShadowRoot(el);
 
     // Admin clicks Limited chip -> Settings Hub navigation + openLimits handoff
-    requireEl<HTMLButtonElement>(root, "button[data-limited-settings]").click();
+    requireEl<HTMLButtonElement>(root, "[data-limited-settings] button").click();
     assert.equal(navPaths.at(-1), "/kraut-control/settings");
     assert.deepEqual(consumeSettingsHandoff(), {
       scopeId: "e_handoff",
@@ -1326,7 +1326,7 @@ describe("Status card Tier-1 alerts, Tier-3 timers, conflicts, limits, and actio
     });
 
     // Clicking Paused devices chip navigates to Devices & control
-    requireEl<HTMLButtonElement>(root, "button[data-paused-count]").click();
+    requireEl<HTMLButtonElement>(root, "[data-paused-count] button").click();
     assert.equal(navPaths.at(-1), "/kraut-control/flower_tent_1-devices");
 
     // Clicking check_filter hint link navigates to Run & journal AND queues AKF run handoff
@@ -1347,7 +1347,7 @@ describe("Status card Tier-1 alerts, Tier-3 timers, conflicts, limits, and actio
     // raise_light hint link navigates to Devices & control; non-admin disables Limited settings link
     el.hass = buildHass(false, "raise_light");
     await settle(el);
-    assert.equal(root.querySelector("button[data-limited-settings]"), null);
+    assert.equal(root.querySelector("[data-limited-settings] button"), null);
     requireEl(root, "span[data-limited-settings]");
     requireEl<HTMLButtonElement>(root, '[data-action="navigate-hint"]').click();
     assert.equal(navPaths.at(-1), "/kraut-control/flower_tent_1-devices");
@@ -2201,10 +2201,12 @@ test("status-card keeps zero WS traffic without show_telemetry and renders live 
   assert.ok(getText(actChips[2]).includes("Humidifier") && getText(actChips[2]).includes("Off"));
   assert.equal(el.getCardSize(), 4);
 
-  // Lung Room footer sits below actuators separated by a divider
+  // Lung Room footer sits inside the divided navigation stack below actuators
   const telChildren = Array.from(telBlock.children);
-  assert.ok(telChildren.at(-1)?.classList.contains("st-lung-wrap"));
-  assert.ok(telChildren.at(-1)?.classList.contains("has-divider"));
+  const navStack = telChildren.at(-1);
+  assert.ok(navStack?.classList.contains("st-nav-stack"));
+  assert.ok(navStack?.classList.contains("has-divider"));
+  assert.ok(navStack?.querySelector(".st-lung-wrap") !== null);
 
   // Clicking stability, CO2, power, door, and actuator chips triggers hass-more-info
   stabEl.click();

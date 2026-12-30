@@ -212,7 +212,7 @@ describe("overview-card navigation sanitization and fail-closed routing", () => 
     expect(root.querySelector("kc-priority-badge")).toBeNull();
 
     // Admin with safe settings_path and blank entry_id still navigates and queues unscoped handoff.
-    const limBtn = root.querySelector<HTMLButtonElement>('button[data-limited-settings="info"]');
+    const limBtn = root.querySelector<HTMLButtonElement>('[data-limited-settings="info"] button');
     expect(limBtn).not.toBeNull();
     limBtn!.click();
     expect(pushed).toEqual(["/kraut-control/settings"]);
@@ -250,7 +250,7 @@ describe("overview-card navigation sanitization and fail-closed routing", () => 
       }),
     }).hass;
     await settle(card);
-    root.querySelector<HTMLButtonElement>('button[data-limited-settings="info"]')!.click();
+    root.querySelector<HTMLButtonElement>('[data-limited-settings="info"] button')!.click();
     expect(pushed).toEqual(["/kraut-control/settings", "/kraut-control/settings"]);
     expect(consumeSettingsHandoff()).toEqual({ scopeId: "entry_scoped", openLimits: true });
   });

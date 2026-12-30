@@ -405,6 +405,13 @@ export const RUN_CARD_STYLES = css`
   /* ── Overview Clickable Teaser Rows ────────────────────────────────────── */
   .run-teaser-section {
     min-width: 0;
+    padding-block-start: 0;
+    border-block-start: 1px solid var(--kc-divider);
+  }
+
+  /* Cancel the trailing .kc-stack gap so the next .run-section divider sits 12px below the last teaser row. */
+  .run-teaser-section:not(:last-child) {
+    margin-block-end: calc(var(--kc-stack-gap, 12px) * -1);
   }
 
   .run-teaser-list {
@@ -418,7 +425,7 @@ export const RUN_CARD_STYLES = css`
     width: calc(100% + 12px);
     margin: 0;
     margin-inline: -6px;
-    padding-block: 10px;
+    padding-block: 12px;
     padding-inline: 6px;
     border: none;
     border-radius: var(--kc-radius-s);
@@ -437,7 +444,7 @@ export const RUN_CARD_STYLES = css`
 
   /* Override KC_DIVIDER_LIST_STYLES first-child top padding so every teaser row sits symmetrically centered between dividers. */
   .kc-divider-item.run-teaser-btn:first-child {
-    padding-block-start: 10px;
+    padding-block-start: 12px;
   }
 
   /* Keep hairline dividers flush with card content edges (never overhanging with the hover bleed). */
@@ -495,9 +502,9 @@ export const RUN_CARD_STYLES = css`
     --mdc-icon-size: 14px;
   }
 
-  ha-card.is-compact-run .run-teaser-section {
-    padding-block-start: 0;
-    border-block-start: 1px solid var(--kc-divider);
+  ha-card.is-compact-run .run-teaser-btn,
+  ha-card.is-compact-run .kc-divider-item.run-teaser-btn:first-child {
+    padding-block: 10px;
   }
 
   .run-teaser-top {
@@ -509,6 +516,13 @@ export const RUN_CARD_STYLES = css`
     width: 100%;
     min-width: 0;
     min-height: 22px;
+  }
+
+  /* Align teaser body rows beneath the section title text (16px icon + 6px gap = 22px). */
+  .run-teaser-btn > :not(.run-teaser-top) {
+    box-sizing: border-box;
+    width: calc(100% - 22px);
+    margin-inline-start: 22px;
   }
 
   .run-teaser-title {
@@ -932,10 +946,12 @@ export const RUN_CARD_STYLES = css`
   }
 
   .run-akf-bar-row {
+    box-sizing: border-box;
     display: flex;
     align-items: center;
     gap: 10px;
     min-width: 0;
+    padding-inline-start: 22px;
   }
 
   .run-akf-track {
@@ -953,6 +969,10 @@ export const RUN_CARD_STYLES = css`
     width: 100%;
     height: 6px;
     margin-block: 1px;
+  }
+
+  .run-teaser-btn > .run-akf-track.is-compact {
+    width: calc(100% - 22px);
   }
 
   .run-akf-fill {
@@ -1019,6 +1039,7 @@ export const RUN_CARD_STYLES = css`
   }
 
   .run-akf-meta {
+    box-sizing: border-box;
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -1026,6 +1047,7 @@ export const RUN_CARD_STYLES = css`
     gap: 4px 10px;
     min-height: 18px;
     min-width: 0;
+    padding-inline-start: 22px;
     font-size: var(--kc-font-xs);
     line-height: 1.3;
     color: var(--kc-subtle-muted);
@@ -1200,6 +1222,14 @@ export const RUN_CARD_STYLES = css`
   /* Preserve amber due-phase highlight when an active row carries both .is-active and .is-warn. */
   .run-plan-row.is-active.is-warn {
     background: var(--kc-tint-warn);
+  }
+
+  /* Override KC_DIVIDER_LIST_STYLES asymmetric padding-top: 10px so active/warn phase text stays vertically centered. */
+  .kc-divider-item.run-plan-row.is-active,
+  .kc-divider-item.run-plan-row.is-warn {
+    padding-block: 6px;
+    padding-inline: 8px;
+    margin-inline: -8px;
   }
 
   .run-plan-row.is-completed {

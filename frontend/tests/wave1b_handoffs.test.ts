@@ -275,7 +275,7 @@ describe("Cross-tab handoffs, AKF alignment, and admin gating", () => {
     });
 
     // Admin user gets clickable "Limited by your settings" button -> openLimits handoff
-    const limBtn = requireEl<HTMLButtonElement>(root, 'button[data-limited-settings="info"]');
+    const limBtn = requireEl<HTMLButtonElement>(root, '[data-limited-settings="info"] button');
     limBtn.click();
     expect(pushedPaths.at(-1)).toBe("/kraut-control/settings");
     expect(consumeSettingsHandoff()).toEqual({
@@ -284,7 +284,7 @@ describe("Cross-tab handoffs, AKF alignment, and admin gating", () => {
     });
 
     // Paused devices chip navigates to devices_path
-    const pausedBtn = requireEl<HTMLButtonElement>(root, 'button[data-paused-count="1"]');
+    const pausedBtn = requireEl<HTMLButtonElement>(root, '[data-paused-count="1"] button');
     pausedBtn.click();
     expect(pushedPaths.at(-1)).toBe("/kraut-control/alpha-devices");
 
@@ -307,7 +307,7 @@ describe("Cross-tab handoffs, AKF alignment, and admin gating", () => {
     // Non-admin user receives read-only <span> for "Limited by your settings"
     card.hass = { ...hass, user: { is_admin: false } };
     await settle(card);
-    expect(root.querySelector('button[data-limited-settings="info"]')).toBeNull();
+    expect(root.querySelector('[data-limited-settings="info"] button')).toBeNull();
     expect(root.querySelector('span[data-limited-settings="info"]')).not.toBeNull();
   });
 
@@ -360,7 +360,7 @@ describe("Cross-tab handoffs, AKF alignment, and admin gating", () => {
       scrollTo: "akf",
     });
 
-    const limBtn = requireEl<HTMLButtonElement>(root, 'button[data-limited-settings="info"]');
+    const limBtn = requireEl<HTMLButtonElement>(root, '[data-limited-settings="info"] button');
     limBtn.click();
     expect(pushedPaths.at(-1)).toBe("/kraut-control/settings");
     expect(consumeSettingsHandoff()).toEqual({ scopeId: "ov_entry", openLimits: true });
@@ -368,7 +368,7 @@ describe("Cross-tab handoffs, AKF alignment, and admin gating", () => {
     // Non-admin sees read-only chip
     card.hass = { ...hass, user: { is_admin: false } };
     await settle(card);
-    expect(root.querySelector('button[data-limited-settings="info"]')).toBeNull();
+    expect(root.querySelector('[data-limited-settings="info"] button')).toBeNull();
     expect(root.querySelector('span[data-limited-settings="info"]')).not.toBeNull();
   });
 

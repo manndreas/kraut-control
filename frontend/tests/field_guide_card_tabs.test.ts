@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { describe, test, vi } from "vitest";
 
 import { FALLBACK_PHASES, FALLBACK_SUBSTRATES } from "../src/cards/field_guide/fallbacks.ts";
-import { consumeSettingsHandoff } from "../src/shared/nav_handoff.ts";
+import { consumeSettingsHandoff, requestFieldGuideDeepLink } from "../src/shared/nav_handoff.ts";
 import type { FieldGuideConfig, HomeAssistant, TentContext } from "../src/types.ts";
 import {
   KrautControlFieldGuideCard,
@@ -2114,4 +2114,118 @@ test("Targets tab keeps disabled manual axes neutral (badge-soft) while P1 max_r
   const symptomSvg = mustEl<SVGElement>(root.querySelector(".symptom-svg"), ".symptom-svg");
   assert.ok(symptomSvg.outerHTML.includes("var(--kc-surface-recessed"));
   assert.ok(!symptomSvg.outerHTML.includes("var(--secondary-background-color"));
+});
+
+test("Chapter deep-link handles location-changed while mounted, highlights row until timer expires, and re-scrolls when pushed out of viewport", async () => {
+  const { hass } = createMockHass({ locale: { language: "en" } });
+  const card = await mountCard(KrautControlFieldGuideCard, {
+    config: {
+      language: "en",
+      available_locales: ["en", "de"],
+      locale_base_url: "/kraut_control_static/field_guide_locale",
+      initial_tab: "targets",
+      phases: [...FALLBACK_PHASES],
+      substrates: [...FALLBACK_SUBSTRATES],
+    },
+    hass,
+    settle: false,
+  });
+  await waitForTabReady(card, { tab: "targets" });
+  const root = mustEl<ShadowRoot>(card.shadowRoot, "shadowRoot");
+
+  // Pre-load chapters tab chunk once, then return to targets so deep-link resolves synchronously under fake timers.
+  mustEl<HTMLButtonElement>(root.getElementById("tab-chapters"), "#tab-chapters").click();
+  await waitForTabReady(card, { tab: "chapters" });
+  mustEl<HTMLButtonElement>(root.getElementById("tab-targets"), "#tab-targets").click();
+  await settle(card);
+
+  const origRaf = globalThis.requestAnimationFrame;
+  const origCancelRaf = globalThis.cancelAnimationFrame;
+  const origMatchMedia = window.matchMedia;
+  const rafQueue: FrameRequestCallback[] = [];
+  let rafId = 0;
+
+  vi.useFakeTimers();
+  try {
+    globalThis.requestAnimationFrame = ((cb: FrameRequestCallback) => {
+      rafQueue.push(cb);
+      return ++rafId;
+    }) as typeof requestAnimationFrame;
+    globalThis.cancelAnimationFrame = vi.fn();
+    window.matchMedia = vi.fn(() => ({ matches: false }) as MediaQueryList);
+
+    // 1) Dispatching `location-changed` while already mounted consumes deep-link, opens Chapters, and highlights chapter 04.
+    requestFieldGuideDeepLink({ tab: "chapters", chapterNum: "04" });
+    window.dispatchEvent(new CustomEvent("location-changed"));
+    await card.updateComplete;
+    await card.updateComplete;
+
+    const ch04 = mustEl<HTMLElement>(
+      root.querySelector('article.chapter-row[data-chapter-num="04"]'),
+      "chapter 04 row",
+    );
+    assert.ok(ch04.classList.contains("is-highlighted"));
+
+    // Simulate HA layout shift pushing chapter 04 below the viewport before the follow-up timer fires.
+    const scrollCalls: Array<ScrollIntoViewOptions | boolean | undefined> = [];
+    ch04.scrollIntoView = (opts?: ScrollIntoViewOptions | boolean) => {
+      scrollCalls.push(opts);
+    };
+    ch04.getBoundingClientRect = () =>
+      ({
+        top: 1200,
+        bottom: 1320,
+        height: 120,
+        left: 0,
+        right: 400,
+        width: 400,
+        x: 0,
+        y: 1200,
+        toJSON: () => ({}),
+      }) as DOMRect;
+
+    // Drain rAF -> arms 180ms settle timer -> follow-up re-scrolls smoothly.
+    while (rafQueue.length > 0) rafQueue.shift()?.(16);
+    await vi.advanceTimersByTimeAsync(200);
+    assert.equal(scrollCalls.length, 1);
+    assert.deepEqual(scrollCalls[0], { behavior: "smooth", block: "center" });
+
+    // Reduced motion uses "auto" scroll behavior on a second deep-link and cancels/replaces the prior highlight timer.
+    scrollCalls.length = 0;
+    window.matchMedia = vi.fn(() => ({ matches: true }) as MediaQueryList);
+    requestFieldGuideDeepLink({ tab: "chapters", chapterNum: "04" });
+    window.dispatchEvent(new CustomEvent("location-changed"));
+    await card.updateComplete;
+    await card.updateComplete;
+    while (rafQueue.length > 0) rafQueue.shift()?.(32);
+    await vi.advanceTimersByTimeAsync(200);
+    assert.ok(scrollCalls.length >= 1);
+    assert.deepEqual(scrollCalls.at(-1), { behavior: "auto", block: "center" });
+
+    // After 4000ms highlight duration expires, `.is-highlighted` clears automatically.
+    await vi.advanceTimersByTimeAsync(4000);
+    await card.updateComplete;
+    assert.equal(ch04.classList.contains("is-highlighted"), false);
+
+    // Fallback when requestAnimationFrame is unavailable still arms follow-up timer cleanly,
+    // and disconnecting cancels active highlight & pending follow-up timers.
+    // @ts-expect-error testing non-rAF fallback branch
+    globalThis.requestAnimationFrame = undefined;
+    requestFieldGuideDeepLink({ tab: "chapters", chapterNum: "05" });
+    window.dispatchEvent(new CustomEvent("location-changed"));
+    await card.updateComplete;
+    await card.updateComplete;
+    const ch05 = mustEl<HTMLElement>(
+      root.querySelector('article.chapter-row[data-chapter-num="05"]'),
+      "chapter 05 row",
+    );
+    assert.ok(ch05.classList.contains("is-highlighted"));
+    card.remove();
+    await vi.advanceTimersByTimeAsync(5000);
+  } finally {
+    vi.useRealTimers();
+    globalThis.requestAnimationFrame = origRaf;
+    globalThis.cancelAnimationFrame = origCancelRaf;
+    window.matchMedia = origMatchMedia;
+  }
 });

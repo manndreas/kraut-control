@@ -400,7 +400,7 @@ describe("KrautControlStatusCard strict numeric guards and statusState telemetry
     const root = el.shadowRoot!;
     const stabSpan = root.querySelector('span[data-telemetry="stability"]');
     expect(stabSpan).not.toBeNull();
-    expect(stabSpan?.className).toBe("kc-chip st-metric-chip");
+    expect(stabSpan?.className).toBe("st-metric-chip");
     expect(stabSpan?.getAttribute("aria-label")).toBeNull();
     expect(stabSpan?.querySelector(".kc-sr-only")?.textContent).toContain(
       STATUS_CARD_I18N.de.stability_tooltip_optimal,
@@ -682,7 +682,7 @@ describe("KrautControlStatusCard fail-closed nav path sanitization and alert/chi
     expect(genericBtn?.hasAttribute("data-alert-kind")).toBe(false);
 
     // Limited settings & non-AKF/AKF hint navigation without entry_id omit scopeId/entryId.
-    root.querySelector<HTMLButtonElement>('button[data-limited-settings="info"]')?.click();
+    root.querySelector<HTMLButtonElement>('[data-limited-settings="info"] button')?.click();
     expect(pushedPaths.at(-1)).toBe("/kraut-control/settings");
     expect(consumeSettingsHandoff()).toEqual({ openLimits: true });
 
@@ -892,17 +892,18 @@ describe("KrautControlStatusCard ARIA busy states, actuator static SR text, and 
       expect(resumeBtn.disabled).toBe(true);
       expect(resumeBtn.getAttribute("aria-busy")).toBeNull();
 
-      // Static actuator chips never use prohibited aria-label on <span>, and expose SR status text.
+      // Static actuator chips never use prohibited aria-label on <span>, render status icons only (no leading role icon), and expose SR status text.
       const staticChips = Array.from(root.querySelectorAll<HTMLElement>("span.st-act-chip"));
       expect(staticChips).toHaveLength(2);
       expect(staticChips[0].getAttribute("aria-label")).toBeNull();
-      expect(staticChips[0].querySelector("ha-icon")?.getAttribute("icon")).toBe(
-        "mdi:power-plug-outline",
+      expect(staticChips[0].querySelector(".st-act-status-icon")?.getAttribute("icon")).toBe(
+        "mdi:pause-circle-outline",
       );
       expect(staticChips[0].querySelector(".kc-sr-only")?.textContent).toContain(
         STATUS_CARD_I18N.en.actuator_paused,
       );
       expect(staticChips[1].hasAttribute("title")).toBe(false);
+      expect(staticChips[1].querySelector("ha-icon")).toBeNull();
       expect(staticChips[1].querySelector(".kc-sr-only")).toBeNull();
 
       const namelessBtn = root.querySelector<HTMLButtonElement>(
@@ -1672,6 +1673,182 @@ describe("KrautControlStatusCard lifecycle, disconnect/reconnect, concurrency, a
         errEl.shadowRoot?.querySelector(".st-telemetry-error-msg")?.getAttribute("title"),
       ).toContain("Nicht autorisiert");
     } finally {
+      window.removeEventListener("hass-more-info", onMoreInfo);
+    }
+  });
+
+  it("renders Cockpit Konzept A attached hero conflict strip, embedded vs standalone actuators, and lung-room end chevron button", async () => {
+    const moreInfoIds: string[] = [];
+    const onMoreInfo = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ entityId?: string }>).detail;
+      if (detail?.entityId) moreInfoIds.push(detail.entityId);
+    };
+    const pushedPaths: string[] = [];
+    const pushSpy = vi.spyOn(window.history, "pushState").mockImplementation((_s, _t, url) => {
+      pushedPaths.push(String(url ?? ""));
+    });
+    window.addEventListener("hass-more-info", onMoreInfo);
+    try {
+      const subMock = createMockHass<StatusTelemetryPayload>({
+        language: "en",
+        subscribe: "manual",
+        states: {
+          "sensor.cockpit_status": {
+            state: "dehumidifying",
+            attributes: {
+              status_reason: "Balancing temperature and humidity",
+              climate_conflict: "cooling_vs_humidity",
+              climate_conflict_label: "Balance: Cooling ↔ Humidity",
+              climate_conflict_detail: "Exhaust increased to shed both heat and moisture.",
+            },
+          },
+        },
+      });
+
+      const el = await mountCard(KrautControlStatusCard, {
+        config: {
+          entity: "sensor.cockpit_status",
+          growbox: "Cockpit Tent",
+          show_telemetry: true,
+          language: "en",
+        },
+        hass: subMock.hass,
+      });
+      subMock.pushEvent(
+        makeStatusTelemetryPayload({
+          language: "en",
+          devices_nav: {
+            total_count: 3,
+            active_count: 2,
+            paused_count: 0,
+            fault_count: 0,
+            path: "/kraut-control/cockpit-devices",
+          },
+          actuators: [
+            makeStatusActuatorChip({
+              actuator_id: "fan.exhaust",
+              entity_id: "fan.exhaust",
+              role: "exhaust_fan",
+              role_label: "Exhaust",
+              actual_is_on: true,
+              actual_label: "45%",
+            }),
+            makeStatusActuatorChip({
+              actuator_id: "light.grow",
+              entity_id: "light.grow",
+              role: "grow_light",
+              role_label: "Light",
+              actual_is_on: true,
+              actual_label: "80%",
+            }),
+          ],
+          lung_room: {
+            room_name: "Basement",
+            temp_c: 19.5,
+            rh_pct: 46,
+            moisture_delta_g_m3: 1.4,
+            cooling_feasible: true,
+            drying_feasible: true,
+            navigation_path: "/kraut-control/lung-rooms",
+            status_entity_id: "sensor.basement_status",
+          },
+        }),
+      );
+      await settle(el);
+      const root = el.shadowRoot!;
+
+      // 1) Attached conflict strip sits inside .st-hero.has-conflict and suppresses an otherwise-empty footer.
+      const hero = root.querySelector(".st-hero.has-conflict");
+      expect(hero).not.toBeNull();
+      const conflictStrip = hero?.querySelector(
+        '.st-conflict-strip[data-climate-conflict="cooling_vs_humidity"]',
+      );
+      expect(conflictStrip?.querySelector(".st-conflict-label")?.textContent).toBe(
+        "Balance: Cooling ↔ Humidity",
+      );
+      expect(conflictStrip?.querySelector("kc-tooltip.st-conflict-tip")).not.toBeNull();
+      expect(root.querySelector(".st-footer")).toBeNull();
+
+      // 2) Actuators are embedded inside .st-devices-block.has-actuators with middot separators.
+      const devicesBlock = root.querySelector(".st-devices-block.has-actuators");
+      expect(devicesBlock).not.toBeNull();
+      const embeddedActRow = devicesBlock?.querySelector(".st-actuators-row.is-embedded");
+      expect(embeddedActRow).not.toBeNull();
+      expect(embeddedActRow?.querySelectorAll(".st-act-sep")).toHaveLength(1);
+      expect(embeddedActRow?.querySelectorAll(".st-act-chip")).toHaveLength(2);
+
+      // 3) Lung-room row with feasibility tooltip renders clickable trailing .st-lung-end-btn navigating to lung_room path.
+      const lungEndBtn = root.querySelector<HTMLElement>(".st-lung-wrap.has-tip .st-lung-end-btn");
+      expect(lungEndBtn).not.toBeNull();
+      lungEndBtn!.click();
+      expect(pushedPaths.at(-1)).toBe("/kraut-control/lung-rooms");
+
+      // 4) When lung_room_path is null (more-info fallback), .st-lung-end-btn opens more-info for lung room status entity,
+      //    and removing devices_nav falls back to a standalone non-embedded .st-actuators-row.
+      el.setConfig({
+        entity: "sensor.cockpit_status",
+        growbox: "Cockpit Tent",
+        show_telemetry: true,
+        lung_room_path: null,
+        language: "en",
+      });
+      subMock.pushEvent(
+        makeStatusTelemetryPayload({
+          language: "en",
+          devices_nav: undefined,
+          actuators: [
+            makeStatusActuatorChip({
+              actuator_id: "fan.exhaust",
+              entity_id: "fan.exhaust",
+              role: "exhaust_fan",
+              role_label: "Exhaust",
+              actual_is_on: true,
+              actual_label: "45%",
+            }),
+          ],
+          lung_room: {
+            room_name: "Basement",
+            temp_c: 19.5,
+            rh_pct: 46,
+            moisture_delta_g_m3: 1.4,
+            cooling_feasible: true,
+            drying_feasible: true,
+            navigation_path: null,
+            status_entity_id: "sensor.basement_status",
+          },
+        }),
+      );
+      await settle(el);
+      expect(root.querySelector(".st-devices-block")).toBeNull();
+      const standaloneActRow = root.querySelector(".st-actuators-row");
+      expect(standaloneActRow).not.toBeNull();
+      expect(standaloneActRow?.classList.contains("is-embedded")).toBe(false);
+      root.querySelector<HTMLElement>(".st-lung-end-btn")?.click();
+      expect(moreInfoIds).toContain("sensor.basement_status");
+
+      // 5) Conflict strip without detail omits tooltip, and coexists with footer when another chip (startup grace) is active.
+      el.hass = {
+        ...subMock.hass,
+        states: {
+          "sensor.cockpit_status": {
+            state: "dehumidifying",
+            attributes: {
+              climate_conflict: "cooling_vs_humidity",
+              climate_conflict_label: "Balance",
+              climate_conflict_detail: "",
+              startup_grace_active: true,
+            },
+          },
+        },
+      };
+      await settle(el);
+      expect(root.querySelector(".st-conflict-strip kc-tooltip")).toBeNull();
+      const footer = root.querySelector(".st-footer");
+      expect(footer).not.toBeNull();
+      expect(footer?.querySelector("[data-climate-conflict]")).toBeNull();
+      expect(footer?.querySelector('[data-startup-grace="true"]')).not.toBeNull();
+    } finally {
+      pushSpy.mockRestore();
       window.removeEventListener("hass-more-info", onMoreInfo);
     }
   });

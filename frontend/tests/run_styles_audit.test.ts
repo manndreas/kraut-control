@@ -651,13 +651,13 @@ describe("cards/run/styles.ts RTL, cascade specificity, optical padding, and 360
     );
 
     // Overview teasers and section headers maintain symmetric vertical alignment.
-    expect(getPropertyValue(getRuleBody(cssText, ".run-teaser-btn"), "padding-block")).toBe("10px");
+    expect(getPropertyValue(getRuleBody(cssText, ".run-teaser-btn"), "padding-block")).toBe("12px");
     expect(
       getPropertyValue(
         getRuleBody(cssText, ".kc-divider-item.run-teaser-btn:first-child"),
         "padding-block-start",
       ),
-    ).toBe("10px");
+    ).toBe("12px");
     expect(getPropertyValue(getRuleBody(cssText, ".run-sec-head"), "min-height")).toBe("28px");
     expect(getPropertyValue(getRuleBody(cssText, ".run-name"), "font-size")).toBe(
       "var(--kc-font-l, 1rem)",

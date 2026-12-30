@@ -1724,7 +1724,7 @@ describe("curing-card timers, language sync, and in-flight lifecycle guards", ()
         hass: createMockHass({ payload, user: { is_admin: true } }).hass,
       });
       const adminRoot = getShadowRoot(adminCard);
-      const dueBtn = requireButton(adminRoot, 'button[data-jar-cal-due="jar_due"]');
+      const dueBtn = requireButton(adminRoot, '[data-jar-cal-due="jar_due"] button');
       assert.equal(dueBtn.getAttribute("data-action"), "open-calibration-settings");
       dueBtn.click();
       assert.equal(navEvents.at(-1), "/kraut-control/settings");
@@ -1734,7 +1734,7 @@ describe("curing-card timers, language sync, and in-flight lifecycle guards", ()
       assert.equal(parsed.scopeId, "entry_cure_1");
       assert.equal(parsed.groupKey, "sensors_placement");
 
-      // Non-admin renders static span + tooltip instead of button
+      // Non-admin renders static span + embedded tooltip instead of button
       const userCard = await mountCard(KrautControlCuringCard, {
         config: {
           growbox: "Curing Tent",
@@ -1745,8 +1745,8 @@ describe("curing-card timers, language sync, and in-flight lifecycle guards", ()
       });
       const userRoot = getShadowRoot(userCard);
       const dueSpan = requireHtmlEl(userRoot, '[data-jar-cal-due="jar_due"]');
-      assert.notEqual(dueSpan.tagName, "BUTTON");
-      assert.ok(userRoot.querySelector(".cur-cal-due-wrap kc-tooltip"));
+      assert.equal(dueSpan.querySelector("button"), null);
+      assert.ok(dueSpan.querySelector("kc-tooltip"));
     } finally {
       window.removeEventListener("location-changed", onLoc);
     }

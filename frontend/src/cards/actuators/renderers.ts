@@ -1019,12 +1019,13 @@ export function renderActuatorSensorsSection(
                   ${
                     calOffsetLabel
                       ? html`
-                          <span class="ac-cal-wrap" data-sensor-cal=${sensorEid || nothing}>
-                            <span class="kc-chip is-compact is-info ac-cal-chip">
-                              <span>${calBadgeText}</span>
-                            </span>
+                          <span
+                            class="kc-chip is-compact is-info has-tip ac-cal-chip"
+                            data-sensor-cal=${sensorEid || nothing}
+                          >
+                            <span>${calBadgeText}</span>
                             <kc-tooltip
-                              class="ac-val-tip"
+                              class="kc-chip-tip ac-val-tip"
                               .text=${calTooltipText}
                               .label=${_scopedControlLabel(calBadgeText, sensorName)}
                             ></kc-tooltip>
@@ -1035,13 +1036,16 @@ export function renderActuatorSensorsSection(
                   ${
                     calDue
                       ? html`
-                          <span class="ac-cal-wrap" data-sensor-cal-due=${sensorEid || nothing}>
-                            ${
-                              onOpenCalibrationSettings
-                                ? html`
+                          ${
+                            onOpenCalibrationSettings
+                              ? html`
+                                  <span
+                                    class="kc-chip is-compact is-warn has-tip is-interactive ac-cal-due-chip"
+                                    data-sensor-cal-due=${sensorEid || nothing}
+                                  >
                                     <button
                                       type="button"
-                                      class="kc-chip is-compact is-warn ac-cal-due-chip is-interactive"
+                                      class="kc-chip-main"
                                       data-action="open-calibration-settings"
                                       aria-label=${_disambiguatedButtonLabel(calDueText, sensorName)}
                                       title=${calDueTooltip || nothing}
@@ -1055,20 +1059,28 @@ export function renderActuatorSensorsSection(
                                         aria-hidden="true"
                                       ></ha-icon>
                                     </button>
-                                  `
-                                : html`
-                                    <span class="kc-chip is-compact is-warn ac-cal-due-chip">
-                                      <ha-icon icon="mdi:calendar-alert" aria-hidden="true"></ha-icon>
-                                      <span>${calDueText}</span>
-                                    </span>
-                                  `
-                            }
-                            <kc-tooltip
-                              class="ac-val-tip"
-                              .text=${calDueTooltip}
-                              .label=${_scopedControlLabel(calDueText, sensorName)}
-                            ></kc-tooltip>
-                          </span>
+                                    <kc-tooltip
+                                      class="kc-chip-tip ac-val-tip"
+                                      .text=${calDueTooltip}
+                                      .label=${_scopedControlLabel(calDueText, sensorName)}
+                                    ></kc-tooltip>
+                                  </span>
+                                `
+                              : html`
+                                  <span
+                                    class="kc-chip is-compact is-warn has-tip ac-cal-due-chip"
+                                    data-sensor-cal-due=${sensorEid || nothing}
+                                  >
+                                    <ha-icon icon="mdi:calendar-alert" aria-hidden="true"></ha-icon>
+                                    <span>${calDueText}</span>
+                                    <kc-tooltip
+                                      class="kc-chip-tip ac-val-tip"
+                                      .text=${calDueTooltip}
+                                      .label=${_scopedControlLabel(calDueText, sensorName)}
+                                    ></kc-tooltip>
+                                  </span>
+                                `
+                          }
                         `
                       : nothing
                   }
@@ -1076,15 +1088,13 @@ export function renderActuatorSensorsSection(
                     isImplausible
                       ? html`
                           <span
-                            class="ac-implausible-wrap"
+                            class="kc-chip is-compact is-error has-tip ac-implausible-chip"
                             data-sensor-implausible=${sensorEid || nothing}
                           >
-                            <span class="kc-chip is-compact is-error ac-implausible-chip">
-                              <ha-icon icon="mdi:alert-outline" aria-hidden="true"></ha-icon>
-                              <span>${implausibleBadgeText}</span>
-                            </span>
+                            <ha-icon icon="mdi:alert-outline" aria-hidden="true"></ha-icon>
+                            <span>${implausibleBadgeText}</span>
                             <kc-tooltip
-                              class="ac-val-tip"
+                              class="kc-chip-tip ac-val-tip"
                               .text=${implausibleTooltip}
                               .label=${_scopedControlLabel(implausibleBadgeText, sensorName)}
                             ></kc-tooltip>

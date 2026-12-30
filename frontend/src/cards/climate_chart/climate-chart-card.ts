@@ -1121,8 +1121,36 @@ export class KrautControlClimateChartCard extends KrautWidgetCard<
     label: string,
     valStr: string,
     entityId: string,
+    tooltip?: { readonly text: string; readonly label: string },
   ): TemplateResult {
+    const tipText = tooltip?.text.trim() || "";
+    const tipNode =
+      tipText && tooltip
+        ? html`<kc-tooltip
+            class="kc-chip-tip cc-diag-tip"
+            .text=${tipText}
+            .label=${tooltip.label}
+          ></kc-tooltip>`
+        : nothing;
     if (entityId) {
+      if (tipText) {
+        return html`
+          <span class="kc-chip has-tip is-interactive cc-diag-chip" data-diag=${kind}>
+            <button
+              type="button"
+              class="kc-chip-main"
+              title=${this._lbl("open_details")}
+              @click=${() => dispatchMoreInfo(this, entityId)}
+            >
+              <ha-icon icon=${icon} aria-hidden="true"></ha-icon>
+              <span class="cc-diag-lbl">${label}</span>
+              <span class="cc-diag-val kc-tabular">${valStr}</span>
+              <ha-icon class="kc-drill-icon" icon="mdi:open-in-new" aria-hidden="true"></ha-icon>
+            </button>
+            ${tipNode}
+          </span>
+        `;
+      }
       return html`
         <button
           type="button"
@@ -1139,10 +1167,11 @@ export class KrautControlClimateChartCard extends KrautWidgetCard<
       `;
     }
     return html`
-      <span class="kc-chip cc-diag-chip is-static" data-diag=${kind}>
+      <span class="kc-chip cc-diag-chip is-static ${tipText ? "has-tip" : ""}" data-diag=${kind}>
         <ha-icon icon=${icon} aria-hidden="true"></ha-icon>
         <span class="cc-diag-lbl">${label}</span>
         <span class="cc-diag-val kc-tabular">${valStr}</span>
+        ${tipNode}
       </span>
     `;
   }
@@ -1201,12 +1230,8 @@ export class KrautControlClimateChartCard extends KrautWidgetCard<
                 deltaLabel,
                 valStr,
                 entry.entityId,
+                { text: tipText, label: deltaLabel },
               )}
-              <kc-tooltip
-                class="cc-diag-tip"
-                .text=${tipText}
-                .label=${deltaLabel}
-              ></kc-tooltip>
             </div>
           `;
         })}

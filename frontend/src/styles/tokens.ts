@@ -26,7 +26,7 @@ export const KC_TOKENS = css`
     --kc-font-xs: max(12px, var(--ha-font-size-s, 0.78rem));
     --kc-font-s: max(12.5px, var(--ha-font-size-s, 0.8125rem));
     --kc-font-m: var(--ha-font-size-m, 0.875rem);
-    --kc-font-subhead: 0.9375rem;
+    --kc-font-subhead: max(0.9375rem, var(--ha-font-size-m, 0.9375rem));
     --kc-font-l: var(--ha-font-size-l, 1rem);
     --kc-font-kpi: 1.25rem;
     --kc-font-hero: 1.5rem;
@@ -179,12 +179,12 @@ export const KC_TOKENS = css`
     }
   }
 
-  /* Elevate active card above grid siblings so floating tooltips & menus never clip under neighbors. */
+  /* Elevate active card above grid siblings (z-index: auto/0) while staying below HA's sticky top bar (z-index: 4). */
   :host(:hover),
   :host(:focus-within),
   :host(:has(kc-tooltip[data-open])) {
     position: relative;
-    z-index: 20;
+    z-index: 2;
   }
 
   :focus-visible {

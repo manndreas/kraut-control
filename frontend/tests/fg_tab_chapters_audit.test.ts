@@ -794,4 +794,24 @@ describe("field_guide/tabs/chapters.ts resilience against null, stripped, and ma
     });
     expect(numlessHost.querySelectorAll("article.chapter-row").length).toBe(1);
   });
+
+  it("applies .is-highlighted exclusively to the matching chapter row and ignores blank or non-matching values", () => {
+    const { host: highlightedHost } = renderTab({
+      loc: EN_LOCALE,
+      handbookMode: "chapters",
+      highlightedChapterNum: " 04 ",
+    });
+    const highlightedRows = highlightedHost.querySelectorAll("article.chapter-row.is-highlighted");
+    expect(highlightedRows).toHaveLength(1);
+    expect(highlightedRows[0].getAttribute("data-chapter-num")).toBe("04");
+
+    for (const val of [null, "", "   ", "99"]) {
+      const { host } = renderTab({
+        loc: EN_LOCALE,
+        handbookMode: "chapters",
+        highlightedChapterNum: val,
+      });
+      expect(host.querySelectorAll("article.chapter-row.is-highlighted")).toHaveLength(0);
+    }
+  });
 });

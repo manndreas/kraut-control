@@ -1170,27 +1170,33 @@ export class KrautControlCuringCard extends KrautWidgetCard<
                   ${
                     calBadgeLabel
                       ? html`
-                          <span class="kc-chip is-compact is-info cur-cal-chip" data-jar-cal-offset=${jar.container_id}>
+                          <span
+                            class="kc-chip is-compact is-info has-tip cur-cal-chip"
+                            data-jar-cal-offset=${jar.container_id}
+                          >
                             <span>${calBadgeLabel}</span>
+                            <kc-tooltip
+                              class="kc-chip-tip"
+                              .text=${calTooltipText}
+                              .label=${`${jarName}: ${calBadgeLabel}`}
+                            ></kc-tooltip>
                           </span>
-                          <kc-tooltip
-                            .text=${calTooltipText}
-                            .label=${`${jarName}: ${calBadgeLabel}`}
-                          ></kc-tooltip>
                         `
                       : nothing
                   }
                   ${
                     calDue
                       ? html`
-                          <span class="cur-cal-due-wrap">
-                            ${
-                              calHandoff
-                                ? html`
+                          ${
+                            calHandoff
+                              ? html`
+                                  <span
+                                    class="kc-chip is-compact is-warn has-tip is-interactive cur-cal-due-chip"
+                                    data-jar-cal-due=${jar.container_id}
+                                  >
                                     <button
                                       type="button"
-                                      class="kc-chip is-compact is-warn cur-cal-due-chip is-interactive"
-                                      data-jar-cal-due=${jar.container_id}
+                                      class="kc-chip-main"
                                       data-action="open-calibration-settings"
                                       aria-label=${`${calDueBadgeText}: ${jarName}`}
                                       title=${calDueTooltip}
@@ -1212,23 +1218,29 @@ export class KrautControlCuringCard extends KrautWidgetCard<
                                         aria-hidden="true"
                                       ></ha-icon>
                                     </button>
-                                  `
-                                : html`
-                                    <span
-                                      class="kc-chip is-compact is-warn cur-cal-due-chip"
-                                      data-jar-cal-due=${jar.container_id}
-                                      title=${calDueTooltip}
-                                    >
-                                      <ha-icon icon="mdi:calendar-alert" aria-hidden="true"></ha-icon>
-                                      <span>${calDueBadgeText}</span>
-                                    </span>
-                                  `
-                            }
-                            <kc-tooltip
-                              .text=${calDueTooltip}
-                              .label=${`${jarName}: ${calDueBadgeText}`}
-                            ></kc-tooltip>
-                          </span>
+                                    <kc-tooltip
+                                      class="kc-chip-tip"
+                                      .text=${calDueTooltip}
+                                      .label=${`${jarName}: ${calDueBadgeText}`}
+                                    ></kc-tooltip>
+                                  </span>
+                                `
+                              : html`
+                                  <span
+                                    class="kc-chip is-compact is-warn has-tip cur-cal-due-chip"
+                                    data-jar-cal-due=${jar.container_id}
+                                    title=${calDueTooltip}
+                                  >
+                                    <ha-icon icon="mdi:calendar-alert" aria-hidden="true"></ha-icon>
+                                    <span>${calDueBadgeText}</span>
+                                    <kc-tooltip
+                                      class="kc-chip-tip"
+                                      .text=${calDueTooltip}
+                                      .label=${`${jarName}: ${calDueBadgeText}`}
+                                    ></kc-tooltip>
+                                  </span>
+                                `
+                          }
                         `
                       : nothing
                   }

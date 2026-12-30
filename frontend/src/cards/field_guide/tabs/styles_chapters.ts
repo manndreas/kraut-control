@@ -163,6 +163,20 @@ export const CHAPTERS_TAB_STYLES = css`
   .glossary-row:hover {
     background: var(--kc-state-hover);
   }
+  /* Inset accent bar + balanced negative inline margin gives 0px content shift on deep-link jumps. */
+  .chapter-row.is-highlighted {
+    border-radius: var(--kc-radius-s, 8px);
+    background: var(--kc-active-fill);
+    box-shadow: inset 3px 0 0 var(--kc-primary-accent);
+    padding-inline: 10px;
+    margin-inline: -6px;
+    transition: background-color var(--kc-dur-slow, 220ms)
+      var(--kc-ease-standard, cubic-bezier(0.2, 0, 0, 1));
+  }
+  .chapter-row.is-highlighted:dir(rtl),
+  :host(:dir(rtl)) .chapter-row.is-highlighted {
+    box-shadow: inset -3px 0 0 var(--kc-primary-accent);
+  }
   .chapter-row {
     display: grid;
     grid-template-columns: 32px minmax(0, 1fr) auto;
@@ -442,6 +456,11 @@ export const CHAPTERS_TAB_STYLES = css`
       color: CanvasText;
       border: 1px solid CanvasText;
     }
+    .chapter-row.is-highlighted {
+      box-shadow: none;
+      outline: 2px solid Highlight;
+      outline-offset: -2px;
+    }
     .chapter-icon-wrap {
       border: 1px solid CanvasText;
       color: CanvasText;
@@ -461,6 +480,7 @@ export const CHAPTERS_TAB_STYLES = css`
   @media (prefers-reduced-motion: reduce) {
     .hb-mode-btn ha-icon,
     .chapter-row,
+    .chapter-row.is-highlighted,
     .glossary-row {
       transition: none;
     }

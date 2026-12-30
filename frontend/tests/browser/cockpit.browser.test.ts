@@ -1936,10 +1936,10 @@ test("enriched status-card telemetry and compact run-card render with zero overf
       expect(telBlock.querySelector('[data-actuator-count="2"]')?.textContent).toContain(
         "2× Umluft",
       );
-      // Folded Devices & Control tonal footer row renders inside status-card.
+      // Folded Devices & Control tonal block renders inside status-card with embedded actuators.
       const navFooter = telBlock.querySelector<HTMLButtonElement>('[data-telemetry="devices-nav"]');
       expect(navFooter).not.toBeNull();
-      expect(navFooter!.getBoundingClientRect().height).toBeGreaterThanOrEqual(36);
+      expect(navFooter!.getBoundingClientRect().height).toBeGreaterThanOrEqual(34);
       // Mobile live climate strip is visible at <= 640px viewport and hidden on wide multi-column viewports.
       const climateStrip = requireShadow<HTMLElement>(statusCard, ".st-mobile-climate");
       const origW = window.innerWidth;
@@ -1957,7 +1957,7 @@ test("enriched status-card telemetry and compact run-card render with zero overf
       }
       const telButtons = Array.from(
         telBlock.querySelectorAll<HTMLButtonElement>(
-          "button.kc-chip, button.st-lung-row, button.st-devices-nav-row",
+          "button.st-metric-chip, button.st-act-chip, button.st-lung-row, button.st-devices-nav-row",
         ),
       );
       expect(telButtons.length).toBeGreaterThanOrEqual(5);

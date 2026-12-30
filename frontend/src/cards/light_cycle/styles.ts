@@ -24,11 +24,11 @@ export const LIGHT_CYCLE_STYLES = css`
   .lc-status-row {
     display: flex;
     justify-content: space-between;
-    align-items: center;
+    align-items: baseline;
     flex-wrap: nowrap;
-    gap: 4px 12px;
-    margin-bottom: 8px;
-    font-size: var(--kc-font-subhead, 0.9375rem);
+    gap: 3px 12px;
+    margin-bottom: 10px;
+    font-size: var(--kc-font-l, 1rem);
     line-height: var(--kc-lh-tight);
   }
   .lc-phase-pill {
@@ -37,6 +37,7 @@ export const LIGHT_CYCLE_STYLES = css`
     gap: 6px;
     min-width: 0;
     max-width: 100%;
+    font-size: var(--kc-font-l, 1rem);
     font-weight: 600;
     color: var(--primary-text-color);
     overflow-wrap: break-word;
@@ -51,10 +52,10 @@ export const LIGHT_CYCLE_STYLES = css`
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    width: 18px;
-    height: 18px;
+    width: 20px;
+    height: 20px;
     line-height: 1;
-    --mdc-icon-size: 18px;
+    --mdc-icon-size: 20px;
     flex-shrink: 0;
   }
   .lc-phase-pill.is-day ha-icon {
@@ -68,7 +69,8 @@ export const LIGHT_CYCLE_STYLES = css`
     max-width: 100%;
     color: var(--kc-subtle-muted);
     font-variant-numeric: tabular-nums;
-    font-size: var(--kc-font-m);
+    font-size: var(--kc-font-s, 0.8125rem);
+    line-height: 1.35;
     overflow-wrap: break-word;
   }
   .lc-countdown strong {
@@ -82,7 +84,7 @@ export const LIGHT_CYCLE_STYLES = css`
     flex-wrap: wrap;
     align-items: center;
     gap: 6px;
-    margin-bottom: 8px;
+    margin-bottom: 6px;
   }
   .lc-chip {
     padding-inline: 10px;
@@ -151,8 +153,8 @@ export const LIGHT_CYCLE_STYLES = css`
   }
   .lc-now-track {
     position: relative;
-    height: 22px;
-    margin-bottom: 9px;
+    height: 20px;
+    margin-bottom: 6px;
   }
   .lc-now-lbl {
     position: absolute;
@@ -194,6 +196,8 @@ export const LIGHT_CYCLE_STYLES = css`
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+    /* Keep natural line-box descender room so overflow: hidden never clips g/p/y. */
+    text-box: normal;
   }
 
   .lc-bar-stage {
@@ -317,7 +321,7 @@ export const LIGHT_CYCLE_STYLES = css`
     flex-wrap: wrap;
     align-items: center;
     gap: 6px 12px;
-    margin-top: 10px;
+    margin-top: 8px;
     font-size: var(--kc-font-xs);
     color: var(--kc-subtle-muted);
     line-height: 1.35;
@@ -451,7 +455,12 @@ export const LIGHT_CYCLE_STYLES = css`
     .lc-status-row {
       flex-direction: column;
       align-items: flex-start;
-      gap: 4px;
+      gap: 3px;
+    }
+    .lc-countdown {
+      /* Align stacked subtitle flush beneath the phase title text (20px icon + 6px gap). */
+      padding-inline-start: 26px;
+      box-sizing: border-box;
     }
   }
 
