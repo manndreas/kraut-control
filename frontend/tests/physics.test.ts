@@ -252,7 +252,8 @@ describe("status badge and zone classifiers", () => {
   const ui = enLocale.ui;
 
   test("dliStatus maps every DLI tier to its exact tone and localized label", () => {
-    expect(dliStatus(8, ui)).toEqual({ cls: "badge-info", text: ui.dli_bands.low });
+    expect(dliStatus(4, ui)).toEqual({ cls: "badge-info", text: ui.dli_bands.low });
+    expect(dliStatus(8, ui)).toEqual({ cls: "badge-info", text: ui.dli_bands.propagation });
     expect(dliStatus(15, ui)).toEqual({ cls: "badge-info", text: ui.dli_bands.seedling });
     expect(dliStatus(30, ui)).toEqual({ cls: "badge-ok", text: ui.dli_bands.veg });
     expect(dliStatus(45, ui)).toEqual({ cls: "badge-ok", text: ui.dli_bands.flower });
@@ -260,15 +261,17 @@ describe("status badge and zone classifiers", () => {
   });
 
   test("classifyVpdZone and vpdStatus map every VPD tier and dew-point spread override", () => {
-    expect(classifyVpdZone(0.3)).toBe("low");
-    expect(classifyVpdZone(0.6)).toBe("seedling");
+    expect(classifyVpdZone(0.25)).toBe("low");
+    expect(classifyVpdZone(0.45)).toBe("propagation");
+    expect(classifyVpdZone(0.7)).toBe("seedling");
     expect(classifyVpdZone(1.0)).toBe("veg");
     expect(classifyVpdZone(1.4)).toBe("flower");
     expect(classifyVpdZone(1.9)).toBe("high");
     expect(classifyVpdZone(1.1, 1.5)).toBe("low");
 
-    expect(vpdStatus(0.3, ui)).toEqual({ cls: "badge-danger", text: ui.vpd_bands.low });
-    expect(vpdStatus(0.6, ui)).toEqual({ cls: "badge-info", text: ui.vpd_bands.seedling });
+    expect(vpdStatus(0.25, ui)).toEqual({ cls: "badge-danger", text: ui.vpd_bands.low });
+    expect(vpdStatus(0.45, ui)).toEqual({ cls: "badge-info", text: ui.vpd_bands.propagation });
+    expect(vpdStatus(0.7, ui)).toEqual({ cls: "badge-info", text: ui.vpd_bands.seedling });
     expect(vpdStatus(1.0, ui)).toEqual({ cls: "badge-ok", text: ui.vpd_bands.veg });
     expect(vpdStatus(1.4, ui)).toEqual({ cls: "badge-ok", text: ui.vpd_bands.flower });
     expect(vpdStatus(1.9, ui)).toEqual({ cls: "badge-warn", text: ui.vpd_bands.high });

@@ -15,7 +15,7 @@ from ...const import (
     DEFAULT_NAME,
     DEFAULT_SHOW_FIELD_GUIDE,
 )
-from ...engine.models import GrowthPhase
+from ...engine.models import GrowthPhase, RunType, normalize_run_type
 from ...i18n import normalize_language
 from ...identifiers import entry_display_name
 from ...lung_room_siblings import lung_room_key
@@ -273,8 +273,18 @@ def _build_energy_section(
     """Build dedicated Energy & Cost section with projected run cost."""
     if opt_str(entry.entry_id) is None:
         return None
+    coord = _active_coordinator(entry)
+    is_mother_run = (
+        coord is not None
+        and normalize_run_type(coord.stored_state.current_run_metadata.run_type) is RunType.MOTHER
+    )
     energy_cards: list[dict[str, object]] = []
     for left, right in _ENERGY_TILE_PAIRS:
+        right_label_key = (
+            "tile_projected_cost_rolling_30d"
+            if is_mother_run and right[0] == "projected_run_electricity_cost"
+            else right[1]
+        )
         pair = [
             *_tile_if_present(
                 entity_reg,
@@ -286,7 +296,7 @@ def _build_energy_section(
                 entity_reg,
                 entry.entry_id,
                 right[0],
-                label_override=labels[right[1]],
+                label_override=labels[right_label_key],
             ),
         ]
         energy_cards.extend(_pack_tile_pair(pair))

@@ -94,6 +94,7 @@ export interface FieldGuideUiStrings {
   calc_dp_spread: string;
   dli_bands: {
     low: string;
+    propagation: string;
     seedling: string;
     veg: string;
     flower: string;
@@ -101,6 +102,7 @@ export interface FieldGuideUiStrings {
   };
   vpd_bands: {
     low: string;
+    propagation: string;
     seedling: string;
     veg: string;
     flower: string;
@@ -109,6 +111,9 @@ export interface FieldGuideUiStrings {
   mold_safe: string;
   mold_watch: string;
   mold_risk: string;
+  mold_safe_threshold: string;
+  mold_watch_threshold: string;
+  mold_risk_threshold: string;
   targets_phases: string;
   targets_substrates: string;
   targets_genetics_photo: string;
@@ -212,6 +217,7 @@ export interface FieldGuideUiStrings {
   chart_sim_marker: string;
   chart_vpd_map_title: string;
   chart_vpd_low: string;
+  chart_vpd_propagation: string;
   chart_vpd_seedling: string;
   chart_vpd_veg: string;
   chart_vpd_flower: string;

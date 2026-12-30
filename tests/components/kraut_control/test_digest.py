@@ -1646,6 +1646,22 @@ async def test_digest_mother_mode_suppresses_harvest_and_phase_plan_todos_and_su
     assert std_digest["run"]["total_cuttings_taken"] == 4
     assert "4 cuttings" in std_digest["message"]
 
+    # Singular grammar when exactly 1 cutting was taken (EN & DE).
+    single_entry = await _setup_tent(
+        hass,
+        entry_id="01KRAUTDIGEST0000000018",
+        name="Single Cutting Tent",
+        initial_phase="early_veg",
+    )
+    single_coord = single_entry.runtime_data.coordinator
+    await single_coord.async_add_journal_entry(cuttings_count=1)
+    single_en = await _build(hass, single_coord, language="en")
+    assert "1 cutting" in single_en["message"]
+    assert "1 cuttings" not in single_en["message"]
+    single_de = await _build(hass, single_coord, language="de")
+    assert "1 Steckling" in single_de["message"]
+    assert "1 Stecklinge" not in single_de["message"]
+
     # Cuttings-only entries (no title/content) count as manual grower notes and clear journal_entry_due.
     from custom_components.kraut_control.runs.digest import _is_manual_grower_note
 

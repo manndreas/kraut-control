@@ -77,6 +77,7 @@ import { renderEnergyBlock } from "./render_energy.ts";
 import { renderHarvestReadinessBlock } from "./render_harvest.ts";
 import {
   type ConfirmBarScope,
+  CUSTOM_MOTHER_OPTION,
   createDefaultStartNewDraft,
   type RunActionScope,
   renderActionErrorBanner,
@@ -103,6 +104,7 @@ export type { RunCardConfig, RunCardTab, RunConfirmAction };
 
 const _MIN_PLAN_DAYS = 1;
 const _MAX_PLAN_DAYS = 365;
+const _MAX_LINEAGE_LABEL_LENGTH = 128;
 const _URI_SCHEME_RE = /^[a-z][a-z0-9+.-]*:/i;
 
 const _RUN_SCOPED_CONFIRMS: ReadonlySet<RunConfirmAction> = new Set([
@@ -638,6 +640,17 @@ export class KrautControlRunCard extends KrautWidgetCard<RunCardConfig, RunOverv
         this._loggingTrichomes = false;
       }
     }
+    const selectedMotherId = _trimmedStr(this._startNewDraft.sourceMotherEntryId);
+    if (selectedMotherId && selectedMotherId !== CUSTOM_MOTHER_OPTION) {
+      const mothers = Array.isArray(data.available_mothers) ? data.available_mothers : [];
+      const stillPresent = mothers.some((item) => _trimmedStr(item.entry_id) === selectedMotherId);
+      if (!stillPresent) {
+        this._startNewDraft = {
+          ...this._startNewDraft,
+          sourceMotherEntryId: "",
+        };
+      }
+    }
     this._applyRunHandoff(data);
   }
 
@@ -798,9 +811,9 @@ export class KrautControlRunCard extends KrautWidgetCard<RunCardConfig, RunOverv
         : action === "cancel_shift"
           ? '[data-run-cancel-shift="true"]'
           : `[data-lifecycle-action="${action}"]`;
-    // Focus Cancel by default so accidental Enter never confirms an irreversible reset.
+    // Focus the run-type selector on Start New Run (top-down tab order) and Cancel on destructive resets.
     const opened = this._confirm.open(action, {
-      open: '[data-confirm-cancel="true"]',
+      open: action === "start_new" ? "#run-start-new-type" : '[data-confirm-cancel="true"]',
       returnPrimary,
     });
     this._pendingConfirmRunId =
@@ -861,22 +874,25 @@ export class KrautControlRunCard extends KrautWidgetCard<RunCardConfig, RunOverv
       return serviceData;
     }
     const motherEntryId = _trimmedStr(draft.sourceMotherEntryId);
-    if (motherEntryId) {
-      serviceData.source_mother_entry_id = motherEntryId;
-      const matched = Array.isArray(data.available_mothers)
-        ? data.available_mothers.find((item) => _trimmedStr(item.entry_id) === motherEntryId)
-        : undefined;
+    const mothers = Array.isArray(data.available_mothers) ? data.available_mothers : [];
+    if (motherEntryId && motherEntryId !== CUSTOM_MOTHER_OPTION) {
+      const matched = mothers.find((item) => _trimmedStr(item.entry_id) === motherEntryId);
       if (matched) {
+        serviceData.source_mother_entry_id = matched.entry_id;
         const matchedRunId = _trimmedStr(matched.run_id);
         const matchedLabel = _trimmedStr(matched.label);
         if (matchedRunId) serviceData.source_mother_run_id = matchedRunId;
-        if (matchedLabel) serviceData.source_mother_label = matchedLabel;
+        if (matchedLabel) {
+          serviceData.source_mother_label = matchedLabel.slice(0, _MAX_LINEAGE_LABEL_LENGTH);
+        }
       }
       return serviceData;
     }
-    const customLabel = _trimmedStr(draft.sourceMotherLabel);
-    if (customLabel) {
-      serviceData.source_mother_label = customLabel;
+    if (motherEntryId === CUSTOM_MOTHER_OPTION || mothers.length === 0) {
+      const customLabel = _trimmedStr(draft.sourceMotherLabel).slice(0, _MAX_LINEAGE_LABEL_LENGTH);
+      if (customLabel) {
+        serviceData.source_mother_label = customLabel;
+      }
     }
     return serviceData;
   }

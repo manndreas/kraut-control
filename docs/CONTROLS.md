@@ -94,8 +94,8 @@ clock-free plausibility checks on control-active temperature and humidity probes
   after `30 min` while active dehumidification is running (tent dehumidifier on,
   exhaust `>= 40%`, or Lung-Room dehumidification assist), stays latched after
   moisture appliances pause until raw RH drops below `98%` (`1%` clear
-  hysteresis), and is exempted during **Seedling** when **Propagation dome
-  used** is enabled.
+  hysteresis), and is exempted during **Propagation / Cloning** and
+  **Seedling** when **Propagation dome used** is enabled.
 - **Zero-variance flatline (`3 h` during active climate control):** Flags a
   temperature or humidity probe whose raw reading stays completely unchanged
   (`<= 0.001`) for `3 hours` while climate control is actively driving actuators
@@ -131,7 +131,7 @@ clock-free plausibility checks on control-active temperature and humidity probes
 | Platform | Entity | Purpose |
 | --- | --- | --- |
 | `select` | **Operating mode** | Switch between `autopilot` (phase automation), `manual` (direct custom VPD, temperature, and/or RH targets with full coupled psychrometrics & `P0`–`P1` safety), `advisor` (shadow dry-run), and `standby`. |
-| `select` | **Growth phase** | Select any built-in lifecycle phase or custom phase recipe (`recipe:<id>`). |
+| `select` | **Growth phase** | Select any built-in lifecycle phase or custom phase recipe (`recipe:<id>`). In **Mother-plant mode** (`run_type: mother`), options are restricted to vegetative phases (`propagation`, `seedling`, `early_veg`, `late_veg`). |
 | `climate` | **Climate** | Shows active temperature corridor and current canopy temp/RH; adjusting setpoints updates **Manual target temperature** while in `manual` mode (when temperature control is enabled) or **Day/Night temperature offset** in phase modes, and toggling `HVACMode.OFF` / `HVACMode.AUTO` switches between `standby` and `autopilot`. |
 | `calendar` | **Run plan** | Strictly read-only Home Assistant calendar (`calendar.<growbox>_run_plan`) projecting completed phases, active & upcoming phase spans, planned phase-end milestones, Photoperiod **Flip to flower (12/12)**, **Expected harvest window** (and optional timed **Advisory harvest slot**), active gradual lights-on shifts, advisory **Heat wave forecast** spans (when an outdoor `weather.*` entity is configured), and grouped sensor recalibration due dates. Returns no events (`off`) in **Standby** mode. |
 | `sensor` | **Controller status** (`ENUM`) | Localized discrete controller state (`emergency_fire_shutdown`, `optimal`, `out_of_range`, `cooling_passive`, `dehumidifying`, `paused_maintenance`, `inspection_light`, `manual_override`, etc.) with `reason_key`, localized `status_reason`, `active_priority`, `climate_conflict`, `climate_conflict_label`, `climate_conflict_detail`, `limited_actuators`, `capacity_diagnostics`, `action_hints`, `heat_wave_advisory` *(present only when an active heat-wave forecast advisory applies)*, `lights_on_shift`, `phase_plan_due`, `phase_plan_target_days`, `phase_plan_days`, `operating_mode`, `is_lights_on`, `advisor_recommendation`, `maintenance_pause_active`, `inspection_light_active`, `inspection_light_ends_at`, `manual_override_active`, `manual_override_actuators`, human-readable `manual_override_names`, `excluded_actuators_count`, `excluded_actuators`, `excluded_actuator_names`, and `safety_events` attributes. |
@@ -164,8 +164,11 @@ store or emitting spurious Recorder writes on coordinator ticks:
   phase extends past its nominal end or you update the phase plan via
   `kraut_control.set_phase_plan`.
 - **Flip to flower (12/12) *(Photoperiod only)*:** Dedicated 1-day milestone on
-  the projected start date of `stretch` while the run is still in `seedling`,
-  `early_veg`, or `late_veg`.
+  the projected start date of `stretch` while the run is still in `propagation`,
+  `seedling`, `early_veg`, or `late_veg`.
+- **Mother-plant mode (`run_type: mother`):** Projects a rolling 30-day
+  vegetative span and suppresses planned phase-end, flip-to-flower, and harvest
+  milestones.
 - **Expected harvest window & timed harvest slot:** All-day harvest window
   anchored to `total_day` (Autoflower) or `flower_day` / projected flip date
   (Photoperiod), centered on `expected_harvest_day` when configured. When
@@ -206,7 +209,7 @@ are persisted in `entry.options`):
 | `number` | **Maximum circulation speed** | Variable/stepped circulation fan | Upper canopy fan ceiling (`10–100%`, default `75%`). Also caps Drying circulation if set below `25%`. |
 | `switch` | **Canopy breeze variation** | Variable/stepped circulation fan | Opt-in `P3` wind-effect modulation (`off` by default). Applies a deterministic unipolar sinusoidal gust wave (`+0..+15%` over a `6 min` period, quantized to `5%` steps to protect MQTT/Zigbee/PWM buses) above baseline on variable/stepped fans only — never duty-cycles binary `switch.*` fans, never drops below `min_circulation_speed` or the `20%` flowering anti-stagnation floor, respects quiet-hours and `max_circulation_speed` ceilings, and yields immediately to stratification, RH/heat boosts, `P1` overrides, and the Drying cap. |
 | `number` | **Maximum grow-light intensity** | Dimmable/stepped grow light | Upper dimmer ceiling (`10–100%`, default `100%`), and the direct target level when **Light intensity mode** is `manual_percent`. An optional `P3` **Heat-limited light dimming cap** (`0–20%`, default `0%` / off) in the **Settings** tab or **Configure → Control, quiet hours, expert offsets & dashboard → Expert offsets** smoothly trims LED output when cooling authority is saturated without changing `P1`/`P0` thermal limits. |
-| `select` | **Light intensity mode** | Dimmable/stepped grow light | Chooses between `manual_percent` (fixed max), `phase_preset` (phase-scaled 35–100%), and `ppfd_target` (opt-in closed-loop PPFD control, unlocked when a PPFD/Lux sensor is linked). |
+| `select` | **Light intensity mode** | Dimmable/stepped grow light | Chooses between `manual_percent` (fixed max), `phase_preset` (phase-scaled 25–100%), and `ppfd_target` (opt-in closed-loop PPFD control, unlocked when a PPFD/Lux sensor is linked). |
 | `number` | **Sunrise / sunset ramp** | Dimmable/stepped grow light *(disabled by default)* | Fade-in / fade-out duration (`0–90 min`, default `20 min`) applied around `lights_on_time` and lights-off, respecting `min_dim_percent` (once enabled via **Enable in HA** under **Settings → Expert** or on the Growbox device, editable inline in the **Settings** tab). |
 | `switch` | **Quiet-hours schedule** | Exhaust or circulation fan | Arms the scheduled quiet-hours fan caps configured in the **Settings** tab or **Configure → Control, quiet hours, expert offsets & dashboard → Bedroom quiet hours** (caps apply only inside the configured start–end window; `P0`/`P1` thermal & mold limits still override). State attributes expose `quiet_hours_start`, `quiet_hours_end`, and `quiet_hours_active_now`. |
 | `switch` | **Door-triggered auto-tending** | Tent door sensor linked | When `on` (default `off`), opening the tent door during lights-on (after the configured debounce delay) automatically enters tending mode (pauses tent climate appliances, holds minimum exhaust, and lingers `2 min` after closing). |
@@ -531,19 +534,21 @@ metrics if currently in `drying`) and resets run day, phase day, and per-run
 energy counters for a fresh grow.
 
 - **Target:** Growbox entity, device, area, floor, or label
-- **`initial_phase`** *(optional, default `seedling`)*: Starting lifecycle phase
-  (including `propagation` for unrooted cuttings, `seedling`, `early_veg`, or
-  `late_veg`).
+- **`initial_phase`** *(optional, default `seedling` for `standard` runs,
+  `early_veg` for `mother` runs)*: Starting lifecycle phase (`propagation`,
+  `seedling`, `early_veg`, or `late_veg` — `run_type: mother` accepts
+  vegetative phases only).
 - **`run_type`** *(optional, default `standard`)*: `standard` for a normal
   seed-to-harvest cycle or `mother` for perpetual vegetative mother-plant mode
-  (hides phase-plan/harvest deadlines and uses a 30-day rolling electricity
-  cost rate).
-- **`source_mother_entry_id`** *(optional string)*: Config-entry ID of an active
-  mother growbox when starting a clone run from its cuttings.
-- **`source_mother_run_id`** *(optional string)*: Run ID of the source mother
-  run (auto-resolved when `source_mother_entry_id` points to a loaded mother
-  growbox).
-- **`source_mother_label`** *(optional string, max 120 chars)*: Human-readable
+  (hides phase-plan/harvest deadlines, restricts `select.<growbox>_growth_phase`
+  to vegetative phases, blocks `finish_run` and `set_phase_plan`, and uses a
+  30-day rolling electricity cost rate).
+- **`source_mother_entry_id`** *(optional string, max 128 chars)*: Config-entry
+  ID of an active mother growbox when starting a clone run from its cuttings.
+- **`source_mother_run_id`** *(optional string, max 128 chars)*: Run ID of the
+  source mother run (auto-resolved when `source_mother_entry_id` points to a
+  loaded mother growbox).
+- **`source_mother_label`** *(optional string, max 128 chars)*: Human-readable
   source mother label (auto-resolved from the linked mother growbox, or entered
   freely for external clones).
 - **`run_name`** *(optional)*: Cultivar or batch label stored in run history and
@@ -598,7 +603,8 @@ powering the **Run & Maintenance** phase-plan timeline, remaining-days energy
 forecasts, and optional advisory reminders (including
 `binary_sensor.<growbox>_phase_plan_due` and
 `kraut_control.phase_plan_due` trigger/condition; `SupportsResponse.OPTIONAL`).
-Growth phases **never** switch automatically.
+Growth phases **never** switch automatically. Blocked while the active run is in
+**Mother-plant mode** (`run_type: mother`).
 
 - **Target:** Growbox entity, device, area, floor, or label
 - **`propagation` / `seedling` / `early_veg` / `late_veg` / `stretch` /
@@ -615,7 +621,9 @@ Archives total run days, flowering days, phase timeline, `kWh`, estimated cost,
 stability score, and optional harvest notes, then transitions the tent into
 post-harvest `drying` or `curing` (`standby`). When invoked from `drying`, it
 enriches the archived run with drying duration and drying energy rather than
-overwriting the cultivation summary.
+overwriting the cultivation summary. Blocked in **Mother-plant mode**
+(`run_type: mother`) — use **Retire mother** (`kraut_control.start_new_run`) to
+archive and replace a perpetual mother run.
 
 - **Target:** Growbox entity, device, area, floor, or label
 - **`next_phase`** *(optional, default `drying`)*: `drying` or `curing`.

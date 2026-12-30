@@ -1134,7 +1134,12 @@ def _format_header_line(
     if run_type is RunType.MOTHER:
         base = f"{base} · {t(lang, 'daily_digest.mother_tag')}"
     if total_cuttings > 0:
-        base = f"{base} · {t(lang, 'daily_digest.cuttings_count', count=total_cuttings)}"
+        cuttings_text = (
+            t(lang, "daily_digest.cuttings_count_one")
+            if total_cuttings == 1
+            else t(lang, "daily_digest.cuttings_count", count=total_cuttings)
+        )
+        base = f"{base} · {cuttings_text}"
 
     if not is_standby and operating_mode is not OperatingMode.AUTOPILOT:
         mode_label = t_or(

@@ -545,7 +545,11 @@ function _buildFactItems(
   if (cuttingsTotal > 0) {
     items.push(html`
       <span class="jr-fact jr-cuttings-fact" data-cuttings-total="true">
-        ${L.cuttings_total_kpi.replaceAll("{count}", () => String(cuttingsTotal))}
+        ${
+          cuttingsTotal === 1
+            ? L.cuttings_total_kpi_one
+            : L.cuttings_total_kpi.replaceAll("{count}", () => String(cuttingsTotal))
+        }
       </span>
     `);
   }

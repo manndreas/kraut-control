@@ -172,6 +172,7 @@ def test_serialize_phase_reference_schema_akf_dome_and_isolation() -> None:
     assert by_phase["seedling"]["unclipped_rh_pct"] == [65.0, 72.0]
     assert by_phase["seedling"]["akf_rh_cap_active"] is True
     assert by_phase["seedling"]["hard_max_rh_pct"] == 68.0
+    assert by_phase["seedling"]["unclipped_hard_max_rh_pct"] == 75.0
     assert by_phase["seedling"]["ppfd_12h"] is None
     assert by_phase["early_flower"]["ppfd_12h"] is not None
     assert by_phase["drying"]["dli_mol_m2_d"] is None

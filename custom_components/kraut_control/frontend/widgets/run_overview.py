@@ -42,7 +42,6 @@ from ...engine import (
     ActuatorRole,
     GeneticsType,
     GrowthPhase,
-    OperatingMode,
     RunType,
     carbon_filter_wear_multiplier,
     default_phase_plan_days,
@@ -52,11 +51,10 @@ from ...engine import (
 )
 from ...entity_state import is_present_but_unavailable
 from ...i18n import t_or
-from ...identifiers import entry_display_name
 from ...persistence import sum_journal_cuttings
 from ...runs.lifecycle import POST_HARVEST_PHASES
 from ...runs.metrics import resolve_run_display_name
-from ...runs.repository import merged_active_run_journal, runs_of
+from ...runs.repository import merged_active_run_journal
 from ...runs.snapshots import unique_run_media
 from ..schemas import (
     RunCarbonFilterPayload,
@@ -66,7 +64,6 @@ from ..schemas import (
     RunHarvestReadinessPayload,
     RunLatestTrichomeReading,
     RunLimitingFactor,
-    RunMotherOption,
     RunOverviewPayload,
     RunPhasePlanItem,
     RunPhasePlanPayload,
@@ -76,7 +73,7 @@ from ..schemas import (
 from .common import (
     VALID_LIMITING_FACTORS,
     WidgetContext,
-    _loaded_entries,
+    collect_available_mothers,
     is_note_journal_entry,
     resolve_widget_context,
 )
@@ -551,55 +548,6 @@ def _build_carbon_filter_payload(
     }
 
 
-def _collect_available_mothers(
-    hass: HomeAssistant,
-    *,
-    exclude_entry_id: str,
-    lang: str,
-) -> list[RunMotherOption]:
-    """Return active mother-plant growboxes from other loaded entries for lineage linking."""
-    options: list[RunMotherOption] = []
-    for other in _loaded_entries(hass):
-        if other.entry_id == exclude_entry_id:
-            continue
-        other_state = other.runtime_data.coordinator.stored_state
-        other_meta = other_state.current_run_metadata
-        if (
-            normalize_run_type(other_meta.run_type) is not RunType.MOTHER
-            or other_state.active_phase in POST_HARVEST_PHASES
-            or runs_of(other_state).current_already_archived
-            or other_state.operating_mode is OperatingMode.STANDBY
-        ):
-            continue
-        gb_name = entry_display_name(other)
-        run_number = _optional_positive_int(other_state.run_counter) or 1
-        other_run_id = _opt_str(other_state.current_run_id) or f"run-{run_number:03d}"
-        cultivar = _opt_str(other_meta.cultivar)
-        run_name = _opt_str(other_meta.run_name)
-        display_name = resolve_run_display_name(
-            run_name=run_name,
-            cultivar=cultivar,
-            started_at=_optional_utc(other_state.counters.run_started_at),
-            run_number=run_number,
-            run_id=other_run_id,
-            lang=lang,
-        )
-        subject = cultivar or run_name
-        label = f"{gb_name} · {subject}" if subject else gb_name
-        option: RunMotherOption = {
-            "entry_id": other.entry_id,
-            "run_id": other_run_id,
-            "growbox": gb_name,
-            "display_name": display_name,
-            "label": label,
-        }
-        if cultivar is not None:
-            option["cultivar"] = cultivar
-        options.append(option)
-    options.sort(key=lambda item: (item["growbox"].casefold(), item["entry_id"]))
-    return options
-
-
 def build_run_overview_response(
     hass: HomeAssistant,
     *,
@@ -735,7 +683,7 @@ def build_run_overview_response(
     )
     total_cuttings = sum_journal_cuttings(cuttings_journal)
     available_mothers = (
-        _collect_available_mothers(
+        collect_available_mothers(
             hass,
             exclude_entry_id=entry.entry_id,
             lang=resolved_lang,

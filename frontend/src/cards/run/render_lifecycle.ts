@@ -205,6 +205,9 @@ export function renderActionErrorBanner(
   });
 }
 
+export const CUSTOM_MOTHER_OPTION = "__custom__";
+const _MAX_LINEAGE_LABEL_LENGTH = 128;
+
 export interface StartNewRunDraft {
   runType: RunTypeKind;
   initialPhase: StartNewInitialPhase;
@@ -249,7 +252,23 @@ function _renderStartNewFields(opts: {
   const { draft, mothers, lang, busy, t, onChange } = opts;
   const isMotherDraft = draft.runType === "mother";
   const hasMothers = mothers.length > 0;
-  const showCustomMotherInput = !isMotherDraft && !draft.sourceMotherEntryId;
+  const rawMotherSel = draft.sourceMotherEntryId.trim();
+  const selectMotherVal = hasMothers
+    ? rawMotherSel === CUSTOM_MOTHER_OPTION
+      ? CUSTOM_MOTHER_OPTION
+      : mothers.some((mother) => mother.entry_id === rawMotherSel)
+        ? rawMotherSel
+        : ""
+    : "";
+  const showCustomMotherInput =
+    !isMotherDraft && (!hasMothers || selectMotherVal === CUSTOM_MOTHER_OPTION);
+  const motherOptions = hasMothers
+    ? [
+        { value: "", label: t("source_mother_none") },
+        ...mothers.map((mother) => ({ value: mother.entry_id, label: mother.label })),
+        { value: CUSTOM_MOTHER_OPTION, label: t("source_mother_custom") },
+      ]
+    : [];
 
   return html`
     <div class="run-start-new-fields" data-start-new-fields="true">
@@ -317,75 +336,66 @@ function _renderStartNewFields(opts: {
       </div>
 
       ${
-        !isMotherDraft
+        !isMotherDraft && hasMothers
           ? html`
               <div class="run-start-new-field">
-                ${
-                  hasMothers
-                    ? html`
-                        <label class="run-plan-field-lbl" for="run-start-new-mother">
-                          ${t("source_mother_label")}
-                        </label>
-                        <select
-                          id="run-start-new-mother"
-                          name="source_mother_entry_id"
-                          class="kc-select run-start-new-select"
-                          data-source-mother-select="true"
-                          ?disabled=${busy}
-                          .value=${live(draft.sourceMotherEntryId)}
-                          @change=${(ev: Event) => {
-                            const nextId = (ev.currentTarget as HTMLSelectElement).value;
-                            onChange({
-                              sourceMotherEntryId: nextId,
-                              ...(nextId ? { sourceMotherLabel: "" } : {}),
-                            });
-                          }}
-                        >
-                          <option value="" ?selected=${!draft.sourceMotherEntryId}>
-                            ${t("source_mother_none")}
-                          </option>
-                          ${mothers.map(
-                            (mother) => html`
-                              <option
-                                value=${mother.entry_id}
-                                ?selected=${draft.sourceMotherEntryId === mother.entry_id}
-                              >
-                                ${mother.label}
-                              </option>
-                            `,
-                          )}
-                        </select>
-                      `
-                    : html`
-                        <label class="run-plan-field-lbl" for="run-start-new-mother-label">
-                          ${t("source_mother_label")}
-                        </label>
-                      `
-                }
-                ${
-                  showCustomMotherInput
-                    ? html`
-                        <input
-                          id="run-start-new-mother-label"
-                          name="source_mother_label"
-                          type="text"
-                          maxlength="120"
-                          autocomplete="off"
-                          class="kc-input run-start-new-input"
-                          data-source-mother-label-input="true"
-                          aria-label=${hasMothers ? t("source_mother_label") : nothing}
-                          placeholder=${_optAttr(t("source_mother_custom_placeholder"))}
-                          ?disabled=${busy}
-                          .value=${live(draft.sourceMotherLabel)}
-                          @input=${(ev: Event) => {
-                            onChange({
-                              sourceMotherLabel: (ev.currentTarget as HTMLInputElement).value,
-                            });
-                          }}
-                        />
-                      `
-                    : nothing
-                }
+                <label class="run-plan-field-lbl" for="run-start-new-mother">
+                  ${t("source_mother_label")}
+                </label>
+                <select
+                  id="run-start-new-mother"
+                  name="source_mother_entry_id"
+                  class="kc-select run-start-new-select"
+                  data-source-mother-select="true"
+                  ?disabled=${busy}
+                  .value=${live(selectMotherVal)}
+                  @change=${(ev: Event) => {
+                    const nextId = (ev.currentTarget as HTMLSelectElement).value;
+                    onChange({
+                      sourceMotherEntryId: nextId,
+                      ...(nextId !== CUSTOM_MOTHER_OPTION ? { sourceMotherLabel: "" } : {}),
+                    });
+                  }}
+                >
+                  ${motherOptions.map(
+                    (opt) => html`
+                      <option
+                        value=${opt.value}
+                        ?selected=${selectMotherVal === opt.value}
+                      >
+                        ${opt.label}
+                      </option>
+                    `,
+                  )}
+                </select>
+              </div>
+            `
+          : nothing
+      }
+      ${
+        showCustomMotherInput
+          ? html`
+              <div class="run-start-new-field">
+                <label class="run-plan-field-lbl" for="run-start-new-mother-label">
+                  ${hasMothers ? t("source_mother_custom_label") : t("source_mother_label")}
+                </label>
+                <input
+                  id="run-start-new-mother-label"
+                  name="source_mother_label"
+                  type="text"
+                  maxlength=${_MAX_LINEAGE_LABEL_LENGTH}
+                  autocomplete="off"
+                  class="kc-input run-start-new-input"
+                  data-source-mother-label-input="true"
+                  placeholder=${_optAttr(t("source_mother_custom_placeholder"))}
+                  ?disabled=${busy}
+                  .value=${live(draft.sourceMotherLabel)}
+                  @input=${(ev: Event) => {
+                    onChange({
+                      sourceMotherLabel: (ev.currentTarget as HTMLInputElement).value,
+                    });
+                  }}
+                />
               </div>
             `
           : nothing
@@ -912,7 +922,7 @@ function _renderRunMetaChips(
                 title=${sourceMotherLabel}
               >
                 <ha-icon icon="mdi:source-branch" aria-hidden="true"></ha-icon>
-                <span>${t("lineage_badge", { mother: sourceMotherLabel })}</span>
+                <span class="kc-chip-truncate">${t("lineage_badge", { mother: sourceMotherLabel })}</span>
               </span>
             `
           : nothing
@@ -925,7 +935,11 @@ function _renderRunMetaChips(
                 data-cuttings-total="true"
               >
                 <ha-icon icon="mdi:content-cut" aria-hidden="true"></ha-icon>
-                <span>${t("cuttings_total_value", { count: formatInteger(cuttingsTotal ?? 0, lang) })}</span>
+                <span>${
+                  (cuttingsTotal ?? 0) === 1
+                    ? t("cuttings_total_value_one")
+                    : t("cuttings_total_value", { count: formatInteger(cuttingsTotal ?? 0, lang) })
+                }</span>
               </span>
             `
           : nothing

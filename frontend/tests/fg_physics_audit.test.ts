@@ -502,17 +502,24 @@ describe("Formatting, band evaluation, tone classification, and prototype/input 
     expect(classifyVpdZone(undefined as unknown as number)).toBe("low");
     expect(classifyVpdZone(1.0, 1.99)).toBe("low");
     expect(classifyVpdZone(1.0, 2.0)).toBe("veg");
-    expect(classifyVpdZone(0.39)).toBe("low");
-    expect(classifyVpdZone(0.4)).toBe("seedling");
+    expect(classifyVpdZone(0.29)).toBe("low");
+    expect(classifyVpdZone(0.3)).toBe("propagation");
+    expect(classifyVpdZone(0.6)).toBe("propagation");
+    expect(classifyVpdZone(0.61)).toBe("seedling");
     expect(classifyVpdZone(0.8)).toBe("seedling");
     expect(classifyVpdZone(0.81)).toBe("veg");
     expect(classifyVpdZone(1.2)).toBe("veg");
     expect(classifyVpdZone(1.21)).toBe("flower");
     expect(classifyVpdZone(1.6)).toBe("flower");
     expect(classifyVpdZone(1.61)).toBe("high");
+    // Propagation min dew-point spread override (0.5 °C) avoids false low-VPD danger at 1.5 °C spread
+    expect(classifyVpdZone(0.45, 1.5, 0.5)).toBe("propagation");
+    expect(classifyVpdZone(0.45, 0.49, 0.5)).toBe("low");
 
     // DLI status exact tier edges.
-    expect(dliStatus(11.99, ui).text).toBe(ui.dli_bands.low);
+    expect(dliStatus(5.99, ui).text).toBe(ui.dli_bands.low);
+    expect(dliStatus(6, ui).text).toBe(ui.dli_bands.propagation);
+    expect(dliStatus(11.99, ui).text).toBe(ui.dli_bands.propagation);
     expect(dliStatus(12, ui).text).toBe(ui.dli_bands.seedling);
     expect(dliStatus(18, ui).text).toBe(ui.dli_bands.seedling);
     expect(dliStatus(18.01, ui).text).toBe(ui.dli_bands.veg);
@@ -523,10 +530,23 @@ describe("Formatting, band evaluation, tone classification, and prototype/input 
 
     // VPD, mold, night-spike, and intake exact tier edges.
     expect(vpdStatus(0.4, ui).cls).toBe("badge-info");
+    expect(vpdStatus(0.4, ui).text).toBe(ui.vpd_bands.propagation);
     expect(moldStatus(3.0, ui).cls).toBe("badge-ok");
     expect(moldStatus(2.99, ui).cls).toBe("badge-warn");
     expect(moldStatus(2.0, ui).cls).toBe("badge-warn");
     expect(moldStatus(1.99, ui).cls).toBe("badge-danger");
+    expect(moldStatus(1.6, ui, 0.5)).toEqual({
+      cls: "badge-ok",
+      text: "Dew-point safe (≥ 1.5 °C)",
+    });
+    expect(moldStatus(1.0, ui, 0.5)).toEqual({
+      cls: "badge-warn",
+      text: "Tight margin (0.5–1.5 °C)",
+    });
+    expect(moldStatus(0.4, ui, 0.5)).toEqual({
+      cls: "badge-danger",
+      text: "Condensation / mold risk (< 0.5 °C)",
+    });
 
     expect(nightSpikeTone(75)).toBe("badge-danger");
     expect(nightSpikeTone(74.99)).toBe("badge-warn");

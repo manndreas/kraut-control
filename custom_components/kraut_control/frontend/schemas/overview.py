@@ -11,6 +11,7 @@ from .common import (
     OverviewMetricStatus,
     OverviewTimerKind,
     RunStabilityLevel,
+    RunTypeKind,
 )
 
 
@@ -188,6 +189,7 @@ class GrowboxOverviewPayload(TypedDict):
     phase: NotRequired[str]
     phase_label: NotRequired[str]
     phase_day: NotRequired[int]
+    run_type: NotRequired[RunTypeKind]
     operating_mode: NotRequired[str]
     operating_mode_label: NotRequired[str]
     status: NotRequired[OverviewStatusPayload]

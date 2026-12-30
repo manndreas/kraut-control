@@ -12,22 +12,12 @@ from .common import (
     RunCarbonFilterStatus,
     RunForecastMethod,
     RunLimitingFactor,
+    RunMotherOption,
     RunPhasePlanStatus,
     RunStabilityLevel,
     RunTypeKind,
     TrichomeStage,
 )
-
-
-class RunMotherOption(TypedDict):
-    """Selectable active mother-plant growbox option for clone lineage linking."""
-
-    entry_id: str
-    run_id: str
-    growbox: str
-    display_name: str
-    cultivar: NotRequired[str | None]
-    label: str
 
 
 class RunEnergyRoleItem(TypedDict):

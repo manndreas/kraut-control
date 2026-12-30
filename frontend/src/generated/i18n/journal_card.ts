@@ -189,11 +189,22 @@ export const JOURNAL_CARD_I18N = {
     "jump_to_run_aria": "Jump to Run & maintenance",
     "cuttings_count_label": "Cuttings taken (optional)",
     "cuttings_count_placeholder": "e.g. 12",
+    "cuttings_count_badge_one": "1 cutting",
     "cuttings_count_badge": "{count} cuttings",
     "cuttings_count_range_error": "Enter a whole number between 1 and 500.",
     "mother_badge": "Mother plant",
     "lineage_label": "Mother: {mother}",
-    "cuttings_total_kpi": "{count} cuttings"
+    "cuttings_total_kpi_one": "1 cutting",
+    "cuttings_total_kpi": "{count} cuttings",
+    "run_type_label": "Run type",
+    "run_type_standard": "Standard grow",
+    "run_type_mother": "Mother plant (perpetual veg)",
+    "run_type_mother_veg_only_hint": "Mother mode is only available during vegetative phases.",
+    "source_mother_label": "Source mother (optional)",
+    "source_mother_none": "None / from seed",
+    "source_mother_custom": "Custom / external clone…",
+    "source_mother_custom_label": "Custom mother name",
+    "source_mother_custom_placeholder": "e.g. Mother Tent · Northern Lights"
   },
   "de": {
     "title": "Grow-Tagebuch & Verlauf",
@@ -379,11 +390,22 @@ export const JOURNAL_CARD_I18N = {
     "jump_to_run_aria": "Zu Durchgang & Wartung springen",
     "cuttings_count_label": "Genommene Stecklinge (optional)",
     "cuttings_count_placeholder": "z. B. 12",
+    "cuttings_count_badge_one": "1 Steckling",
     "cuttings_count_badge": "{count} Stecklinge",
     "cuttings_count_range_error": "Ganze Zahl zwischen 1 und 500 eingeben.",
     "mother_badge": "Mutterpflanze",
     "lineage_label": "Mutter: {mother}",
-    "cuttings_total_kpi": "{count} Stecklinge"
+    "cuttings_total_kpi_one": "1 Steckling",
+    "cuttings_total_kpi": "{count} Stecklinge",
+    "run_type_label": "Durchgangstyp",
+    "run_type_standard": "Standard-Durchgang",
+    "run_type_mother": "Mutterpflanze (Dauer-Vegi)",
+    "run_type_mother_veg_only_hint": "Der Mutterpflanzen-Modus ist nur in vegetativen Phasen verfügbar.",
+    "source_mother_label": "Quell-Mutterpflanze (optional)",
+    "source_mother_none": "Keine / aus Samen",
+    "source_mother_custom": "Eigene / externe Mutter…",
+    "source_mother_custom_label": "Eigener Muttername",
+    "source_mother_custom_placeholder": "z. B. Mutterzelt · Northern Lights"
   }
 } as const;
 export type JournalCardI18nKey = keyof typeof JOURNAL_CARD_I18N.en;

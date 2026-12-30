@@ -86,7 +86,7 @@ Kraut is naturally **dioecious** — male and female reproductive structures nor
 Taking cuttings from a standout female mother locks in an exact **genotype** for uniform canopy height, identical flowering time, and repeatable aroma across perpetual runs:
 
 - Keep mother plants under `18/6` light at moderate DLI (`20–30 mol/m²/d`) and steady vegetative nutrition.
-- Fresh cuttings lack roots and cannot yet replace fast transpiration. An auxin rooting gel (e.g. `0.2%` indole-3-butyric acid, `IBA`) more than doubles rooting success (`2.1×`) compared with organic willow extract, whereas routinely clipping healthy leaf tips actually lowers rooting rates (`71%` → `53%`) and creates extra wound sites (Caplan et al., 2018). Provide gentle light (`~10–16 mol/m²/d`, `~150–250 µmol/m²/s` at `18 h`) and high local humidity (`65–72% RH` under a dome, `75%` max, Leaf VPD `0.4–0.8 kPa`) for `7–10 days`, gradually venting the dome as roots appear.
+- Fresh cuttings lack roots and cannot yet replace fast transpiration. An auxin rooting gel (e.g. `0.2%` indole-3-butyric acid, `IBA`) more than doubles rooting success (`2.1×`) compared with organic willow extract, whereas routinely clipping healthy leaf tips actually lowers rooting rates (`71%` → `53%`) and creates extra wound sites (Caplan et al., 2018). Provide gentle light (`6–12 mol/m²/d`, `~93–185 µmol/m²/s` at `18 h`) and high local humidity (`75–85% RH` under a dome, `88%` max, Leaf VPD `0.3–0.6 kPa`, `0.5 °C` min dew-point spread) for `7–10 days`, gradually venting the dome as roots appear.
 
 ## Stress & Hermaphroditism Prevention
 
@@ -105,7 +105,7 @@ Accidental self-pollinated seeds from stressed hermaphrodites produce nearly all
 
 - **Photoperiod / Autoflower Decoupling:** Selecting **Autoflower** keeps your `18/6` or `20/4` light schedule automatically across flowering phases while applying flowering VPD, mold guards, and DLI-scaled PPFD targets.
 - **Dark-Period Light-Leak & Camera Guard:** Link a **Tent door / zipper contact sensor** under **Auxiliary sensors, power monitoring & AI check** to trigger immediate **Flowering dark-period light leak** (`dark_period_light_leak`) alerts if a photoperiod flowering tent opens (or a grow light stays on) during lights-off; KrautControl's dark-period guard also blocks grow lights, inspection lights, and camera snapshots automatically during photoperiod flowering nights.
-- **Propagation Dome Option:** Enabling **Propagation dome used for seedlings/clones** under **Control, quiet hours, expert offsets & dashboard** lifts the `68%` carbon-filter RH cap during **Seedling / clone** so the profile can target the full `65–72% RH` band (`75%` max).
+- **Propagation Dome Option:** Enabling **Propagation dome used for seedlings/clones** under **Control, quiet hours, expert offsets & dashboard** lifts the `68%` carbon-filter RH cap during both **Propagation / cloning** (`75–85% RH`, `88%` max) and **Seedling / clone** (`65–72% RH`, `75%` max).
 
 ## Scientific References
 

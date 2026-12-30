@@ -8,9 +8,11 @@ import { callHaService, isGermanLang, resolveCardLang } from "../shared.ts";
 import {
   type EntryEditDraft,
   entryDraftHasContent,
+  hasCuttingsTag,
   MAX_CUTTINGS_COUNT,
   MAX_JOURNAL_SNAPSHOT_PATHS,
   MAX_JOURNAL_TAGS,
+  MAX_LINEAGE_LABEL_LENGTH,
   MIN_CUTTINGS_COUNT,
   normalizeTagInput,
   type PhotoAttachMode,
@@ -320,6 +322,8 @@ export async function saveRunMetadataService(
   }
   const targetEntityId = _requireNonEmpty(entityId, "entity_id");
   const cleanRunId = _trimStr(runId);
+  const nextRunType = draft.runType === "mother" ? "mother" : "standard";
+  const isMotherRun = nextRunType === "mother";
   const serviceData: Record<string, unknown> = {
     ...(cleanRunId ? { run_id: cleanRunId } : {}),
     run_name: _trimStr(draft.runName),
@@ -332,13 +336,47 @@ export async function saveRunMetadataService(
       max: _MAX_PLANT_COUNT,
       integer: true,
     }),
-    dry_yield_grams: _parseClampedNumber(draft.dryYieldGrams, {
+  };
+  if (!isMotherRun) {
+    serviceData.dry_yield_grams = _parseClampedNumber(draft.dryYieldGrams, {
       min: 0,
       max: _MAX_DRY_YIELD_GRAMS,
-    }),
-    expected_harvest_day: _parseExpectedHarvestDay(draft.expectedHarvestDay),
-    harvest_slot_preference: _normalizeHarvestSlotPreference(draft.harvestSlotPreference),
-  };
+    });
+    serviceData.expected_harvest_day = _parseExpectedHarvestDay(draft.expectedHarvestDay);
+    serviceData.harvest_slot_preference = _normalizeHarvestSlotPreference(
+      draft.harvestSlotPreference,
+    );
+  }
+  if (draft.runType !== undefined) {
+    const prevRunType = draft.initialRunType === "mother" ? "mother" : "standard";
+    if (draft.initialRunType === undefined || nextRunType !== prevRunType) {
+      serviceData.run_type = nextRunType;
+    }
+  }
+  const hasLineageDraft =
+    draft.sourceMotherMode !== undefined ||
+    draft.sourceMotherEntryId !== undefined ||
+    draft.sourceMotherLabel !== undefined ||
+    Boolean(draft.hadSourceMother);
+  if (hasLineageDraft) {
+    const entryIdVal = _trimStr(draft.sourceMotherEntryId).slice(0, MAX_LINEAGE_LABEL_LENGTH);
+    const runIdVal = _trimStr(draft.sourceMotherRunId).slice(0, MAX_LINEAGE_LABEL_LENGTH);
+    const labelVal = _trimStr(draft.sourceMotherLabel).slice(0, MAX_LINEAGE_LABEL_LENGTH);
+    const mode = draft.sourceMotherMode ?? (entryIdVal ? "linked" : labelVal ? "custom" : "none");
+    if (mode === "linked" && entryIdVal) {
+      serviceData.source_mother_entry_id = entryIdVal;
+      serviceData.source_mother_run_id = runIdVal;
+      serviceData.source_mother_label = labelVal;
+    } else if (mode === "custom" && labelVal) {
+      serviceData.source_mother_entry_id = "";
+      serviceData.source_mother_run_id = "";
+      serviceData.source_mother_label = labelVal;
+    } else if (draft.hadSourceMother) {
+      serviceData.source_mother_entry_id = "";
+      serviceData.source_mother_run_id = "";
+      serviceData.source_mother_label = "";
+    }
+  }
   await _callKrautService(hass, "update_run_metadata", targetEntityId, serviceData);
 }
 
@@ -445,12 +483,13 @@ export async function updateJournalEntryService(
   const cleanContent = _trimStr(trimmedContent !== undefined ? trimmedContent : draft.content);
   const sanitizedPaths = _sanitizeSnapshotPaths(draft.snapshotPaths);
 
+  const sanitizedTags = _sanitizeTags(draft.tags);
   const serviceData: Record<string, unknown> = {
     entry_id: cleanEntryId,
     ...(cleanRunId ? { run_id: cleanRunId } : {}),
     title: cleanTitle || null,
     content: cleanContent,
-    tags: _sanitizeTags(draft.tags),
+    tags: sanitizedTags,
     snapshot_paths: sanitizedPaths,
   };
 
@@ -479,7 +518,9 @@ export async function updateJournalEntryService(
     serviceData.trichome_amber_pct = null;
   }
 
-  const parsedCuttings = parseOptionalCuttingsCount(_trimStr(draft.cuttingsCount));
+  const parsedCuttings = hasCuttingsTag(sanitizedTags)
+    ? parseOptionalCuttingsCount(_trimStr(draft.cuttingsCount))
+    : { provided: false, valid: true, value: null };
   if (parsedCuttings.provided) {
     if (!parsedCuttings.valid || parsedCuttings.value === null) {
       throw new Error(

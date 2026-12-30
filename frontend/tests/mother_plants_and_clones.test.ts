@@ -1,18 +1,32 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-
-import { addJournalEntryService, updateJournalEntryService } from "../src/cards/journal/actions.ts";
+import { FALLBACK_PHASES, FALLBACK_SUBSTRATES } from "../src/cards/field_guide/fallbacks.ts";
+import { computeCalculatorState } from "../src/cards/field_guide/physics.ts";
+import type { FieldGuideLocale } from "../src/cards/field_guide/types.ts";
+import {
+  addJournalEntryService,
+  saveRunMetadataService,
+  updateJournalEntryService,
+} from "../src/cards/journal/actions.ts";
 import {
   classifyPhotoRemoval,
   createDefaultComposerDraft,
   type EntryEditDraft,
   entryDraftHasContent,
   hasCuttingsTag,
+  isMotherRunTypeBlocked,
   parseOptionalCuttingsCount,
+  partitionPresetTags,
+  shouldPromoteCuttingsTag,
   tagColor,
   tagIcon,
 } from "../src/cards/journal/formatters.ts";
 import type { KrautControlJournalCard } from "../src/cards/journal/journal-card.ts";
+import { buildMacroTimeline } from "../src/cards/journal/timeline.ts";
+import type { KrautControlOverviewCard } from "../src/cards/overview/overview-card.ts";
+import "../src/cards/overview/overview-card.ts";
 import { getPhaseVisualMeta } from "../src/cards/phase_tip/helpers.ts";
 import {
   availableRunTabs,
@@ -28,7 +42,8 @@ import "../src/cards/run/run-card.ts";
 import "../src/features/climate-feature.ts";
 import type { KrautControlClimateFeature } from "../src/features/climate-feature.ts";
 import { PHASE_COLORS, phaseAccentColor } from "../src/shared/phases.ts";
-import type { HomeAssistant } from "../src/types.ts";
+import type { FieldGuideConfig, HomeAssistant } from "../src/types.ts";
+import { type KrautControlFieldGuideCard, waitForTabReady } from "./_field_guide_test_helpers.ts";
 import { openEntryMenu } from "./_journal_test_helpers.ts";
 import { createMockHass, mountCard, settle } from "./dom_helper.ts";
 import {
@@ -36,6 +51,7 @@ import {
   makeJournalPayload,
   makeJournalRunSummary,
   makeJournalTimelineItem,
+  makeOverviewPayload,
   makeRunEnergy,
   makeRunPayload,
 } from "./fixtures/payloads.ts";
@@ -58,8 +74,8 @@ describe("propagation phase palette, tile feature, and phase tip helpers", () =>
     expect(phaseIcon("propagation")).toBe("mdi:content-cut");
 
     for (const [lang, expected] of [
-      ["en", "Propagation / clones · D4"],
-      ["de", "Stecklinge / Bewurzelung · T4"],
+      ["en", "Propagation / cloning · D4"],
+      ["de", "Anzucht / Stecklinge · T4"],
     ] as const) {
       const feature = document.createElement(
         "kraut-control-climate-feature",
@@ -636,5 +652,630 @@ describe("Journal Card cuttings tag, contextual count input, timeline chip, and 
         cuttings_count: null,
       }),
     );
+  });
+
+  it("untoggling cuttings tag in inline edit hides field, clears save deadlock, and sends cuttings_count: null", async () => {
+    const payload = makeJournalPayload({
+      preset_tags: [
+        { id: "note", label: "Note", icon: "mdi:note-text-outline" },
+        { id: "cuttings", label: "Cuttings", icon: "mdi:sprout" },
+      ],
+      timeline: [
+        makeJournalTimelineItem({
+          id: "e-cut-2",
+          entry_id: "e-cut-2",
+          tags: ["cuttings"],
+          tag_labels: ["Cuttings"],
+          primary_tag: "cuttings",
+          primary_icon: "mdi:sprout",
+          content: "Mother trim",
+          cuttings_count: 1,
+        }),
+      ],
+      selected_run: makeJournalRunSummary({ total_cuttings_taken: 1 }),
+    });
+    const mock = createMockHass({ payload });
+    const card = await mountCard<KrautControlJournalCard>("kraut-control-journal-card", {
+      config: { growbox: "Tent 1" },
+      hass: mock.hass,
+    });
+    const root = requireRoot(card);
+
+    // Singular grammar for 1 cutting in both header KPI and timeline badge
+    expect(root.querySelector("[data-cuttings-total]")?.textContent).toContain("1 cutting");
+    expect(root.querySelector("[data-cuttings-total]")?.textContent).not.toContain("1 cuttings");
+    expect(root.querySelector("[data-cuttings-badge]")?.textContent).toContain("1 cutting");
+    expect(root.querySelector("[data-cuttings-badge]")?.textContent).not.toContain("1 cuttings");
+
+    await openEntryMenu(card, "e-cut-2");
+    root.querySelector<HTMLButtonElement>('[data-edit-entry="e-cut-2"]')?.click();
+    await settle(card);
+
+    const editForm = root.querySelector<HTMLFormElement>("#jr-edit-form-e-cut-2");
+    assert.ok(editForm);
+    const editCuttingsInput = editForm.querySelector<HTMLInputElement>(
+      '[data-cuttings-count-input="true"]',
+    );
+    assert.ok(editCuttingsInput);
+    // Enter an invalid cuttings count -> Save button becomes disabled
+    editCuttingsInput.value = "0";
+    editCuttingsInput.dispatchEvent(new Event("input"));
+    await settle(card);
+    const saveBtn = editForm.querySelector<HTMLButtonElement>('button[type="submit"]');
+    assert.ok(saveBtn);
+    expect(saveBtn.disabled).toBe(true);
+
+    // Untoggle the cuttings tag -> field hides, invalid input no longer blocks Save, submits cuttings_count: null
+    const cuttingsTagBtn = editForm.querySelector<HTMLButtonElement>('[data-edit-tag="cuttings"]');
+    assert.ok(cuttingsTagBtn);
+    cuttingsTagBtn.click();
+    await settle(card);
+
+    expect(editForm.querySelector('[data-cuttings-field="e-cut-2"]')).toBeNull();
+    expect(saveBtn.disabled).toBe(false);
+
+    editForm.dispatchEvent(new Event("submit", { cancelable: true }));
+    await settle(card);
+
+    const updateCall = mock.serviceCalls.find((c) => c.service === "update_journal_entry");
+    assert.ok(updateCall);
+    expect(updateCall.serviceData).toEqual(
+      expect.objectContaining({
+        entry_id: "e-cut-2",
+        cuttings_count: null,
+      }),
+    );
+
+    // Direct action guard also clears cuttings_count without throwing when tag is removed
+    const callWS = vi.fn(async () => ({}));
+    const hass: HomeAssistant = {
+      language: "en",
+      callWS: callWS as unknown as HomeAssistant["callWS"],
+    };
+    await updateJournalEntryService(hass, "sensor.tent_status", "run-001", {
+      ...createDefaultComposerDraft(),
+      entryId: "e-cut-2",
+      initialTimestampLocal: "",
+      hadTrichomeReading: false,
+      hadCuttingsCount: true,
+      mediaTimelapseExclusions: {},
+      tags: ["note"],
+      content: "Kept note",
+      cuttingsCount: "invalid-stale",
+    });
+    expect(callWS).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        service: "update_journal_entry",
+        service_data: expect.objectContaining({ cuttings_count: null }),
+      }),
+    );
+  });
+
+  it("counts cuttings + photo entries as notes in buildMacroTimeline", () => {
+    const run = makeJournalRunSummary({
+      started_at: "2026-06-01T00:00:00+00:00",
+    });
+    const phases = [
+      {
+        phase: "early_veg",
+        phase_label: "Early veg",
+        started_at: "2026-06-01T00:00:00+00:00",
+        ended_at: null,
+        duration_days: 5,
+      },
+    ];
+    const timeline = [
+      makeJournalTimelineItem({
+        id: "cut-photo",
+        entry_id: "cut-photo",
+        timestamp_utc: "2026-06-03T10:00:00+00:00",
+        title: null,
+        content: "",
+        tags: ["cuttings"],
+        cuttings_count: 6,
+        media: [makeJournalMediaItem({ file_path: "snapshots/t/r/cut.jpg" })],
+      }),
+      makeJournalTimelineItem({
+        id: "photo-only",
+        entry_id: "photo-only",
+        timestamp_utc: "2026-06-03T11:00:00+00:00",
+        title: null,
+        content: "",
+        tags: ["photo"],
+        cuttings_count: null,
+        media: [makeJournalMediaItem({ file_path: "snapshots/t/r/snap.jpg" })],
+      }),
+    ];
+    const macro = buildMacroTimeline(run, phases, [], timeline, Date.parse("2026-06-05T12:00:00Z"));
+    expect(macro.days.length).toBe(1);
+    expect(macro.days[0].noteCount).toBe(1);
+  });
+
+  it("promotes cuttings into primary quick-tags on mother runs and propagation phase only", () => {
+    const presetTags = [
+      { id: "note", label: "Note", icon: "mdi:note-text-outline" },
+      { id: "watering_feeding", label: "Watering / feeding", icon: "mdi:watering-can-outline" },
+      { id: "training", label: "Training", icon: "mdi:content-cut" },
+      { id: "defoliation", label: "Defoliation", icon: "mdi:leaf-off" },
+      { id: "trichome_check", label: "Trichomes", icon: "mdi:magnify" },
+      { id: "cuttings", label: "Cuttings", icon: "mdi:sprout" },
+      { id: "milestone", label: "Milestone", icon: "mdi:flag" },
+    ];
+
+    const stdRun = makeJournalRunSummary({ run_type: "standard", active_phase: "early_flower" });
+    const propRun = makeJournalRunSummary({ run_type: "standard", active_phase: "propagation" });
+    const motherRun = makeJournalRunSummary({ run_type: "mother", active_phase: "early_veg" });
+
+    expect(shouldPromoteCuttingsTag(stdRun)).toBe(false);
+    expect(shouldPromoteCuttingsTag(propRun)).toBe(true);
+    expect(shouldPromoteCuttingsTag(motherRun)).toBe(true);
+    expect(shouldPromoteCuttingsTag(null)).toBe(false);
+
+    const stdPart = partitionPresetTags(presetTags, [], false, false);
+    expect(stdPart.visiblePresets.map((t) => t.id)).toEqual([
+      "note",
+      "watering_feeding",
+      "training",
+      "defoliation",
+      "trichome_check",
+    ]);
+    expect(stdPart.hiddenCount).toBe(2);
+
+    const promotedPart = partitionPresetTags(presetTags, [], false, true);
+    expect(promotedPart.visiblePresets.map((t) => t.id)).toEqual([
+      "note",
+      "watering_feeding",
+      "training",
+      "defoliation",
+      "cuttings",
+    ]);
+    expect(promotedPart.hiddenCount).toBe(2);
+  });
+
+  it("edits run_type and source_mother lineage in Journal Edit Run panel and reconciles dropped mothers", async () => {
+    expect(
+      isMotherRunTypeBlocked(
+        makeJournalRunSummary({ status: "active", active_phase: "early_flower" }),
+      ),
+    ).toBe(true);
+    expect(
+      isMotherRunTypeBlocked(
+        makeJournalRunSummary({ status: "active", active_phase: "early_veg" }),
+      ),
+    ).toBe(false);
+    expect(
+      isMotherRunTypeBlocked(
+        makeJournalRunSummary({ status: "completed", active_phase: "late_flower" }),
+      ),
+    ).toBe(false);
+
+    // 1. Active flowering run disables mother option with veg-only hint
+    const flowerPayload = makeJournalPayload({
+      selected_run: makeJournalRunSummary({ status: "active", active_phase: "early_flower" }),
+      available_mothers: [
+        {
+          entry_id: "mom-1",
+          run_id: "run-m1",
+          growbox: "Mom Box",
+          display_name: "Skunk",
+          label: "Mom Box · Skunk",
+        },
+      ],
+    });
+    const flowerMock = createMockHass({ payload: flowerPayload });
+    const flowerCard = await mountCard<KrautControlJournalCard>("kraut-control-journal-card", {
+      config: { growbox: "Tent 1" },
+      hass: flowerMock.hass,
+    });
+    const flowerRoot = requireRoot(flowerCard);
+    flowerRoot.querySelector<HTMLButtonElement>('[data-toggle-edit-run="true"]')?.click();
+    await settle(flowerCard);
+
+    const flowerTypeSelect = flowerRoot.querySelector<HTMLSelectElement>(
+      '[data-edit-run-type="true"]',
+    );
+    assert.ok(flowerTypeSelect);
+    const motherOpt = flowerTypeSelect.querySelector<HTMLOptionElement>('option[value="mother"]');
+    assert.ok(motherOpt);
+    expect(motherOpt.disabled).toBe(true);
+    expect(flowerTypeSelect.getAttribute("aria-describedby")).toBe("jr-meta-run-type-hint");
+    expect(flowerRoot.querySelector("#jr-meta-run-type-hint")).not.toBeNull();
+    expect(flowerRoot.querySelector("#jr-meta-yield")).not.toBeNull();
+
+    // 2. Active veg run with mothers: toggle run_type, select linked/custom/none, and reconcile disappearance
+    const vegPayload = makeJournalPayload({
+      selected_run: makeJournalRunSummary({
+        status: "active",
+        active_phase: "early_veg",
+        run_type: "standard",
+        source_mother_entry_id: "mom-1",
+        source_mother_run_id: "run-m1",
+        source_mother_label: "Mom Box · Skunk",
+      }),
+      available_mothers: [
+        {
+          entry_id: "mom-1",
+          run_id: "run-m1",
+          growbox: "Mom Box",
+          display_name: "Skunk",
+          label: "Mom Box · Skunk",
+        },
+      ],
+    });
+    const vegMock = createMockHass({ payload: vegPayload, subscribe: true });
+    const vegCard = await mountCard<KrautControlJournalCard>("kraut-control-journal-card", {
+      config: { growbox: "Tent 1" },
+      hass: vegMock.hass,
+    });
+    const vegRoot = requireRoot(vegCard);
+    vegRoot.querySelector<HTMLButtonElement>('[data-toggle-edit-run="true"]')?.click();
+    await settle(vegCard);
+
+    const vegTypeSelect = vegRoot.querySelector<HTMLSelectElement>('[data-edit-run-type="true"]');
+    const motherSelect = vegRoot.querySelector<HTMLSelectElement>(
+      '[data-edit-source-mother-select="true"]',
+    );
+    assert.ok(vegTypeSelect && motherSelect);
+    expect(motherSelect.value).toBe("mom-1");
+
+    // Push update where mom-1 is no longer in available_mothers -> reconciles linked -> custom preserving label
+    vegMock.pushEvent({ ...vegPayload, available_mothers: [] });
+    await settle(vegCard);
+    expect(vegRoot.querySelector('[data-edit-source-mother-select="true"]')).toBeNull();
+    const fallbackCustomInput = vegRoot.querySelector<HTMLInputElement>(
+      '[data-edit-source-mother-custom="true"]',
+    );
+    assert.ok(fallbackCustomInput);
+    expect(fallbackCustomInput.value).toBe("Mom Box · Skunk");
+    fallbackCustomInput.value = "External Clone";
+    fallbackCustomInput.dispatchEvent(new Event("input"));
+    await settle(vegCard);
+
+    // Push mothers back -> select custom, linked, then none
+    vegMock.pushEvent(vegPayload);
+    await settle(vegCard);
+    const motherSelect2 = vegRoot.querySelector<HTMLSelectElement>(
+      '[data-edit-source-mother-select="true"]',
+    );
+    assert.ok(motherSelect2);
+    expect(motherSelect2.querySelector<HTMLOptionElement>("option[selected]")?.value).toBe(
+      "__custom__",
+    );
+    const customInput2 = vegRoot.querySelector<HTMLInputElement>(
+      '[data-edit-source-mother-custom="true"]',
+    );
+    assert.ok(customInput2);
+    expect(customInput2.value).toBe("External Clone");
+    expect(
+      vegRoot.querySelector('label[for="jr-meta-source-mother-custom"]')?.textContent?.trim(),
+    ).toBe("Custom mother name");
+
+    // Pick linked mother then switch to custom (clears linked label), then pick none
+    motherSelect2.value = "mom-1";
+    motherSelect2.dispatchEvent(new Event("change"));
+    await settle(vegCard);
+    expect(vegRoot.querySelector('[data-edit-source-mother-custom="true"]')).toBeNull();
+
+    motherSelect2.value = "__custom__";
+    motherSelect2.dispatchEvent(new Event("change"));
+    await settle(vegCard);
+    const customInput3 = vegRoot.querySelector<HTMLInputElement>(
+      '[data-edit-source-mother-custom="true"]',
+    );
+    assert.ok(customInput3);
+    expect(customInput3.value).toBe("");
+    customInput3.value = "Clone Cut";
+    customInput3.dispatchEvent(new Event("input"));
+    await settle(vegCard);
+
+    motherSelect2.value = "";
+    motherSelect2.dispatchEvent(new Event("change"));
+    await settle(vegCard);
+
+    // Switch to mother mode -> harvest-only fields hide
+    vegTypeSelect.value = "mother";
+    vegTypeSelect.dispatchEvent(new Event("change"));
+    await settle(vegCard);
+    expect(vegRoot.querySelector("#jr-meta-yield")).toBeNull();
+    expect(vegRoot.querySelector("#jr-meta-harvest-day")).toBeNull();
+    expect(vegRoot.querySelector("#jr-meta-harvest-slot")).toBeNull();
+
+    // Submit -> forwards run_type: "mother", clears lineage with "", omits harvest-only fields
+    const editRunForm = vegRoot.querySelector<HTMLFormElement>("#jr-edit-run-panel");
+    assert.ok(editRunForm);
+    editRunForm.dispatchEvent(new Event("submit", { cancelable: true }));
+    await settle(vegCard);
+
+    const saveCall = vegMock.serviceCalls.find((c) => c.service === "update_run_metadata");
+    assert.ok(saveCall);
+    expect(saveCall.serviceData).toEqual(
+      expect.objectContaining({
+        run_type: "mother",
+        source_mother_entry_id: "",
+        source_mother_run_id: "",
+        source_mother_label: "",
+      }),
+    );
+    expect(saveCall.serviceData).not.toHaveProperty("dry_yield_grams");
+    expect(saveCall.serviceData).not.toHaveProperty("expected_harvest_day");
+    expect(saveCall.serviceData).not.toHaveProperty("harvest_slot_preference");
+
+    // Direct saveRunMetadataService checks linked, custom + 128-char cap
+    const callWS = vi.fn(async () => ({}));
+    const hass: HomeAssistant = {
+      language: "en",
+      callWS: callWS as unknown as HomeAssistant["callWS"],
+    };
+    await saveRunMetadataService(hass, "sensor.tent_status", "run-001", {
+      runName: "Run 1",
+      cultivar: "",
+      breeder: "",
+      geneticsType: "photoperiod",
+      plantCount: "2",
+      substrateNote: "",
+      dryYieldGrams: "",
+      expectedHarvestDay: "",
+      harvestSlotPreference: "any_time",
+      runType: "standard",
+      initialRunType: "standard",
+      sourceMotherMode: "linked",
+      sourceMotherEntryId: "mom-1",
+      sourceMotherRunId: "run-m1",
+      sourceMotherLabel: "A".repeat(150),
+      hadSourceMother: false,
+    });
+    expect(callWS).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        service: "update_run_metadata",
+        service_data: expect.objectContaining({
+          source_mother_entry_id: "mom-1",
+          source_mother_run_id: "run-m1",
+          source_mother_label: "A".repeat(128),
+        }),
+      }),
+    );
+    await saveRunMetadataService(hass, "sensor.tent_status", "run-001", {
+      runName: "Run 1",
+      cultivar: "",
+      breeder: "",
+      geneticsType: "photoperiod",
+      plantCount: "2",
+      substrateNote: "",
+      dryYieldGrams: "",
+      expectedHarvestDay: "",
+      harvestSlotPreference: "any_time",
+      sourceMotherMode: "custom",
+      sourceMotherLabel: "External Cut",
+      hadSourceMother: false,
+    });
+    expect(callWS).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        service: "update_run_metadata",
+        service_data: expect.objectContaining({
+          source_mother_entry_id: "",
+          source_mother_run_id: "",
+          source_mother_label: "External Cut",
+        }),
+      }),
+    );
+  });
+});
+
+describe("Run Card UX hardening, Overview Card mother badge, and Field Guide propagation/dome fixes", () => {
+  it("handles Run Card custom mother select, dynamic reconciliation, focus, singular grammar, and 30d tooltips", async () => {
+    const motherOption = {
+      entry_id: "mom-1",
+      growbox: "Mother Box",
+      run_id: "run-m1",
+      display_name: "Haze",
+      label: "Mother Box · Haze",
+    };
+    const payload = makeRunPayload({
+      source_mother_label: "Mother Box · Haze",
+      total_cuttings_taken: 1,
+      available_mothers: [motherOption],
+    });
+    const mock = createMockHass({ payload, subscribe: true });
+    const card = await mountCard<KrautControlRunCard>("kraut-control-run-card", {
+      config: { growbox: "Tent 1" },
+      hass: mock.hass,
+    });
+    const root = requireRoot(card);
+
+    // Singular grammar & kc-chip-truncate on lineage badge
+    expect(root.querySelector("[data-cuttings-total]")?.textContent).toContain("1 cutting");
+    expect(root.querySelector("[data-cuttings-total]")?.textContent).not.toContain("1 cuttings");
+    expect(root.querySelector("[data-lineage-badge] .kc-chip-truncate")).not.toBeNull();
+
+    // Open Start New Run confirm -> phase-neutral copy & focuses #run-start-new-type
+    root.querySelector<HTMLButtonElement>('[data-lifecycle-action="start_new"]')?.click();
+    await settle(card);
+    const confirmBar = root.querySelector('[data-confirm-action="start_new"]');
+    assert.ok(confirmBar);
+    const confirmText =
+      confirmBar.querySelector("#run-confirm-prompt-start_new")?.textContent ?? "";
+    expect(confirmText).toContain("Start a fresh grow run in Flower Tent 1?");
+    expect(confirmText).not.toContain("Seedling");
+
+    const motherSelect = root.querySelector<HTMLSelectElement>(
+      '[data-source-mother-select="true"]',
+    );
+    assert.ok(motherSelect);
+    // Custom input is hidden when "None / from seed" is selected (no duplicate label)
+    expect(root.querySelector('[data-source-mother-label-input="true"]')).toBeNull();
+
+    // Select "__custom__" -> reveals input with distinct label
+    motherSelect.value = "__custom__";
+    motherSelect.dispatchEvent(new Event("change"));
+    await settle(card);
+    const customInput = root.querySelector<HTMLInputElement>(
+      '[data-source-mother-label-input="true"]',
+    );
+    assert.ok(customInput);
+    expect(root.querySelector('label[for="run-start-new-mother-label"]')?.textContent?.trim()).toBe(
+      "Custom mother name",
+    );
+
+    // Select linked mother, then push payload where that mother disappears -> reconciled to ""
+    motherSelect.value = "mom-1";
+    motherSelect.dispatchEvent(new Event("change"));
+    await settle(card);
+    expect(motherSelect.value).toBe("mom-1");
+
+    mock.pushEvent({ ...payload, available_mothers: [] });
+    await settle(card);
+    // Confirming now must NOT submit stale source_mother_entry_id: "mom-1"
+    root.querySelector<HTMLButtonElement>('[data-confirm-yes="start_new"]')?.click();
+    await settle(card);
+    expect(mock.serviceCalls.at(-1)?.serviceData).toEqual({ initial_phase: "seedling" });
+
+    // Rolling 30d Energy tab uses 30d tooltip and / 30 d kWh hint (EN & DE NBSP)
+    const motherDePayload = makeRunPayload({
+      run_type: "mother",
+      phase: "early_veg",
+      phase_plan: null,
+      harvest_readiness: null,
+      total_cuttings_taken: 1,
+      energy: makeRunEnergy({
+        projected_cost: 12.0,
+        projected_total_kwh: 38.5,
+        forecast_method: "rolling_30d",
+        avg_daily_cost: 0.4,
+        assumed_remaining_days: 30,
+        warmup_complete: true,
+      }),
+    });
+    const deCard = await mountCard<KrautControlRunCard>("kraut-control-run-card", {
+      config: { growbox: "Mutterzelt" },
+      hass: createMockHass({ payload: motherDePayload, language: "de" }).hass,
+    });
+    const deRoot = requireRoot(deCard);
+    expect(deRoot.querySelector("[data-cuttings-total]")?.textContent).toContain("1 Steckling");
+    expect(deRoot.querySelector("[data-cuttings-total]")?.textContent).not.toContain(
+      "1 Stecklinge",
+    );
+    deRoot.querySelector<HTMLButtonElement>('[data-run-tab="energy"]')?.click();
+    await settle(deCard);
+    const deTile = deRoot.querySelector('[data-kpi="projected_cost"]');
+    assert.ok(deTile);
+    expect(deTile.textContent).toContain("Ca.\u00a030\u00a0T.");
+    expect(deTile.getAttribute("title")).toContain("/ 30\u00a0T.");
+    expect(deTile.getAttribute("title")).not.toContain("gesamt");
+  });
+
+  it("renders compact Mother plant badge on Overview Card only when run_type is mother", async () => {
+    const stdCard = await mountCard<KrautControlOverviewCard>("kraut-control-overview-card", {
+      config: { growbox: "Tent 1" },
+      hass: createMockHass({ payload: makeOverviewPayload() }).hass,
+    });
+    expect(requireRoot(stdCard).querySelector("[data-mother-badge]")).toBeNull();
+
+    const momCard = await mountCard<KrautControlOverviewCard>("kraut-control-overview-card", {
+      config: { growbox: "Mother Tent" },
+      hass: createMockHass({ payload: makeOverviewPayload({ run_type: "mother" }) }).hass,
+    });
+    expect(requireRoot(momCard).querySelector("[data-mother-badge]")?.textContent).toContain(
+      "Mother plant",
+    );
+  });
+
+  it("restores unclipped max RH on dome tents, collapses equal RH bounds, and respects propagation dew spread", async () => {
+    // Physics: synced propagation tent passes minDewSpreadC = 0.5 -> ~1.7 °C spread is green (badge-ok)
+    const enLocale = JSON.parse(
+      readFileSync(
+        resolve(process.cwd(), "custom_components/kraut_control/locale/field_guide/en.json"),
+        "utf8",
+      ),
+    ) as FieldGuideLocale;
+    const propState = computeCalculatorState(
+      {
+        airTemp: 25,
+        rh: 80,
+        leafOffset: -1.0,
+        nightTemp: 22,
+        roomTemp: 21,
+        roomRh: 55,
+        dliMode: "ppfd_to_dli",
+        ppfd: 160,
+        targetDli: 10,
+        hours: 18,
+        ecVal: 1.0,
+        tapEc: 0.4,
+        baseEc: 0.2,
+        mixLiters: 10,
+      },
+      enLocale,
+      {
+        name: "Clone Dome",
+        phase: "propagation",
+        entities: {},
+        targets: {},
+      },
+    );
+    expect(propState.vpdState.cls).toBe("badge-info");
+    expect(propState.vpdState.text).toContain("0.3–0.6");
+    expect(propState.moldState.cls).toBe("badge-ok");
+    expect(propState.moldState.text).toContain("1.5");
+
+    // Field Guide Targets tab with dome tent restores 88% / 75% unclipped max RH, and collapses [68, 68]
+    const equalPhase = {
+      ...FALLBACK_PHASES[0],
+      phase: "propagation",
+      target_rh_pct: [68, 68] as [number, number],
+      unclipped_rh_pct: [75, 85] as [number, number],
+      hard_max_rh_pct: 68,
+      unclipped_hard_max_rh_pct: 88,
+      akf_rh_cap_active: true,
+    };
+    const cfg: FieldGuideConfig = {
+      language: "en",
+      available_locales: ["en"],
+      locale_base_url: "/kraut_control_static/field_guide_locale",
+      initial_tab: "targets",
+      phases: [equalPhase, ...FALLBACK_PHASES.slice(1)],
+      substrates: [...FALLBACK_SUBSTRATES],
+      tent_contexts: [
+        {
+          entry_id: "tent-dome",
+          name: "Clone Dome",
+          phase: "propagation",
+          autoflower_hours_on: 18,
+          carbon_filter_installed: true,
+          propagation_dome_used: true,
+          entities: {},
+          targets: {},
+        },
+        {
+          entry_id: "tent-capped",
+          name: "Capped Tent",
+          phase: "propagation",
+          autoflower_hours_on: 18,
+          carbon_filter_installed: true,
+          propagation_dome_used: false,
+          entities: {},
+          targets: {},
+        },
+      ],
+    };
+    const card = await mountCard<KrautControlFieldGuideCard>("kraut-control-field-guide-card", {
+      config: cfg,
+      hass: createMockHass({ payload: {} }).hass,
+    });
+    await waitForTabReady(card, { tab: "targets" });
+    const root = requireRoot(card);
+    // Dome tent active first -> unclipped 75–85% RH (no "*")
+    const firstRowDome = root.querySelector("table.targets-phase-table tbody tr");
+    expect(firstRowDome?.textContent).toContain("75–85%");
+    expect(firstRowDome?.textContent).not.toContain("75–85%*");
+
+    // Switch to Capped Tent -> [68, 68] collapses to "68%*" (never "68–68%*")
+    const tentSelect = root.querySelector<HTMLSelectElement>("#sel-tent");
+    assert.ok(tentSelect && tentSelect.options.length >= 2);
+    tentSelect.value = tentSelect.options[1].value;
+    tentSelect.dispatchEvent(new Event("change"));
+    await settle(card);
+    const firstRowCapped = root.querySelector("table.targets-phase-table tbody tr");
+    expect(firstRowCapped?.textContent).toContain("68%*");
+    expect(firstRowCapped?.textContent).not.toContain("68–68%");
   });
 });

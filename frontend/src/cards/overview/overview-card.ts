@@ -1574,6 +1574,14 @@ export class KrautControlOverviewCard extends KrautWidgetCard<
                       <ha-icon icon=${operatingModeIcon(mode)} aria-hidden="true"></ha-icon>
                       <span>${modeLabel}</span>
                     </span>
+                    ${
+                      data.run_type === "mother"
+                        ? html`<span class="kc-chip is-compact ov-mother-pill" data-mother-badge="true">
+                            <ha-icon icon="mdi:sprout" aria-hidden="true"></ha-icon>
+                            <span>${this._t("mother_badge")}</span>
+                          </span>`
+                        : nothing
+                    }
                   </span>
                 </span>
                 ${

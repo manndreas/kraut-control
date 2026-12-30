@@ -595,8 +595,16 @@ function _buildDayBuckets(
       item.phase,
       item.phase_label,
     );
+    const hasCuttingsCount =
+      typeof item.cuttings_count === "number" &&
+      Number.isFinite(item.cuttings_count) &&
+      item.cuttings_count > 0;
     const hasTextOrStructured = Boolean(
-      item.title?.trim() || item.content?.trim() || item.trichome_reading || item.ai_metadata,
+      item.title?.trim() ||
+        item.content?.trim() ||
+        item.trichome_reading ||
+        hasCuttingsCount ||
+        item.ai_metadata,
     );
     if (hasTextOrStructured || !item.media?.length) {
       acc.noteCount += 1;

@@ -42,6 +42,7 @@ export type PhotoAttachMode = "none" | "capture";
 export type ExportScope = "run" | "all";
 export const MAX_JOURNAL_SNAPSHOT_PATHS = 8;
 export const MAX_JOURNAL_TAGS = 8;
+export const MAX_LINEAGE_LABEL_LENGTH = 128;
 const MAX_JOURNAL_TAG_LENGTH = 32;
 export const PHOTO_PICKER_PAGE_SIZE = 24;
 export const LONG_JOURNAL_CONTENT_CHARS = 400;
@@ -76,6 +77,8 @@ export interface LightboxMedia {
   isTimelapse?: boolean;
 }
 
+export type SourceMotherMode = "none" | "linked" | "custom";
+
 export interface RunMetadataDraft {
   runName: string;
   cultivar: string;
@@ -86,6 +89,13 @@ export interface RunMetadataDraft {
   dryYieldGrams: string;
   expectedHarvestDay: string;
   harvestSlotPreference: string;
+  runType?: "standard" | "mother";
+  initialRunType?: "standard" | "mother";
+  sourceMotherMode?: SourceMotherMode;
+  sourceMotherEntryId?: string;
+  sourceMotherRunId?: string;
+  sourceMotherLabel?: string;
+  hadSourceMother?: boolean;
 }
 
 export interface JournalEntryDraft {
@@ -234,7 +244,39 @@ const _PRIMARY_QUICK_TAG_IDS: ReadonlySet<string> = new Set<JournalPresetTagId>(
   "defoliation",
   "trichome_check",
 ]);
+const _CUTTINGS_PRIMARY_QUICK_TAG_IDS: ReadonlySet<string> = new Set<JournalPresetTagId>([
+  "note",
+  "watering_feeding",
+  "training",
+  "defoliation",
+  "cuttings",
+]);
 const _PRIMARY_QUICK_TAG_LIMIT = _PRIMARY_QUICK_TAG_IDS.size;
+
+const _NON_VEGETATIVE_PHASES: ReadonlySet<string> = new Set([
+  "stretch",
+  "early_flower",
+  "late_flower",
+  "drying",
+  "curing",
+]);
+
+/** True when switching the given run into perpetual mother-plant mode is blocked by its active phase. */
+export function isMotherRunTypeBlocked(
+  run: Pick<JournalRunSummary, "status" | "active_phase"> | null | undefined,
+): boolean {
+  if (run?.status !== "active") return false;
+  const phase = _trimStr(run.active_phase).toLowerCase();
+  return Boolean(phase && _NON_VEGETATIVE_PHASES.has(phase));
+}
+
+/** True when `cuttings` should be promoted into the primary quick-tag row for the selected run. */
+export function shouldPromoteCuttingsTag(
+  run: Pick<JournalRunSummary, "run_type" | "active_phase"> | null | undefined,
+): boolean {
+  if (!run) return false;
+  return run.run_type === "mother" || _trimStr(run.active_phase).toLowerCase() === "propagation";
+}
 
 // Keep keys and MDI icons aligned with Python `_JOURNAL_TAG_ICONS` in `widgets/journal.py`.
 const _TAG_ICONS: Readonly<Record<JournalPresetTagId, string>> = Object.freeze(
@@ -263,10 +305,12 @@ export function partitionPresetTags(
   presetTags: readonly JournalTagMeta[],
   selectedTags: readonly string[],
   expanded: boolean,
+  promoteCuttings = false,
 ): { visiblePresets: JournalTagMeta[]; hiddenCount: number } {
   if (expanded || presetTags.length <= _PRIMARY_QUICK_TAG_LIMIT) {
     return { visiblePresets: [...presetTags], hiddenCount: 0 };
   }
+  const primarySet = promoteCuttings ? _CUTTINGS_PRIMARY_QUICK_TAG_IDS : _PRIMARY_QUICK_TAG_IDS;
   const selectedLower = new Set<string>();
   for (const tag of selectedTags) {
     const clean = normalizeTagInput(tag).toLowerCase();
@@ -276,7 +320,7 @@ export function partitionPresetTags(
   let hiddenCount = 0;
   for (const tag of presetTags) {
     const idLower = normalizeTagInput(tag.id).toLowerCase();
-    if (_PRIMARY_QUICK_TAG_IDS.has(idLower) || selectedLower.has(idLower)) {
+    if (primarySet.has(idLower) || selectedLower.has(idLower)) {
       visiblePresets.push(tag);
     } else {
       hiddenCount += 1;

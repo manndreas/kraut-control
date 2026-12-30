@@ -33,7 +33,7 @@ const OBJECT_PROTOTYPE_KEYS: readonly string[] = [
 ];
 
 describe("shared/phases", () => {
-  it("keeps all 8 GrowthPhase keys in lifecycle order with unique valid hex colors", () => {
+  it("keeps all 9 GrowthPhase keys in lifecycle order with unique valid hex colors", () => {
     expect(Object.keys(PHASE_COLORS)).toEqual(EXPECTED_PHASE_ORDER);
 
     const seen = new Set<string>();

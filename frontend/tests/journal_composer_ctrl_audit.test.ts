@@ -340,6 +340,13 @@ describe("JournalComposerController lifecycle, panels, focus sequencing, and del
       dryYieldGrams: "",
       expectedHarvestDay: "65",
       harvestSlotPreference: "end_of_dark_period",
+      runType: "standard",
+      initialRunType: "standard",
+      sourceMotherMode: "none",
+      sourceMotherEntryId: "",
+      sourceMotherRunId: "",
+      sourceMotherLabel: "",
+      hadSourceMother: false,
     });
 
     // Fallback normalization when values are unknown or null.

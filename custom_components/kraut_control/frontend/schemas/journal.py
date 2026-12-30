@@ -7,6 +7,7 @@ from .common import (
     JournalMediaSource,
     JournalRunStatus,
     RunCarbonFilterStatus,
+    RunMotherOption,
     RunTypeKind,
 )
 
@@ -187,6 +188,7 @@ class JournalPayload(TypedDict):
     snapshots: list[JournalSnapshotItem]
     timeline: list[JournalTimelineItem]
     preset_tags: NotRequired[list[JournalTagMeta]]
+    available_mothers: NotRequired[list[RunMotherOption]]
     empty_message: NotRequired[str]
 
 

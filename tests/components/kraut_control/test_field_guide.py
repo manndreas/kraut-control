@@ -1821,6 +1821,7 @@ def test_field_guide_propagation_phase_tips_and_reference_en_de() -> None:
     assert ref_no_dome[0]["phase"] == "propagation"
     assert ref_no_dome[0]["akf_rh_cap_active"] is True
     assert ref_no_dome[0]["hard_max_rh_pct"] == 68.0
+    assert ref_no_dome[0]["unclipped_hard_max_rh_pct"] == 88.0
     assert ref_no_dome[0]["unclipped_rh_pct"] == [75.0, 85.0]
 
     ref_dome = serialize_phase_reference(

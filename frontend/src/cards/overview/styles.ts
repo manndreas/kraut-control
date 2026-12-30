@@ -199,8 +199,11 @@ export const OVERVIEW_CARD_STYLES = css`
     width: 7px;
     height: 7px;
     border-radius: 50%;
-    background: var(--ov-phase-color, #10b981);
-    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--primary-text-color, #212121) 18%, transparent);
+    background: color-mix(
+      in srgb,
+      var(--ov-phase-color, #10b981) 68%,
+      var(--primary-text-color, #212121)
+    );
     flex-shrink: 0;
   }
 
@@ -236,6 +239,20 @@ export const OVERVIEW_CARD_STYLES = css`
 
   .ov-mode-pill.mode-standby ha-icon {
     color: var(--ov-text-secondary);
+  }
+
+  .ov-mother-pill {
+    gap: 4px;
+    border: none;
+    background: var(--kc-tint-ok);
+    color: var(--primary-text-color);
+    font-weight: 600;
+    --mdc-icon-size: 14px;
+    flex-shrink: 0;
+  }
+
+  .ov-mother-pill ha-icon {
+    color: var(--ov-accent-ok);
   }
 
   /* ── Tier 1: Compact Expandable Hybrid Alert Strip (builds on KC_ALERT_ROW_STYLES) ── */

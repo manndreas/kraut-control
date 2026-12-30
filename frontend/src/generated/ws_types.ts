@@ -76,6 +76,15 @@ export type RunCarbonFilterSeverity = "ok" | "warning" | "error";
 
 export type RunTypeKind = "standard" | "mother";
 
+export interface RunMotherOption {
+  entry_id: string;
+  run_id: string;
+  growbox: string;
+  display_name: string;
+  cultivar?: string | null;
+  label: string;
+}
+
 export type RunForecastMethod = "light_index" | "phase_history" | "dim_curve" | "actual_final" | "rolling_30d";
 
 export type LightsOnShiftDirection = "later" | "earlier";
@@ -134,6 +143,7 @@ export interface PhaseReference {
   unclipped_rh_pct?: NumberBand;
   akf_rh_cap_active?: boolean;
   hard_max_rh_pct: number;
+  unclipped_hard_max_rh_pct?: number;
   leaf_vpd_kpa: NumberBand | null;
   dli_mol_m2_d: NumberBand | null;
   ppfd_18h: NumberBand | null;
@@ -699,6 +709,7 @@ export interface JournalPayload {
   snapshots: JournalSnapshotItem[];
   timeline: JournalTimelineItem[];
   preset_tags?: JournalTagMeta[];
+  available_mothers?: RunMotherOption[];
   empty_message?: string;
 }
 
@@ -978,15 +989,6 @@ export interface CuringOverviewPayload {
   empty_message?: string;
 }
 
-export interface RunMotherOption {
-  entry_id: string;
-  run_id: string;
-  growbox: string;
-  display_name: string;
-  cultivar?: string | null;
-  label: string;
-}
-
 export interface RunEnergyRoleItem {
   role: string;
   label: string;
@@ -1264,6 +1266,7 @@ export interface GrowboxOverviewPayload {
   phase?: string;
   phase_label?: string;
   phase_day?: number;
+  run_type?: RunTypeKind;
   operating_mode?: string;
   operating_mode_label?: string;
   status?: OverviewStatusPayload;

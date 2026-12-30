@@ -216,7 +216,7 @@ function _resolveForecastPresentation(
     const projectedKwh = _nonNegativeFinite(energy.projected_total_kwh);
     if (projectedKwh !== null) {
       titleParts.push(
-        t("cost_projected_kwh_hint", {
+        t(isRolling30d ? "cost_rolling_30d_kwh_hint" : "cost_projected_kwh_hint", {
           kwh: formatEnergyKwh(projectedKwh, lang),
         }),
       );
@@ -494,13 +494,14 @@ export function renderEnergyBlock(ctx: RenderEnergyBlockContext): TemplateResult
   const projectedCostEntityId = _optText(energy.projected_cost_entity_id);
   const runEnergyEntityId = _optText(energy.run_energy_entity_id);
   const lifetimeEnergyEntityId = _optText(energy.lifetime_energy_entity_id);
-  const runCostTitle = _joinTitleParts(runCostEntityId ? [tariffHint, openHint] : [tariffHint]);
-  const energyTooltip = t("energy_tooltip", {
-    tariff: tariffStr,
-    genetics: geneticsLabel,
-  });
-
   const isRolling30d = energy.forecast_method === "rolling_30d" || data.run_type === "mother";
+  const runCostTitle = _joinTitleParts(runCostEntityId ? [tariffHint, openHint] : [tariffHint]);
+  const energyTooltip = isRolling30d
+    ? t("energy_tooltip_rolling_30d", { tariff: tariffStr })
+    : t("energy_tooltip", {
+        tariff: tariffStr,
+        genetics: geneticsLabel,
+      });
 
   const forecast = _resolveForecastPresentation(
     energy,

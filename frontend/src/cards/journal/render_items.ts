@@ -32,6 +32,7 @@ import {
   PHOTO_PICKER_PAGE_SIZE,
   parseOptionalCuttingsCount,
   parseOptionalTrichomeDraft,
+  shouldPromoteCuttingsTag,
   tagColor,
   tagIcon,
 } from "./formatters.ts";
@@ -344,8 +345,10 @@ function _renderInlineEditForm(
   );
   const editTriInvalid = editTri.provided && !editTri.valid;
   const cuttingsValue = typeof draft.cuttingsCount === "string" ? draft.cuttingsCount : "";
-  const showCuttingsField = hasCuttingsTag(draftTags) || Boolean(draft.hadCuttingsCount);
-  const editCuttings = parseOptionalCuttingsCount(cuttingsValue);
+  const showCuttingsField = hasCuttingsTag(draftTags);
+  const editCuttings = showCuttingsField
+    ? parseOptionalCuttingsCount(cuttingsValue)
+    : { provided: false, valid: true, value: null };
   const editCuttingsInvalid = editCuttings.provided && !editCuttings.valid;
   const nonBlankSnapshotCount = snapshotPaths.filter((fp) => fp.trim().length > 0).length;
   const hasContent = entryDraftHasContent({
@@ -391,6 +394,7 @@ function _renderInlineEditForm(
         draft: safeDraft,
         presetTags,
         labels: L,
+        promoteCuttings: shouldPromoteCuttingsTag(payload.selected_run),
         onToggleTag: (tagId) => composer.toggleDraftTag("edit", tagId),
         onToggleMoreTags: () => composer.updateEditingEntry({ showMoreTags: !draft.showMoreTags }),
         onCustomTagInput: (val) => composer.updateEditingEntry({ customTagInput: val }),
@@ -1122,9 +1126,13 @@ export function renderTimelineItem(
                   data-cuttings-badge="true"
                 >
                   <ha-icon icon="mdi:sprout" aria-hidden="true"></ha-icon>
-                  <span>${L.cuttings_count_badge.replaceAll("{count}", () =>
-                    String(Math.trunc(item.cuttings_count as number)),
-                  )}</span>
+                  <span>${
+                    Math.trunc(item.cuttings_count) === 1
+                      ? L.cuttings_count_badge_one
+                      : L.cuttings_count_badge.replaceAll("{count}", () =>
+                          String(Math.trunc(item.cuttings_count as number)),
+                        )
+                  }</span>
                 </span>`
                 : nothing
             }

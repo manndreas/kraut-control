@@ -17,6 +17,7 @@ import type {
   JournalRunSummary,
   JournalSnapshotItem,
   JournalTimelineItem,
+  RunMotherOption,
 } from "../../types.ts";
 import { renderDismissibleAlert } from "../shared.ts";
 import type { JournalComposerController } from "./composer_controller.ts";
@@ -26,11 +27,14 @@ import {
   entryDraftHasContent,
   extractPlainMarkdownSummary,
   hasCuttingsTag,
+  isMotherRunTypeBlocked,
   MAX_JOURNAL_SNAPSHOT_PATHS,
+  MAX_LINEAGE_LABEL_LENGTH,
   PHOTO_PICKER_PAGE_SIZE,
   parseOptionalCuttingsCount,
   parseOptionalTrichomeDraft,
   runDisplayLabel,
+  shouldPromoteCuttingsTag,
 } from "./formatters.ts";
 import type { JournalLightboxController } from "./lightbox_controller.ts";
 import {
@@ -211,10 +215,13 @@ function _resolveLightboxNav(
   };
 }
 
+const _CUSTOM_MOTHER_OPTION = "__custom__";
+
 export function renderEditRunPanel(
   composer: JournalComposerController,
   run: JournalRunSummary,
   L: JournalCardLabels,
+  availableMothers: readonly RunMotherOption[] = [],
 ): TemplateResult | typeof nothing {
   if (!composer.editRunOpen || !composer.runDraft) return nothing;
   const d = composer.runDraft;
@@ -226,6 +233,36 @@ export function renderEditRunPanel(
     _trimStr(d.harvestSlotPreference).toLowerCase() === "end_of_dark_period"
       ? "end_of_dark_period"
       : "any_time";
+  const runType = d.runType === "mother" ? "mother" : "standard";
+  const isMotherRun = runType === "mother";
+  const motherBlocked = !isMotherRun && isMotherRunTypeBlocked(run);
+  const hasMothers = availableMothers.length > 0;
+  const linkedMotherId = _trimStr(d.sourceMotherEntryId);
+  const matchedMother = linkedMotherId
+    ? availableMothers.find((m) => _trimStr(m.entry_id) === linkedMotherId)
+    : undefined;
+  const effectiveSourceMode =
+    d.sourceMotherMode === "linked" && matchedMother
+      ? "linked"
+      : d.sourceMotherMode === "custom" ||
+          (d.sourceMotherMode === "linked" &&
+            !matchedMother &&
+            Boolean(_trimStr(d.sourceMotherLabel)))
+        ? "custom"
+        : "none";
+  const selectMotherVal =
+    effectiveSourceMode === "linked" && matchedMother
+      ? matchedMother.entry_id
+      : effectiveSourceMode === "custom"
+        ? _CUSTOM_MOTHER_OPTION
+        : "";
+  const motherOptions = hasMothers
+    ? [
+        { value: "", label: L.source_mother_none },
+        ...availableMothers.map((mother) => ({ value: mother.entry_id, label: mother.label })),
+        { value: _CUSTOM_MOTHER_OPTION, label: L.source_mother_custom },
+      ]
+    : [];
   const canSave = !saving && (run.status !== "completed" || _hasValidArchivedRunId(run.run_id));
 
   return html`
@@ -321,6 +358,141 @@ export function renderEditRunPanel(
           </select>
         </div>
         <div class="jr-field">
+          <label class="kc-field-label" for="jr-meta-run-type">${L.run_type_label}</label>
+          <select
+            id="jr-meta-run-type"
+            name="run_type"
+            class="kc-select jr-full-select"
+            data-edit-run-type="true"
+            aria-describedby=${motherBlocked ? "jr-meta-run-type-hint" : nothing}
+            .value=${live(runType)}
+            @change=${(ev: Event) => {
+              const nextVal = (ev.currentTarget as HTMLSelectElement).value;
+              const nextType = nextVal === "mother" && !motherBlocked ? "mother" : "standard";
+              composer.updateRunDraft({ runType: nextType });
+            }}
+          >
+            <option value="standard" ?selected=${!isMotherRun}>
+              ${L.run_type_standard}
+            </option>
+            <option value="mother" ?selected=${isMotherRun} ?disabled=${motherBlocked}>
+              ${L.run_type_mother}
+            </option>
+          </select>
+          ${
+            motherBlocked
+              ? html`<span id="jr-meta-run-type-hint" class="jr-field-hint">${L.run_type_mother_veg_only_hint}</span>`
+              : nothing
+          }
+        </div>
+        ${
+          hasMothers
+            ? html`
+                <div class="jr-field">
+                  <label class="kc-field-label" for="jr-meta-source-mother">${L.source_mother_label}</label>
+                  <select
+                    id="jr-meta-source-mother"
+                    name="source_mother_entry_id"
+                    class="kc-select jr-full-select"
+                    data-edit-source-mother-select="true"
+                    .value=${live(selectMotherVal)}
+                    @change=${(ev: Event) => {
+                      const nextVal = (ev.currentTarget as HTMLSelectElement).value;
+                      if (!nextVal) {
+                        composer.updateRunDraft({
+                          sourceMotherMode: "none",
+                          sourceMotherEntryId: "",
+                          sourceMotherRunId: "",
+                          sourceMotherLabel: "",
+                        });
+                      } else if (nextVal === _CUSTOM_MOTHER_OPTION) {
+                        composer.updateRunDraft({
+                          sourceMotherMode: "custom",
+                          sourceMotherEntryId: "",
+                          sourceMotherRunId: "",
+                          sourceMotherLabel:
+                            effectiveSourceMode === "linked" ? "" : _asString(d.sourceMotherLabel),
+                        });
+                      } else {
+                        const chosen = availableMothers.find((m) => m.entry_id === nextVal);
+                        composer.updateRunDraft({
+                          sourceMotherMode: chosen ? "linked" : "none",
+                          sourceMotherEntryId: chosen ? chosen.entry_id : "",
+                          sourceMotherRunId: chosen ? chosen.run_id : "",
+                          sourceMotherLabel: chosen ? chosen.label : "",
+                        });
+                      }
+                    }}
+                  >
+                    ${motherOptions.map(
+                      (opt) => html`
+                        <option
+                          value=${opt.value}
+                          ?selected=${selectMotherVal === opt.value}
+                        >
+                          ${opt.label}
+                        </option>
+                      `,
+                    )}
+                  </select>
+                </div>
+                ${
+                  effectiveSourceMode === "custom"
+                    ? html`
+                        <div class="jr-field">
+                          <label class="kc-field-label" for="jr-meta-source-mother-custom">
+                            ${L.source_mother_custom_label}
+                          </label>
+                          <input
+                            id="jr-meta-source-mother-custom"
+                            name="source_mother_label"
+                            class="kc-input"
+                            type="text"
+                            maxlength=${MAX_LINEAGE_LABEL_LENGTH}
+                            autocomplete="off"
+                            data-edit-source-mother-custom="true"
+                            placeholder=${_nonEmptyAttr(L.source_mother_custom_placeholder)}
+                            .value=${live(_asString(d.sourceMotherLabel))}
+                            @input=${(ev: Event) =>
+                              composer.updateRunDraft({
+                                sourceMotherMode: "custom",
+                                sourceMotherLabel: (ev.currentTarget as HTMLInputElement).value,
+                              })}
+                          />
+                        </div>
+                      `
+                    : nothing
+                }
+              `
+            : html`
+                <div class="jr-field">
+                  <label class="kc-field-label" for="jr-meta-source-mother-custom">
+                    ${L.source_mother_label}
+                  </label>
+                  <input
+                    id="jr-meta-source-mother-custom"
+                    name="source_mother_label"
+                    class="kc-input"
+                    type="text"
+                    maxlength=${MAX_LINEAGE_LABEL_LENGTH}
+                    autocomplete="off"
+                    data-edit-source-mother-custom="true"
+                    placeholder=${_nonEmptyAttr(L.source_mother_custom_placeholder)}
+                    .value=${live(_asString(d.sourceMotherLabel))}
+                    @input=${(ev: Event) => {
+                      const val = (ev.currentTarget as HTMLInputElement).value;
+                      composer.updateRunDraft({
+                        sourceMotherMode: val.trim() ? "custom" : "none",
+                        sourceMotherEntryId: "",
+                        sourceMotherRunId: "",
+                        sourceMotherLabel: val,
+                      });
+                    }}
+                  />
+                </div>
+              `
+        }
+        <div class="jr-field">
           <label class="kc-field-label" for="jr-meta-plants">${L.plant_count_label}</label>
           <input
             id="jr-meta-plants"
@@ -351,62 +523,68 @@ export function renderEditRunPanel(
               })}
           />
         </div>
-        <div class="jr-field">
-          <label class="kc-field-label" for="jr-meta-yield">${L.dry_yield_label}</label>
-          <input
-            id="jr-meta-yield"
-            name="dry_yield_grams"
-            class="kc-input"
-            type="number"
-            inputmode="decimal"
-            min="0"
-            max="10000"
-            step="0.1"
-            .value=${live(_asString(d.dryYieldGrams))}
-            @input=${(ev: Event) =>
-              composer.updateRunDraft({
-                dryYieldGrams: (ev.currentTarget as HTMLInputElement).value,
-              })}
-          />
-        </div>
-        <div class="jr-field">
-          <label class="kc-field-label" for="jr-meta-harvest-day">${L.expected_harvest_day_label}</label>
-          <input
-            id="jr-meta-harvest-day"
-            name="expected_harvest_day"
-            class="kc-input"
-            type="number"
-            inputmode="numeric"
-            min="21"
-            max="240"
-            step="1"
-            .value=${live(_asString(d.expectedHarvestDay))}
-            @input=${(ev: Event) =>
-              composer.updateRunDraft({
-                expectedHarvestDay: (ev.currentTarget as HTMLInputElement).value,
-              })}
-          />
-        </div>
-        <div class="jr-field">
-          <label class="kc-field-label" for="jr-meta-harvest-slot">${L.harvest_slot_label}</label>
-          <select
-            id="jr-meta-harvest-slot"
-            name="harvest_slot_preference"
-            class="kc-select jr-full-select"
-            .value=${live(harvestSlot)}
-            @change=${(ev: Event) =>
-              composer.updateRunDraft({
-                harvestSlotPreference: (ev.currentTarget as HTMLSelectElement).value,
-              })}
-          >
-            <option value="any_time" ?selected=${harvestSlot === "any_time"}>
-              ${L.harvest_slot_any_time}
-            </option>
-            <option value="end_of_dark_period" ?selected=${harvestSlot === "end_of_dark_period"}>
-              ${L.harvest_slot_end_of_dark}
-            </option>
-          </select>
-        </div>
+        ${
+          !isMotherRun
+            ? html`
+                <div class="jr-field">
+                  <label class="kc-field-label" for="jr-meta-yield">${L.dry_yield_label}</label>
+                  <input
+                    id="jr-meta-yield"
+                    name="dry_yield_grams"
+                    class="kc-input"
+                    type="number"
+                    inputmode="decimal"
+                    min="0"
+                    max="10000"
+                    step="0.1"
+                    .value=${live(_asString(d.dryYieldGrams))}
+                    @input=${(ev: Event) =>
+                      composer.updateRunDraft({
+                        dryYieldGrams: (ev.currentTarget as HTMLInputElement).value,
+                      })}
+                  />
+                </div>
+                <div class="jr-field">
+                  <label class="kc-field-label" for="jr-meta-harvest-day">${L.expected_harvest_day_label}</label>
+                  <input
+                    id="jr-meta-harvest-day"
+                    name="expected_harvest_day"
+                    class="kc-input"
+                    type="number"
+                    inputmode="numeric"
+                    min="21"
+                    max="240"
+                    step="1"
+                    .value=${live(_asString(d.expectedHarvestDay))}
+                    @input=${(ev: Event) =>
+                      composer.updateRunDraft({
+                        expectedHarvestDay: (ev.currentTarget as HTMLInputElement).value,
+                      })}
+                  />
+                </div>
+                <div class="jr-field">
+                  <label class="kc-field-label" for="jr-meta-harvest-slot">${L.harvest_slot_label}</label>
+                  <select
+                    id="jr-meta-harvest-slot"
+                    name="harvest_slot_preference"
+                    class="kc-select jr-full-select"
+                    .value=${live(harvestSlot)}
+                    @change=${(ev: Event) =>
+                      composer.updateRunDraft({
+                        harvestSlotPreference: (ev.currentTarget as HTMLSelectElement).value,
+                      })}
+                  >
+                    <option value="any_time" ?selected=${harvestSlot === "any_time"}>
+                      ${L.harvest_slot_any_time}
+                    </option>
+                    <option value="end_of_dark_period" ?selected=${harvestSlot === "end_of_dark_period"}>
+                      ${L.harvest_slot_end_of_dark}
+                    </option>
+                  </select>
+                </div>
+              `
+            : nothing
+        }
       </div>
 
       <div class="jr-composer-foot">
@@ -720,6 +898,7 @@ export function renderComposer(props: ComposerProps): TemplateResult | typeof no
         draft,
         presetTags,
         labels: L,
+        promoteCuttings: shouldPromoteCuttingsTag(run),
         onToggleTag: (tagId) => composer.toggleDraftTag("composer", tagId),
         onToggleMoreTags: () => composer.updateComposerDraft({ showMoreTags: !draft.showMoreTags }),
         onCustomTagInput: (val) => composer.updateComposerDraft({ customTagInput: val }),

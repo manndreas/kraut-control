@@ -6,6 +6,7 @@
 
 export const OVERVIEW_CARD_I18N = {
   "en": {
+    "mother_badge": "Mother plant",
     "loading": "Loading growbox overview…",
     "load_error": "Could not load growbox overview.",
     "retry": "Retry",
@@ -47,6 +48,7 @@ export const OVERVIEW_CARD_I18N = {
     "camera_stale": "Snapshot delayed"
   },
   "de": {
+    "mother_badge": "Mutterpflanze",
     "loading": "Growbox-Übersicht wird geladen…",
     "load_error": "Growbox-Übersicht konnte nicht geladen werden.",
     "retry": "Erneut versuchen",
