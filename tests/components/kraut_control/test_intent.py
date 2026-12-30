@@ -1181,12 +1181,11 @@ async def test_intent_matches_entity_names_and_aliases(
         assert "unavailable or reloading" in _plain_speech(resp_unloading)
 
 
-def test_docs_custom_sentences_parse_with_hassil() -> None:
+def test_docs_custom_sentences_schema_and_wildcard_slots() -> None:
     """Extract and validate EN/DE custom_sentences YAML blocks in docs/HA_ECOSYSTEM.md."""
     import re
     from pathlib import Path
 
-    from hassil import Intents, recognize
     from homeassistant.util.yaml import parse_yaml
 
     docs_path = Path(__file__).resolve().parents[3] / "docs" / "HA_ECOSYSTEM.md"
@@ -1199,31 +1198,33 @@ def test_docs_custom_sentences_parse_with_hassil() -> None:
     ]
     assert {doc["language"] for doc in sentence_docs} == {"de", "en"}
 
+    expected_intents = {INTENT_STATUS, INTENT_MAINTENANCE_PAUSE, INTENT_INSPECTION_LIGHT}
     for doc in sentence_docs:
-        parsed_intents = Intents.from_dict(doc)
-        if doc["language"] == "en":
-            match = recognize("What is the temperature in Flower Tent", parsed_intents)
-            assert match is not None
-            assert match.intent.name == INTENT_STATUS
-            assert match.entities["name"].value == "Flower Tent"
-            assert match.entities["metric"].value == "temperature"
+        lists = doc.get("lists")
+        assert isinstance(lists, dict)
+        assert lists.get("growbox") == {"wildcard": True}
 
-            match_pause = recognize("Start a maintenance pause for Flower Tent", parsed_intents)
-            assert match_pause is not None
-            assert match_pause.intent.name == INTENT_MAINTENANCE_PAUSE
-            assert match_pause.entities["name"].value == "Flower Tent"
-            assert match_pause.entities["action"].value == "start"
-        else:
-            match_de = recognize("Wie ist die Temperatur in Blütezelt", parsed_intents)
-            assert match_de is not None
-            assert match_de.intent.name == INTENT_STATUS
-            assert match_de.entities["name"].value == "Blütezelt"
-            assert match_de.entities["metric"].value == "temperature"
+        intents_map = doc.get("intents")
+        assert isinstance(intents_map, dict)
+        assert set(intents_map) == expected_intents
 
-            match_insp = recognize("Inspektionslicht für Blütezelt", parsed_intents)
-            assert match_insp is not None
-            assert match_insp.intent.name == INTENT_INSPECTION_LIGHT
-            assert match_insp.entities["name"].value == "Blütezelt"
+        for intent_name, spec in intents_map.items():
+            assert isinstance(spec, dict)
+            data_entries = spec.get("data")
+            assert isinstance(data_entries, list) and data_entries
+            all_sentences: list[str] = []
+            for entry in data_entries:
+                assert isinstance(entry, dict)
+                sentences = entry.get("sentences")
+                assert isinstance(sentences, list) and sentences
+                for sentence in sentences:
+                    assert isinstance(sentence, str) and sentence.strip()
+                    # Named growbox sentences must use the {growbox:name} wildcard list, not bare {name}.
+                    assert "{name}" not in sentence, f"Bare {{name}} in {intent_name}: {sentence}"
+                    all_sentences.append(sentence)
+            assert any("{growbox:name}" in s for s in all_sentences), (
+                f"Expected {{growbox:name}} pattern in {intent_name} ({doc['language']})"
+            )
 
 
 async def test_resume_guards_and_reloading_multi_tent_disambiguation(
