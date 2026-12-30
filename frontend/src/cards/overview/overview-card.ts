@@ -982,9 +982,10 @@ export class KrautControlOverviewCard extends KrautWidgetCard<
 
     const metricLabel = this._t(labelKey);
     const statusLabel = this._t(statusKey);
+    // Keep visible metric, value, and target band contiguous at the start (WCAG 2.5.3 Label in Name).
     const kpiAriaLabel =
       targetAria !== statusLabel
-        ? `${metricLabel} ${valStr}, ${statusLabel}, ${targetAria}`
+        ? `${metricLabel} ${valStr}, ${targetAria}, ${statusLabel}`
         : `${metricLabel} ${valStr}, ${statusLabel}`;
 
     return html`

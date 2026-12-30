@@ -190,6 +190,10 @@ describe("irrigation/render_zone metric chip narrowing and range safety", () => 
     assert.equal(ecChip.querySelector(".irr-chip-range")?.textContent, "(0.40–3.20)");
     assert.equal(ecChip.querySelector("ha-icon")?.getAttribute("icon"), "mdi:alert-outline");
     assert.equal(ecChip.getAttribute("title"), "Safe range 0.40–3.20 mS/cm · below range");
+    assert.equal(
+      ecChip.getAttribute("aria-label"),
+      "EC 0.20 mS/cm (0.40–3.20) (Coco Drip Zone, Safe range 0.40–3.20 mS/cm · below range)",
+    );
     ecChip.click();
     assert.deepEqual(onOpenMoreInfo.mock.calls, [["sensor.ec_trimmed"]]);
 

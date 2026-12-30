@@ -838,7 +838,7 @@ export function renderRunTabs(ctx: RenderTabsContext): TemplateResult | typeof n
             class="kc-seg-btn run-tab-btn ${selected ? "is-active" : ""}"
             role="tab"
             aria-selected=${selected ? "true" : "false"}
-            aria-controls="run-panel-${tab}"
+            aria-controls=${selected ? `run-panel-${tab}` : nothing}
             tabindex=${selected ? "0" : "-1"}
             data-run-tab=${tab}
             @click=${() => onSelectTab(tab)}

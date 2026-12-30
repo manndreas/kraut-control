@@ -733,6 +733,12 @@ function _renderDiagnosticsPanel(
       onOpenChapter: args.openHandbookChapter,
       onScrollSymptoms: (direction) => args.symStrip.scrollBy(direction),
       onSymptomScroll: () => args.symStrip.updateHints(),
+      onFocusSymptomItem: (item) =>
+        args.symStrip.scrollElementIntoView(item, {
+          inline: "center",
+          requireOverflow: true,
+          centerViaRect: true,
+        }),
     },
   });
 }

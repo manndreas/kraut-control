@@ -25,7 +25,12 @@ import { KrautControlStatusCard } from "../../src/cards/status/status-card.ts";
 import { KrautControlPriorityBadge } from "../../src/components/priority_badge.ts";
 import { KrautControlTooltip } from "../../src/components/tooltip.ts";
 import { defineElementOnce } from "../../src/registry.ts";
-import { KC_CHIP_STYLES, KC_TOKENS } from "../../src/styles/tokens.ts";
+import {
+  KC_ALERT_ROW_STYLES,
+  KC_CARD_CHROME_STYLES,
+  KC_CHIP_STYLES,
+  KC_TOKENS,
+} from "../../src/styles/tokens.ts";
 import {
   createMockHass,
   makeActuatorDevice,
@@ -56,18 +61,26 @@ import {
   makeStatusTelemetryPayload,
 } from "../fixtures/payloads.ts";
 import {
+  applyHaCoreTheme,
   applyHaTheme,
   assertTooltipClearance,
   assertZeroOverflow,
   compositeOver,
+  compositeThroughAncestors,
   contrastRatio,
   effectiveBackgroundColor,
+  HA_CONTRAST_THEMES,
   installFieldGuideLocaleFetchMock,
   mountInWrapper,
   nextFrame,
   parseCssColor,
+  parseOpacity,
+  type RgbaColor,
   type RgbColor,
   rectsOverlap,
+  renderedBackground,
+  renderedBorderColor,
+  renderedForeground,
   setupBrowserSuite,
   tipHitbox,
   waitForShadow,
@@ -75,15 +88,169 @@ import {
 
 setupBrowserSuite();
 
-const THEME_CASES = [
-  { dark: false, mode: "Light" },
-  { dark: true, mode: "Dark" },
-] as const;
+const THEME_CASES = HA_CONTRAST_THEMES;
 
 const CORE_THEME_CASES = [
-  { dark: false, mode: "HA Core Light (#e5e5e5)" },
-  { dark: true, mode: "HA Core Dark" },
+  { dark: false, mode: "HA Core Light (#e5e5e5)", apply: () => applyHaCoreTheme(false) },
+  { dark: true, mode: "HA Core Dark (#282828)", apply: () => applyHaCoreTheme(true) },
 ] as const;
+
+const WCAG_NORMAL_TEXT_RATIO = 4.5;
+const WCAG_LARGE_TEXT_RATIO = 3.0;
+const WCAG_NON_TEXT_RATIO = 3.0;
+// WCAG 2.1 SC 1.4.3 large text: >= 18pt (24px) regular, or >= 14pt (18.667px) bold (>= 700).
+const WCAG_LARGE_TEXT_PX = 24;
+const WCAG_LARGE_BOLD_TEXT_PX = (14 * 96) / 72;
+const WCAG_BOLD_WEIGHT = 700;
+const MIN_READABLE_FONT_PX = 12;
+const WHITE_RGB: RgbColor = [255, 255, 255];
+const IACVT_SENTINEL_CSS = "rgb(255, 0, 255)";
+const IACVT_SENTINEL_RGB: RgbColor = [255, 0, 255];
+
+const KC_TEXT_TOKENS = ["--kc-primary-ink", "--kc-subtle-muted"] as const;
+const KC_ACCENT_TOKENS = [
+  "--kc-warn-accent",
+  "--kc-error-accent",
+  "--kc-info-accent",
+  "--kc-ok-accent",
+  "--kc-primary-accent",
+] as const;
+const KC_TINT_TOKENS = [
+  "--kc-tint-ok",
+  "--kc-tint-info",
+  "--kc-tint-warn",
+  "--kc-tint-error",
+] as const;
+const KC_SURFACE_TOKENS = [
+  "--kc-surface-card",
+  "--kc-surface-tonal",
+  "--kc-surface-tonal-hover",
+  "--kc-surface-recessed",
+  "--kc-surface-subtle",
+  "--kc-surface-input",
+  "--kc-state-hover",
+  "--kc-state-pressed",
+  "--kc-active-fill",
+  "--kc-active-fill-hover",
+  "--kc-primary-fill",
+] as const;
+const KC_BORDER_TOKENS = ["--kc-divider", "--kc-border-strong", "--kc-control-border"] as const;
+const KC_PLACEMENT_TOKENS = [
+  "--kc-placement-canopy",
+  "--kc-placement-upper",
+  "--kc-placement-lower",
+  "--kc-placement-controller-probe",
+  "--kc-placement-monitor-only",
+] as const;
+const KC_ALIAS_TOKENS = [
+  "--kc-hover-bg",
+  "--kc-primary-icon",
+  "--kc-primary-text",
+  "--kc-text-muted",
+] as const;
+const KC_ALL_COLOR_TOKENS = [
+  ...KC_SURFACE_TOKENS,
+  ...KC_BORDER_TOKENS,
+  ...KC_TEXT_TOKENS,
+  ...KC_ACCENT_TOKENS,
+  ...KC_TINT_TOKENS,
+  ...KC_PLACEMENT_TOKENS,
+  ...KC_ALIAS_TOKENS,
+] as const;
+
+const KC_ICON_BADGE_TONES = [
+  ["primary", "", "mdi:sprout"],
+  ["ok", "is-ok", "mdi:check-circle-outline"],
+  ["info", "is-info", "mdi:information-outline"],
+  ["warn", "is-warn", "mdi:alert-outline"],
+  ["error", "is-error", "mdi:alert-circle-outline"],
+  ["off", "is-off", "mdi:power-standby"],
+  ["muted", "is-muted", "mdi:minus-circle-outline"],
+] as const;
+
+const KC_CHIP_TONES = [
+  ["neutral", "", "mdi:fan", "Manual"],
+  ["active", "is-active", "mdi:fan", "Active"],
+  ["ok", "is-ok", "mdi:check-circle-outline", "Optimal"],
+  ["info", "is-info", "mdi:weather-night", "Quiet"],
+  ["warn", "is-warn", "mdi:alert-outline", "Warning"],
+  ["error", "is-error", "mdi:alert-circle-outline", "Fault"],
+  ["muted", "is-muted", "mdi:pause-circle-outline", "Standby"],
+] as const;
+
+const KC_ALERT_PROBE_ROWS = [
+  ["sev-error", "mdi:alert-circle-outline", "Error", "Condensation threshold exceeded."],
+  ["sev-warning", "mdi:alert-outline", "Warning", "Burp jar soon."],
+  ["sev-info", "mdi:information-outline", "Info", "Lung room steady."],
+] as const;
+
+class KcTokenProbeElement extends LitElement {
+  static override styles = [KC_TOKENS, KC_CARD_CHROME_STYLES, KC_ALERT_ROW_STYLES, KC_CHIP_STYLES];
+
+  protected override render() {
+    return html`
+      <ha-card>
+        <div class="kc-badge-probe-row">
+          ${KC_ICON_BADGE_TONES.map(
+            ([tone, cls, icon]) => html`
+              <span class="kc-icon-badge ${cls}" data-badge-tone=${tone} aria-hidden="true">
+                <ha-icon icon=${icon} aria-hidden="true"></ha-icon>
+              </span>
+            `,
+          )}
+        </div>
+        <div class="kc-chip-probe-row">
+          ${KC_CHIP_TONES.map(
+            ([tone, cls, icon, label]) => html`
+              <span class="kc-chip ${cls}" data-chip-tone=${tone}>
+                <ha-icon icon=${icon} aria-hidden="true"></ha-icon>
+                <span class="kc-chip-probe-label">${label}</span>
+              </span>
+            `,
+          )}
+        </div>
+        <div
+          class="kc-nested-tonal-probe"
+          style="padding:8px;background:var(--kc-surface-tonal);border-radius:8px;"
+        >
+          <div
+            class="kc-nested-tint-probe"
+            style="padding:8px;background:var(--kc-tint-warn);border-radius:8px;"
+          >
+            <span
+              class="kc-nested-muted-text"
+              style="color:var(--kc-subtle-muted);font-size:var(--kc-font-xs);"
+              >Nested tonal caption</span
+            >
+            <span
+              class="kc-nested-primary-text"
+              style="color:var(--kc-primary-ink);font-size:var(--kc-font-s);"
+              >Nested primary ink</span
+            >
+          </div>
+        </div>
+        <div class="kc-alert-stack">
+          ${KC_ALERT_PROBE_ROWS.map(
+            ([sev, icon, title, detail]) => html`
+              <button type="button" class="kc-alert-row ${sev}">
+                <ha-icon class="kc-alert-row-icon" icon=${icon} aria-hidden="true"></ha-icon>
+                <span class="kc-alert-row-text">
+                  <span class="kc-alert-row-title">${title}</span>
+                  <span class="kc-alert-row-detail">${detail}</span>
+                </span>
+              </button>
+            `,
+          )}
+        </div>
+        <button type="button" class="kc-retry-btn">
+          <ha-icon icon="mdi:refresh" aria-hidden="true"></ha-icon>
+          <span>Retry</span>
+        </button>
+      </ha-card>
+    `;
+  }
+}
+defineElementOnce("kc-browser-token-probe", KcTokenProbeElement);
 
 class KcChipProbeElement extends LitElement {
   static override styles = [KC_TOKENS, KC_CHIP_STYLES];
@@ -149,11 +316,68 @@ function requireById(root: ShadowRoot, id: string, label?: string): HTMLElement 
   return el;
 }
 
-/** Assert `el` is rendered (`visibility: visible` and no `display: none` ancestor across Shadow DOM). */
-function assertElementVisible(el: Element, label: string): void {
-  expect(getComputedStyle(el).visibility, `${label}: expected visibility "visible"`).toBe(
-    "visible",
-  );
+function parseFontWeight(raw: string): number {
+  if (raw === "bold" || raw === "bolder") return WCAG_BOLD_WEIGHT;
+  const weight = Number.parseFloat(raw);
+  return Number.isFinite(weight) ? weight : 400;
+}
+
+function wcagTextMinContrast(style: CSSStyleDeclaration): number {
+  const fontSizePx = Number.parseFloat(style.fontSize);
+  if (!Number.isFinite(fontSizePx) || fontSizePx <= 0) {
+    return WCAG_NORMAL_TEXT_RATIO;
+  }
+  const weight = parseFontWeight(style.fontWeight);
+  const isLarge =
+    fontSizePx >= WCAG_LARGE_TEXT_PX ||
+    (fontSizePx >= WCAG_LARGE_BOLD_TEXT_PX && weight >= WCAG_BOLD_WEIGHT);
+  return isLarge ? WCAG_LARGE_TEXT_RATIO : WCAG_NORMAL_TEXT_RATIO;
+}
+
+function resolveCssTokenRgba(container: ParentNode, token: string, label: string): RgbaColor {
+  const sentinel = document.createElement("span");
+  sentinel.style.color = IACVT_SENTINEL_CSS;
+  const probeEl = document.createElement("span");
+  probeEl.style.color = `var(${token})`;
+  sentinel.appendChild(probeEl);
+  container.appendChild(sentinel);
+  try {
+    const rgba = parseCssColor(getComputedStyle(probeEl).color);
+    expect(rgba[3], `${label} (${token}) alpha`).toBeGreaterThan(0);
+    expect(rgba.slice(0, 3), `${label} (${token}) must not IACVT-inherit sentinel`).not.toEqual(
+      IACVT_SENTINEL_RGB,
+    );
+    return rgba;
+  } finally {
+    sentinel.remove();
+  }
+}
+
+function flushCssTransitions(root: Element | ShadowRoot): void {
+  if (root instanceof ShadowRoot) {
+    void root.host.getBoundingClientRect();
+  } else {
+    void root.getBoundingClientRect();
+  }
+  const anims =
+    root instanceof ShadowRoot ? root.getAnimations() : root.getAnimations({ subtree: true });
+  for (const anim of anims) {
+    if (typeof CSSTransition !== "undefined" && anim instanceof CSSTransition) {
+      anim.finish();
+    }
+  }
+}
+
+/** Assert `el` is rendered (`visibility: visible`, positive opacity, and no `display: none` ancestor across Shadow DOM). */
+function assertElementVisible(el: Element, label: string, requireNonZeroBox = true): void {
+  const elStyle = getComputedStyle(el);
+  expect(elStyle.visibility, `${label}: expected visibility "visible"`).toBe("visible");
+  expect(parseOpacity(elStyle.opacity), `${label}: opacity`).toBeGreaterThan(0);
+  if (requireNonZeroBox) {
+    const rect = el.getBoundingClientRect();
+    expect(rect.width, `${label}: rendered width`).toBeGreaterThan(0);
+    expect(rect.height, `${label}: rendered height`).toBeGreaterThan(0);
+  }
   let cur: Element | null = el;
   while (cur) {
     expect(
@@ -185,34 +409,56 @@ function effectiveOpacity(el: Element): number {
   return op;
 }
 
-/** Assert WCAG 2.1 AA text contrast (`>= 4.5:1` default) for `el` against its effective background. */
+/**
+ * Assert WCAG 2.1 AA text contrast (`>= 4.5:1` normal, `>= 3.0:1` large text per SC 1.4.3)
+ * and `>= 12px` readable font size floor using Porter-Duff `compositeThroughAncestors`.
+ */
 function assertTextContrast(
   el: Element | null,
-  cardBg: RgbColor,
+  cardBg: Readonly<RgbColor>,
   label: string,
-  minRatio = 4.5,
+  minRatio?: number,
+  stopAt?: Element,
 ): number {
   const target = requireElement(el, label);
   assertElementVisible(target, label);
-  const bg = effectiveBackgroundColor(target, cardBg);
-  const rawFg = parseCssColor(getComputedStyle(target).color);
-  const fg = compositeOver([rawFg[0], rawFg[1], rawFg[2], rawFg[3] * effectiveOpacity(target)], bg);
+  const style = getComputedStyle(target);
+  const fontSizePx = Number.parseFloat(style.fontSize);
+  expect(
+    fontSizePx,
+    `${label}: font-size ${fontSizePx.toFixed(2)}px < ${MIN_READABLE_FONT_PX}px readability floor`,
+  ).toBeGreaterThanOrEqual(MIN_READABLE_FONT_PX);
+  const fg = renderedForeground(target, cardBg, stopAt);
+  const bg = renderedBackground(target, cardBg, stopAt);
+  const required = minRatio ?? wcagTextMinContrast(style);
   const ratio = contrastRatio(fg, bg);
   expect(
     ratio,
-    `${label}: contrast ${ratio.toFixed(2)}:1 < ${minRatio}:1 (fg=${fmtRgb(fg)} on bg=${fmtRgb(bg)})`,
-  ).toBeGreaterThanOrEqual(minRatio);
+    `${label}: contrast ${ratio.toFixed(2)}:1 < ${required}:1 (fg=${fmtRgb(fg)} on bg=${fmtRgb(bg)})`,
+  ).toBeGreaterThanOrEqual(required);
   return ratio;
 }
 
 /** Assert WCAG 2.1 AA non-text UI contrast (`>= 3.0:1`) for an icon's computed color. */
 function assertIconContrast(
   el: Element | null,
-  cardBg: RgbColor,
+  cardBg: Readonly<RgbColor>,
   label: string,
-  minRatio = 3.0,
+  minRatio = WCAG_NON_TEXT_RATIO,
+  stopAt?: Element,
 ): number {
-  return assertTextContrast(el, cardBg, label, minRatio);
+  const target = requireElement(el, label);
+  // Standalone Vitest Chromium does not register HA's `<ha-icon>` custom element,
+  // so inline `<ha-icon>` nodes without explicit CSS dimensions may have 0x0 layout boxes.
+  assertElementVisible(target, label, target.tagName.toLowerCase() !== "ha-icon");
+  const fg = renderedForeground(target, cardBg, stopAt);
+  const bg = renderedBackground(target, cardBg, stopAt);
+  const ratio = contrastRatio(fg, bg);
+  expect(
+    ratio,
+    `${label}: icon contrast ${ratio.toFixed(2)}:1 < ${minRatio}:1 (fg=${fmtRgb(fg)} on bg=${fmtRgb(bg)})`,
+  ).toBeGreaterThanOrEqual(minRatio);
+  return ratio;
 }
 
 /** Assert WCAG 2.1 AA non-text contrast (`>= 3.0:1`) for `el`'s background fill against `parentBg`. */
@@ -277,38 +523,39 @@ function assertColorContrast(
   return ratio;
 }
 
-/** Assert WCAG 2.1 AA contrast (`>= 4.5:1`) for an input/textarea `::placeholder` pseudo-element. */
+/** Assert WCAG 2.1 AA contrast (`>= 4.5:1` normal / `>= 3.0:1` large) and `>= 12px` floor for `::placeholder`. */
 function assertPlaceholderContrast(
   el: HTMLInputElement | HTMLTextAreaElement | null,
-  cardBg: RgbColor,
+  cardBg: Readonly<RgbColor>,
   label: string,
-  minRatio = 4.5,
+  minRatio?: number,
+  stopAt?: Element,
 ): number {
   const target = requireElement(el, label);
   assertElementVisible(target, label);
-  const bg = effectiveBackgroundColor(target, cardBg);
+  const style = getComputedStyle(target);
+  const fontSizePx = Number.parseFloat(style.fontSize);
+  expect(
+    fontSizePx,
+    `${label}: font-size ${fontSizePx.toFixed(2)}px < ${MIN_READABLE_FONT_PX}px readability floor`,
+  ).toBeGreaterThanOrEqual(MIN_READABLE_FONT_PX);
   const phStyle = getComputedStyle(target, "::placeholder");
   const rawFg = parseCssColor(phStyle.color);
-  // Factor in both ::placeholder's own UA/author opacity and ancestor opacity.
-  const effectiveAlpha =
-    rawFg[3] * clampUnit(Number.parseFloat(phStyle.opacity)) * effectiveOpacity(target);
-  const fg = compositeOver([rawFg[0], rawFg[1], rawFg[2], effectiveAlpha], bg);
+  const phOpacity = parseOpacity(phStyle.opacity);
+  const fg = compositeThroughAncestors(
+    [rawFg[0], rawFg[1], rawFg[2], rawFg[3] * phOpacity],
+    target,
+    cardBg,
+    stopAt,
+  );
+  const bg = renderedBackground(target, cardBg, stopAt);
+  const required = minRatio ?? wcagTextMinContrast(style);
   const ratio = contrastRatio(fg, bg);
   expect(
     ratio,
-    `${label}: placeholder contrast ${ratio.toFixed(2)}:1 < ${minRatio}:1 (fg=${fmtRgb(fg)} on bg=${fmtRgb(bg)})`,
-  ).toBeGreaterThanOrEqual(minRatio);
+    `${label}: placeholder contrast ${ratio.toFixed(2)}:1 < ${required}:1 (fg=${fmtRgb(fg)} on bg=${fmtRgb(bg)})`,
+  ).toBeGreaterThanOrEqual(required);
   return ratio;
-}
-
-/** Apply real HA Core Light (`--secondary-background-color: #e5e5e5`) or Dark theme variables. */
-function applyHaCoreTheme(dark: boolean): RgbColor {
-  const cardBg = applyHaTheme(dark);
-  if (!dark) {
-    // Real HA Core Light uses #e5e5e5 (darker than _helpers.ts's #f0f0f0) for secondary surfaces.
-    document.documentElement.style.setProperty("--secondary-background-color", "#e5e5e5");
-  }
-  return cardBg;
 }
 
 function makeRichSettingsPayload() {
@@ -485,8 +732,8 @@ function makeRichFieldGuideConfig(localeBaseUrl: string): FieldGuideCardConfig {
 describe("WCAG 2.1 AA contrast across cockpit & operational cards (Light & Dark)", () => {
   it.each(THEME_CASES)(
     "verifies overview card and priority badges in $mode HA theme",
-    async ({ dark, mode }) => {
-      const cardBg = applyHaTheme(dark);
+    async ({ apply, mode }) => {
+      const cardBg = apply();
 
       // 1. Overview card: header pills, status banner, error/warn alerts, toned KPI tiles, priority badge
       const ov = new KrautControlOverviewCard();
@@ -617,8 +864,8 @@ describe("WCAG 2.1 AA contrast across cockpit & operational cards (Light & Dark)
 
   it.each(THEME_CASES)(
     "verifies status and nav cards in $mode HA theme",
-    async ({ dark, mode }) => {
-      const cardBg = applyHaTheme(dark);
+    async ({ apply, mode }) => {
+      const cardBg = apply();
 
       // 1. Status card: state title/reason, status accent bar, alerts, warning & info action hints
       const st = new KrautControlStatusCard();
@@ -744,8 +991,8 @@ describe("WCAG 2.1 AA contrast across cockpit & operational cards (Light & Dark)
 
   it.each(THEME_CASES)(
     "verifies actuators and light cycle cards in $mode HA theme",
-    async ({ dark, mode }) => {
-      const cardBg = applyHaTheme(dark);
+    async ({ apply, mode }) => {
+      const cardBg = apply();
 
       // 1. Actuators card: fault chip, paused pill, capacity saturation pill, device rows, sensor fault
       const ac = new KrautControlActuatorsCard();
@@ -866,9 +1113,9 @@ describe("WCAG 2.1 AA contrast across cockpit & operational cards (Light & Dark)
     },
   );
 
-  it.each(THEME_CASES)("verifies climate chart card in $mode HA theme", async ({ dark, mode }) => {
+  it.each(THEME_CASES)("verifies climate chart card in $mode HA theme", async ({ apply, mode }) => {
     const nowSec = Math.floor(Date.now() / 1000);
-    const cardBg = applyHaTheme(dark);
+    const cardBg = apply();
 
     // Climate chart card: danger banner, metric tabs, segmented ranges, bullet gauge, SVG line, empty box
     const cc = new KrautControlClimateChartCard();
@@ -982,8 +1229,8 @@ describe("WCAG 2.1 AA contrast across cockpit & operational cards (Light & Dark)
 
   it.each(THEME_CASES)(
     "verifies irrigation and curing cards in $mode HA theme",
-    async ({ dark, mode }) => {
-      const cardBg = applyHaTheme(dark);
+    async ({ apply, mode }) => {
+      const cardBg = apply();
 
       // 1. Irrigation card: lockout alert, zone title, VWC gauge needle, drift chip, tonal water CTA
       const irr = new KrautControlIrrigationCard();
@@ -1138,8 +1385,8 @@ describe("WCAG 2.1 AA contrast across cockpit & operational cards (Light & Dark)
     },
   );
 
-  it.each(THEME_CASES)("verifies phase tip card in $mode HA theme", async ({ dark, mode }) => {
-    const cardBg = applyHaTheme(dark);
+  it.each(THEME_CASES)("verifies phase tip card in $mode HA theme", async ({ apply, mode }) => {
+    const cardBg = apply();
 
     // Phase tip card: title, phase chip, target KPI tiles, deviation note, info VWC chip, guide button & link
     const pt = new KrautControlPhaseTipCard();
@@ -1199,8 +1446,8 @@ describe("WCAG 2.1 AA contrast across cockpit & operational cards (Light & Dark)
 describe("WCAG 2.1 AA contrast across feature cards (Light & Dark)", () => {
   it.each(THEME_CASES)(
     "verifies camera and run cards in $mode HA theme",
-    async ({ dark, mode }) => {
-      const cardBg = applyHaTheme(dark);
+    async ({ apply, mode }) => {
+      const cardBg = apply();
 
       // 1. Camera card: header, phase chip, dark-guard stage, multi-camera tabs, tonal & secondary actions
       const cam = new KrautControlCameraCard();
@@ -1328,8 +1575,8 @@ describe("WCAG 2.1 AA contrast across feature cards (Light & Dark)", () => {
 
   it.each(THEME_CASES)(
     "verifies journal and settings cards in $mode HA theme",
-    async ({ dark, mode }) => {
-      const cardBg = applyHaTheme(dark);
+    async ({ apply, mode }) => {
+      const cardBg = apply();
 
       // 1. Journal card: tabs, active/inactive filter buttons, AI badge, tag chips, tonal add CTA
       const jr = new KrautControlJournalCard();
@@ -1581,10 +1828,10 @@ describe("WCAG 2.1 AA contrast across feature cards (Light & Dark)", () => {
     },
   );
 
-  it.each(THEME_CASES)("verifies field guide tabs in $mode HA theme", async ({ dark, mode }) => {
+  it.each(THEME_CASES)("verifies field guide tabs in $mode HA theme", async ({ apply, mode }) => {
     const restoreFetch = installFieldGuideLocaleFetchMock("/__browser_fg_contrast/");
     try {
-      const cardBg = applyHaTheme(dark);
+      const cardBg = apply();
 
       const fg = new KrautControlFieldGuideCard();
       fg.setConfig(makeRichFieldGuideConfig("/__browser_fg_contrast"));
@@ -2080,8 +2327,8 @@ describe("Real-Chromium computed-style & interaction regressions", () => {
   });
 
   it("keeps plain <kc-tooltip> open when hovering onto its bubble (WCAG 1.4.13), clears data-open on disconnect, and checks card tooltip clearance", async () => {
-    for (const { dark, mode } of THEME_CASES) {
-      const cardBg = applyHaTheme(dark);
+    for (const { apply, mode } of THEME_CASES) {
+      const cardBg = apply();
       const host = document.createElement("div");
       host.style.cssText = "position:fixed;top:140px;left:180px;";
       const tip = new KrautControlTooltip();
@@ -2201,8 +2448,8 @@ describe("Real-Chromium computed-style & interaction regressions", () => {
 
   it.each(THEME_CASES)(
     "clears WCAG 2.1 AA contrast in $mode theme for enriched status-card telemetry and compact run-card",
-    async ({ dark, mode }) => {
-      const cardBg = applyHaTheme(dark);
+    async ({ apply, mode }) => {
+      const cardBg = apply();
 
       const statusCard = new KrautControlStatusCard();
       statusCard.setConfig({
@@ -2380,10 +2627,10 @@ describe("Real-Chromium computed-style & interaction regressions", () => {
 
   it.each(THEME_CASES)(
     "maintains WCAG 2.1 AA contrast over --kc-surface-recessed, zero-overflow/0px tooltip halo clearance, and actuators sensor grid alignment in $mode theme",
-    async ({ dark, mode }) => {
+    async ({ apply, mode }) => {
       const restoreFetch = installFieldGuideLocaleFetchMock("/__browser_fg_wave2b");
       try {
-        const cardBg = applyHaTheme(dark);
+        const cardBg = apply();
 
         // 1. Lung Room climate-chart-card with multi-tent room_diagnostics
         const nowMs = Date.now();
@@ -3524,4 +3771,451 @@ describe("Real HA Core Light (#e5e5e5) & Dark contrast, tooltip halos, and RTL 3
       mRun.cleanup();
     }
   });
+});
+
+describe("KC_TOKENS IACVT sentinel, Porter-Duff nested tonal compositing & placeholder contrast", () => {
+  it("resolves every --kc-* token without IACVT fallback and enforces WCAG AA contrast across Light (#f0f0f0), HA Core Light (#e5e5e5), and Dark (#282828)", async () => {
+    const probe = document.createElement("kc-browser-token-probe");
+    expect(probe).toBeInstanceOf(KcTokenProbeElement);
+    if (!(probe instanceof KcTokenProbeElement)) return;
+    const { cleanup } = mountInWrapper(360, probe);
+
+    try {
+      await nextFrame(probe);
+      const probeRoot = requireShadow(probe, "KcTokenProbeElement");
+      const probeCard = queryRequired<HTMLElement>(probeRoot, "ha-card", "KcTokenProbeElement");
+
+      // 1. Standalone fallback resolution (zero HA root theme variables): confirm no token hits IACVT sentinel.
+      const fallbackStyle = getComputedStyle(probe);
+      for (const token of KC_ALL_COLOR_TOKENS) {
+        expect(fallbackStyle.getPropertyValue(token).trim(), `fallback ${token}`).not.toBe("");
+        resolveCssTokenRgba(probeRoot, token, "standalone fallback");
+      }
+
+      // 2. WCAG 2.1 SC 1.4.3 large-text threshold verification (>= 24px regular or >= 18.667px bold >= 700).
+      const thresholdProbe = document.createElement("span");
+      probeRoot.appendChild(thresholdProbe);
+      try {
+        thresholdProbe.style.cssText = "font-size:24px;font-weight:400;";
+        expect(wcagTextMinContrast(getComputedStyle(thresholdProbe))).toBe(WCAG_LARGE_TEXT_RATIO);
+        thresholdProbe.style.cssText = "font-size:18.7px;font-weight:700;";
+        expect(wcagTextMinContrast(getComputedStyle(thresholdProbe))).toBe(WCAG_LARGE_TEXT_RATIO);
+        thresholdProbe.style.cssText = "font-size:18.7px;font-weight:600;";
+        expect(wcagTextMinContrast(getComputedStyle(thresholdProbe))).toBe(WCAG_NORMAL_TEXT_RATIO);
+        thresholdProbe.style.cssText = "font-size:16px;font-weight:700;";
+        expect(wcagTextMinContrast(getComputedStyle(thresholdProbe))).toBe(WCAG_NORMAL_TEXT_RATIO);
+      } finally {
+        thresholdProbe.remove();
+      }
+
+      // 3. Audit tokens, nested tonal surfaces, focus rings, borders, icon badges, chips, and alert rows across all HA themes.
+      const tokenThemes = [
+        ...HA_CONTRAST_THEMES,
+        {
+          dark: true,
+          mode: "HA Core Dark (#282828 / #e5e5e5)",
+          apply: () => applyHaCoreTheme(true),
+        },
+      ] as const;
+
+      for (const { mode, apply } of tokenThemes) {
+        const cardBg = apply();
+        await nextFrame(probe);
+        flushCssTransitions(probeRoot);
+
+        // Confirm every --kc-* color token resolves cleanly without IACVT under each HA theme.
+        for (const token of KC_ALL_COLOR_TOKENS) {
+          resolveCssTokenRgba(probeRoot, token, `${mode} KC_TOKENS`);
+        }
+
+        const tonalBg = compositeOver(
+          resolveCssTokenRgba(probeRoot, "--kc-surface-tonal", `${mode} KC_TOKENS`),
+          cardBg,
+        );
+        const subtleBg = compositeOver(
+          resolveCssTokenRgba(probeRoot, "--kc-surface-subtle", `${mode} KC_TOKENS`),
+          cardBg,
+        );
+        const recessedBg = compositeOver(
+          resolveCssTokenRgba(probeRoot, "--kc-surface-recessed", `${mode} KC_TOKENS`),
+          cardBg,
+        );
+        expect(subtleBg, `${mode} --kc-surface-subtle aliases --kc-surface-tonal`).toEqual(tonalBg);
+
+        // Text tokens >= 4.5:1 on card, tonal, recessed, and all 4 semantic tints.
+        for (const textToken of KC_TEXT_TOKENS) {
+          const rgba = resolveCssTokenRgba(probeRoot, textToken, `${mode} KC_TOKENS`);
+          expect(
+            contrastRatio(compositeOver(rgba, cardBg), cardBg),
+            `${mode} ${textToken} vs card`,
+          ).toBeGreaterThanOrEqual(WCAG_NORMAL_TEXT_RATIO);
+          expect(
+            contrastRatio(compositeOver(rgba, tonalBg), tonalBg),
+            `${mode} ${textToken} vs tonal`,
+          ).toBeGreaterThanOrEqual(WCAG_NORMAL_TEXT_RATIO);
+          expect(
+            contrastRatio(compositeOver(rgba, recessedBg), recessedBg),
+            `${mode} ${textToken} vs recessed`,
+          ).toBeGreaterThanOrEqual(WCAG_NORMAL_TEXT_RATIO);
+          for (const tintToken of KC_TINT_TOKENS) {
+            const tintBg = compositeOver(
+              resolveCssTokenRgba(probeRoot, tintToken, `${mode} KC_TOKENS`),
+              cardBg,
+            );
+            expect(
+              contrastRatio(compositeOver(rgba, tintBg), tintBg),
+              `${mode} ${textToken} vs ${tintToken}`,
+            ).toBeGreaterThanOrEqual(WCAG_NORMAL_TEXT_RATIO);
+          }
+        }
+
+        // Accent tokens >= 3.0:1 on card and tonal surfaces.
+        for (const accentToken of KC_ACCENT_TOKENS) {
+          const rgba = resolveCssTokenRgba(probeRoot, accentToken, `${mode} KC_TOKENS`);
+          expect(
+            contrastRatio(compositeOver(rgba, cardBg), cardBg),
+            `${mode} ${accentToken} vs card`,
+          ).toBeGreaterThanOrEqual(WCAG_NON_TEXT_RATIO);
+          expect(
+            contrastRatio(compositeOver(rgba, tonalBg), tonalBg),
+            `${mode} ${accentToken} vs tonal`,
+          ).toBeGreaterThanOrEqual(WCAG_NON_TEXT_RATIO);
+        }
+
+        // Primary filled CTA >= 4.5:1 with white ink AND >= 3.0:1 against card surface.
+        const primaryFillRgb = compositeOver(
+          resolveCssTokenRgba(probeRoot, "--kc-primary-fill", `${mode} KC_TOKENS`),
+          cardBg,
+        );
+        expect(
+          contrastRatio(WHITE_RGB, primaryFillRgb),
+          `${mode} white text on --kc-primary-fill`,
+        ).toBeGreaterThanOrEqual(WCAG_NORMAL_TEXT_RATIO);
+        expect(
+          contrastRatio(primaryFillRgb, cardBg),
+          `${mode} --kc-primary-fill vs card`,
+        ).toBeGreaterThanOrEqual(WCAG_NON_TEXT_RATIO);
+
+        // Focus ring: solid >= 2px AND >= 3.0:1 against card & tonal surfaces.
+        const focusProbe = document.createElement("button");
+        focusProbe.style.outline = "var(--kc-focus-ring)";
+        probeRoot.appendChild(focusProbe);
+        try {
+          const focusStyle = getComputedStyle(focusProbe);
+          expect(focusStyle.outlineStyle, `${mode} --kc-focus-ring style`).toBe("solid");
+          expect(
+            Number.parseFloat(focusStyle.outlineWidth),
+            `${mode} --kc-focus-ring width`,
+          ).toBeGreaterThanOrEqual(2);
+          const focusRgba = parseCssColor(focusStyle.outlineColor);
+          expect(
+            contrastRatio(compositeOver(focusRgba, cardBg), cardBg),
+            `${mode} --kc-focus-ring vs card`,
+          ).toBeGreaterThanOrEqual(WCAG_NON_TEXT_RATIO);
+          expect(
+            contrastRatio(compositeOver(focusRgba, tonalBg), tonalBg),
+            `${mode} --kc-focus-ring vs tonal`,
+          ).toBeGreaterThanOrEqual(WCAG_NON_TEXT_RATIO);
+        } finally {
+          focusProbe.remove();
+        }
+
+        // Border ramp: --kc-border-strong > --kc-divider, and --kc-control-border >= 3.0:1.
+        const dividerProbe = document.createElement("div");
+        dividerProbe.style.borderTop = "1px solid var(--kc-divider)";
+        const strongProbe = document.createElement("div");
+        strongProbe.style.borderTop = "1px solid var(--kc-border-strong)";
+        const controlProbe = document.createElement("div");
+        controlProbe.style.borderTop = "1px solid var(--kc-control-border)";
+        probeRoot.append(dividerProbe, strongProbe, controlProbe);
+        try {
+          const dividerRgba = parseCssColor(getComputedStyle(dividerProbe).borderTopColor);
+          const strongRgba = parseCssColor(getComputedStyle(strongProbe).borderTopColor);
+          const controlRgba = parseCssColor(getComputedStyle(controlProbe).borderTopColor);
+          expect(dividerRgba[3], `${mode} --kc-divider alpha`).toBeGreaterThan(0);
+          expect(strongRgba[3], `${mode} --kc-border-strong alpha`).toBeGreaterThan(0);
+          expect(controlRgba[3], `${mode} --kc-control-border alpha`).toBeGreaterThan(0);
+          expect(
+            contrastRatio(compositeOver(strongRgba, cardBg), cardBg),
+            `${mode} --kc-border-strong > --kc-divider`,
+          ).toBeGreaterThan(contrastRatio(compositeOver(dividerRgba, cardBg), cardBg));
+          expect(
+            contrastRatio(compositeOver(controlRgba, cardBg), cardBg),
+            `${mode} --kc-control-border vs card`,
+          ).toBeGreaterThanOrEqual(WCAG_NON_TEXT_RATIO);
+          expect(
+            contrastRatio(compositeOver(controlRgba, tonalBg), tonalBg),
+            `${mode} --kc-control-border vs tonal`,
+          ).toBeGreaterThanOrEqual(WCAG_NON_TEXT_RATIO);
+        } finally {
+          dividerProbe.remove();
+          strongProbe.remove();
+          controlProbe.remove();
+        }
+
+        // Porter-Duff compositing through nested semi-transparent tonal -> semantic tint surfaces.
+        assertTextContrast(
+          probeRoot.querySelector(".kc-nested-muted-text"),
+          cardBg,
+          `${mode} nested tonal+tint muted text`,
+          undefined,
+          probeCard,
+        );
+        assertTextContrast(
+          probeRoot.querySelector(".kc-nested-primary-text"),
+          cardBg,
+          `${mode} nested tonal+tint primary ink`,
+          undefined,
+          probeCard,
+        );
+
+        // All 7 circular tinted .kc-icon-badge tones meet >= 3.0:1 icon contrast.
+        for (const [tone] of KC_ICON_BADGE_TONES) {
+          const badge = queryRequired(
+            probeRoot,
+            `.kc-icon-badge[data-badge-tone="${tone}"]`,
+            `${mode} icon badge`,
+          );
+          expect(getComputedStyle(badge).borderRadius, `${mode} .kc-icon-badge (${tone})`).toBe(
+            "50%",
+          );
+          const badgeIcon = queryRequired(badge, "ha-icon", `${mode} .kc-icon-badge (${tone})`);
+          const badgeBg = renderedBackground(badge, cardBg, probeCard);
+          const iconRgb = renderedForeground(badgeIcon, cardBg, probeCard);
+          expect(
+            contrastRatio(iconRgb, badgeBg),
+            `${mode} .kc-icon-badge (${tone}) icon vs badge fill`,
+          ).toBeGreaterThanOrEqual(WCAG_NON_TEXT_RATIO);
+        }
+
+        // All 7 semantic .kc-chip tones meet >= 4.5:1 text & >= 3.0:1 icon contrast.
+        for (const [tone] of KC_CHIP_TONES) {
+          const chip = queryRequired(
+            probeRoot,
+            `.kc-chip[data-chip-tone="${tone}"]`,
+            `${mode} chip`,
+          );
+          const chipBg = renderedBackground(chip, cardBg, probeCard);
+          const chipLabel = queryRequired(
+            chip,
+            ".kc-chip-probe-label",
+            `${mode} .kc-chip (${tone})`,
+          );
+          assertTextContrast(
+            chipLabel,
+            cardBg,
+            `${mode} .kc-chip (${tone}) label`,
+            undefined,
+            probeCard,
+          );
+          const chipIcon = queryRequired(chip, "ha-icon", `${mode} .kc-chip (${tone})`);
+          expect(
+            contrastRatio(renderedForeground(chipIcon, cardBg, probeCard), chipBg),
+            `${mode} .kc-chip (${tone}) icon vs chip fill`,
+          ).toBeGreaterThanOrEqual(WCAG_NON_TEXT_RATIO);
+        }
+
+        // All 3 .kc-alert-row severities: >= 3px start stripe >= 3.0:1 vs card & fill, icon >= 3.0:1, text >= 4.5:1.
+        for (const [sev] of KC_ALERT_PROBE_ROWS) {
+          const row = queryRequired(probeRoot, `.kc-alert-row.${sev}`, `${mode} alert row`);
+          const rowStyle = getComputedStyle(row);
+          expect(rowStyle.borderInlineStartStyle, `${mode} .kc-alert-row.${sev} border style`).toBe(
+            "solid",
+          );
+          expect(
+            Number.parseFloat(rowStyle.borderInlineStartWidth),
+            `${mode} .kc-alert-row.${sev} border width`,
+          ).toBeGreaterThanOrEqual(3);
+          const rowBg = renderedBackground(row, cardBg, probeCard);
+          const stripeRgb = renderedBorderColor(
+            row,
+            rowStyle.borderInlineStartColor,
+            cardBg,
+            probeCard,
+          );
+          expect(
+            contrastRatio(stripeRgb, cardBg),
+            `${mode} .kc-alert-row.${sev} stripe vs card`,
+          ).toBeGreaterThanOrEqual(WCAG_NON_TEXT_RATIO);
+          expect(
+            contrastRatio(stripeRgb, rowBg),
+            `${mode} .kc-alert-row.${sev} stripe vs row fill`,
+          ).toBeGreaterThanOrEqual(WCAG_NON_TEXT_RATIO);
+          const icon = queryRequired(row, ".kc-alert-row-icon", `${mode} .kc-alert-row.${sev}`);
+          expect(
+            contrastRatio(renderedForeground(icon, cardBg, probeCard), rowBg),
+            `${mode} .kc-alert-row.${sev} icon`,
+          ).toBeGreaterThanOrEqual(WCAG_NON_TEXT_RATIO);
+          for (const part of ["title", "detail"] as const) {
+            assertTextContrast(
+              row.querySelector(`.kc-alert-row-${part}`),
+              cardBg,
+              `${mode} .kc-alert-row.${sev} ${part}`,
+              undefined,
+              probeCard,
+            );
+          }
+        }
+      }
+    } finally {
+      cleanup();
+    }
+  });
+
+  it.each(THEME_CASES)(
+    "enforces ::placeholder WCAG AA contrast and >= 12px font size across Journal, Settings, Field Guide, and Run inputs in $mode",
+    async ({ apply, mode }) => {
+      const restoreFetch = installFieldGuideLocaleFetchMock("/__browser_fg_placeholder/");
+      try {
+        const cardBg = apply();
+
+        // 1. Journal search input, composer custom-tag input, and composer body textarea
+        const jr = new KrautControlJournalCard();
+        jr.setConfig({ growbox: "Placeholder Tent", language: "en" });
+        const mJr = mountInWrapper(680, jr);
+        try {
+          jr.hass = createMockHass({ payload: makeJournalPayload() }).hass;
+          const toggleSearch = await waitForShadow<HTMLButtonElement>(
+            jr,
+            '[data-toggle-search="true"]',
+          );
+          toggleSearch.click();
+          const jrSearch = await waitForShadow<HTMLInputElement>(
+            jr,
+            '[data-journal-search="true"]',
+          );
+          assertPlaceholderContrast(jrSearch, cardBg, `${mode} journal search placeholder`);
+
+          const jrRoot = requireShadow(jr, `${mode} journal`);
+          queryRequired<HTMLButtonElement>(
+            jrRoot,
+            '[data-toggle-composer="true"]',
+            `${mode} journal`,
+          ).click();
+          const moreTagsBtn = await waitForShadow<HTMLButtonElement>(
+            jr,
+            '[data-toggle-composer-more-tags="true"]',
+          );
+          moreTagsBtn.click();
+          const jrCustomTag = await waitForShadow<HTMLInputElement>(
+            jr,
+            '[data-composer-custom-tag="true"]',
+          );
+          const jrNote = queryRequired<HTMLTextAreaElement>(
+            jrRoot,
+            "#jr-note-input",
+            `${mode} journal`,
+          );
+          assertPlaceholderContrast(
+            jrCustomTag,
+            cardBg,
+            `${mode} journal composer custom tag placeholder`,
+          );
+          assertPlaceholderContrast(jrNote, cardBg, `${mode} journal composer note placeholder`);
+        } finally {
+          mJr.cleanup();
+        }
+
+        // 2. Settings Hub search input & portability import textarea
+        const sh = new KrautControlSettingsCard();
+        sh.setConfig({ type: "custom:kraut-control-settings-card", scope: "all", language: "en" });
+        const mSh = mountInWrapper(760, sh);
+        try {
+          sh.hass = createMockHass({
+            user: { is_admin: true },
+            states: { "number.a11y_max_exhaust": { state: "80" } },
+            payload: makeRichSettingsPayload(),
+          }).hass;
+          const shSearch = await waitForShadow<HTMLInputElement>(sh, "[data-settings-search]");
+          assertPlaceholderContrast(shSearch, cardBg, `${mode} settings search placeholder`);
+
+          const shRoot = requireShadow(sh, `${mode} settings`);
+          queryRequired<HTMLButtonElement>(
+            shRoot,
+            '[data-portability-toggle="e_a11y_set"]',
+            `${mode} settings`,
+          ).click();
+          const shImport = await waitForShadow<HTMLTextAreaElement>(sh, "[data-import-textarea]");
+          assertPlaceholderContrast(
+            shImport,
+            cardBg,
+            `${mode} settings import textarea placeholder`,
+          );
+        } finally {
+          mSh.cleanup();
+        }
+
+        // 3. Field Guide Diagnostics search input & AI Check textarea
+        const fg = new KrautControlFieldGuideCard();
+        fg.setConfig({
+          ...makeRichFieldGuideConfig("/__browser_fg_placeholder"),
+          tent_contexts: [
+            {
+              entry_id: "fg-ph",
+              name: "Placeholder Tent",
+              phase: "early_flower",
+              ai_task_entity: "ai_task.local",
+              entities: { status: "sensor.fg_ph_status" },
+            },
+          ],
+        });
+        const mFg = mountInWrapper(760, fg);
+        try {
+          fg.hass = createMockHass({
+            states: { "sensor.fg_ph_status": { state: "optimal" } },
+          }).hass;
+          const diagSearch = await waitForShadow<HTMLInputElement>(fg, "#in-diag-search");
+          assertPlaceholderContrast(
+            diagSearch,
+            cardBg,
+            `${mode} field guide diagnostics search placeholder`,
+          );
+
+          const fgRoot = requireShadow(fg, `${mode} field guide`);
+          requireById(fgRoot, "tab-ai_check", `${mode} field guide`).click();
+          const aiTextarea = await waitForShadow<HTMLTextAreaElement>(fg, "#in-ai-focus");
+          assertPlaceholderContrast(
+            aiTextarea,
+            cardBg,
+            `${mode} field guide AI textarea placeholder`,
+          );
+        } finally {
+          mFg.cleanup();
+        }
+
+        // 4. Run card dry-yield input
+        const run = new KrautControlRunCard();
+        run.setConfig({ growbox: "Placeholder Dry Tent", show_header: true, language: "en" });
+        const mRun = mountInWrapper(480, run);
+        try {
+          run.hass = createMockHass({
+            payload: makeRunPayload({
+              phase: "drying",
+              phase_label: "Drying (60/60)",
+              harvest_readiness: null,
+              entities: {
+                status: "sensor.ph_dry_status",
+                growth_phase: "select.ph_dry_phase",
+              },
+            }),
+          }).hass;
+          const finishBtn = await waitForShadow<HTMLButtonElement>(
+            run,
+            '[data-lifecycle-action="finish_curing"]',
+          );
+          finishBtn.click();
+          const yieldInput = await waitForShadow<HTMLInputElement>(run, "#run-dry-yield-input");
+          for (const anim of run.shadowRoot?.querySelector(".kc-confirm-bar")?.getAnimations() ??
+            []) {
+            anim.finish();
+          }
+          assertPlaceholderContrast(yieldInput, cardBg, `${mode} run dry-yield input placeholder`);
+        } finally {
+          mRun.cleanup();
+        }
+      } finally {
+        restoreFetch();
+      }
+    },
+  );
 });

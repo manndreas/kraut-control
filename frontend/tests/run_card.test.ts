@@ -541,6 +541,7 @@ test("run-card renders standalone header, tablist ARIA, contextual confirms with
   assert.equal(overviewTab.getAttribute("aria-controls"), "run-panel-overview");
   assert.equal(overviewTab.getAttribute("tabindex"), "0");
   assert.equal(energyTabBtn.getAttribute("aria-selected"), "false");
+  assert.equal(energyTabBtn.hasAttribute("aria-controls"), false);
   assert.equal(energyTabBtn.getAttribute("tabindex"), "-1");
   const overviewPanel = requireEl(root, '[data-run-panel="overview"]');
   assert.equal(overviewPanel.getAttribute("role"), "tabpanel");
@@ -575,8 +576,16 @@ test("run-card renders standalone header, tablist ARIA, contextual confirms with
     "true",
   );
   assert.equal(
+    requireButton(root, '[data-run-tab="energy"]').getAttribute("aria-controls"),
+    "run-panel-energy",
+  );
+  assert.equal(
     requireButton(root, '[data-run-tab="overview"]').getAttribute("aria-selected"),
     "false",
+  );
+  assert.equal(
+    requireButton(root, '[data-run-tab="overview"]').hasAttribute("aria-controls"),
+    false,
   );
   const energyTooltip = requireEl(root, '[data-energy-block="true"] kc-tooltip');
   const energyTooltipText = energyTooltip.getAttribute("text") ?? "";

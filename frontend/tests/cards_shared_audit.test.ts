@@ -637,6 +637,7 @@ describe("cards/shared UI chrome template renderers", () => {
     );
     const boxedEl = host.querySelector(".kc-empty-box");
     expect(boxedEl?.className).toBe("kc-empty-box dense");
+    expect(boxedEl?.getAttribute("role")).toBe("status");
     expect(boxedEl?.getAttribute("data-state")).toBe("empty");
     expect(boxedEl?.querySelector("ha-icon")?.getAttribute("aria-hidden")).toBe("true");
     expect(boxedEl?.querySelector("span")?.textContent).toBe("No data");
@@ -651,6 +652,7 @@ describe("cards/shared UI chrome template renderers", () => {
     );
     const plainEl = host.querySelector(".kc-empty-state");
     expect(plainEl?.className).toBe("kc-empty-state");
+    expect(plainEl?.getAttribute("role")).toBe("status");
     expect(plainEl?.hasAttribute("data-state")).toBe(false);
   });
 });

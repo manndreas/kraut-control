@@ -93,6 +93,7 @@ export const CAMERA_CARD_STYLES = css`
     text-overflow: ellipsis;
     white-space: nowrap;
     max-width: 150px;
+    text-box: normal;
   }
 
   .cam-tab-count {

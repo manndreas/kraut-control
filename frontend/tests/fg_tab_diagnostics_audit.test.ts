@@ -44,6 +44,7 @@ function makeCallbacks(overrides: Partial<DiagnosticsTabCallbacks> = {}): Diagno
     onOpenChapter: vi.fn(),
     onScrollSymptoms: vi.fn(),
     onSymptomScroll: vi.fn(),
+    onFocusSymptomItem: vi.fn(),
     ...overrides,
   };
 }
@@ -838,15 +839,21 @@ describe("field_guide/tabs/diagnostics.ts interactions, optional sections, and m
 
     scrollLeft.click();
     scrollRight.click();
-    host.querySelector(".diag-sym-list")?.dispatchEvent(new Event("scroll"));
+    const symList = host.querySelector(".diag-sym-list");
+    symList?.dispatchEvent(new Event("scroll"));
+    const mgBtn = host.querySelector<HTMLButtonElement>('[data-symptom="mg_def"]');
+    mgBtn?.dispatchEvent(new FocusEvent("focusin", { bubbles: true }));
+    symList?.dispatchEvent(new FocusEvent("focusin", { bubbles: true }));
     host.querySelector<HTMLButtonElement>('[data-zone="upper"]')?.click();
     host.querySelector<HTMLButtonElement>('[data-zone="empty_zone"]')?.click();
-    host.querySelector<HTMLButtonElement>('[data-symptom="mg_def"]')?.click();
+    mgBtn?.click();
     host.querySelector<HTMLButtonElement>("[data-ask-ai-symptom]")?.click();
 
     expect(callbacks.onScrollSymptoms).toHaveBeenNthCalledWith(1, -1);
     expect(callbacks.onScrollSymptoms).toHaveBeenNthCalledWith(2, 1);
     expect(callbacks.onSymptomScroll).toHaveBeenCalledTimes(1);
+    expect(callbacks.onFocusSymptomItem).toHaveBeenCalledTimes(1);
+    expect(callbacks.onFocusSymptomItem).toHaveBeenCalledWith(mgBtn);
     expect(callbacks.onSelectZone).toHaveBeenNthCalledWith(1, "upper", "ca_def");
     expect(callbacks.onSelectZone).toHaveBeenNthCalledWith(2, "empty_zone", "");
     expect(callbacks.onSelectSymptom).toHaveBeenCalledWith("mg_def");
