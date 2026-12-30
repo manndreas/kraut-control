@@ -1,7 +1,10 @@
 # Controls, Entities, and Service Actions
 
 KrautControl follows strict **capability-driven entity creation**: entities are
-only created for hardware and modules you actually configure.
+only created for hardware and modules you actually configure. For native Tile
+Card features, Home Assistant Assist voice/text intents, and HomeKit / Google /
+Alexa / Matter exposure guidance, see the
+[Home Assistant Ecosystem Guide](./HA_ECOSYSTEM.md).
 
 ## Where is each setting?
 

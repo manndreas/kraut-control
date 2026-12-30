@@ -7,8 +7,8 @@ and post-`v1.0` subsystems.
   [TECHNICAL_DEBT.md](./TECHNICAL_DEBT.md).
 - Durable architectural decisions live in [ADRS.md](./ADRS.md).
 - Implemented and closed ideas (`#1`, `#4`, `#6`, `#9`–`#19`, `#21`–`#35`,
-  `#37`–`#40`, `#43`–`#45`, `#47`–`#54`, `#62`–`#63`, `#66`–`#67`) live in
-  [archive/IDEAS_ARCHIVE.md](./archive/IDEAS_ARCHIVE.md).
+  `#37`–`#40`, `#43`–`#45`, `#47`–`#54`, `#57`, `#59`, `#61`–`#63`, `#66`–`#67`)
+  live in [archive/IDEAS_ARCHIVE.md](./archive/IDEAS_ARCHIVE.md).
 
 ## How to Use This Backlog
 
@@ -46,7 +46,6 @@ and post-`v1.0` subsystems.
 | **P3** | **#46** | Services / Flows UX | Use `visible` field conditions in actions and flows | `S` | `Low` | HA `2027.1` for `services.yaml`; flows already support it in `2026.12` |
 | **P3** | **#55** | Guide / Nutrients | Feeding schedules of common brands (BioBizz, Canna, Plagron, …) combined with soil pre-fertilization and mixed products → dosing tips | `L` (staged) | `Medium` | idea only, no plan yet; guide ch. 05/06, EC calculator, run metadata; related `#3` |
 | **P3** | **#60** | Journal / Plants | Plant measurements in the journal (height, lamp distance) → stretch chart, lamp distance/PPFD hint | `M` | `Low` | synergy `#56` |
-| **P3** | **#61** | Frontend / HA fit | Fit into the HA ecosystem: tile card features (mode, pause), Assist status queries, HomeKit/Google exposure check | `S`–`M` | `Low` | with `#53`; meltem-ha `#20`, `#22`, `#25` |
 | **P3** | **#64** | Frontend / UX | "What's new" hint after updates (dismissible changelog highlights in the dashboard) | `S`–`M` | `Low` | cross-repo; meltem-ha `#28` |
 | **P3** | **#65** | Docs | User documentation website (e.g. MkDocs Material on GitHub Pages, bilingual, search) built from `docs/` | `M` | `Low` | cross-repo; meltem-ha `#29`; Field Guide stays in the dashboard |
 | **P3** | **#68** | Sensing / Reliability | Battery and signal warnings for bound wireless sensors before they go stale | `S` | `Low` | proposal 2026-12-28; via the sensor's device battery entity |
@@ -398,26 +397,6 @@ and post-`v1.0` subsystems.
     depends on the lamp model and is only an estimate; touches the journal
     entry model, which `#50` plans to rework (coordinate both).
 - **Open questions:** Which fields? Combine with `#50`?
-
-### 61. Fit into the Home Assistant Ecosystem (Tile Features, Assist, Bridges)
-
-- **Priority:** `P3` · **Effort:** `S`–`M` · **Risk:** `Low` · **Status:** open (proposal 2026-12-28; counterpart: meltem-ha `#20`, `#22`, `#25`)
-- **Idea:**
-  - **Tile card features:** operating mode, pause/inspection, and key climate
-    readouts directly in HA's native tile card.
-  - **Assist:** status questions ("Wie geht's dem Zelt?", "Wie hoch ist der
-    VPD?") and simple commands (pause, inspection mode) by voice.
-  - **Bridges:** check how the growbox entities appear in HomeKit Bridge and
-    Google/Alexa, and document what to expose.
-- **Assessment (score `B-`):**
-  - Pros: makes KrautControl usable outside the custom dashboard; matches the
-    "fits perfectly into HA" goal of `#53`.
-  - Cons / risks: tile-feature API changes between HA releases (`TD-40`);
-    integration-provided Assist sentences are limited for custom integrations;
-    must never expose safety-relevant actuators in a way that bypasses the
-    `P0`–`P4` hierarchy.
-- **Next step:** decide during the `#53` design phase which parts belong to
-  the redesign scope.
 
 ### 64. "What's New" Hint After Updates
 

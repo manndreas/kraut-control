@@ -46,6 +46,7 @@ export default defineConfig({
         "frontend/src/shared/*.ts": STRICT_THRESHOLDS,
         "frontend/src/controllers/*.ts": STRICT_THRESHOLDS,
         "frontend/src/components/*.ts": STRICT_THRESHOLDS,
+        "frontend/src/features/*.ts": STRICT_THRESHOLDS,
         "frontend/src/cards/*.ts": STRICT_THRESHOLDS,
         "frontend/src/cards/*/*.ts": STRICT_THRESHOLDS,
         "frontend/src/cards/*/helpers.ts": STRICT_THRESHOLDS,

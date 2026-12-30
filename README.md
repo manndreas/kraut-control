@@ -176,6 +176,7 @@ KrautControl operates on standard Home Assistant entities and does not depend on
 - [Setup, Multi-Tent & Subentry Guide](./docs/SETUP.md) — Marketplace and manual installation, 3-step setup wizard, subentries, and multi-tent layouts
 - [Hardware Recipes](./docs/HARDWARE_RECIPES.md) — Configuration examples for LED dimmers, AC Infinity UIS, EC fans, HRV/ERV, and smart plugs
 - [Built-In Multi-Tent Dashboard](./docs/DASHBOARD.md) — Sidebar views, custom cards, Settings Hub, YAML export, and full screenshot gallery
+- [Home Assistant Ecosystem Guide](./docs/HA_ECOSYSTEM.md) — Native Tile Card features, Home Assistant Assist voice/text intents (EN/DE), and HomeKit / Google / Alexa / Matter exposure matrix
 - [Controls, Entities & Service Actions](./docs/CONTROLS.md) — Entity reference, setting locations, and service actions
 - [Growth Phases, Leaf VPD & Coupled Physics](./docs/PHASES_AND_VPD.md) — Phase profiles, Leaf-VPD calculations, sensor placement, stratification, and priority rules
 - [Modular Irrigation & 5-Layer Watchdogs](./docs/IRRIGATION.md) — Interval and Pulse & Soak steering, VWC bands, and flood/dry-run watchdogs

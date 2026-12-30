@@ -13,8 +13,9 @@ import {
   setLocaleVersionQuery,
 } from "../src/cards/field_guide/locale_controller.ts";
 import { CARD_METAS } from "../src/cards/meta.ts";
+import { FEATURE_METAS } from "../src/features/meta.ts";
 import { captureBundleVersionQuery, extractBundleVersionQuery } from "../src/index.ts";
-import type { CustomCardRegistration } from "../src/types.ts";
+import type { CustomCardFeatureRegistration, CustomCardRegistration } from "../src/types.ts";
 
 const INDEX_SOURCE_PATH = path.resolve(import.meta.dirname, "../src/index.ts");
 const STRATEGY_TAGS = [
@@ -25,6 +26,7 @@ const STRATEGY_TAGS = [
 
 const savedGlobalQuery = globalThis.__kcBundleVersionQuery;
 const savedCustomCards = window.customCards;
+const savedCustomCardFeatures = window.customCardFeatures;
 
 function restoreGlobalVersionQueryDescriptor(): void {
   const desc = Object.getOwnPropertyDescriptor(globalThis, "__kcBundleVersionQuery");
@@ -44,6 +46,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
   restoreGlobalVersionQueryDescriptor();
   window.customCards = savedCustomCards;
+  window.customCardFeatures = savedCustomCardFeatures;
   setLocaleVersionQuery(null);
   vi.resetModules();
 });
@@ -242,20 +245,28 @@ describe("frontend entry bootstrap", () => {
       },
     };
     const isolatedCards: CustomCardRegistration[] = [];
+    const isolatedFeatures: CustomCardFeatureRegistration[] = [];
 
     vi.stubGlobal("customElements", isolatedRegistry);
     window.customCards = isolatedCards;
+    window.customCardFeatures = isolatedFeatures;
     globalThis.__kcBundleVersionQuery = "?v=0.14.0-existing";
     vi.resetModules();
 
     await import("../src/index.ts");
 
     const expectedCardTags = CARD_METAS.map((meta) => meta.tagName);
+    const expectedFeatureTags = FEATURE_METAS.map((meta) => meta.tagName);
+    const expectedLazyTags = [...expectedCardTags, ...expectedFeatureTags];
     assert.deepEqual(defineOrder.slice(0, STRATEGY_TAGS.length), [...STRATEGY_TAGS]);
-    assert.deepEqual(defineOrder.slice(STRATEGY_TAGS.length), expectedCardTags);
+    assert.deepEqual(defineOrder.slice(STRATEGY_TAGS.length), expectedLazyTags);
     assert.deepEqual(
       isolatedCards.map((card) => card.type),
       expectedCardTags,
+    );
+    assert.deepEqual(
+      isolatedFeatures.map((feature) => feature.type),
+      expectedFeatureTags,
     );
     // Importing without `?v=` in `import.meta.url` must never clobber an existing captured query.
     assert.equal(globalThis.__kcBundleVersionQuery, "?v=0.14.0-existing");
@@ -263,8 +274,9 @@ describe("frontend entry bootstrap", () => {
     // Re-importing the entry module must be a no-op without duplicates or throws.
     vi.resetModules();
     await import("../src/index.ts");
-    assert.equal(defineOrder.length, STRATEGY_TAGS.length + expectedCardTags.length);
+    assert.equal(defineOrder.length, STRATEGY_TAGS.length + expectedLazyTags.length);
     assert.equal(isolatedCards.length, expectedCardTags.length);
+    assert.equal(isolatedFeatures.length, expectedFeatureTags.length);
     assert.equal(globalThis.__kcBundleVersionQuery, "?v=0.14.0-existing");
   });
 
@@ -303,10 +315,16 @@ describe("frontend entry bootstrap", () => {
           `Expected lazy loader entry for ${meta.tagName}`,
         );
       }
+      for (const meta of FEATURE_METAS) {
+        assert.ok(
+          entryJs.includes(`"${meta.tagName}"`),
+          `Expected lazy loader entry for ${meta.tagName}`,
+        );
+      }
       const chunkFiles = fs
         .readdirSync(path.join(tmpDir, "chunks"))
         .filter((f) => f.endsWith(".js"));
-      assert.ok(chunkFiles.length >= CARD_METAS.length);
+      assert.ok(chunkFiles.length >= CARD_METAS.length + FEATURE_METAS.length);
 
       // Execute the real compiled ESM entry in Node with actual `?v=...` query strings on `import.meta.url`.
       const entryUrl = pathToFileURL(entryPath).href;
@@ -314,7 +332,7 @@ describe("frontend entry bootstrap", () => {
         const defined = new Map();
         const defineLog = [];
         globalThis.HTMLElement = class HTMLElement {};
-        globalThis.window = { customCards: [] };
+        globalThis.window = { customCards: [], customCardFeatures: [] };
         globalThis.customElements = {
           get: (name) => defined.get(name),
           define: (name, ctor) => {
@@ -327,6 +345,7 @@ describe("frontend entry bootstrap", () => {
         await import(base + "?hacstag=111&v=0.14.0-a1b2c3d4&authSig=secret");
         const firstCount = defineLog.length;
         const firstCardCount = globalThis.window.customCards.length;
+        const firstFeatureCount = globalThis.window.customCardFeatures.length;
         // Duplicate loads with unrelated query or no query must stay idempotent and keep ?v=...
         await import(base + "?hacstag=222");
         await import(base);
@@ -339,6 +358,8 @@ describe("frontend entry bootstrap", () => {
           finalCount: defineLog.length,
           firstCardCount,
           finalCardCount: globalThis.window.customCards.length,
+          firstFeatureCount,
+          finalFeatureCount: globalThis.window.customCardFeatures.length,
           queryAfterUnrelated,
           finalQuery: globalThis.__kcBundleVersionQuery,
         }));
@@ -353,17 +374,21 @@ describe("frontend entry bootstrap", () => {
         finalCount: number;
         firstCardCount: number;
         finalCardCount: number;
+        firstFeatureCount: number;
+        finalFeatureCount: number;
         queryAfterUnrelated: string | undefined;
         finalQuery: string | undefined;
       };
       const expectedCardTags = CARD_METAS.map((meta) => meta.tagName);
+      const expectedFeatureTags = FEATURE_METAS.map((meta) => meta.tagName);
+      const expectedLazyTags = [...expectedCardTags, ...expectedFeatureTags];
       assert.deepEqual(
         report.defineLog.slice(0, STRATEGY_TAGS.length).map((e) => e.tag),
         [...STRATEGY_TAGS],
       );
       assert.deepEqual(
         report.defineLog.slice(STRATEGY_TAGS.length).map((e) => e.tag),
-        expectedCardTags,
+        expectedLazyTags,
       );
       for (const cardEntry of report.defineLog.slice(STRATEGY_TAGS.length)) {
         assert.equal(
@@ -375,6 +400,8 @@ describe("frontend entry bootstrap", () => {
       assert.equal(report.finalCount, report.firstCount);
       assert.equal(report.firstCardCount, expectedCardTags.length);
       assert.equal(report.finalCardCount, expectedCardTags.length);
+      assert.equal(report.firstFeatureCount, expectedFeatureTags.length);
+      assert.equal(report.finalFeatureCount, expectedFeatureTags.length);
       assert.equal(report.queryAfterUnrelated, "?v=0.14.0-a1b2c3d4");
       assert.equal(report.finalQuery, "?v=0.15.0-deadbeef");
     } finally {
