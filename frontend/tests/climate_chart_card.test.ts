@@ -653,10 +653,12 @@ test("Lit Climate Chart card degrades cleanly when recorder is unavailable, empt
   });
 
   const root = shadowRootOf(el);
-  // Drying has no VPD band -> automatically selects Temp tab with an active bullet gauge
+  // Drying phase defaults to RH (60/60 equilibrium) instead of Leaf VPD, with an active bullet gauge
+  const rhTab = requireEl<HTMLButtonElement>(root, 'button.cc-tab[data-metric="rh"]');
   const tempTab = requireEl<HTMLButtonElement>(root, 'button.cc-tab[data-metric="temp"]');
   const vpdTab = requireEl<HTMLButtonElement>(root, 'button.cc-tab[data-metric="vpd"]');
-  assert.equal(tempTab.getAttribute("aria-selected"), "true");
+  assert.equal(rhTab.getAttribute("aria-selected"), "true");
+  assert.equal(tempTab.getAttribute("aria-selected"), "false");
   assert.equal(vpdTab.getAttribute("aria-selected"), "false");
   assert.equal(vpdTab.querySelector(".cc-status-ind"), null);
   assert.ok(root.querySelector(".cc-bullet:not(.is-placeholder)"));
@@ -667,7 +669,7 @@ test("Lit Climate Chart card degrades cleanly when recorder is unavailable, empt
   assert.ok(root.querySelector(".cc-legend.is-placeholder"));
 
   mode = "empty";
-  requireEl<HTMLButtonElement>(root, 'button.cc-tab[data-metric="rh"]').click();
+  tempTab.click();
   await settle(el);
   const emptyBox = requireEl(root, '[data-state="empty"]');
   assert.ok(textOf(emptyBox).includes("No history data"));
@@ -677,6 +679,88 @@ test("Lit Climate Chart card degrades cleanly when recorder is unavailable, empt
   vpdTab.click();
   await settle(el);
   assert.ok(root.querySelector(".cc-bullet.is-placeholder"));
+
+  // Curing phase defaults to RH even if a VPD band exists; drying without RH falls back to Temp
+  const curingMeta: ClimateTargetsPayload = {
+    ...dryingMeta,
+    phase: "curing",
+    phase_label: "Curing",
+    targets: {
+      ...dryingMeta.targets!,
+      vpd_kpa: [0.8, 1.2],
+    },
+  };
+  const curingEl = await mountCard(KrautControlClimateChartCard, {
+    config: { growbox: "Cure Tent", show_header: true },
+    hass: createMockHass({
+      language: "en",
+      states: {},
+      callWS: (msg) => (msg.type === "kraut_control/climate_targets" ? curingMeta : {}),
+    }).hass,
+  });
+  const curingRoot = shadowRootOf(curingEl);
+  assert.equal(
+    requireEl(curingRoot, 'button.cc-tab[data-metric="rh"]').getAttribute("aria-selected"),
+    "true",
+  );
+  assert.ok(curingRoot.querySelector("h2.kc-card-title"));
+  assert.ok(curingRoot.querySelector(".kc-icon-badge"));
+
+  const dryingNoRhMeta: ClimateTargetsPayload = {
+    ...dryingMeta,
+    entities: {
+      vpd: "sensor.dry_vpd",
+      temp: "sensor.dry_temp",
+    },
+  };
+  const noRhEl = await mountCard(KrautControlClimateChartCard, {
+    config: { growbox: "Dry No-RH Tent", show_header: false },
+    hass: createMockHass({
+      language: "en",
+      states: {},
+      callWS: (msg) => (msg.type === "kraut_control/climate_targets" ? dryingNoRhMeta : {}),
+    }).hass,
+  });
+  assert.equal(
+    requireEl(shadowRootOf(noRhEl), 'button.cc-tab[data-metric="temp"]').getAttribute(
+      "aria-selected",
+    ),
+    "true",
+  );
+
+  // Drying with only VPD entity clamps cleanly to VPD without throwing
+  const dryingVpdOnlyMeta: ClimateTargetsPayload = {
+    ...dryingMeta,
+    entities: {
+      vpd: "sensor.dry_vpd",
+    },
+  };
+  const vpdOnlyEl = await mountCard(KrautControlClimateChartCard, {
+    config: { growbox: "Dry VPD-Only", show_header: false },
+    hass: createMockHass({
+      language: "en",
+      states: {},
+      callWS: (msg) => (msg.type === "kraut_control/climate_targets" ? dryingVpdOnlyMeta : {}),
+    }).hass,
+  });
+  assert.equal(
+    requireEl(shadowRootOf(vpdOnlyEl), 'button.cc-tab[data-metric="vpd"]').getAttribute(
+      "aria-selected",
+    ),
+    "true",
+  );
+
+  // Explicit default_metric overrides the drying RH smart default
+  const explicitTempEl = await mountCard(KrautControlClimateChartCard, {
+    config: { growbox: "Dry Explicit", default_metric: "temp", show_header: false },
+    hass,
+  });
+  assert.equal(
+    requireEl(shadowRootOf(explicitTempEl), 'button.cc-tab[data-metric="temp"]').getAttribute(
+      "aria-selected",
+    ),
+    "true",
+  );
 });
 
 test("Lit Climate Chart card supports pointer scrubbing, keyboard bounds, 7d range tooltip, and config/layout APIs", async () => {

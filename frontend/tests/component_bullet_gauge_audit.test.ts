@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { render } from "lit";
 import { describe, test, vi } from "vitest";
 
-import { renderBulletGauge } from "../src/components/bullet_gauge.ts";
+import { BULLET_GAUGE_STYLES, renderBulletGauge } from "../src/components/bullet_gauge.ts";
 
 function renderGauge(opts: Parameters<typeof renderBulletGauge>[0]): {
   host: HTMLDivElement;
@@ -320,5 +320,17 @@ describe("bullet_gauge accessibility and HTML5 semantics", () => {
     assert.equal(decorative.getAttribute("aria-hidden"), "true");
     assert.equal(decorative.getAttribute("title"), null);
     assert.equal(decorative.getAttribute("style"), null);
+    assert.equal(labeled.querySelector(".kc-gauge-track")?.getAttribute("dir"), "ltr");
+  });
+
+  test("exports Material 3 borderless recessed track, AA band, Forced Colors, and reduced-motion styles", () => {
+    const cssText = BULLET_GAUGE_STYLES.cssText;
+    assert.ok(cssText.includes("background: var(--kc-surface-recessed)"));
+    assert.ok(cssText.includes("box-shadow: none"));
+    assert.ok(cssText.includes("border-inline: 1.5px solid var(--kc-ok-accent)"));
+    assert.ok(cssText.includes("var(--kc-dur-normal, 160ms)"));
+    assert.ok(cssText.includes("@media (forced-colors: active)"));
+    assert.ok(cssText.includes("border-inline: 2px solid Highlight"));
+    assert.ok(cssText.includes("@media (prefers-reduced-motion: reduce)"));
   });
 });

@@ -696,12 +696,20 @@ test("renders single Genetics badge in header and dashboard modes for autoflower
   });
   const root = requireShadowRoot(el);
 
-  // Header mode: single autoflower badge with sprout icon (no duplicate in chip row)
+  // Header mode: single autoflower badge with sprout icon placed inline above the 24h bar
   const headerBadges = root.querySelectorAll('[data-genetics-badge="true"]');
   assert.equal(headerBadges.length, 1);
   assert.ok(headerBadges[0].textContent?.includes("Autoflower"));
   assert.equal(headerBadges[0].classList.contains("is-auto"), true);
   assert.equal(headerBadges[0].querySelector("ha-icon")?.getAttribute("icon"), "mdi:sprout");
+  assert.ok(root.querySelector("h2.kc-card-title"));
+  assert.ok(root.querySelector(".kc-icon-badge"));
+  const liveRow = requireEl(root, ".lc-live-row", HTMLElement);
+  const timeline = requireEl(root, ".lc-timeline", HTMLElement);
+  assert.ok(
+    (liveRow.compareDocumentPosition(timeline) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0,
+    "Expected inline Lamp/Photoperiod pill row to render above the 24h timeline bar",
+  );
 
   // Dashboard mode (show_header: false): single genetics badge in chip row
   el.setConfig({ growbox: "Auto Tent", show_header: false });

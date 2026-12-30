@@ -413,93 +413,65 @@ describe("light_cycle/styles.ts WCAG 2.1 AA contrast across HA Light, Core Light
   it("clears >= 3.0:1 contrast for resting and hover/focus drill icons across chips and legend buttons", () => {
     const chipDrillBody = getRuleBody(cssText, ".lc-chip ha-icon.kc-drill-icon");
     const chipDrillColor = getPropertyValue(chipDrillBody, "color");
-    const chipDrillOpacity = Number.parseFloat(getPropertyValue(chipDrillBody, "opacity"));
+    expect(chipDrillBody).not.toMatch(/\bopacity\s*:/);
 
     const chipHoverBody = getRuleBody(
       cssText,
       "button.lc-chip:hover:not(:disabled) ha-icon.kc-drill-icon,\n  button.lc-chip:focus-visible ha-icon.kc-drill-icon",
     );
     const chipHoverColor = getPropertyValue(chipHoverBody, "color");
-    const chipHoverOpacity = Number.parseFloat(getPropertyValue(chipHoverBody, "opacity"));
 
     const legendDrillBody = getRuleBody(cssText, ".lc-legend-btn .kc-drill-icon");
     const legendDrillColor = getPropertyValue(legendDrillBody, "color");
-    const legendDrillOpacity = Number.parseFloat(getPropertyValue(legendDrillBody, "opacity"));
+    expect(legendDrillBody).not.toMatch(/\bopacity\s*:/);
 
     const legendHoverBody = getRuleBody(
       cssText,
       ".lc-legend-btn:hover:not(:disabled) .kc-drill-icon,\n  .lc-legend-btn:focus-visible .kc-drill-icon",
     );
     const legendHoverColor = getPropertyValue(legendHoverBody, "color");
-    const legendHoverOpacity = Number.parseFloat(getPropertyValue(legendHoverBody, "opacity"));
 
     for (const theme of HA_THEMES) {
       const env = { ...theme.vars, ...hostTokens };
-      const recessedBg = compositeOver(
-        evalCssColor(hostTokens["--kc-surface-recessed"], env),
+      const tonalBg = compositeOver(
+        evalCssColor(hostTokens["--kc-surface-tonal"], env),
         theme.cardBg,
       );
-      const hoverBg = compositeOver(evalCssColor(hostTokens["--kc-hover-bg"], env), theme.cardBg);
-      const lampOnBg = compositeOver(
-        evalCssColor("color-mix(in srgb, #f59e0b 12%, transparent)", env),
+      const hoverBg = compositeOver(
+        evalCssColor(hostTokens["--kc-state-hover"], env),
         theme.cardBg,
       );
+      const lampOnBg = compositeOver(evalCssColor(hostTokens["--kc-tint-warn"], env), theme.cardBg);
       const lampErrBg = compositeOver(
-        evalCssColor("color-mix(in srgb, var(--error-color, #e53935) 13%, transparent)", env),
+        evalCssColor(hostTokens["--kc-tint-error"], env),
         theme.cardBg,
       );
 
       for (const [label, bg] of [
-        ["recessed", recessedBg],
+        ["tonal", tonalBg],
         ["lamp.is-on", lampOnBg],
         ["lamp.is-error", lampErrBg],
       ] as const) {
-        const rawRest = evalCssColor(chipDrillColor, env);
-        const restRgb = compositeOver(
-          [rawRest[0], rawRest[1], rawRest[2], rawRest[3] * chipDrillOpacity],
-          bg,
-        );
+        const restRgb = compositeOver(evalCssColor(chipDrillColor, env), bg);
         expect(
           contrastRatio(restRgb, bg),
           `${theme.name}: resting chip drill icon on ${label}`,
         ).toBeGreaterThanOrEqual(3.0);
 
-        const rawHover = evalCssColor(chipHoverColor, env);
-        const hoverRgb = compositeOver(
-          [rawHover[0], rawHover[1], rawHover[2], rawHover[3] * chipHoverOpacity],
-          bg,
-        );
+        const hoverRgb = compositeOver(evalCssColor(chipHoverColor, env), bg);
         expect(
           contrastRatio(hoverRgb, bg),
           `${theme.name}: hover/focus chip drill icon on ${label}`,
         ).toBeGreaterThanOrEqual(3.0);
       }
 
-      const rawLegendRest = evalCssColor(legendDrillColor, env);
-      const legendRestRgb = compositeOver(
-        [
-          rawLegendRest[0],
-          rawLegendRest[1],
-          rawLegendRest[2],
-          rawLegendRest[3] * legendDrillOpacity,
-        ],
-        theme.cardBg,
-      );
+      const legendRestRgb = compositeOver(evalCssColor(legendDrillColor, env), theme.cardBg);
       expect(
         contrastRatio(legendRestRgb, theme.cardBg),
         `${theme.name}: resting legend drill icon`,
       ).toBeGreaterThanOrEqual(3.0);
 
-      const rawLegendHover = evalCssColor(legendHoverColor, env);
-      const legendHoverRgb = compositeOver(
-        [
-          rawLegendHover[0],
-          rawLegendHover[1],
-          rawLegendHover[2],
-          rawLegendHover[3] * legendHoverOpacity,
-        ],
-        hoverBg,
-      );
+      const legendHoverRgb = compositeOver(evalCssColor(legendHoverColor, env), hoverBg);
       expect(
         contrastRatio(legendHoverRgb, hoverBg),
         `${theme.name}: hover/focus legend drill icon`,
@@ -639,14 +611,35 @@ describe("light_cycle/styles.ts RTL logical spacing, optical pill padding, touch
     expect(legendBtn).not.toMatch(/\bmargin\s*:\s*-3px\s+0\s+-3px\s+-6px/);
   });
 
-  it("preserves optical pill padding-inline on .lc-chip variants and enforces >= 24px touch targets", () => {
+  it("preserves symmetric pill padding-inline on .lc-chip, retires asymmetric hacks, enforces >= 24px targets, and supports Forced Colors", () => {
     const chip = getRuleBody(cssText, ".lc-chip");
     expect(chip).toContain("padding-inline: 10px");
     expect(chip).not.toMatch(/(?:^|;)\s*padding\s*:/);
 
-    const compactChip = getRuleBody(cssText, ".lc-chip.is-compact");
-    expect(compactChip).toContain("padding-inline: 8px");
-    expect(compactChip).not.toMatch(/(?:^|;)\s*padding\s*:/);
+    expect(cssText).not.toContain("--kc-tip-offset-y");
+    expect(cssText).not.toContain("padding: 14px 16px 13px");
+
+    const forcedStart = cssText.indexOf("@media (forced-colors: active)");
+    expect(forcedStart).toBeGreaterThan(-1);
+    const forcedOpen = cssText.indexOf("{", forcedStart);
+    let depth = 0;
+    let forcedEnd = -1;
+    for (let i = forcedOpen; i < cssText.length; i += 1) {
+      if (cssText[i] === "{") depth += 1;
+      else if (cssText[i] === "}") {
+        depth -= 1;
+        if (depth === 0) {
+          forcedEnd = i;
+          break;
+        }
+      }
+    }
+    expect(forcedEnd).toBeGreaterThan(forcedOpen);
+    const forcedBlock = cssText.slice(forcedOpen + 1, forcedEnd);
+    expect(forcedBlock).toContain(".lc-svg-wrap");
+    expect(forcedBlock).toContain(".lc-now-cursor");
+    expect(forcedBlock).toContain(".lc-subtrack");
+    expect(forcedBlock).not.toMatch(/\b(?:transition|animation)\s*:/);
 
     expect(
       Number.parseFloat(getPropertyValue(getRuleBody(cssText, ".lc-legend-btn"), "min-height")),

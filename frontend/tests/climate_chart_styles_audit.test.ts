@@ -297,6 +297,12 @@ function extractBorderColorExpr(borderShorthand: string): string {
   return match![1].trim();
 }
 
+function extractInsetRingColorExpr(boxShadowVal: string): string {
+  const match = /^inset\s+0\s+0\s+0\s+[\d.]+px\s+(.+)$/.exec(boxShadowVal.trim());
+  expect(match, `Cannot parse inset box-shadow "${boxShadowVal}"`).not.toBeNull();
+  return match![1].trim();
+}
+
 const cssText = CLIMATE_CHART_STYLES.cssText;
 const cleanCss = stripCssComments(cssText);
 const hostTokens = extractCustomProps(KC_TOKENS.cssText, ":host");
@@ -382,56 +388,51 @@ describe("climate_chart/styles.ts WCAG 2.1 AA contrast across Light, Core Light,
     const phaseHover = getRuleBody(cssText, "button.cc-phase-btn:hover:where(:not(:disabled))");
     const diagDrillRest = getRuleBody(cssText, ".cc-diag-chip .kc-drill-icon");
 
-    const phaseRestOpacity = Number.parseFloat(getPropertyValue(phaseDrillRest, "opacity"));
-    const diagRestOpacity = Number.parseFloat(getPropertyValue(diagDrillRest, "opacity"));
+    const phaseRestColorExpr = getPropertyValue(phaseDrillRest, "color");
+    const diagRestColorExpr = getPropertyValue(diagDrillRest, "color");
     const phaseHoverIconExpr = getPropertyValue(phaseDrillHover, "color");
-    const phaseHoverBorderExpr = getPropertyValue(phaseHover, "border-color");
+    const phaseHoverBgExpr = getPropertyValue(phaseHover, "background");
 
     for (const theme of HA_THEMES) {
       const env = { ...theme.vars, ...hostTokens, ...cardTokens };
-      const recessedBg = compositeOver(
-        evalCssColor(hostTokens["--kc-surface-recessed"], env),
+      const tonalBg = compositeOver(
+        evalCssColor(hostTokens["--kc-surface-tonal"], env),
         theme.cardBg,
       );
-      const hoverBg = compositeOver(evalCssColor(hostTokens["--kc-hover-bg"], env), theme.cardBg);
+      const hoverBg = compositeOver(evalCssColor(phaseHoverBgExpr, env), theme.cardBg);
 
-      const mutedRgba = evalCssColor("var(--kc-text-muted)", env);
-      const phaseRestRgb = compositeOver(
-        [mutedRgba[0], mutedRgba[1], mutedRgba[2], mutedRgba[3] * phaseRestOpacity],
-        recessedBg,
-      );
-      const diagRestRgb = compositeOver(
-        [mutedRgba[0], mutedRgba[1], mutedRgba[2], mutedRgba[3] * diagRestOpacity],
-        recessedBg,
-      );
+      const phaseRestRgb = compositeOver(evalCssColor(phaseRestColorExpr, env), tonalBg);
+      const diagRestRgb = compositeOver(evalCssColor(diagRestColorExpr, env), tonalBg);
       const phaseHoverIconRgb = compositeOver(evalCssColor(phaseHoverIconExpr, env), hoverBg);
-      const phaseHoverBorderRgb = compositeOver(
-        evalCssColor(phaseHoverBorderExpr, env),
-        theme.cardBg,
-      );
 
       expect(
-        contrastRatio(phaseRestRgb, recessedBg),
+        contrastRatio(phaseRestRgb, tonalBg),
         `${theme.name}: phase drill icon at rest`,
       ).toBeGreaterThanOrEqual(3.0);
       expect(
-        contrastRatio(diagRestRgb, recessedBg),
+        contrastRatio(diagRestRgb, tonalBg),
         `${theme.name}: diagnostic drill icon at rest`,
       ).toBeGreaterThanOrEqual(3.0);
       expect(
         contrastRatio(phaseHoverIconRgb, hoverBg),
         `${theme.name}: phase drill icon on hover/focus`,
       ).toBeGreaterThanOrEqual(3.0);
-      expect(
-        contrastRatio(phaseHoverBorderRgb, theme.cardBg),
-        `${theme.name}: phase button hover border`,
-      ).toBeGreaterThanOrEqual(3.0);
     }
   });
 
-  it("clears >= 3.0:1 on active tab borders, icons, lines, markers, sensors toggle, and unavailable status across all 3 metrics", () => {
+  it("clears >= 3.0:1 on active tonal tab rings, icons, borderless plot lines, target/dark bands, sensors toggle, and unavailable status across all 3 metrics", () => {
+    const plotSvgBody = getRuleBody(cssText, ".cc-plot-svg");
+    expect(getPropertyValue(plotSvgBody, "background")).toBe("transparent");
+    expect(getPropertyValue(plotSvgBody, "border")).toBe("none");
+
+    const tabBaseBody = getRuleBody(cssText, ".cc-tab");
+    expect(getPropertyValue(tabBaseBody, "border")).toBe("none");
+    expect(getPropertyValue(tabBaseBody, "background")).toBe("var(--kc-surface-tonal)");
+
     const activeTabBody = getRuleBody(cssText, ".cc-tab.is-active");
-    const activeTabBorderExpr = getPropertyValue(activeTabBody, "border-color");
+    const activeTabRingExpr = extractInsetRingColorExpr(
+      getPropertyValue(activeTabBody, "box-shadow"),
+    );
     const activeTabBgExpr = getPropertyValue(activeTabBody, "background");
     const activeTabIconExpr = getPropertyValue(
       getRuleBody(cssText, ".cc-tab.is-active .cc-tab-icon"),
@@ -440,66 +441,82 @@ describe("climate_chart/styles.ts WCAG 2.1 AA contrast across Light, Core Light,
     const inactiveTabIconExpr = getPropertyValue(getRuleBody(cssText, ".cc-tab-icon"), "color");
     const unavailBody = getRuleBody(cssText, ".cc-status-ind.is-unavailable");
     const unavailColorExpr = getPropertyValue(unavailBody, "color");
-    const unavailOpacity = Number.parseFloat(getPropertyValue(unavailBody, "opacity"));
+    expect(unavailBody).not.toMatch(/\bopacity\s*:/);
     const lineStrokeExpr = getPropertyValue(getRuleBody(cssText, ".cc-line"), "stroke");
-    const sensorsActiveBorderExpr = getPropertyValue(
-      getRuleBody(cssText, ".cc-sensors-toggle.is-active"),
-      "border-color",
+    const sensorsActiveRingExpr = extractInsetRingColorExpr(
+      getPropertyValue(getRuleBody(cssText, ".cc-sensors-toggle.is-active"), "box-shadow"),
     );
 
     for (const theme of HA_THEMES) {
       const baseEnv = { ...theme.vars, ...hostTokens, ...cardTokens };
-      const recessedBg = compositeOver(
-        evalCssColor(hostTokens["--kc-surface-recessed"], baseEnv),
+      const tonalBg = compositeOver(
+        evalCssColor(hostTokens["--kc-surface-tonal"], baseEnv),
+        theme.cardBg,
+      );
+      const targetBandBg = compositeOver(
+        evalCssColor("var(--cc-target-band-fill)", baseEnv),
+        theme.cardBg,
+      );
+      const darkBandBg = compositeOver(
+        evalCssColor("var(--cc-dark-band-fill)", baseEnv),
+        theme.cardBg,
+      );
+      const bandStrokeRgb = compositeOver(
+        evalCssColor("var(--cc-target-band-stroke)", baseEnv),
         theme.cardBg,
       );
 
-      const inactiveIconRgb = compositeOver(evalCssColor(inactiveTabIconExpr, baseEnv), recessedBg);
       expect(
-        contrastRatio(inactiveIconRgb, recessedBg),
+        contrastRatio(bandStrokeRgb, theme.cardBg),
+        `${theme.name}: target band boundary stroke on card`,
+      ).toBeGreaterThanOrEqual(3.0);
+
+      const inactiveIconRgb = compositeOver(evalCssColor(inactiveTabIconExpr, baseEnv), tonalBg);
+      expect(
+        contrastRatio(inactiveIconRgb, tonalBg),
         `${theme.name}: inactive tab icon`,
       ).toBeGreaterThanOrEqual(3.0);
 
-      const unavailRaw = evalCssColor(unavailColorExpr, baseEnv);
-      const unavailRecessedRgb = compositeOver(
-        [unavailRaw[0], unavailRaw[1], unavailRaw[2], unavailRaw[3] * unavailOpacity],
-        recessedBg,
-      );
+      const unavailTonalRgb = compositeOver(evalCssColor(unavailColorExpr, baseEnv), tonalBg);
       expect(
-        contrastRatio(unavailRecessedRgb, recessedBg),
-        `${theme.name}: unavailable status icon on recessed tab`,
+        contrastRatio(unavailTonalRgb, tonalBg),
+        `${theme.name}: unavailable status icon on tonal tab`,
       ).toBeGreaterThanOrEqual(3.0);
 
       for (const [metric, accentHex] of Object.entries(METRIC_COLORS)) {
         const env = { ...baseEnv, "--cc-accent": accentHex };
         const activeBg = compositeOver(evalCssColor(activeTabBgExpr, env), theme.cardBg);
-        const activeBorder = compositeOver(evalCssColor(activeTabBorderExpr, env), theme.cardBg);
+        const activeRing = compositeOver(evalCssColor(activeTabRingExpr, env), theme.cardBg);
         const activeIcon = compositeOver(evalCssColor(activeTabIconExpr, env), activeBg);
-        const lineRgb = compositeOver(evalCssColor(lineStrokeExpr, env), recessedBg);
-        const sensorsBorder = compositeOver(
-          evalCssColor(sensorsActiveBorderExpr, env),
-          theme.cardBg,
-        );
-        const unavailActiveRgb = compositeOver(
-          [unavailRaw[0], unavailRaw[1], unavailRaw[2], unavailRaw[3] * unavailOpacity],
-          activeBg,
-        );
+        const lineOnCard = compositeOver(evalCssColor(lineStrokeExpr, env), theme.cardBg);
+        const lineOnBand = compositeOver(evalCssColor(lineStrokeExpr, env), targetBandBg);
+        const lineOnDark = compositeOver(evalCssColor(lineStrokeExpr, env), darkBandBg);
+        const sensorsRing = compositeOver(evalCssColor(sensorsActiveRingExpr, env), theme.cardBg);
+        const unavailActiveRgb = compositeOver(evalCssColor(unavailColorExpr, env), activeBg);
 
         expect(
-          contrastRatio(activeBorder, theme.cardBg),
-          `${theme.name} [${metric}]: active tab border`,
+          contrastRatio(activeRing, theme.cardBg),
+          `${theme.name} [${metric}]: active tab indicator ring`,
         ).toBeGreaterThanOrEqual(3.0);
         expect(
           contrastRatio(activeIcon, activeBg),
           `${theme.name} [${metric}]: active tab icon`,
         ).toBeGreaterThanOrEqual(3.0);
         expect(
-          contrastRatio(lineRgb, recessedBg),
-          `${theme.name} [${metric}]: chart curve stroke`,
+          contrastRatio(lineOnCard, theme.cardBg),
+          `${theme.name} [${metric}]: chart curve stroke on card`,
         ).toBeGreaterThanOrEqual(3.0);
         expect(
-          contrastRatio(sensorsBorder, theme.cardBg),
-          `${theme.name} [${metric}]: active sensors toggle border`,
+          contrastRatio(lineOnBand, targetBandBg),
+          `${theme.name} [${metric}]: chart curve stroke on target band`,
+        ).toBeGreaterThanOrEqual(3.0);
+        expect(
+          contrastRatio(lineOnDark, darkBandBg),
+          `${theme.name} [${metric}]: chart curve stroke on dark phase band`,
+        ).toBeGreaterThanOrEqual(3.0);
+        expect(
+          contrastRatio(sensorsRing, theme.cardBg),
+          `${theme.name} [${metric}]: active sensors toggle ring`,
         ).toBeGreaterThanOrEqual(3.0);
         expect(
           contrastRatio(unavailActiveRgb, activeBg),
@@ -601,12 +618,24 @@ describe("climate_chart/styles.ts WCAG 2.1 AA contrast across Light, Core Light,
     );
     expect(cardBg).toEqual([255, 255, 255]);
     for (const [name, expr] of Object.entries(cardTokens)) {
+      if (name.endsWith("-fill") || name === "--cc-grid-stroke") continue;
       const inkRgb = compositeOver(evalCssColor(expr, unthemedEnv), cardBg);
       expect(
         contrastRatio(inkRgb, cardBg),
         `Unthemed fallback contrast for ${name}`,
       ).toBeGreaterThanOrEqual(3.0);
     }
+
+    // Forced Colors fallback covers borderless M3 tonal tabs, plot, dots, and legend chips
+    const forcedBlock = extractAtBlock(
+      cssText,
+      /@media\s*\(\s*forced-colors\s*:\s*active\s*\)\s*\{/,
+    );
+    expect(forcedBlock).toContain(".cc-tab");
+    expect(forcedBlock).toContain(".cc-plot-svg");
+    expect(forcedBlock).toContain(".cc-leg-item");
+    expect(forcedBlock).toContain(".cc-dot-marker");
+    expect(forcedBlock).not.toMatch(/\b(?:transition|animation)\s*:/);
   });
 });
 
@@ -663,8 +692,14 @@ describe("climate_chart/styles.ts RTL, native controls, pill padding, targets, a
     expect(sensorsBtn).not.toMatch(/\bpadding\s*:/);
 
     const stratChip = getRuleBody(cssText, ".cc-strat-chip");
-    expect(getPropertyValue(stratChip, "padding-inline")).toBe("7px");
+    expect(getPropertyValue(stratChip, "padding-inline")).toBe("8px 3px");
     expect(stratChip).not.toMatch(/\bpadding\s*:/);
+
+    // Borderless tonal legend has no plot-to-legend hairline divider and retires tooltip offset hacks
+    const legendBody = getRuleBody(cssText, ".cc-legend");
+    expect(legendBody).not.toMatch(/\bborder-top\s*:/);
+    expect(legendBody).not.toMatch(/\bpadding-top\s*:/);
+    expect(cleanCss).not.toContain("--kc-tip-offset-y");
   });
 
   it("enforces the >= 12px readability floor and avoids sub-standard tooltip trigger overrides", () => {

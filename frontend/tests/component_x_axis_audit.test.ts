@@ -1,6 +1,10 @@
 import { render } from "lit";
 import { describe, expect, it } from "vitest";
-import { type HorizontalAxisTick, renderHorizontalAxis } from "../src/components/x_axis.ts";
+import {
+  type HorizontalAxisTick,
+  renderHorizontalAxis,
+  X_AXIS_STYLES,
+} from "../src/components/x_axis.ts";
 import { KC_X_AXIS_STYLES } from "../src/styles/tokens.ts";
 
 function renderAxisToHost(ticks: readonly HorizontalAxisTick[]): HTMLDivElement {
@@ -22,7 +26,9 @@ describe("components/x_axis rendering, positioning, and edge cases", () => {
     const ticksRow = host.querySelector<HTMLDivElement>(".kc-x-ticks");
     const axisRow = host.querySelector<HTMLDivElement>(".kc-x-axis");
     expect(ticksRow?.getAttribute("aria-hidden")).toBe("true");
+    expect(ticksRow?.getAttribute("dir")).toBe("ltr");
     expect(axisRow?.getAttribute("aria-hidden")).toBe("true");
+    expect(axisRow?.getAttribute("dir")).toBe("ltr");
 
     const tickEls = Array.from(host.querySelectorAll<HTMLSpanElement>(".kc-x-tick"));
     expect(tickEls).toHaveLength(5);
@@ -213,7 +219,7 @@ describe("components/x_axis rendering, positioning, and edge cases", () => {
     expect(lblEls.map((el) => el.textContent)).toEqual(["00:00", "12:00", "24:00"]);
   });
 
-  it("pairs with KC_X_AXIS_STYLES edge-alignment and 1px end-tick transform rules", () => {
+  it("pairs with KC_X_AXIS_STYLES edge-alignment and exports Material 3 X_AXIS_STYLES with Forced Colors", () => {
     const cssText = KC_X_AXIS_STYLES.cssText;
     expect(cssText).toContain(".kc-x-ticks");
     expect(cssText).toContain(".kc-x-tick.is-end");
@@ -221,5 +227,11 @@ describe("components/x_axis rendering, positioning, and edge cases", () => {
     expect(cssText).toContain(".kc-x-lbl.is-start");
     expect(cssText).toContain(".kc-x-lbl.is-mid");
     expect(cssText).toContain(".kc-x-lbl.is-end");
+
+    const m3Css = X_AXIS_STYLES.cssText;
+    expect(m3Css).toContain("background: var(--kc-border-strong)");
+    expect(m3Css).toContain("color: var(--kc-subtle-muted)");
+    expect(m3Css).toContain("@media (forced-colors: active)");
+    expect(m3Css).toContain("CanvasText");
   });
 });
