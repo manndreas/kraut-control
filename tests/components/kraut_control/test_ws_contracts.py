@@ -19,11 +19,18 @@ from freezegun.api import FrozenDateTimeFactory
 from homeassistant.components import websocket_api
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers import entity_registry as er
+from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.kraut_control.const import (
     CONF_AI_TASK_ENTITY,
     CONF_AUTOFLOWER_HOURS_ON,
     CONF_BASE_PHASE,
+    CONF_BINDING_CONTROL_ENTITY,
+    CONF_BINDING_MODE_SELECT,
+    CONF_BINDING_NAME,
+    CONF_BINDING_POWER_SWITCH,
     CONF_CAMERA_VIEW,
     CONF_CO2_SENSOR,
     CONF_CONTAINER_HUMIDITY_SENSOR,
@@ -65,6 +72,7 @@ from custom_components.kraut_control.const import (
     SECTION_LUNG_ROOM_APPLIANCES,
     SECTION_LUNG_ROOM_VENTILATION,
     SUBENTRY_TYPE_CURING_CONTAINER,
+    SUBENTRY_TYPE_DEVICE_BINDING,
     SUBENTRY_TYPE_IRRIGATION_ZONE,
     SUBENTRY_TYPE_LUNG_ROOM,
     SUBENTRY_TYPE_PHASE_RECIPE,
@@ -1766,6 +1774,166 @@ async def _validate_fire_shutdown_ws_contracts(
     )
 
 
+async def _validate_unified_wiring_ws_contracts(
+    hass: HomeAssistant,
+    coverage: _ContractCoverage,
+) -> None:
+    """Validate cross-device actuator overview fields and ambiguous wiring summaries."""
+    dev_reg = dr.async_get(hass)
+    ent_reg = er.async_get(hass)
+    ext_entry = MockConfigEntry(domain="external_hw", title="External HW")
+    ext_entry.add_to_hass(hass)
+
+    dev_ctrl = dev_reg.async_get_or_create(
+        config_entry_id=ext_entry.entry_id,
+        identifiers={("external_hw", "ws_uis_controller")},
+        name="WS UIS Controller",
+    )
+    dev_plug = dev_reg.async_get_or_create(
+        config_entry_id=ext_entry.entry_id,
+        identifiers={("external_hw", "ws_smart_plug")},
+        name="WS Smart Plug",
+    )
+    dev_ambig = dev_reg.async_get_or_create(
+        config_entry_id=ext_entry.entry_id,
+        identifiers={("external_hw", "ws_ambig_hub")},
+        name="WS Ambig Hub",
+    )
+
+    ent_reg.async_get_or_create(
+        "number",
+        "external_hw",
+        "ws_circ_speed",
+        suggested_object_id="ws_circ_speed",
+        device_id=dev_ctrl.id,
+    )
+    ent_reg.async_get_or_create(
+        "select",
+        "external_hw",
+        "ws_circ_mode",
+        suggested_object_id="ws_circ_mode",
+        device_id=dev_ctrl.id,
+    )
+    ent_reg.async_get_or_create(
+        "switch",
+        "external_hw",
+        "ws_circ_plug",
+        suggested_object_id="ws_circ_plug",
+        device_id=dev_plug.id,
+    )
+    ent_reg.async_get_or_create(
+        "sensor",
+        "external_hw",
+        "ws_circ_power",
+        suggested_object_id="ws_circ_power",
+        device_id=dev_plug.id,
+        original_device_class="power",
+        unit_of_measurement="W",
+    )
+    ent_reg.async_get_or_create(
+        "number",
+        "external_hw",
+        "ws_ambig_a",
+        suggested_object_id="ws_ambig_a",
+        device_id=dev_ambig.id,
+    )
+    ent_reg.async_get_or_create(
+        "number",
+        "external_hw",
+        "ws_ambig_b",
+        suggested_object_id="ws_ambig_b",
+        device_id=dev_ambig.id,
+    )
+    ent_reg.async_get_or_create(
+        "select",
+        "external_hw",
+        "ws_ambig_mode",
+        suggested_object_id="ws_ambig_mode",
+        device_id=dev_ambig.id,
+    )
+
+    hass.states.async_set("sensor.t1", "24.5")
+    hass.states.async_set("sensor.h1", "52.0")
+    hass.states.async_set("number.ws_circ_speed", "5", {"min": 0, "max": 10})
+    hass.states.async_set(
+        "select.ws_circ_mode",
+        "On",
+        {"options": ["Off", "On", "Auto", "VPD"]},
+    )
+    hass.states.async_set("switch.ws_circ_plug", "on")
+    hass.states.async_set("sensor.ws_circ_power", "18.5", {"unit_of_measurement": "W"})
+    hass.states.async_set("number.ws_ambig_a", "4", {"min": 0, "max": 10})
+    hass.states.async_set("number.ws_ambig_b", "4", {"min": 0, "max": 10})
+    hass.states.async_set(
+        "select.ws_ambig_mode",
+        "On",
+        {"options": ["Off", "On", "Auto", "VPD"]},
+    )
+
+    wiring_entry = make_growbox_entry(
+        name="Unified Wiring Contract Tent",
+        circulation_fans=(
+            "number.ws_circ_speed",
+            "number.ws_ambig_a",
+            "number.ws_ambig_b",
+            "select.ws_ambig_mode",
+        ),
+        subentries_data=[
+            {
+                "subentry_id": "sub_ws_wiring",
+                "subentry_type": SUBENTRY_TYPE_DEVICE_BINDING,
+                "title": "Unified Clip Fan",
+                "unique_id": "device_binding:number_ws_circ_speed",
+                "data": MappingProxyType(
+                    {
+                        CONF_BINDING_CONTROL_ENTITY: "number.ws_circ_speed",
+                        CONF_BINDING_NAME: "Unified Clip Fan",
+                        CONF_BINDING_MODE_SELECT: "select.ws_circ_mode",
+                        CONF_BINDING_POWER_SWITCH: "switch.ws_circ_plug",
+                    }
+                ),
+            }
+        ],
+    )
+    wiring_entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(wiring_entry.entry_id)
+    await hass.async_block_till_done()
+
+    act_payload = await _call_ws_command(
+        hass,
+        {
+            "id": 370,
+            "type": WS_TYPE_ACTUATOR_OVERVIEW,
+            "growbox": "Unified Wiring Contract Tent",
+            "language": "en",
+        },
+    )
+    assert_matches_typeddict(
+        act_payload,
+        ActuatorOverviewPayload,
+        label="unified_wiring.actuator_overview",
+        coverage=coverage,
+        forbid_secrets=_CONTRACT_FORBIDDEN_SECRETS,
+    )
+
+    settings_payload = await _call_ws_command(
+        hass,
+        {
+            "id": 371,
+            "type": WS_TYPE_SETTINGS_CATALOG,
+            "growbox": "Unified Wiring Contract Tent",
+            "language": "en",
+        },
+    )
+    assert_matches_typeddict(
+        settings_payload,
+        SettingsCatalogPayload,
+        label="unified_wiring.settings_catalog",
+        coverage=coverage,
+        forbid_secrets=_CONTRACT_FORBIDDEN_SECRETS,
+    )
+
+
 @pytest.mark.usefixtures("entity_registry_enabled_by_default")
 async def test_live_ws_builders_cover_all_schema_typeddicts(
     hass: HomeAssistant,
@@ -1783,6 +1951,7 @@ async def test_live_ws_builders_cover_all_schema_typeddicts(
     await _validate_drying_and_unavailable_ws_contracts(hass, coverage)
     await _validate_settings_and_action_ws_contracts(hass, name, coverage)
     await _validate_fire_shutdown_ws_contracts(hass, coverage)
+    await _validate_unified_wiring_ws_contracts(hass, coverage)
     await _validate_not_found_ws_contracts(hass, coverage)
 
     _assert_full_schema_coverage(coverage)

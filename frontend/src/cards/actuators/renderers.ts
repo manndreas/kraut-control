@@ -352,6 +352,118 @@ function _renderCapacityChip(
   `;
 }
 
+function _renderBundledAuxChips(
+  dev: ActuatorOverviewDevice,
+  deviceName: string,
+  ctx: ActuatorRowRenderContext,
+): TemplateResult | typeof nothing {
+  const modeSelectId = _trimOrEmpty(dev.mode_select_entity_id);
+  const powerSwitchId = _trimOrEmpty(dev.power_switch_entity_id);
+  // Keep simple single-entity rows free of extra DOM nodes when no bundled helpers exist.
+  if (!modeSelectId && !powerSwitchId) {
+    return nothing;
+  }
+  const powerSensorId = _trimOrEmpty(dev.power_sensor_entity_id);
+  const openDetailsLabel = ctx.lbl("open_details");
+  const isModeConflict = dev.control_state === "mode_conflict";
+  const modeLabel = ctx.lbl("aux_mode_label");
+  const plugIsOn = dev.power_switch_is_on;
+  const plugLabel =
+    plugIsOn === true
+      ? ctx.lbl("aux_plug_on")
+      : plugIsOn === false
+        ? ctx.lbl("aux_plug_off")
+        : ctx.lbl("aux_plug_unavailable");
+  const plugIcon =
+    plugIsOn === true
+      ? "mdi:power-plug"
+      : plugIsOn === false
+        ? "mdi:power-plug-off-outline"
+        : "mdi:alert-outline";
+  const plugTone = plugIsOn === true ? "is-ok" : plugIsOn === false ? "is-muted" : "is-warn";
+  const plugState = plugIsOn === true ? "on" : plugIsOn === false ? "off" : "unavailable";
+  const powerLabel = ctx.lbl("aux_power_label");
+
+  return html`
+    <div
+      class="ac-aux-chips"
+      role="group"
+      aria-label=${_scopedControlLabel(ctx.lbl("aux_group_label"), deviceName) || nothing}
+    >
+      ${
+        modeSelectId
+          ? html`
+              <button
+                type="button"
+                class="kc-chip is-compact ac-aux-chip ${isModeConflict ? "is-error" : "is-muted"}"
+                data-aux-kind="mode_select"
+                aria-label=${_disambiguatedButtonLabel(modeLabel, deviceName)}
+                title=${_formatEntityTitle(openDetailsLabel, modeSelectId)}
+                @click=${() => ctx.onOpenMoreInfo(modeSelectId)}
+              >
+                <ha-icon
+                  icon=${isModeConflict ? "mdi:alert-outline" : "mdi:tune-variant"}
+                  aria-hidden="true"
+                ></ha-icon>
+                <span>${modeLabel}</span>
+                <ha-icon
+                  class="kc-drill-icon ac-aux-drill"
+                  icon="mdi:open-in-new"
+                  aria-hidden="true"
+                ></ha-icon>
+              </button>
+            `
+          : nothing
+      }
+      ${
+        powerSwitchId
+          ? html`
+              <button
+                type="button"
+                class="kc-chip is-compact ac-aux-chip ${plugTone}"
+                data-aux-kind="power_switch"
+                data-plug-state=${plugState}
+                aria-label=${_disambiguatedButtonLabel(plugLabel, deviceName)}
+                title=${_formatEntityTitle(openDetailsLabel, powerSwitchId)}
+                @click=${() => ctx.onOpenMoreInfo(powerSwitchId)}
+              >
+                <ha-icon icon=${plugIcon} aria-hidden="true"></ha-icon>
+                <span>${plugLabel}</span>
+                <ha-icon
+                  class="kc-drill-icon ac-aux-drill"
+                  icon="mdi:open-in-new"
+                  aria-hidden="true"
+                ></ha-icon>
+              </button>
+            `
+          : nothing
+      }
+      ${
+        powerSensorId
+          ? html`
+              <button
+                type="button"
+                class="kc-chip is-compact is-muted ac-aux-chip"
+                data-aux-kind="power_sensor"
+                aria-label=${_disambiguatedButtonLabel(powerLabel, deviceName)}
+                title=${_formatEntityTitle(openDetailsLabel, powerSensorId)}
+                @click=${() => ctx.onOpenMoreInfo(powerSensorId)}
+              >
+                <ha-icon icon="mdi:flash-outline" aria-hidden="true"></ha-icon>
+                <span>${powerLabel}</span>
+                <ha-icon
+                  class="kc-drill-icon ac-aux-drill"
+                  icon="mdi:open-in-new"
+                  aria-hidden="true"
+                ></ha-icon>
+              </button>
+            `
+          : nothing
+      }
+    </div>
+  `;
+}
+
 function _renderOverridePill(
   dev: ActuatorOverviewDevice,
   isExcluded: boolean,
@@ -711,6 +823,7 @@ export function renderActuatorDeviceRow(
         <div class="ac-reason-cell">
           ${ctrlPill}${_renderLimitChip(dev, deviceName, ctx)}${_renderCapacityChip(dev, deviceName, ctx)}${showReason ? html`<span>${reasonLabel}</span>` : nothing}
         </div>
+        ${_renderBundledAuxChips(dev, deviceName, ctx)}
       </div>
 
       ${_renderRowActions(

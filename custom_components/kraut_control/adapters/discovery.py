@@ -52,15 +52,21 @@ _SPEED_SUFFIXES: Final[tuple[str, ...]] = (
     "_einschaltstufe",
     "_leistungsstufe",
     "_power_level",
+    "_fan_speed",
+    "_drehzahl",
     "_on_power",
+    "_on_level",
     "_stufe",
     "_speed",
     "_level",
 )
 _MODE_SUFFIXES: Final[tuple[str, ...]] = (
+    "_controller_mode",
     "_betriebsmodus",
     "_aktiver_modus",
     "_active_mode",
+    "_fan_mode",
+    "_at_type",
     "_modus",
     "_mode",
 )

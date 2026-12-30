@@ -506,6 +506,13 @@ class SwitchedPowerAdapter(HardwareAdapter):
             (self._power_switch_entity_id, *self._control_adapter.watched_entity_ids)
         )
 
+    def unavailable_entity_ids(self) -> tuple[str, ...]:
+        """Suppress expected downstream offline states while the upstream smart plug is cleanly OFF."""
+        sw_state = live_state(self._hass, self._power_switch_entity_id)
+        if sw_state is not None and sw_state.state != STATE_ON:
+            return ()
+        return super().unavailable_entity_ids()
+
     @property
     def mode_entity_id(self) -> str | None:
         """Return the inner controller mode select entity ID when present."""

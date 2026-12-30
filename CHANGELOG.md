@@ -252,6 +252,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Unified multi-entity & cross-device physical actuator wiring:**
+  - Extended automatic device grouping and **Device wiring** (`device_binding`)
+    subentries to handle cross-device physical setups cleanly (for example an
+    AC Infinity UIS speed `number.*` + mode `select.*` plugged into a separate
+    smart plug `switch.*` + wattage sensor): **Device wiring** subentries now
+    auto-absorb duplicate circulation-fan helper selections into one logical
+    actuator, auto-discover wattage sensors on the linked `power_switch` device
+    when `power_sensor` is left blank, and keep intentionally unpowered
+    downstream fans cleanly **Off** instead of faulting as unavailable.
+  - Added compact, interactive **Mode**, **Plug** (On / Off / unavailable), and
+    **Power** `more-info` chips to unified actuator rows on the **Regulated
+    Devices** card (rendering zero extra chips on simple single-entity rows)
+    with `mode_conflict` warning escalation.
+  - Upgraded **Settings → Hardware wiring overview** with explicit
+    **Cross-device** badges and concrete per-group ambiguity listings
+    (role, reason, and entity IDs) guiding administrators to pair unmatched
+    entities via **Add device wiring**.
 - **Faster non-structural option saves, native repair links & entity-group service targeting:**
   - Non-structural OptionsFlow edits now refresh coordinator state, frontend
     cards, and sidebar visibility live without tearing down entities or

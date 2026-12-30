@@ -10,6 +10,7 @@ import { isGermanLang } from "../../shared/format.ts";
 import type {
   SensorPlacementKind,
   SettingsHardwareWiringSummary,
+  SettingsWiringAmbiguousGroup,
   SettingsWiringBindingItem,
   SettingsWiringSensorItem,
   SettingsWiringSubentryItem,
@@ -30,6 +31,7 @@ interface WiringCopy {
   readonly sensorsHeading: string;
   readonly subentriesHeading: string;
   readonly groupedBadge: string;
+  readonly crossDeviceBadge: string;
   readonly sharedBadge: string;
   readonly roleControl: string;
   readonly roleMode: string;
@@ -40,6 +42,9 @@ interface WiringCopy {
   readonly moduleCount: (n: number) => string;
   readonly ambiguousBadge: (n: number) => string;
   readonly ambiguousAlert: (n: number) => string;
+  readonly ambiguousGuidance: string;
+  readonly ambiguousReasonMultipleControls: string;
+  readonly ambiguousReasonAuxiliaries: string;
   readonly metricTemp: string;
   readonly metricHumidity: string;
   readonly metricFireDetector: string;
@@ -54,6 +59,7 @@ const _WIRING_COPY_EN: WiringCopy = {
   sensorsHeading: "Climate sensors",
   subentriesHeading: "Attached modules & subentries",
   groupedBadge: "Grouped",
+  crossDeviceBadge: "Cross-device",
   sharedBadge: "Shared",
   roleControl: "Control",
   roleMode: "Mode",
@@ -67,6 +73,10 @@ const _WIRING_COPY_EN: WiringCopy = {
     n === 1
       ? "1 multi-entity device group could not be auto-paired unambiguously — review bindings in Integration."
       : `${n} multi-entity device groups could not be auto-paired unambiguously — review bindings in Integration.`,
+  ambiguousGuidance:
+    "Pair these entities explicitly via Add device wiring in the KrautControl integration.",
+  ambiguousReasonMultipleControls: "Multiple controls on one device",
+  ambiguousReasonAuxiliaries: "Unmatched helper entities",
   metricTemp: "Temperature",
   metricHumidity: "Humidity",
   metricFireDetector: "Smoke / heat detector",
@@ -81,6 +91,7 @@ const _WIRING_COPY_DE: WiringCopy = {
   sensorsHeading: "Klimasensoren",
   subentriesHeading: "Verknüpfte Module & Untereinträge",
   groupedBadge: "Gruppiert",
+  crossDeviceBadge: "Geräteübergreifend",
   sharedBadge: "Geteilt",
   roleControl: "Steuerung",
   roleMode: "Modus",
@@ -94,6 +105,10 @@ const _WIRING_COPY_DE: WiringCopy = {
     n === 1
       ? "1 Gerätegruppe mit mehreren Entitäten konnte nicht eindeutig automatisch zugeordnet werden – Zuordnung in der Integration prüfen."
       : `${n} Gerätegruppen mit mehreren Entitäten konnten nicht eindeutig automatisch zugeordnet werden – Zuordnungen in der Integration prüfen.`,
+  ambiguousGuidance:
+    "Ordne diese Entitäten über Geräte-Verdrahtung hinzufügen in der KrautControl-Integration gezielt zu.",
+  ambiguousReasonMultipleControls: "Mehrere Steuerungen auf einem Gerät",
+  ambiguousReasonAuxiliaries: "Nicht eindeutig zuordenbare Hilfsentitäten",
   metricTemp: "Temperatur",
   metricHumidity: "Luftfeuchte",
   metricFireDetector: "Rauch-/Hitzemelder",
@@ -175,6 +190,7 @@ function _renderBindingItem(
   const modeId = _cleanString(binding.mode_select_entity_id);
   const switchId = _cleanString(binding.power_switch_entity_id);
   const powerId = _cleanString(binding.power_sensor_entity_id);
+  const isCrossDevice = binding.cross_device === true;
   const isGrouped = _isGroupedBinding(binding);
 
   return html`
@@ -183,9 +199,14 @@ function _renderBindingItem(
         ${roleLabel ? html`<span class="kc-chip is-compact is-info">${roleLabel}</span>` : nothing}
         <span class="sh-wiring-item-name">${controlName}</span>
         ${
-          isGrouped
-            ? html`<span class="kc-chip is-compact is-muted" data-wiring-grouped="true">${copy.groupedBadge}</span>`
-            : nothing
+          isCrossDevice
+            ? html`<span class="kc-chip is-compact is-info" data-wiring-cross-device="true">
+                <ha-icon icon="mdi:link-variant" aria-hidden="true"></ha-icon>
+                <span>${copy.crossDeviceBadge}</span>
+              </span>`
+            : isGrouped
+              ? html`<span class="kc-chip is-compact is-muted" data-wiring-grouped="true">${copy.groupedBadge}</span>`
+              : nothing
         }
       </div>
       <div class="sh-wiring-entities">
@@ -282,6 +303,36 @@ function _renderSubentryItem(sub: SettingsWiringSubentryItem): TemplateResult | 
   `;
 }
 
+function _renderAmbiguousGroupItem(
+  group: SettingsWiringAmbiguousGroup,
+  copy: WiringCopy,
+): TemplateResult | typeof nothing {
+  const entityIds = Array.isArray(group.entity_ids)
+    ? group.entity_ids.map(_cleanString).filter(Boolean)
+    : [];
+  if (entityIds.length === 0) return nothing;
+  const role = _cleanString(group.role);
+  const roleLabel = _cleanString(group.role_label) || role;
+  const reasonLabel =
+    group.reason === "multiple_controls"
+      ? copy.ambiguousReasonMultipleControls
+      : copy.ambiguousReasonAuxiliaries;
+
+  return html`
+    <li class="sh-wiring-ambiguous-item" data-wiring-ambiguous-role=${role || nothing}>
+      <div class="sh-wiring-ambiguous-head">
+        ${roleLabel ? html`<span class="kc-chip is-compact sh-wiring-ambiguous-role">${roleLabel}</span>` : nothing}
+        <span class="sh-wiring-ambiguous-reason">${reasonLabel}</span>
+      </div>
+      <div class="sh-wiring-entities">
+        ${entityIds.map(
+          (eid) => html`<code class="sh-wiring-entity-chip sh-wiring-entity-id">${eid}</code>`,
+        )}
+      </div>
+    </li>
+  `;
+}
+
 /**
  * Render the collapsible read-only Hardware Wiring Overview disclosure for one growbox,
  * or `nothing` when no wiring payload or entries exist.
@@ -295,7 +346,20 @@ export function renderHardwareWiringOverview(
   const bindings = Array.isArray(wiring.bindings) ? wiring.bindings : [];
   const sensors = Array.isArray(wiring.sensors) ? wiring.sensors : [];
   const subentries = Array.isArray(wiring.subentries) ? wiring.subentries : [];
-  const ambiguousCount = _safeNonNegativeInt(wiring.ambiguous_group_count);
+  const ambiguousGroups = Array.isArray(wiring.ambiguous_groups)
+    ? wiring.ambiguous_groups.filter((group): group is SettingsWiringAmbiguousGroup =>
+        Boolean(
+          group &&
+            typeof group === "object" &&
+            Array.isArray(group.entity_ids) &&
+            group.entity_ids.some((eid) => Boolean(_cleanString(eid))),
+        ),
+      )
+    : [];
+  const ambiguousCount = Math.max(
+    _safeNonNegativeInt(wiring.ambiguous_group_count),
+    ambiguousGroups.length,
+  );
 
   if (
     bindings.length === 0 &&
@@ -371,6 +435,16 @@ export function renderHardwareWiringOverview(
                     <ha-icon icon="mdi:alert-outline" aria-hidden="true"></ha-icon>
                     <span>${copy.ambiguousAlert(ambiguousCount)}</span>
                   </span>
+                  ${
+                    ambiguousGroups.length > 0
+                      ? html`
+                          <ul class="sh-wiring-ambiguous-list" role="list" data-wiring-ambiguous-list>
+                            ${ambiguousGroups.map((group) => _renderAmbiguousGroupItem(group, copy))}
+                          </ul>
+                          <span class="sh-wiring-ambiguous-guidance">${copy.ambiguousGuidance}</span>
+                        `
+                      : nothing
+                  }
                 </div>
               `
             : nothing

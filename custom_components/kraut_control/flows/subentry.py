@@ -18,10 +18,12 @@ from homeassistant.helpers import selector, translation
 
 from ..binding_uniqueness import (
     ActuatorSlot,
+    absorbable_circulation_fan_controls,
     collect_entry_actuator_slots,
     lung_room_actuator_slots,
     validate_actuator_uniqueness,
 )
+from ..bindings import iter_stored_device_bindings, serialize_device_binding
 from ..coercion import opt_float as _opt_float
 from ..coercion import opt_str as _opt_str
 from ..coercion import safe_enum as _safe_enum
@@ -43,6 +45,7 @@ from ..const import (
     CONF_DAILY_MAX_SECONDS,
     CONF_DAY_TEMP_HIGH_C,
     CONF_DAY_TEMP_LOW_C,
+    CONF_DEVICE_BINDINGS,
     CONF_EC_SENSOR,
     CONF_INTERVAL_HOURS,
     CONF_IRRIGATION_ACTUATOR,
@@ -133,6 +136,7 @@ from ..const import (
     SUBENTRY_TYPE_PHASE_RECIPE,
 )
 from ..engine.models import (
+    ActuatorRole,
     GrowthPhase,
     StandbyReleasePolicy,
     SubstrateType,
@@ -765,6 +769,16 @@ class _SingleStepSubentryFlow(ConfigSubentryFlow, ABC):
             }
         return {}
 
+    def _before_commit(
+        self,
+        entry: EntryRef,
+        cleaned: FlowData,
+        *,
+        subentry: ConfigSubentry | None,
+    ) -> None:
+        """Optional hook invoked after validation and before creating or updating the subentry."""
+        del entry, cleaned, subentry
+
     async def _async_handle_step(
         self,
         *,
@@ -785,6 +799,7 @@ class _SingleStepSubentryFlow(ConfigSubentryFlow, ABC):
             errors = self._validate_submission(entry, flat_input, exclude_subentry_id=exclude_id)
             if not errors:
                 title, cleaned, uid = self._finalize_submission(flat_input)
+                self._before_commit(entry, cleaned, subentry=subentry)
                 if subentry is not None:
                     return finish_reconfigure(
                         self,
@@ -1083,11 +1098,50 @@ class DeviceBindingSubentryFlow(_SingleStepSubentryFlow):
             entry,
             hass=self.hass,
             control=_opt_str(flat_input.get(CONF_BINDING_CONTROL_ENTITY)) or "",
+            binding_name=_opt_str(flat_input.get(CONF_BINDING_NAME)) or "",
             mode_select=_opt_str(flat_input.get(CONF_BINDING_MODE_SELECT)) or "",
             power_switch=_opt_str(flat_input.get(CONF_BINDING_POWER_SWITCH)) or "",
             power_sensor=_opt_str(flat_input.get(CONF_BINDING_POWER_SENSOR)) or "",
             exclude_subentry_id=exclude_subentry_id,
             allowed_controls=bindable,
+        )
+
+    def _before_commit(
+        self,
+        entry: EntryRef,
+        cleaned: FlowData,
+        *,
+        subentry: ConfigSubentry | None,
+    ) -> None:
+        """Fold promoted standalone circulation-fan entities out of ``entry.data`` on commit."""
+        control = _opt_str(cleaned.get(CONF_BINDING_CONTROL_ENTITY))
+        promoted_aux = {
+            eid.lower()
+            for key in (CONF_BINDING_MODE_SELECT, CONF_BINDING_POWER_SWITCH)
+            if (eid := _opt_str(cleaned.get(key))) is not None
+        }
+        if control is None or not promoted_aux:
+            return
+        exclude_id = subentry.subentry_id if subentry is not None else None
+        absorbable = absorbable_circulation_fan_controls(
+            entry,
+            owner_control=control,
+            exclude_subentry_id=exclude_id,
+        )
+        to_prune = promoted_aux & absorbable
+        if not to_prune:
+            return
+        updated_bindings = [
+            serialize_device_binding(binding)
+            for binding in iter_stored_device_bindings(entry.data)
+            if not (
+                binding.role is ActuatorRole.CIRCULATION_FAN
+                and binding.control.strip().lower() in to_prune
+            )
+        ]
+        self.hass.config_entries.async_update_entry(
+            entry,
+            data={**entry.data, CONF_DEVICE_BINDINGS: updated_bindings},
         )
 
     def _finalize_submission(self, flat_input: FlowMapping) -> tuple[str, FlowData, str]:
@@ -1142,7 +1196,22 @@ def _validate_device_binding_aux_uniqueness(
     ]
     if not aux_candidates:
         return {}
+    absorbable = absorbable_circulation_fan_controls(
+        entry,
+        owner_control=norm_control,
+        exclude_subentry_id=exclude_subentry_id,
+    )
     existing = collect_entry_actuator_slots(entry, exclude_subentry_id=exclude_subentry_id)
+    if absorbable:
+        existing = [
+            slot
+            for slot in existing
+            if not (
+                slot.field_key == ActuatorRole.CIRCULATION_FAN.value
+                and slot.slot_kind == "control"
+                and slot.entity_id in absorbable
+            )
+        ]
     if hass is not None:
         for other_entry in hass.config_entries.async_entries(DOMAIN):
             if other_entry.entry_id != entry.entry_id:
@@ -1178,13 +1247,14 @@ def _has_existing_device_binding(
 def _validate_device_binding_slots(
     *,
     norm_control: str,
+    binding_name: str | None = None,
     norm_mode: str | None,
     norm_switch: str | None,
     norm_sensor: str | None,
 ) -> dict[str, str]:
     """Validate wiring slot presence, self-binding, and switch-on-switch constraints."""
     errors: dict[str, str] = {}
-    if not (norm_mode or norm_switch or norm_sensor):
+    if not (_opt_str(binding_name) or norm_mode or norm_switch or norm_sensor):
         errors["base"] = "wiring_slot_required"
     if norm_mode is not None and norm_mode == norm_control:
         errors[CONF_BINDING_MODE_SELECT] = "self_binding_not_allowed"
@@ -1202,6 +1272,7 @@ def _validate_device_binding(
     *,
     hass: HomeAssistant | None = None,
     control: str,
+    binding_name: str = "",
     mode_select: str,
     power_switch: str,
     power_sensor: str,
@@ -1228,12 +1299,14 @@ def _validate_device_binding(
     ):
         errors[CONF_BINDING_CONTROL_ENTITY] = "control_already_bound"
 
+    clean_name = _opt_str(binding_name)
     clean_mode = _opt_str(mode_select)
     clean_switch = _opt_str(power_switch)
     clean_sensor = _opt_str(power_sensor)
     errors.update(
         _validate_device_binding_slots(
             norm_control=norm_control,
+            binding_name=clean_name,
             norm_mode=clean_mode.lower() if clean_mode is not None else None,
             norm_switch=clean_switch.lower() if clean_switch is not None else None,
             norm_sensor=clean_sensor.lower() if clean_sensor is not None else None,

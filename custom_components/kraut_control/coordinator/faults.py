@@ -279,9 +279,13 @@ def _collect_adapter_faults(
     """Collect unavailable entities, failed writes, and mode conflicts across tent adapters."""
     for act_id, adapter in adapters.items():
         watched = _iter_entity_ids(adapter.watched_entity_ids)
-        for eid in watched:
-            if is_missing_or_unavailable(hass, eid):
-                acc.add("actuator_unavailable", eid)
+        unavail_fn = getattr(adapter, "unavailable_entity_ids", None)
+        if callable(unavail_fn):
+            unavail_ids = _iter_entity_ids(unavail_fn())
+        else:
+            unavail_ids = tuple(eid for eid in watched if is_missing_or_unavailable(hass, eid))
+        for eid in unavail_ids:
+            acc.add("actuator_unavailable", eid)
         if adapter.last_dispatch_failed:
             acc.add_for_reason("actuator_command_failed", watched or (act_id,))
         if adapter.has_controller_mode_conflict():

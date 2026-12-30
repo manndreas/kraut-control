@@ -416,5 +416,126 @@ describe("renderHardwareWiringOverview", () => {
     expect(ambOnly.querySelector("[data-wiring-ambiguous-badge]")?.textContent).toContain(
       "2 ambiguous",
     );
+    expect(ambOnly.querySelector("[data-wiring-ambiguous-list]")).toBeNull();
+  });
+
+  it("renders cross-device binding badges and concrete ambiguous_groups details in EN and DE", () => {
+    const onDeepLinkClick = vi.fn();
+    const wiring = makeWiring({
+      bindings: [
+        {
+          role: "circulation_fan",
+          role_label: "Circulation fan",
+          actuator_id: "circulation_fan:number.umluft_oben_stufe",
+          control_entity_id: "number.umluft_oben_stufe",
+          control_name: "Umluft oben",
+          mode_select_entity_id: "select.umluft_oben_modus",
+          power_switch_entity_id: "switch.steckdose_umluft_oben",
+          power_sensor_entity_id: "sensor.steckdose_umluft_oben_w",
+          power_sensor_shared: false,
+          cross_device: true,
+        },
+        {
+          role: "exhaust_fan",
+          role_label: "Exhaust fan",
+          actuator_id: "exhaust_fan:fan.tent_exhaust",
+          control_entity_id: "fan.tent_exhaust",
+          control_name: "Same-Device Exhaust",
+          mode_select_entity_id: "select.tent_exhaust_mode",
+          power_sensor_shared: false,
+          cross_device: false,
+        },
+      ],
+      ambiguous_group_count: 0,
+      ambiguous_groups: [
+        {
+          role: "circulation_fan",
+          role_label: "Circulation fan",
+          entity_ids: ["number.fan_a", "number.fan_b", "   "],
+          reason: "multiple_controls",
+        },
+        {
+          role: "exhaust_fan",
+          role_label: "",
+          entity_ids: ["fan.exhaust", "select.extra_mode"],
+          reason: "ambiguous_auxiliaries",
+        },
+        {
+          role: "",
+          role_label: "",
+          entity_ids: ["switch.orphan"],
+          reason: "ambiguous_auxiliaries",
+        },
+        {
+          role: "heater",
+          role_label: "Heater",
+          entity_ids: ["   "],
+          reason: "ambiguous_auxiliaries",
+        },
+      ],
+    });
+
+    const enRoot = mountTemplate(
+      renderHardwareWiringOverview(wiring, { lang: "en", t: tEn, onDeepLinkClick }),
+    );
+    const crossItem = enRoot.querySelector(
+      '[data-wiring-binding="circulation_fan:number.umluft_oben_stufe"]',
+    );
+    expect(crossItem?.querySelector('[data-wiring-cross-device="true"]')?.textContent?.trim()).toBe(
+      "Cross-device",
+    );
+    expect(crossItem?.querySelector('[data-wiring-grouped="true"]')).toBeNull();
+
+    const sameDeviceItem = enRoot.querySelector(
+      '[data-wiring-binding="exhaust_fan:fan.tent_exhaust"]',
+    );
+    expect(sameDeviceItem?.querySelector('[data-wiring-cross-device="true"]')).toBeNull();
+    expect(sameDeviceItem?.querySelector('[data-wiring-grouped="true"]')?.textContent?.trim()).toBe(
+      "Grouped",
+    );
+
+    // Ambiguous count picks up the 3 valid ambiguous_groups entries even when ambiguous_group_count is 0.
+    expect(enRoot.querySelector("[data-wiring-ambiguous-badge]")?.textContent?.trim()).toContain(
+      "3 ambiguous",
+    );
+    const ambItems = enRoot.querySelectorAll(".sh-wiring-ambiguous-item");
+    expect(ambItems).toHaveLength(3);
+    expect(ambItems[0].getAttribute("data-wiring-ambiguous-role")).toBe("circulation_fan");
+    expect(ambItems[0].textContent).toContain("Circulation fan");
+    expect(ambItems[0].textContent).toContain("Multiple controls on one device");
+    expect(ambItems[0].textContent).toContain("number.fan_a");
+    expect(ambItems[0].textContent).toContain("number.fan_b");
+
+    expect(ambItems[1].getAttribute("data-wiring-ambiguous-role")).toBe("exhaust_fan");
+    expect(ambItems[1].textContent).toContain("exhaust_fan");
+    expect(ambItems[1].textContent).toContain("Unmatched helper entities");
+    expect(ambItems[1].textContent).toContain("select.extra_mode");
+
+    expect(ambItems[2].hasAttribute("data-wiring-ambiguous-role")).toBe(false);
+    expect(ambItems[2].querySelector(".sh-wiring-ambiguous-role")).toBeNull();
+    expect(enRoot.querySelector(".sh-wiring-ambiguous-guidance")?.textContent).toContain(
+      "Add device wiring",
+    );
+
+    // German localization check
+    const deRoot = mountTemplate(
+      renderHardwareWiringOverview(wiring, { lang: "de", t: tDe, onDeepLinkClick }),
+    );
+    expect(
+      deRoot
+        .querySelector(
+          '[data-wiring-binding="circulation_fan:number.umluft_oben_stufe"] [data-wiring-cross-device="true"]',
+        )
+        ?.textContent?.trim(),
+    ).toBe("Geräteübergreifend");
+    expect(deRoot.querySelector("[data-wiring-ambiguous-list]")?.textContent).toContain(
+      "Mehrere Steuerungen auf einem Gerät",
+    );
+    expect(deRoot.querySelector("[data-wiring-ambiguous-list]")?.textContent).toContain(
+      "Nicht eindeutig zuordenbare Hilfsentitäten",
+    );
+    expect(deRoot.querySelector(".sh-wiring-ambiguous-guidance")?.textContent).toContain(
+      "Geräte-Verdrahtung hinzufügen",
+    );
   });
 });

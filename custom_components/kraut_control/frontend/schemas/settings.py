@@ -108,6 +108,16 @@ class SettingsWiringBindingItem(TypedDict):
     power_switch_entity_id: NotRequired[str | None]
     power_sensor_entity_id: NotRequired[str | None]
     power_sensor_shared: bool
+    cross_device: NotRequired[bool]
+
+
+class SettingsWiringAmbiguousGroup(TypedDict):
+    """Same-device entities that could not be unambiguously auto-grouped."""
+
+    role: str
+    role_label: str
+    entity_ids: list[str]
+    reason: Literal["multiple_controls", "ambiguous_auxiliaries"]
 
 
 class SettingsWiringSensorItem(TypedDict):
@@ -137,6 +147,7 @@ class SettingsHardwareWiringSummary(TypedDict):
     sensors: list[SettingsWiringSensorItem]
     subentries: list[SettingsWiringSubentryItem]
     ambiguous_group_count: int
+    ambiguous_groups: NotRequired[list[SettingsWiringAmbiguousGroup]]
     deep_link: str
 
 

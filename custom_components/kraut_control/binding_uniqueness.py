@@ -301,6 +301,44 @@ def collect_entry_actuator_slots(
     return slots
 
 
+def absorbable_circulation_fan_controls(
+    entry: ConfigEntry[Any],
+    *,
+    owner_control: str,
+    exclude_subentry_id: str | None = None,
+) -> frozenset[str]:
+    """Return normalized standalone ``CIRCULATION_FAN`` controls eligible to fold into ``owner_control``.
+
+    A stored ``CIRCULATION_FAN`` binding qualifies only when it is not ``owner_control``,
+    has no inline auxiliary slots of its own, and is not claimed as ``control_entity`` by
+    another ``device_binding`` subentry on ``entry``.
+    """
+    norm_owner = owner_control.strip().lower()
+    claimed_subentry_controls: set[str] = set()
+    for sub in entry.subentries.values():
+        if exclude_subentry_id is not None and sub.subentry_id == exclude_subentry_id:
+            continue
+        if sub.subentry_type != SUBENTRY_TYPE_DEVICE_BINDING:
+            continue
+        if (sub_ctrl := _norm_eid(sub.data.get(CONF_BINDING_CONTROL_ENTITY))) is not None:
+            claimed_subentry_controls.add(sub_ctrl)
+
+    absorbable: set[str] = set()
+    for binding in iter_stored_device_bindings(entry.data):
+        if binding.role is not ActuatorRole.CIRCULATION_FAN:
+            continue
+        norm_ctrl = binding.control.strip().lower()
+        if norm_ctrl == norm_owner or norm_ctrl in claimed_subentry_controls:
+            continue
+        if (
+            binding.mode_select is None
+            and binding.power_switch is None
+            and binding.power_sensor is None
+        ):
+            absorbable.add(norm_ctrl)
+    return frozenset(absorbable)
+
+
 def _partition_rebound_slots(
     slots: Sequence[ActuatorSlot],
     *,

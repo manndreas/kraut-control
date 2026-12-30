@@ -196,11 +196,6 @@ def build_step_actuators_schema(defaults: Mapping[str, object]) -> vol.Schema:
             ),
             selector.BooleanSelector(),
         ),
-        opt_entities(
-            CONF_CIRCULATION_FANS,
-            defaults,
-            domain=binding_domains(CONF_CIRCULATION_FANS),
-        ),
         section_entry(
             SECTION_ADVANCED_EXHAUST,
             (
@@ -214,6 +209,11 @@ def build_step_actuators_schema(defaults: Mapping[str, object]) -> vol.Schema:
                 ),
             ),
             collapsed=not has_adv_exhaust,
+        ),
+        opt_entities(
+            CONF_CIRCULATION_FANS,
+            defaults,
+            domain=binding_domains(CONF_CIRCULATION_FANS),
         ),
     )
 

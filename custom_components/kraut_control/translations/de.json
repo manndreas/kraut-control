@@ -204,7 +204,7 @@
           "lights_on_time": "Uhrzeit des Sonnenaufgangs im Zelt für Photoperiode und Tag-/Nacht-Sollwerte. Direkte Änderungen wirken sofort und können eine aktive Blüte-Dunkelphase stören – für schrittweise Verschiebungen die Aktion shift_lights_on_time verwenden.",
           "exhaust_fan": "Haupt-Abluftventilator, stufenlose Drehzahl-Entität oder mehrstufige Auswahl.",
           "carbon_filter_installed": "Begrenzt die Sämlings-Luftfeuchte auf max. 68 % rF zum Schutz der Aktivkohle.",
-          "circulation_fans": "Ein oder mehrere Clip-/Umluftventilatoren, Schaltsteckdosen, Drehzahl- oder Stufen-Entitäten im Zelt."
+          "circulation_fans": "Primäre Steuerentität je Umluft- oder Clip-Ventilator wählen (number.*, fan.* oder switch.*). Modus-Auswahlen desselben Geräts werden automatisch gruppiert; geräteübergreifende Schaltsteckdosen, Leistungssensoren oder eigene Anzeigenamen über Geräte-Verknüpfung zuordnen (eine hier bereits gewählte Steckdose wird dabei automatisch in den Ventilator integriert)."
         },
         "sections": {
           "advanced_light": {
@@ -1024,10 +1024,10 @@
           },
           "data_description": {
             "control_entity": "Konfigurierter Growbox-Aktor, der um geräteübergreifende Hilfsentitäten erweitert werden soll.",
-            "binding_name": "Optionale lesbare Bezeichnung in der Karte „Geregelte Geräte“ statt des rohen Entitätsnamens.",
+            "binding_name": "Optionale lesbare Bezeichnung in „Geregelte Geräte“ und im Einstellungs-Hub statt des rohen Entitätsnamens (kann auch allein zum Umbenennen eines Aktors gespeichert werden).",
             "mode_select": "Modus-Entität eines externen Controllers (z. B. AC Infinity UIS) zur Erkennung interner Auto-/VPD-/Zeitplan-Konflikte.",
-            "power_switch": "Vorgeschaltete Schaltsteckdose oder vorgeschaltetes Relais: wird vor dem Einschalten aktiviert und bei 0 % oder beim Ausschalten sauber getrennt (nicht kombinierbar mit einer switch.*-Primärentität).",
-            "power_sensor": "Eigener Leistungssensor (W), der diesem physischen Aktor für Störungserkennung und Energieaufschlüsselung nach Rolle zugeordnet wird."
+            "power_switch": "Vorgeschaltete Schaltsteckdose oder vorgeschaltetes Relais: wird vor dem Einschalten aktiviert und bei 0 % oder beim Ausschalten sauber getrennt (nicht kombinierbar mit einer switch.*-Primärentität; wurde sie bereits unter Umluftventilatoren gewählt, wird sie hier automatisch in diesen Ventilator integriert).",
+            "power_sensor": "Optionaler eigener Leistungssensor (W) für Störungserkennung und Energieaufschlüsselung nach Rolle. Leer lassen, um den Leistungssensor der verknüpften Schaltsteckdose oder des Aktor-Geräts automatisch zu erkennen."
           }
         },
         "reconfigure": {
@@ -1042,17 +1042,17 @@
           },
           "data_description": {
             "control_entity": "Konfigurierter Growbox-Aktor, der um geräteübergreifende Hilfsentitäten erweitert werden soll.",
-            "binding_name": "Optionale lesbare Bezeichnung in der Karte „Geregelte Geräte“ statt des rohen Entitätsnamens.",
+            "binding_name": "Optionale lesbare Bezeichnung in „Geregelte Geräte“ und im Einstellungs-Hub statt des rohen Entitätsnamens (kann auch allein zum Umbenennen eines Aktors gespeichert werden).",
             "mode_select": "Modus-Entität eines externen Controllers (z. B. AC Infinity UIS) zur Erkennung interner Auto-/VPD-/Zeitplan-Konflikte.",
-            "power_switch": "Vorgeschaltete Schaltsteckdose oder vorgeschaltetes Relais: wird vor dem Einschalten aktiviert und bei 0 % oder beim Ausschalten sauber getrennt (nicht kombinierbar mit einer switch.*-Primärentität).",
-            "power_sensor": "Eigener Leistungssensor (W), der diesem physischen Aktor für Störungserkennung und Energieaufschlüsselung nach Rolle zugeordnet wird."
+            "power_switch": "Vorgeschaltete Schaltsteckdose oder vorgeschaltetes Relais: wird vor dem Einschalten aktiviert und bei 0 % oder beim Ausschalten sauber getrennt (nicht kombinierbar mit einer switch.*-Primärentität; wurde sie bereits unter Umluftventilatoren gewählt, wird sie hier automatisch in diesen Ventilator integriert).",
+            "power_sensor": "Optionaler eigener Leistungssensor (W) für Störungserkennung und Energieaufschlüsselung nach Rolle. Leer lassen, um den Leistungssensor der verknüpften Schaltsteckdose oder des Aktor-Geräts automatisch zu erkennen."
           }
         }
       },
       "error": {
         "control_required": "Bitte eine konfigurierte Aktor-Steuerentität auswählen.",
         "control_already_bound": "Für diesen Aktor existiert bereits eine Geräte-Verknüpfung. Bitte den vorhandenen Eintrag bearbeiten.",
-        "wiring_slot_required": "Mindestens eine Hilfsentität (Modus-Auswahl, Netzschalter oder Leistungssensor) muss verknüpft werden.",
+        "wiring_slot_required": "Bitte einen eigenen Anzeigenamen eingeben oder mindestens eine Hilfsentität (Modus-Auswahl, Netzschalter oder Leistungssensor) verknüpfen.",
         "self_binding_not_allowed": "Eine Hilfsentität darf nicht mit der primären Steuerentität identisch sein.",
         "power_switch_on_switch_control": "Ein vorgeschalteter Netzschalter kann nicht mit einer switch.*-Primärentität kombiniert werden.",
         "actuator_already_assigned": "Diese Hilfsentität ist bereits einem anderen Aktor-Slot zugewiesen. Bitte eine eigene Entität verwenden, damit Regler nicht gegeneinander arbeiten."

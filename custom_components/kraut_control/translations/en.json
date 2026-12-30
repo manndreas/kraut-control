@@ -204,7 +204,7 @@
           "lights_on_time": "Wall-clock start of the plant day for photoperiod and day/night setpoints. Editing this directly applies immediately and can disturb an active flowering dark period — use the shift_lights_on_time action for gradual daily shifts.",
           "exhaust_fan": "Main extraction fan, continuous speed number, or multi-speed select entity.",
           "carbon_filter_installed": "Caps seedling humidity at 68% RH to prevent waterlogging activated carbon.",
-          "circulation_fans": "One or more clip/canopy fans, smart plugs, speed numbers, or multi-speed selects."
+          "circulation_fans": "Select the primary control entity for each clip or canopy fan (number.*, fan.*, or switch.*). Same-device mode selects auto-group; link cross-device smart plugs, power sensors, or custom display names via Device wiring (linking a plug already picked here folds it into the fan automatically)."
         },
         "sections": {
           "advanced_light": {
@@ -1024,10 +1024,10 @@
           },
           "data_description": {
             "control_entity": "Configured growbox actuator entity to enrich with cross-device helper entities.",
-            "binding_name": "Optional friendly label shown in the Regulated devices card instead of the raw entity name.",
+            "binding_name": "Optional friendly label shown in the Regulated devices card and Settings Hub instead of the raw entity name (can also be saved alone to rename an actuator).",
             "mode_select": "External controller mode select entity (e.g. AC Infinity UIS) guarded against autonomous Auto/VPD/Schedule conflicts.",
-            "power_switch": "Upstream smart plug or relay energized before turning on and cut off cleanly at 0% or when turned off (cannot be paired with a switch.* primary control).",
-            "power_sensor": "Dedicated wattage sensor (W) attributed to this physical actuator for fault detection and per-role energy tracking."
+            "power_switch": "Upstream smart plug or relay energized before turning on and cut off cleanly at 0% or when turned off (cannot be paired with a switch.* primary control; if already picked under Circulation fans, linking it here folds it into this fan automatically).",
+            "power_sensor": "Optional dedicated wattage sensor (W) attributed to this physical actuator for fault detection and per-role energy tracking. Leave blank to auto-detect the power sensor on the linked upstream smart plug or actuator device."
           }
         },
         "reconfigure": {
@@ -1042,17 +1042,17 @@
           },
           "data_description": {
             "control_entity": "Configured growbox actuator entity to enrich with cross-device helper entities.",
-            "binding_name": "Optional friendly label shown in the Regulated devices card instead of the raw entity name.",
+            "binding_name": "Optional friendly label shown in the Regulated devices card and Settings Hub instead of the raw entity name (can also be saved alone to rename an actuator).",
             "mode_select": "External controller mode select entity (e.g. AC Infinity UIS) guarded against autonomous Auto/VPD/Schedule conflicts.",
-            "power_switch": "Upstream smart plug or relay energized before turning on and cut off cleanly at 0% or when turned off (cannot be paired with a switch.* primary control).",
-            "power_sensor": "Dedicated wattage sensor (W) attributed to this physical actuator for fault detection and per-role energy tracking."
+            "power_switch": "Upstream smart plug or relay energized before turning on and cut off cleanly at 0% or when turned off (cannot be paired with a switch.* primary control; if already picked under Circulation fans, linking it here folds it into this fan automatically).",
+            "power_sensor": "Optional dedicated wattage sensor (W) attributed to this physical actuator for fault detection and per-role energy tracking. Leave blank to auto-detect the power sensor on the linked upstream smart plug or actuator device."
           }
         }
       },
       "error": {
         "control_required": "Select a configured actuator control entity.",
         "control_already_bound": "A device wiring entry already exists for this actuator. Edit the existing entry instead.",
-        "wiring_slot_required": "Link at least one helper entity (mode select, power switch, or power sensor).",
+        "wiring_slot_required": "Enter a custom display name or link at least one helper entity (mode select, power switch, or power sensor).",
         "self_binding_not_allowed": "A helper entity cannot be the same as the primary control entity.",
         "power_switch_on_switch_control": "An upstream power switch cannot be paired with a switch.* primary control entity.",
         "actuator_already_assigned": "This helper entity is already assigned to another actuator slot. Use a dedicated entity so controllers do not conflict."

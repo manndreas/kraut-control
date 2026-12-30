@@ -6,8 +6,7 @@ verified UX defects (`UX-xx`), and control-logic gaps (`CG-xx`).
 - New product features live in [IDEAS.md](./IDEAS.md).
 - Durable architectural decisions live in [ADRS.md](./ADRS.md).
 - Resolved and intentionally parked debt (`TD-01`–`TD-35`, `TD-37`–`TD-39`,
-  `TD-41`–`TD-43`, `TD-46`–`TD-57`, `UX-01`–`UX-18`,
-  `UX-20`–`UX-32`, `CG-01`–`CG-29`) lives in
+  `TD-41`–`TD-43`, `TD-46`–`TD-57`, `UX-01`–`UX-32`, `CG-01`–`CG-29`) lives in
   [archive/TECHNICAL_DEBT_ARCHIVE.md](./archive/TECHNICAL_DEBT_ARCHIVE.md).
 
 ## How to Use This Register
@@ -42,8 +41,8 @@ verified UX defects (`UX-xx`), and control-logic gaps (`CG-xx`).
    2–3; Step 1 soft CI hint and `[dependency-groups] screenshots` pinning are
    done) and `TD-44` (measured cold-start timings if needed).
 3. **Persona review & post-`v1.0` subsystems (`M`–`L`):** `TD-45` (persona
-   walkthroughs) and `UX-19` (multi-HA-device physical grouping edge cases)
-   remain open alongside post-`v1.0` ideas in [IDEAS.md](./IDEAS.md).
+   walkthroughs) remains open alongside post-`v1.0` ideas in
+   [IDEAS.md](./IDEAS.md).
 
 ---
 
@@ -57,12 +56,6 @@ verified UX defects (`UX-xx`), and control-logic gaps (`CG-xx`).
 | [`TD-40`](#td-40--home-assistant-20271-review-deprecations-and-frontend-changes--code-ready-items-done-in-pr-118-live-20271-verification-pending) | Home Assistant `2027.1` review (deprecations and frontend changes — code-ready items done in PR `#118`, live `2027.1` verification pending) | S (remaining verification) | Low–Medium (frontend internals are not public API) |
 | [`TD-44`](#td-44--slow-cold-start-initialization-on-a-medium-sized-installation-optionsflow-reload-path-fixed-in-pr-127-cold-start-timings-still-open) | Slow cold-start initialization on a medium-sized installation (OptionsFlow reload path fixed in PR `#127`; cold-start timings still open) | S–M | Low |
 | [`TD-45`](#td-45--pending-review-task-persona-walkthroughs-of-a-complete-home-grow-beginner-intermediate-advanced-expert) | Pending review task: persona walkthroughs of a complete home grow (beginner, intermediate, advanced, expert) | M | Low |
-
-### UX Defects (`UX`)
-
-| ID | Item | Effort | Risk |
-| --- | --- | --- | --- |
-| [`UX-19`](#ux-19--several-entities-of-one-physical-device-circulation-fan-plug--mode--speed-level-are-not-always-treated-as-one-device) | Several entities of one physical device (circulation fan plug + mode + speed level) are not always treated as one device | M | Medium |
 
 ---
 
@@ -98,14 +91,7 @@ User request (2026-12-27): mentally play through a whole home grow, from start t
 
 ## Open UX Defects (`UX`)
 
-Resolved `UX-01`–`UX-18` and `UX-20`–`UX-32` defects live in [archive/TECHNICAL_DEBT_ARCHIVE.md](./archive/TECHNICAL_DEBT_ARCHIVE.md). Next free ID: `UX-33`.
-
-### UX-19 — Several entities of one physical device (circulation fan plug + mode + speed level) are not always treated as one device
-
-- **Effort:** M · **Risk:** Medium
-- **Evidence:** `custom_components/kraut_control/adapters/discovery.py` (`_group_same_device_entities`, `_group_list_role_entities`, `_is_uis_mode_select_entry`, suffix tables), `custom_components/kraut_control/bindings.py` (`DeviceBinding`, `AmbiguousDeviceBinding`, `_SINGLE_ROLE_FORM_SPECS`), `custom_components/kraut_control/flows/subentry.py` (`DeviceBindingSubentryFlow`), `advisors/setup/recommendations.py`
-
-Reported by the user (2026-12-27): the integration "still does not recognize" when several entities belong to one device, for example *Umluft* with a smart-plug switch, a mode select, and a speed level (`number`), although the "Unified Device Wiring" feature (CHANGELOG: "Automatically groups entities belonging to one physical device (control, mode select, power relay, power sensor)" and the **Device Wiring** subentry) was meant to combine control, power measurement, and so on. **Progress (PRs `#137`, `#144`):** the Settings Hub now includes the read-only **Hardware wiring overview** (`#40`) and wrapped multi-entity chips (`UX-26`), making the active bindings visible directly in the Hub. **Still open (not reproduced; the user's actual entities remain unknown):** (1) Auto-grouping runs only on entities the user **selected for the role** (`_group_list_role_entities` / `_group_same_device_entities`), and only for entities that share one Home Assistant **device_id** (`reg_entry.device_id`); entities on different HA devices (a separate smart plug and a separate controller/fan device, or helper/template entities with no device) are never grouped automatically and need a manual **Device Wiring** subentry. (2) Within one device, a `select` counts as a mode select only if its options contain `on`, `off`, and a conflicting mode (`UIS_CONFLICTING_MODES`), or if the platform is `ac_infinity` with a mode-like name suffix; an ordinary mode select of another brand is not recognized (it would be a primary control instead). Only a `switch` counts as a power relay. (3) Matching of auxiliaries to controls uses entity-ID suffixes (`_modus`, `_mode`, `_steckdose`, `_switch`, `_stufe`, `_speed`, `_level`, and others) and port tokens; entities with other names fall to "unmatched", which marks the group **ambiguous** (`AmbiguousDeviceBinding`) and splits it back into independent entries. (4) Power sensors are found by `discover_device_power_sensor` on the same device by device class or watt unit; another device's sensor is not found. (5) The setup wizard has explicit mode-select/power-switch/power-sensor fields only for the grow light and the exhaust fan (`_SINGLE_ROLE_FORM_SPECS`); circulation fans are a plain multi-select (`CONF_CIRCULATION_FANS`) with no auxiliary fields, so they depend on auto-grouping or on a Device Wiring subentry. (6) The ambiguity result is only surfaced through the Setup Advisor (`recommendations.py`) and is not shown where the user wires the device. Two different notions of "device" are mixed: the Home Assistant device registry vs. the integration's own *physical actuator*, which can span several HA devices.
+All verified `UX-01`–`UX-32` UX defects have been resolved and moved to [archive/TECHNICAL_DEBT_ARCHIVE.md](./archive/TECHNICAL_DEBT_ARCHIVE.md). Next free ID: `UX-33`.
 
 ## Open Control Logic Gaps (`CG`)
 

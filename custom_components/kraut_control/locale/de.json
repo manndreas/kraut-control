@@ -457,7 +457,13 @@
     "sensor_cal_due_badge": "Neukalibrierung fällig",
     "sensor_cal_due_tooltip": "Zuletzt kalibriert am {date} – jährliche Prüfung empfohlen.",
     "sensor_implausible_badge": "Unplausibel",
-    "sensor_implausible_tooltip": "Von Regelung ausgeschlossen: {reason}"
+    "sensor_implausible_tooltip": "Von Regelung ausgeschlossen: {reason}",
+    "aux_group_label": "Verknüpfte Geräte-Entitäten",
+    "aux_mode_label": "Modus",
+    "aux_plug_on": "Steckdose: Ein",
+    "aux_plug_off": "Steckdose: Aus",
+    "aux_plug_unavailable": "Steckdose",
+    "aux_power_label": "Leistung"
   },
   "sensor_placements": {
     "canopy": "Blätterdach",
@@ -1935,7 +1941,8 @@
       "custom_vwc_active": "Eigenes VWC-Band aktiv (überschreibt Substrat-Vorgabe).",
       "entity_disabled_default": "In HA standardmäßig deaktiviert – in der Geräteansicht aktivieren, um den Wert direkt hier zu ändern.",
       "limit_active": "Begrenzt aktuell den Aktor auf {applied} % (unbegrenztes Ziel {target} %).",
-      "limit_safety_purge": "Begrenzt aktuell die Sicherheits-Abluft auf {applied} % statt {target} %."
+      "limit_safety_purge": "Begrenzt aktuell die Sicherheits-Abluft auf {applied} % statt {target} %.",
+      "wiring_ambiguous_circulation": "{count} Entitäten desselben Geräts konnten nicht automatisch gruppiert werden – über Geräte-Verknüpfung zuordnen."
     },
     "add_hints": {
       "light_photoperiod": "Keine Grow-Lampe verknüpft. Über Integration → Neu konfigurieren hinzufügen.",

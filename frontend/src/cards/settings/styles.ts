@@ -1760,6 +1760,56 @@ export const SETTINGS_CARD_STYLES = css`
 
   .sh-wiring-ambiguous {
     margin-top: 0;
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .sh-wiring-ambiguous-list {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin: 2px 0 0;
+    padding: 0;
+    list-style: none;
+    min-width: 0;
+  }
+
+  .sh-wiring-ambiguous-item {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    padding: 8px 10px;
+    border-radius: var(--kc-radius-s);
+    background: var(--kc-surface-card);
+    min-width: 0;
+  }
+
+  .sh-wiring-ambiguous-head {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px 8px;
+    min-width: 0;
+  }
+
+  .sh-wiring-ambiguous-role {
+    background: var(--kc-tint-warn);
+    color: var(--primary-text-color);
+  }
+
+  .sh-wiring-ambiguous-reason {
+    font-size: var(--kc-font-xs);
+    font-weight: 500;
+    color: var(--kc-subtle-muted);
+    line-height: 1.35;
+    overflow-wrap: break-word;
+  }
+
+  .sh-wiring-ambiguous-guidance {
+    font-size: var(--kc-font-xs);
+    line-height: 1.4;
+    color: var(--primary-text-color);
+    overflow-wrap: break-word;
   }
 
   .sh-wiring-section {
@@ -2667,6 +2717,7 @@ export const SETTINGS_CARD_STYLES = css`
     .sh-shift-active,
     .sh-wiring-disclosure,
     .sh-wiring-item,
+    .sh-wiring-ambiguous-item,
     .sh-wiring-sensor-row,
     .sh-wiring-entity-chip,
     .sh-entity-chip,

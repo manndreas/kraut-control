@@ -122,6 +122,9 @@ class ActuatorOverviewDevice(TypedDict):
     manual_hold_until: str | None
     power_w: float | None
     power_sensor_entity_id: NotRequired[str | None]
+    mode_select_entity_id: NotRequired[str | None]
+    power_switch_entity_id: NotRequired[str | None]
+    power_switch_is_on: NotRequired[bool | None]
     extract_entity_id: NotRequired[str | None]
     limit: NotRequired[ActuatorLimitInfo | None]
     capacity_state: NotRequired[ActuatorCapacityState]

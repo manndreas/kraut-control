@@ -490,6 +490,9 @@ export interface ActuatorOverviewDevice {
   manual_hold_until: string | null;
   power_w: number | null;
   power_sensor_entity_id?: string | null;
+  mode_select_entity_id?: string | null;
+  power_switch_entity_id?: string | null;
+  power_switch_is_on?: boolean | null;
   extract_entity_id?: string | null;
   limit?: ActuatorLimitInfo | null;
   capacity_state?: ActuatorCapacityState;
@@ -1410,6 +1413,14 @@ export interface SettingsWiringBindingItem {
   power_switch_entity_id?: string | null;
   power_sensor_entity_id?: string | null;
   power_sensor_shared: boolean;
+  cross_device?: boolean;
+}
+
+export interface SettingsWiringAmbiguousGroup {
+  role: string;
+  role_label: string;
+  entity_ids: string[];
+  reason: "multiple_controls" | "ambiguous_auxiliaries";
 }
 
 export interface SettingsWiringSensorItem {
@@ -1433,6 +1444,7 @@ export interface SettingsHardwareWiringSummary {
   sensors: SettingsWiringSensorItem[];
   subentries: SettingsWiringSubentryItem[];
   ambiguous_group_count: number;
+  ambiguous_groups?: SettingsWiringAmbiguousGroup[];
   deep_link: string;
 }
 

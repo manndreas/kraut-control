@@ -974,9 +974,9 @@ def test_collect_bindable_control_entities_and_device_binding_schema(
     fields = _fields(schema)
     assert _default_value(fields[CONF_BINDING_CONTROL_ENTITY][0]) == "fan.exh"
     assert fields[CONF_BINDING_CONTROL_ENTITY][1].config["options"] == [
-        {"value": "light.main", "label": "Main LED (light.main)"},
-        {"value": "fan.exh", "label": "Exhaust Duct (fan.exh)"},
-        {"value": "valve.zone_1", "label": "Zone 1 Valve (valve.zone_1)"},
+        {"value": "light.main", "label": "Grow light · Main LED (light.main)"},
+        {"value": "fan.exh", "label": "Exhaust fan · Exhaust Duct (fan.exh)"},
+        {"value": "valve.zone_1", "label": "Irrigation · Zone 1 Valve (valve.zone_1)"},
         {"value": "switch.orphan", "label": "switch.orphan"},
     ]
     assert fields[CONF_BINDING_NAME][0].description == {"suggested_value": "Duct Wiring"}

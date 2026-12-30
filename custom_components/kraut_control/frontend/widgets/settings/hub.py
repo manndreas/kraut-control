@@ -11,6 +11,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
 
+from ....adapters.discovery import resolve_tent_bindings
 from ....coercion import ensure_utc, is_finite_number, opt_str
 from ....const import (
     CONF_REGISTER_SIDEBAR_DASHBOARD,
@@ -406,6 +407,12 @@ def _build_growbox_payload(
         item.unique_id: item
         for item in er.async_entries_for_config_entry(entity_reg, entry.entry_id)
     }
+    bindings_resolution = resolve_tent_bindings(
+        hass,
+        data=entry.data,
+        options=entry.options,
+        subentries=entry.subentries.values(),
+    )
     ctx = EntryHubCtx(
         hass=hass,
         entity_reg=entity_reg,
@@ -418,6 +425,7 @@ def _build_growbox_payload(
         shared_room_tents=shared_room_tents,
         now_utc=now_utc,
         local_now=local_now,
+        bindings_resolution=bindings_resolution,
     )
     groups = [
         builder(ctx)

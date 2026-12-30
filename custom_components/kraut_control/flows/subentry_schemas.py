@@ -113,12 +113,14 @@ from ..const import (
     SUBENTRY_TYPE_IRRIGATION_ZONE,
 )
 from ..engine.models import (
+    ActuatorRole,
     GrowthPhase,
     StandbyReleasePolicy,
     SubstrateType,
     VentilationRecoveryType,
 )
 from ..entity_state import supported_features
+from ..i18n import t_or
 from ..identifiers import friendly_entity_name
 from ..settings_catalog import SettingValidationError, normalize_time_str
 from .selectors import (
@@ -967,6 +969,18 @@ def _resolve_default_control(
     return control_ids[0]
 
 
+def _collect_bindable_control_roles(entry: ConfigEntry[Any]) -> dict[str, ActuatorRole]:
+    """Map lowercased bindable control entity IDs on ``entry`` to their primary role."""
+    roles: dict[str, ActuatorRole] = {}
+    for binding in iter_stored_device_bindings(entry.data):
+        roles.setdefault(binding.control.strip().lower(), binding.role)
+    for sub in entry.subentries.values():
+        if sub.subentry_type == SUBENTRY_TYPE_IRRIGATION_ZONE:
+            if (eid := _opt_str(sub.data.get(CONF_IRRIGATION_ACTUATOR))) is not None:
+                roles.setdefault(eid.lower(), ActuatorRole.IRRIGATION_VALVE)
+    return roles
+
+
 def build_device_binding_schema(
     hass: HomeAssistant,
     entry: ConfigEntry[Any],
@@ -976,10 +990,18 @@ def build_device_binding_schema(
 ) -> vol.Schema:
     """Schema for adding or editing a cross-device Device Wiring subentry."""
     control_ids = collect_bindable_control_entities(entry, include_entity_id=current_control)
+    roles_by_control = _collect_bindable_control_roles(entry)
+    lang = getattr(getattr(hass, "config", None), "language", None)
     options: list[selector.SelectOptionDict] = []
     for eid in control_ids:
         fname = friendly_entity_name(hass, eid)
-        label = eid if fname == eid else f"{fname} ({eid})"
+        entity_label = eid if fname == eid else f"{fname} ({eid})"
+        role = roles_by_control.get(eid.lower())
+        if role is not None:
+            role_label = t_or(lang, f"logbook.roles.{role.value}", role.value)
+            label = f"{role_label} · {entity_label}"
+        else:
+            label = entity_label
         options.append(selector.SelectOptionDict(value=eid, label=label))
 
     default_control = _resolve_default_control(

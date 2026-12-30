@@ -262,6 +262,22 @@ class HardwareAdapter(ABC):
     def watched_entity_ids(self) -> tuple[str, ...]:
         """Return all controllable Home Assistant entity IDs owned by this adapter."""
 
+    def unavailable_entity_ids(self) -> tuple[str, ...]:
+        """Return watched entity IDs that represent a genuine availability fault."""
+        out: list[str] = []
+        seen: set[str] = set()
+        for raw_eid in self.watched_entity_ids:
+            eid = opt_str(raw_eid)
+            if eid is None:
+                continue
+            norm = eid.lower()
+            if norm in seen:
+                continue
+            seen.add(norm)
+            if is_missing_or_unavailable(self._hass, norm):
+                out.append(norm)
+        return tuple(out)
+
     @abstractmethod
     def _read_hardware_state(self) -> tuple[bool, float | None, datetime | None]:
         """Return ``(is_on, level_pct, last_changed_at)`` from ``hass.states``."""
