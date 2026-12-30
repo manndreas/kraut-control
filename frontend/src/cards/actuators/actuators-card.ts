@@ -621,6 +621,7 @@ export class KrautControlActuatorsCard extends KrautWidgetCard<
     if (devices.length > 0 && states) {
       const seenEntityIds = new Set<string>();
       const seenExtractIds = new Set<string>();
+      const seenAuxIds = new Set<string>();
       for (const dev of devices) {
         const entityId = resolveDeviceEntityId(dev);
         if (entityId && !seenEntityIds.has(entityId)) {
@@ -640,6 +641,18 @@ export class KrautControlActuatorsCard extends KrautWidgetCard<
             parts.push(
               `${extractEid}=${es.state}:${_watchAttrValue(es.attributes, _PERCENTAGE_ATTRS)}`,
             );
+          }
+        }
+        for (const auxEid of [
+          _trimOrEmpty(dev.mode_select_entity_id),
+          _trimOrEmpty(dev.power_switch_entity_id),
+        ]) {
+          if (auxEid && !seenAuxIds.has(auxEid)) {
+            seenAuxIds.add(auxEid);
+            const auxState = _lookupEntityState(states, auxEid);
+            if (auxState) {
+              parts.push(`${auxEid}=${auxState.state}`);
+            }
           }
         }
       }

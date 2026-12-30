@@ -242,22 +242,39 @@ with a same-device power `switch.*`) are **auto-grouped** into one logical
 actuator automatically, with a duplicate-control guard preventing helper
 entities (`mode_select` / `power_switch`) from spawning standalone actuators.
 
-When a physical actuator spans **different** Home Assistant devices (for example
-an EC fan controlled via ESPHome plugged into a separate Shelly/Zigbee smart
-plug, or a humidifier/dehumidifier/heater/cooler monitored by a third-party
-power-metering plug), add a **Device wiring** (`device_binding`) subentry under
-**Settings → Devices & services → KrautControl**:
+When a physical actuator spans **different** Home Assistant devices — for
+example an AC Infinity UIS circulation or exhaust fan (`number.*` speed +
+`select.*` mode on the UIS controller) plugged into a separate Shelly/Zigbee
+smart plug (`switch.*` relay + `sensor.*` wattage on the smart plug), or a
+humidifier/dehumidifier/heater/cooler monitored by a third-party power-metering
+plug — add a **Device wiring** (`device_binding`) subentry under **Settings →
+Devices & services → KrautControl**:
 
 - **Internal only:** Creates no extra Home Assistant device or entities — it
   enriches the matching configured `control_entity` with optional
   `mode_select`, `power_switch`, `power_sensor` (for empty-tank / no-power
   fault detection and per-role energy tracking), and a custom `binding_name`
   shown in **Regulated Devices**.
-- **Consistent power-switch behavior:** Any bound `power_switch` wraps the
-  control entity in `SwitchedPowerAdapter` (energizing the relay before turning
-  on and cutting it cleanly to `0 W` on `0%` / `turn_off`, while keeping
-  flowering dark-period light-leak protection intact; cannot be paired with a
-  `switch.*` primary control entity).
+- **Auto-absorption & smart-plug wattage discovery:** When a **Device wiring**
+  subentry bundles a circulation fan's speed `control_entity`, `mode_select`,
+  and/or separate `power_switch`, duplicate circulation-fan entries for those
+  helper entities are absorbed automatically into one physical actuator row.
+  Leaving `power_sensor` blank automatically discovers any wattage sensor on
+  the linked `power_switch` device.
+- **Consistent power-switch & unpowered-plug handling:** Any bound
+  `power_switch` wraps the control entity in `SwitchedPowerAdapter` (energizing
+  the relay before turning on and cutting it cleanly to `0 W` on `0%` /
+  `turn_off`, while keeping flowering dark-period light-leak protection intact;
+  cannot be paired with a `switch.*` primary control entity). While the
+  upstream plug is intentionally off, the paired fan reports as cleanly **Off**
+  rather than triggering a false unavailable fault.
+- **Dashboard & Settings Hub transparency:** Multi-entity actuators expose
+  compact clickable **Mode**, **Plug**, and **Power** `more-info` chips on the
+  **Regulated Devices** card (with zero extra chips on simple single-entity
+  actuators). In the **Settings** tab, the read-only **Hardware wiring
+  overview** marks cross-device bindings explicitly and lists any ambiguous
+  multi-entity device groups with their entity IDs so you can pair them via
+  **Add device wiring**.
 
 ## Diagnostic Entities (`EntityCategory.DIAGNOSTIC`)
 

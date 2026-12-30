@@ -294,8 +294,8 @@ def test_step_actuators_schema_empty_defaults_and_selector_contracts() -> None:
         CONF_LIGHTS_ON_TIME,
         CONF_EXHAUST_FAN,
         CONF_CARBON_FILTER_INSTALLED,
-        CONF_CIRCULATION_FANS,
         SECTION_ADVANCED_EXHAUST,
+        CONF_CIRCULATION_FANS,
     ]
 
     light_marker, light_sel = entries[CONF_GROW_LIGHT]

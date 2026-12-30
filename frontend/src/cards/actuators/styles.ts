@@ -649,6 +649,58 @@ export const ACTUATORS_CARD_STYLES = css`
     color: var(--kc-primary-accent);
   }
 
+  /* Bundled physical-device helper chips (mode select, upstream plug, linked power sensor) */
+  .ac-aux-chips {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    margin-top: 2px;
+  }
+
+  .ac-aux-chip {
+    min-height: 24px;
+    min-width: 24px;
+    padding-inline: 8px;
+    gap: 4px;
+    --mdc-icon-size: 13px;
+  }
+
+  .ac-aux-chip.is-muted {
+    background: var(--kc-surface-card);
+  }
+
+  .ac-row.is-subrow .ac-aux-chip.is-muted {
+    background: var(--kc-surface-tonal);
+  }
+
+  .ac-row.is-fault .ac-aux-chip.is-error {
+    background: var(--kc-surface-card);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--error-color, #db4437) 45%, transparent);
+  }
+
+  .ac-aux-chip.is-ok:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--success-color, #43a047) 22%, var(--kc-surface-card, #fff));
+  }
+
+  .ac-aux-chip.is-warn:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--warning-color, #ffa600) 22%, var(--kc-surface-card, #fff));
+  }
+
+  .ac-aux-chip.is-error:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--error-color, #db4437) 22%, var(--kc-surface-card, #fff));
+  }
+
+  .ac-aux-chip ha-icon.ac-aux-drill {
+    --mdc-icon-size: 12px;
+    color: var(--kc-subtle-muted);
+  }
+
+  .ac-aux-chip:hover:not(:disabled) ha-icon.ac-aux-drill {
+    color: var(--kc-primary-accent);
+  }
+
   /* Circular tonal action buttons lifted crisply off the tonal actuator tile */
   .ac-actions {
     grid-area: actions;
@@ -999,6 +1051,10 @@ export const ACTUATORS_CARD_STYLES = css`
       width: 44px;
       height: 44px;
     }
+
+    .ac-aux-chip {
+      min-height: 32px;
+    }
   }
 
   @media (forced-colors: active) {
@@ -1024,7 +1080,8 @@ export const ACTUATORS_CARD_STYLES = css`
       border: 1px solid CanvasText;
     }
 
-    .ac-icon-btn {
+    .ac-icon-btn,
+    .ac-aux-chip {
       border: 1px solid ButtonBorder;
     }
 

@@ -1040,4 +1040,148 @@ describe("actuators/renderers sensors section and loading skeleton", () => {
     expect(noHeaderBlank.querySelector(".kc-card-header")).toBeNull();
     expect(noHeaderBlank.querySelector(".kc-skeleton")?.hasAttribute("aria-label")).toBe(false);
   });
+
+  it("renders bundled physical-device helper chips only when mode_select or power_switch is present", () => {
+    // Simple single-entity actuator (even with power_sensor_entity_id) renders ZERO .ac-aux-chips.
+    const simpleHost = renderTemplate(
+      renderActuatorDeviceRow(
+        makeDevice({
+          power_sensor_entity_id: "sensor.exhaust_w",
+          mode_select_entity_id: null,
+          power_switch_entity_id: "   ",
+        }),
+        makeCtx(),
+      ),
+    );
+    expect(simpleHost.querySelector(".ac-aux-chips")).toBeNull();
+
+    // Full unified cross-device fan: mode_select + plug ON + power_sensor.
+    const onOpenMoreInfo = vi.fn();
+    const fullHost = renderTemplate(
+      renderActuatorDeviceRow(
+        makeDevice({
+          actuator_id: "circulation_fan:number.umluft_oben_stufe",
+          entity_id: "number.umluft_oben_stufe",
+          name: "Umluft oben",
+          role: "circulation_fan",
+          role_label: "Circulation",
+          mode_select_entity_id: "select.umluft_oben_modus",
+          power_switch_entity_id: "switch.steckdose_umluft_oben",
+          power_switch_is_on: true,
+          power_sensor_entity_id: "sensor.steckdose_umluft_oben_leistung",
+          power_w: 11.4,
+        }),
+        makeCtx({ lang: "en", onOpenMoreInfo }),
+      ),
+    );
+    const group = fullHost.querySelector<HTMLElement>(".ac-aux-chips");
+    expect(group?.getAttribute("role")).toBe("group");
+    expect(group?.getAttribute("aria-label")).toBe("Linked device entities: Umluft oben");
+
+    const modeBtn = fullHost.querySelector<HTMLButtonElement>('[data-aux-kind="mode_select"]');
+    const plugBtn = fullHost.querySelector<HTMLButtonElement>('[data-aux-kind="power_switch"]');
+    const powerBtn = fullHost.querySelector<HTMLButtonElement>('[data-aux-kind="power_sensor"]');
+    expect(modeBtn).not.toBeNull();
+    expect(plugBtn).not.toBeNull();
+    expect(powerBtn).not.toBeNull();
+
+    expect(modeBtn?.classList.contains("is-muted")).toBe(true);
+    expect(modeBtn?.querySelector("ha-icon")?.getAttribute("icon")).toBe("mdi:tune-variant");
+    expect(modeBtn?.textContent?.trim()).toBe("Mode");
+    expect(modeBtn?.getAttribute("aria-label")).toBe("Mode: Umluft oben");
+    expect(modeBtn?.getAttribute("title")).toContain("select.umluft_oben_modus");
+
+    expect(plugBtn?.classList.contains("is-ok")).toBe(true);
+    expect(plugBtn?.getAttribute("data-plug-state")).toBe("on");
+    expect(plugBtn?.querySelector("ha-icon")?.getAttribute("icon")).toBe("mdi:power-plug");
+    expect(plugBtn?.textContent?.trim()).toBe("Plug: On");
+    expect(plugBtn?.getAttribute("aria-label")).toBe("Plug: On: Umluft oben");
+    expect(plugBtn?.getAttribute("title")).toContain("switch.steckdose_umluft_oben");
+
+    expect(powerBtn?.classList.contains("is-muted")).toBe(true);
+    expect(powerBtn?.querySelector("ha-icon")?.getAttribute("icon")).toBe("mdi:flash-outline");
+    expect(powerBtn?.textContent?.trim()).toBe("Power");
+    expect(powerBtn?.getAttribute("aria-label")).toBe("Power: Umluft oben");
+    expect(powerBtn?.getAttribute("title")).toContain("sensor.steckdose_umluft_oben_leistung");
+
+    modeBtn?.click();
+    plugBtn?.click();
+    powerBtn?.click();
+    expect(onOpenMoreInfo).toHaveBeenNthCalledWith(1, "select.umluft_oben_modus");
+    expect(onOpenMoreInfo).toHaveBeenNthCalledWith(2, "switch.steckdose_umluft_oben");
+    expect(onOpenMoreInfo).toHaveBeenNthCalledWith(3, "sensor.steckdose_umluft_oben_leistung");
+
+    // Mode conflict escalates mode chip to is-error + alert icon; plug OFF uses muted + power-plug-off-outline.
+    const conflictHost = renderTemplate(
+      renderActuatorDeviceRow(
+        makeDevice({
+          name: "Abluft",
+          control_state: "mode_conflict",
+          mode_select_entity_id: "select.abluft_modus",
+          power_switch_entity_id: "switch.steckdose_abluft",
+          power_switch_is_on: false,
+          power_sensor_entity_id: null,
+        }),
+        makeCtx({ lang: "de" }),
+      ),
+    );
+    const deModeBtn = conflictHost.querySelector<HTMLButtonElement>(
+      '[data-aux-kind="mode_select"]',
+    );
+    const dePlugBtn = conflictHost.querySelector<HTMLButtonElement>(
+      '[data-aux-kind="power_switch"]',
+    );
+    expect(deModeBtn?.classList.contains("is-error")).toBe(true);
+    expect(deModeBtn?.querySelector("ha-icon")?.getAttribute("icon")).toBe("mdi:alert-outline");
+    expect(deModeBtn?.textContent?.trim()).toBe("Modus");
+    expect(deModeBtn?.getAttribute("aria-label")).toBe("Modus: Abluft");
+    expect(dePlugBtn?.classList.contains("is-muted")).toBe(true);
+    expect(dePlugBtn?.getAttribute("data-plug-state")).toBe("off");
+    expect(dePlugBtn?.querySelector("ha-icon")?.getAttribute("icon")).toBe(
+      "mdi:power-plug-off-outline",
+    );
+    expect(dePlugBtn?.textContent?.trim()).toBe("Steckdose: Aus");
+    expect(conflictHost.querySelector('[data-aux-kind="power_sensor"]')).toBeNull();
+
+    // Unavailable plug (power_switch_is_on: null) without mode_select renders warning tone + omits group aria-label if both blank.
+    const unavailHost = renderTemplate(
+      renderActuatorDeviceRow(
+        makeDevice({
+          actuator_id: "",
+          entity_id: "",
+          name: "   ",
+          mode_select_entity_id: null,
+          power_switch_entity_id: "switch.offline_plug",
+          power_switch_is_on: null,
+        }),
+        makeCtx({
+          lang: "en",
+          lbl: makeLbl("en", { aux_group_label: "   " }),
+        }),
+      ),
+    );
+    expect(unavailHost.querySelector(".ac-aux-chips")?.hasAttribute("aria-label")).toBe(false);
+    expect(unavailHost.querySelector('[data-aux-kind="mode_select"]')).toBeNull();
+    const unavailPlug = unavailHost.querySelector<HTMLButtonElement>(
+      '[data-aux-kind="power_switch"]',
+    );
+    expect(unavailPlug?.classList.contains("is-warn")).toBe(true);
+    expect(unavailPlug?.getAttribute("data-plug-state")).toBe("unavailable");
+    expect(unavailPlug?.querySelector("ha-icon")?.getAttribute("icon")).toBe("mdi:alert-outline");
+    expect(unavailPlug?.textContent?.trim()).toBe("Plug");
+
+    // Mode-only device omits power_switch chip.
+    const modeOnlyHost = renderTemplate(
+      renderActuatorDeviceRow(
+        makeDevice({
+          mode_select_entity_id: "select.fan_mode",
+          power_switch_entity_id: null,
+          power_sensor_entity_id: null,
+        }),
+        makeCtx({ lang: "en" }),
+      ),
+    );
+    expect(modeOnlyHost.querySelector('[data-aux-kind="mode_select"]')).not.toBeNull();
+    expect(modeOnlyHost.querySelector('[data-aux-kind="power_switch"]')).toBeNull();
+  });
 });

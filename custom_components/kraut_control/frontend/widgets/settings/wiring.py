@@ -6,8 +6,9 @@ from collections.abc import Iterable, Mapping
 from typing import Final, Literal
 
 from homeassistant.config_entries import ConfigSubentry
+from homeassistant.helpers import entity_registry as er
 
-from ....adapters.discovery import resolve_tent_bindings
+from ....bindings import DeviceBinding
 from ....coercion import opt_str
 from ....const import (
     CONF_BINDING_CONTROL_ENTITY,
@@ -55,6 +56,7 @@ from ....settings_catalog import INTEGRATION_SETTINGS_URL
 from ...schemas import (
     SensorPlacementKind,
     SettingsHardwareWiringSummary,
+    SettingsWiringAmbiguousGroup,
     SettingsWiringBindingItem,
     SettingsWiringSensorItem,
     SettingsWiringSubentryItem,
@@ -168,15 +170,41 @@ def _subentry_title(sub: ConfigSubentry) -> str:
     return opt_str(sub.title) or sub.subentry_id
 
 
+def _is_cross_device_binding(
+    entity_reg: er.EntityRegistry,
+    binding: DeviceBinding,
+) -> bool:
+    """Return True when a binding spans 2+ HA devices or mixes device-backed & standalone entities."""
+    entity_ids = list(
+        dict.fromkeys(
+            eid.lower()
+            for raw in (
+                binding.control,
+                binding.mode_select,
+                binding.power_switch,
+                binding.power_sensor,
+            )
+            if (eid := opt_str(raw)) is not None
+        )
+    )
+    if len(entity_ids) < 2:
+        return False
+    device_ids: set[str] = set()
+    has_standalone = False
+    for eid in entity_ids:
+        reg = entity_reg.async_get(eid)
+        dev_id = reg.device_id if reg is not None else None
+        if dev_id is None:
+            has_standalone = True
+        else:
+            device_ids.add(dev_id)
+    return len(device_ids) >= 2 or (len(device_ids) == 1 and has_standalone)
+
+
 def build_hardware_wiring_summary(ctx: EntryHubCtx) -> SettingsHardwareWiringSummary:
     """Build a strictly read-only hardware wiring summary for one growbox."""
     entry = ctx.entry
-    resolution = resolve_tent_bindings(
-        ctx.hass,
-        data=entry.data,
-        options=entry.options,
-        subentries=entry.subentries.values(),
-    )
+    resolution = ctx.resolved_bindings()
 
     bindings: list[SettingsWiringBindingItem] = []
     for binding in resolution.bindings:
@@ -196,6 +224,8 @@ def build_hardware_wiring_summary(ctx: EntryHubCtx) -> SettingsHardwareWiringSum
             item["power_switch_entity_id"] = binding.power_switch
         if binding.power_sensor is not None:
             item["power_sensor_entity_id"] = binding.power_sensor
+        if _is_cross_device_binding(ctx.entity_reg, binding):
+            item["cross_device"] = True
         bindings.append(item)
 
     placement_map = _normalize_placements(entry.options.get(CONF_SENSOR_PLACEMENTS))
@@ -242,10 +272,26 @@ def build_hardware_wiring_summary(ctx: EntryHubCtx) -> SettingsHardwareWiringSum
         )
     ]
 
-    return {
+    summary: SettingsHardwareWiringSummary = {
         "bindings": bindings,
         "sensors": sensors,
         "subentries": subentries,
         "ambiguous_group_count": len(resolution.ambiguous_groups),
         "deep_link": INTEGRATION_SETTINGS_URL,
     }
+    if resolution.ambiguous_groups:
+        ambiguous_items: list[SettingsWiringAmbiguousGroup] = [
+            {
+                "role": group.role.value,
+                "role_label": t_or(
+                    ctx.lang,
+                    f"logbook.roles.{group.role.value}",
+                    group.role.value,
+                ),
+                "entity_ids": list(group.entity_ids),
+                "reason": group.reason,
+            }
+            for group in resolution.ambiguous_groups
+        ]
+        summary["ambiguous_groups"] = ambiguous_items
+    return summary

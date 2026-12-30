@@ -457,7 +457,13 @@
     "sensor_cal_due_badge": "Recalibration due",
     "sensor_cal_due_tooltip": "Last calibrated on {date} — yearly check recommended.",
     "sensor_implausible_badge": "Implausible",
-    "sensor_implausible_tooltip": "Excluded from control: {reason}"
+    "sensor_implausible_tooltip": "Excluded from control: {reason}",
+    "aux_group_label": "Linked device entities",
+    "aux_mode_label": "Mode",
+    "aux_plug_on": "Plug: On",
+    "aux_plug_off": "Plug: Off",
+    "aux_plug_unavailable": "Plug",
+    "aux_power_label": "Power"
   },
   "sensor_placements": {
     "canopy": "Canopy",
@@ -1935,7 +1941,8 @@
       "custom_vwc_active": "Custom VWC band active (overrides substrate preset).",
       "entity_disabled_default": "Disabled by default in HA — enable the entity in Device view for inline editing.",
       "limit_active": "Currently capping actuator at {applied}% (unconstrained target {target}%).",
-      "limit_safety_purge": "Currently capping safety purge at {applied}% instead of {target}%."
+      "limit_safety_purge": "Currently capping safety purge at {applied}% instead of {target}%.",
+      "wiring_ambiguous_circulation": "{count} same-device entities could not be auto-grouped — link them via Device wiring."
     },
     "add_hints": {
       "light_photoperiod": "No grow light linked. Add one via Integration → Reconfigure.",

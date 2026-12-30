@@ -17,7 +17,6 @@ from ....bindings import (
     DeviceBinding,
     collect_entry_power_sensors,
     get_role_binding,
-    get_role_controls,
     get_role_power_sensor,
     has_role_binding,
 )
@@ -155,6 +154,14 @@ def _dedup_entity_ids(raw_ids: Iterable[object]) -> list[str]:
     return ids
 
 
+def _resolved_role_binding(ctx: EntryHubCtx, role: ActuatorRole) -> DeviceBinding | None:
+    """Return the resolved ``DeviceBinding`` for ``role``, falling back to stored data."""
+    for binding in ctx.resolved_bindings().bindings:
+        if binding.role is role:
+            return binding
+    return get_role_binding(ctx.entry.data, role)
+
+
 def _binding_entity_ids(
     binding: DeviceBinding,
     *,
@@ -256,7 +263,7 @@ def build_light_group(ctx: EntryHubCtx) -> SettingsGroupPayload:
     """Build the Grow Light & Photoperiod Settings Hub group."""
     entry = ctx.entry
     coord = entry.runtime_data.coordinator
-    light_binding = get_role_binding(entry.data, ActuatorRole.GROW_LIGHT)
+    light_binding = _resolved_role_binding(ctx, ActuatorRole.GROW_LIGHT)
     if light_binding is None:
         return finalize_group(
             GROUP_SPEC_BY_KEY["light_photoperiod"],
@@ -286,7 +293,11 @@ def build_light_group(ctx: EntryHubCtx) -> SettingsGroupPayload:
 
     rows: list[SettingsRowItem] = [
         build_entity_ref_row(
-            ctx, "grow_light", _binding_entity_ids(light_binding), is_modified=False
+            ctx,
+            "grow_light",
+            _binding_entity_ids(light_binding),
+            is_modified=False,
+            label_override=light_binding.name,
         ),
         build_catalog_scalar_row(
             ctx,
@@ -326,7 +337,7 @@ def build_exhaust_group(ctx: EntryHubCtx) -> SettingsGroupPayload:
     """Build the Exhaust & Carbon Filter Settings Hub group."""
     entry = ctx.entry
     coord = entry.runtime_data.coordinator
-    exh_binding = get_role_binding(entry.data, ActuatorRole.EXHAUST_FAN)
+    exh_binding = _resolved_role_binding(ctx, ActuatorRole.EXHAUST_FAN)
     if exh_binding is None:
         return finalize_group(
             GROUP_SPEC_BY_KEY["exhaust"],
@@ -344,7 +355,11 @@ def build_exhaust_group(ctx: EntryHubCtx) -> SettingsGroupPayload:
 
     rows: list[SettingsRowItem] = [
         build_entity_ref_row(
-            ctx, "exhaust_fan", _binding_entity_ids(exh_binding), is_modified=False
+            ctx,
+            "exhaust_fan",
+            _binding_entity_ids(exh_binding),
+            is_modified=False,
+            label_override=exh_binding.name,
         ),
         make_row(
             ctx,
@@ -367,8 +382,9 @@ def build_circulation_group(ctx: EntryHubCtx) -> SettingsGroupPayload:
     """Build the Circulation Fans Settings Hub group."""
     entry = ctx.entry
     coord = entry.runtime_data.coordinator
-    circ_ids = list(get_role_controls(entry.data, ActuatorRole.CIRCULATION_FAN))
-    if not circ_ids:
+    resolution = ctx.resolved_bindings()
+    circ_bindings = [b for b in resolution.bindings if b.role is ActuatorRole.CIRCULATION_FAN]
+    if not circ_bindings:
         return finalize_group(
             GROUP_SPEC_BY_KEY["circulation"],
             hub=ctx.hub,
@@ -376,9 +392,61 @@ def build_circulation_group(ctx: EntryHubCtx) -> SettingsGroupPayload:
             rows=[],
             add_hint_key="circulation",
         )
-    rows: list[SettingsRowItem] = [
-        build_entity_ref_row(ctx, "circulation_fans", circ_ids, is_modified=False)
-    ]
+
+    circ_ambig_eids = list(
+        dict.fromkeys(
+            eid
+            for grp in resolution.ambiguous_groups
+            if grp.role is ActuatorRole.CIRCULATION_FAN
+            for eid in grp.entity_ids
+        )
+    )
+    ambig_hint: str | None = (
+        str(ctx.hub["hints"]["wiring_ambiguous_circulation"]).format(count=len(circ_ambig_eids))
+        if circ_ambig_eids
+        else None
+    )
+    ambig_tone: SettingsHintTone | None = "warn" if ambig_hint is not None else None
+
+    has_rich_fan = any(
+        b.name is not None
+        or b.mode_select is not None
+        or b.power_switch is not None
+        or b.power_sensor is not None
+        for b in circ_bindings
+    )
+    rows: list[SettingsRowItem] = []
+    if has_rich_fan:
+        ambig_lower = {eid.lower() for eid in circ_ambig_eids}
+        hint_target_idx = next(
+            (i for i, b in enumerate(circ_bindings) if b.control.lower() in ambig_lower),
+            0,
+        )
+        for idx, binding in enumerate(circ_bindings):
+            rows.append(
+                build_entity_ref_row(
+                    ctx,
+                    "circulation_fans",
+                    _binding_entity_ids(binding),
+                    is_modified=False,
+                    row_id=f"{entry.entry_id}:circulation_fan:{idx}",
+                    label_override=opt_str(binding.name)
+                    or friendly_entity_name(ctx.hass, binding.control),
+                    effective_hint=ambig_hint if idx == hint_target_idx else None,
+                    effective_tone=ambig_tone if idx == hint_target_idx else None,
+                )
+            )
+    else:
+        rows.append(
+            build_entity_ref_row(
+                ctx,
+                "circulation_fans",
+                [b.control for b in circ_bindings],
+                is_modified=False,
+                effective_hint=ambig_hint,
+                effective_tone=ambig_tone,
+            )
+        )
     if has_variable_circulation_fan(coord):
         rows.extend(
             (
@@ -582,14 +650,22 @@ def build_appliances_group(ctx: EntryHubCtx) -> SettingsGroupPayload:
     entry = ctx.entry
     rows: list[SettingsRowItem] = []
     for role, row_key in _APPLIANCE_ROLE_ROWS:
-        binding = get_role_binding(entry.data, role)
+        binding = _resolved_role_binding(ctx, role)
         if binding is None:
             continue
         linked = _binding_entity_ids(
             binding,
             extra_entity_id=get_role_power_sensor(entry.data, role, entry.options),
         )
-        rows.append(build_entity_ref_row(ctx, row_key, linked, is_modified=False))
+        rows.append(
+            build_entity_ref_row(
+                ctx,
+                row_key,
+                linked,
+                is_modified=False,
+                label_override=binding.name,
+            )
+        )
     if not rows:
         return finalize_group(
             GROUP_SPEC_BY_KEY["appliances"],

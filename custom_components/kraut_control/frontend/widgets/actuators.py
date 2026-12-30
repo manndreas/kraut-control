@@ -400,6 +400,9 @@ def _format_target_hint(
 
 
 def _is_adapter_unavailable(hass: HomeAssistant, adapter: HardwareAdapter) -> bool:
+    unavail_fn = getattr(adapter, "unavailable_entity_ids", None)
+    if callable(unavail_fn):
+        return bool(unavail_fn())
     for raw_eid in adapter.watched_entity_ids:
         eid = opt_str(raw_eid)
         if eid is None:
@@ -865,6 +868,13 @@ def _serialize_device_row(
         "extract_entity_id": extract_eid,
         "capacity_state": capacity_state,
     }
+    if (mode_eid := opt_str(getattr(adapter, "mode_entity_id", None))) is not None:
+        row["mode_select_entity_id"] = mode_eid.lower()
+    if (power_sw_eid := opt_str(getattr(adapter, "power_switch_entity_id", None))) is not None:
+        norm_sw_eid = power_sw_eid.lower()
+        row["power_switch_entity_id"] = norm_sw_eid
+        sw_state = live_state(hass, norm_sw_eid)
+        row["power_switch_is_on"] = sw_state.state == STATE_ON if sw_state is not None else None
     if limit_payload is not None:
         row["limit"] = limit_payload
     return row

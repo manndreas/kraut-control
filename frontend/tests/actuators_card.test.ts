@@ -2711,4 +2711,74 @@ describe("detached lifecycle safety and settings/lung-room navigation", () => {
     assert.equal(okRow.querySelector("[data-sensor-implausible]"), null);
     assert.equal(okRow.querySelector(".ac-implausible-chip"), null);
   });
+
+  test("opens more-info from bundled device helper chips and refreshes fallback watch key on aux state change", async () => {
+    const moreInfoIds = listenMoreInfo();
+    const payload = makePayload({
+      devices: [
+        makeDevice({
+          actuator_id: "circulation_fan:number.umluft_oben_stufe",
+          entity_id: "number.umluft_oben_stufe",
+          name: "Umluft oben",
+          role: "circulation_fan",
+          role_label: "Circulation",
+          mode_select_entity_id: "select.umluft_oben_modus",
+          power_switch_entity_id: "switch.steckdose_umluft_oben",
+          power_switch_is_on: true,
+          power_sensor_entity_id: "sensor.steckdose_umluft_oben_w",
+          power_w: 9.2,
+        }),
+        makeDevice({
+          actuator_id: "circulation_fan:number.umluft_unten_stufe",
+          entity_id: "number.umluft_unten_stufe",
+          name: "Umluft unten",
+          role: "circulation_fan",
+          role_label: "Circulation",
+          mode_select_entity_id: "select.umluft_oben_modus",
+          power_switch_entity_id: "switch.missing_plug",
+          power_switch_is_on: null,
+        }),
+      ],
+    });
+    const callWS = vi.fn(async () => payload);
+    const states: HomeAssistant["states"] = {
+      "sensor.main_tent_controller_status": { state: "optimal", attributes: {} },
+      "number.umluft_oben_stufe": { state: "5", attributes: {} },
+      "select.umluft_oben_modus": { state: "on", attributes: {} },
+      "switch.steckdose_umluft_oben": { state: "on", attributes: {} },
+    };
+    const hass = {
+      language: "en",
+      user: { is_admin: true },
+      states,
+      callWS,
+      callService: vi.fn(async () => undefined),
+    } as unknown as HomeAssistant;
+
+    const el = await mountCard(KrautControlActuatorsCard, {
+      config: { growbox: "Main Tent", language: "en" },
+      hass,
+    });
+    const root = requireShadowRoot(el);
+    const row = requireEl(root, '[data-actuator-id="circulation_fan:number.umluft_oben_stufe"]');
+    requireBtn(row, '[data-aux-kind="mode_select"]').click();
+    requireBtn(row, '[data-aux-kind="power_switch"]').click();
+    requireBtn(row, '[data-aux-kind="power_sensor"]').click();
+    assert.deepEqual(moreInfoIds, [
+      "select.umluft_oben_modus",
+      "switch.steckdose_umluft_oben",
+      "sensor.steckdose_umluft_oben_w",
+    ]);
+
+    const callsBefore = callWS.mock.calls.length;
+    el.hass = {
+      ...hass,
+      states: {
+        ...states,
+        "switch.steckdose_umluft_oben": { state: "off", attributes: {} },
+      },
+    };
+    await settle(el);
+    assert.equal(callWS.mock.calls.length, callsBefore + 1);
+  });
 });

@@ -12,6 +12,8 @@ from typing import TYPE_CHECKING, Final, Literal, Protocol, cast, overload
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 
+from ....adapters.discovery import resolve_tent_bindings
+from ....bindings import TentBindingsResolution
 from ....coercion import is_strict_int, opt_str, safe_float, strict_finite_float
 from ....coordinator.config import parse_time_value
 from ....engine import is_time_in_window
@@ -228,6 +230,18 @@ class EntryHubCtx:
     shared_room_tents: dict[str, list[str]]
     now_utc: datetime
     local_now: time
+    bindings_resolution: TentBindingsResolution | None = None
+
+    def resolved_bindings(self) -> TentBindingsResolution:
+        """Return cached resolved bindings for ``self.entry``, resolving lazily if unset."""
+        if self.bindings_resolution is None:
+            self.bindings_resolution = resolve_tent_bindings(
+                self.hass,
+                data=self.entry.data,
+                options=self.entry.options,
+                subentries=self.entry.subentries.values(),
+            )
+        return self.bindings_resolution
 
 
 def fmt_hhmm_str(raw: object, default_str: str) -> str:
@@ -804,6 +818,8 @@ def build_entity_ref_row(
     is_modified: bool = True,
     row_id: str | None = None,
     label_override: str | None = None,
+    effective_hint: str | None = None,
+    effective_tone: SettingsHintTone | None = None,
     sub_block_id: str | None = None,
     sub_block_label: str | None = None,
 ) -> SettingsRowItem:
@@ -818,6 +834,8 @@ def build_entity_ref_row(
         label_override=label_override,
         value_display=format_entity_list(ctx.hass, eids, ctx.hub),
         is_modified=is_modified,
+        effective_hint=effective_hint,
+        effective_tone=effective_tone,
         extra_keywords=" ".join(eids),
         sub_block_id=sub_block_id,
         sub_block_label=sub_block_label,

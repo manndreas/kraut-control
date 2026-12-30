@@ -82,7 +82,13 @@ export const ACTUATORS_CARD_I18N = {
     "sensor_cal_due_badge": "Recalibration due",
     "sensor_cal_due_tooltip": "Last calibrated on {date} — yearly check recommended.",
     "sensor_implausible_badge": "Implausible",
-    "sensor_implausible_tooltip": "Excluded from control: {reason}"
+    "sensor_implausible_tooltip": "Excluded from control: {reason}",
+    "aux_group_label": "Linked device entities",
+    "aux_mode_label": "Mode",
+    "aux_plug_on": "Plug: On",
+    "aux_plug_off": "Plug: Off",
+    "aux_plug_unavailable": "Plug",
+    "aux_power_label": "Power"
   },
   "de": {
     "heading": "Geregelte Geräte",
@@ -161,7 +167,13 @@ export const ACTUATORS_CARD_I18N = {
     "sensor_cal_due_badge": "Neukalibrierung fällig",
     "sensor_cal_due_tooltip": "Zuletzt kalibriert am {date} – jährliche Prüfung empfohlen.",
     "sensor_implausible_badge": "Unplausibel",
-    "sensor_implausible_tooltip": "Von Regelung ausgeschlossen: {reason}"
+    "sensor_implausible_tooltip": "Von Regelung ausgeschlossen: {reason}",
+    "aux_group_label": "Verknüpfte Geräte-Entitäten",
+    "aux_mode_label": "Modus",
+    "aux_plug_on": "Steckdose: Ein",
+    "aux_plug_off": "Steckdose: Aus",
+    "aux_plug_unavailable": "Steckdose",
+    "aux_power_label": "Leistung"
   }
 } as const;
 export type ActuatorsCardI18nKey = keyof typeof ACTUATORS_CARD_I18N.en;
