@@ -247,7 +247,7 @@ async def test_platform_entity_snapshots(
     setup_snapshot_entry: SetupSnapshotEntry,
     platform: Platform,
 ) -> None:
-    """Snapshot every entity state and registry metadata across all 7 platforms."""
+    """Snapshot every entity state and registry metadata across all 8 platforms."""
     entry = await setup_snapshot_entry([platform])
     _assert_platform_entities_ready(hass, entity_registry, entry.entry_id, platform)
     await snapshot_platform(hass, entity_registry, snapshot, entry.entry_id)

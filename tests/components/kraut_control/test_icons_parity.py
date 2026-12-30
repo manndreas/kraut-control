@@ -27,6 +27,7 @@ from custom_components.kraut_control.button import (
     BUTTON_DESCRIPTIONS,
     IRRIGATION_BUTTON_DESCRIPTIONS,
 )
+from custom_components.kraut_control.calendar import KrautControlRunPlanCalendarEntity
 from custom_components.kraut_control.climate import KrautControlClimateEntity
 from custom_components.kraut_control.condition import CONDITIONS
 from custom_components.kraut_control.const import DOMAIN
@@ -189,6 +190,7 @@ def test_icons_entity_platforms_and_descriptions_parity() -> None:
             IRRIGATION_NUTRIENT_DRIFT_DESCRIPTION,
         ),
         "button": (*BUTTON_DESCRIPTIONS, *IRRIGATION_BUTTON_DESCRIPTIONS),
+        "calendar": (),
         "climate": (),
         "number": (*NUMBER_DESCRIPTIONS, *LUNG_ROOM_NUMBER_DESCRIPTIONS),
         "select": SELECT_DESCRIPTIONS,
@@ -201,6 +203,7 @@ def test_icons_entity_platforms_and_descriptions_parity() -> None:
         "switch": (*SWITCH_DESCRIPTIONS, *LUNG_ROOM_SWITCH_DESCRIPTIONS),
     }
     standalone_classes_by_platform: dict[str, tuple[type[Entity], ...]] = {
+        "calendar": (KrautControlRunPlanCalendarEntity,),
         "climate": (KrautControlClimateEntity,),
         "select": (KrautControlOperatingModeSelect, KrautControlGrowthPhaseSelect),
         "sensor": (

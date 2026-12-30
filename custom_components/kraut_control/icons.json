@@ -102,6 +102,11 @@
         "default": "mdi:watering-can"
       }
     },
+    "calendar": {
+      "run_plan": {
+        "default": "mdi:calendar-clock"
+      }
+    },
     "climate": {
       "growbox_climate": {
         "default": "mdi:greenhouse"

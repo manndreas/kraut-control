@@ -435,3 +435,35 @@ actions:
       message: "Pre-lights-on harvest window is open (use an external dim green/low-intensity headlamp if harvesting in the dark)."
 mode: single
 ```
+
+## Example 10 — 24-Hour Advance Reminder Before Flip to Flower or Harvest Window
+
+Each growbox exposes a read-only Home Assistant `calendar` entity
+(`calendar.<growbox>_run_plan`) with derived phase spans, **Flip to flower
+(12/12)**, **Expected harvest window**, optional timed **Advisory harvest
+slot**, active lights-on shifts, and grouped sensor recalibration due dates.
+Use Home Assistant's built-in `calendar` trigger with a negative `offset` to
+get advance reminders before upcoming milestones:
+
+```yaml
+alias: "Grow: 24h reminder before Flip to Flower or Harvest Window"
+description: Send a mobile notification 24 hours before key run-plan calendar milestones start.
+triggers:
+  - trigger: calendar
+    entity_id: calendar.YOUR_GROWBOX_run_plan
+    event: start
+    offset: "-24:00:00"
+conditions:
+  - condition: template
+    value_template: >-
+      {{ 'Flip to flower' in trigger.calendar_event.summary
+         or 'Umstellung auf Blüte' in trigger.calendar_event.summary
+         or 'Expected harvest window' in trigger.calendar_event.summary
+         or 'Erwartetes Erntefenster' in trigger.calendar_event.summary }}
+actions:
+  - action: notify.mobile_app_phone
+    data:
+      title: "KrautControl · Tomorrow: {{ trigger.calendar_event.summary }}"
+      message: "{{ trigger.calendar_event.description }}"
+mode: queued
+```

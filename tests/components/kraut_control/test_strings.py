@@ -38,6 +38,7 @@ from custom_components.kraut_control.button import (
     BUTTON_DESCRIPTIONS,
     IRRIGATION_BUTTON_DESCRIPTIONS,
 )
+from custom_components.kraut_control.calendar import KrautControlRunPlanCalendarEntity
 from custom_components.kraut_control.climate import KrautControlClimateEntity
 from custom_components.kraut_control.condition import CONDITIONS
 from custom_components.kraut_control.const import (
@@ -311,12 +312,14 @@ def test_translations_match_strings_and_enum_options() -> None:
     assert set(ent) == {
         "binary_sensor",
         "button",
+        "calendar",
         "climate",
         "number",
         "select",
         "sensor",
         "switch",
     }
+    assert set(ent["calendar"]) == {_entity_translation_key(KrautControlRunPlanCalendarEntity)}
     assert set(ent["climate"]) == {_entity_translation_key(KrautControlClimateEntity)}
     assert set(ent["select"]) == {
         *(d.key for d in SELECT_DESCRIPTIONS),

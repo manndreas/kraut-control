@@ -307,6 +307,9 @@ async def _async_update_growbox_setting(
             new_opts.pop(spec.option_key, None)
         else:
             new_opts[spec.option_key] = validated
+        # Capture listeners before async_update_entry because eager task execution can advance
+        # _async_reload_entry -> async_unload and clear entry.update_listeners synchronously.
+        had_listeners = bool(entry.update_listeners)
         changed = hass.config_entries.async_update_entry(entry, options=new_opts)
         async_notify_frontend_update(hass, entry_id=entry.entry_id, topic="config")
         return {
@@ -314,7 +317,7 @@ async def _async_update_growbox_setting(
             "entry_id": entry.entry_id,
             "key": key,
             "value": _serialize_export_value(spec, validated),
-            "reloaded": bool(changed and entry.update_listeners),
+            "reloaded": bool(changed and had_listeners),
         }
 
     # async_update_option_value handles tick_lock, PI reset, refresh, notify, and sidebar sync.

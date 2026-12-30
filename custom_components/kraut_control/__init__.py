@@ -96,6 +96,7 @@ PLATFORMS: Final[tuple[Platform, ...]] = (
     Platform.SWITCH,
     Platform.BUTTON,
     Platform.CLIMATE,
+    Platform.CALENDAR,
 )
 
 # Options whose changes refresh the sidebar dashboard without tearing down entities.

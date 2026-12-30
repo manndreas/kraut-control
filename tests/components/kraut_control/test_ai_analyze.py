@@ -723,6 +723,7 @@ async def test_ai_grow_check_dark_period_photo_cleanup_dli_and_blueprint(
             CONF_NOMINAL_PPFD_UMOL: 850.0,
         },
     )
+    await hass.async_block_till_done()
     md_est = build_live_context_markdown(
         hass, entry.runtime_data.coordinator, selected_sections=[AI_SECTION_LIVE_CLIMATE]
     )
@@ -732,6 +733,7 @@ async def test_ai_grow_check_dark_period_photo_cleanup_dli_and_blueprint(
         entry,
         options={CONF_AI_TASK_ENTITY: "ai_task.local_ollama"},
     )
+    await hass.async_block_till_done()
     md_none = build_live_context_markdown(
         hass, entry.runtime_data.coordinator, selected_sections=[AI_SECTION_LIVE_CLIMATE]
     )

@@ -400,6 +400,7 @@ async def test_light_summary_resolves_role_prefixed_and_case_insensitive_adapter
         entry,
         data={**entry.data, CONF_DEVICE_BINDINGS: mixed_bindings},
     )
+    await hass.async_block_till_done()
     coord = entry.runtime_data.coordinator
 
     prefixed_variable = _make_light_adapter(
