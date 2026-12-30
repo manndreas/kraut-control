@@ -34,7 +34,7 @@ export const FIELD_GUIDE_STYLES = css`
     );
     --fg-err-text: color-mix(
       in srgb,
-      var(--error-color, #db4437) 72%,
+      var(--error-color, #db4437) 64%,
       var(--primary-text-color, #212121)
     );
   }

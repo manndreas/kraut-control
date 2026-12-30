@@ -7,11 +7,10 @@
  * delegating SVG geometry to `plot_model.ts` and templates to `renderers.ts`.
  */
 
-import { html, LitElement, nothing, type TemplateResult } from "lit";
+import { html, nothing, type TemplateResult } from "lit";
 
 import "../../components/tooltip.ts";
 import { IntervalController } from "../../controllers/interval.ts";
-import { WidgetDataController } from "../../controllers/widget_data.ts";
 import { extractHaErrorMessage } from "../../errors.ts";
 import {
   CLIMATE_CHART_I18N,
@@ -42,7 +41,8 @@ import type {
   HomeAssistant,
   NumberBand,
 } from "../../types.ts";
-import { cardConfigForm, cardMeta } from "../meta.ts";
+import { KrautWidgetCard } from "../base_card.ts";
+import { cardMeta } from "../meta.ts";
 import {
   buildStandardWsParams,
   dispatchMoreInfo,
@@ -341,7 +341,12 @@ export function resolveNextHoverIndex(
   return ignored;
 }
 
-export class KrautControlClimateChartCard extends LitElement {
+export class KrautControlClimateChartCard extends KrautWidgetCard<
+  ClimateChartCardConfig,
+  ClimateTargetsPayload
+> {
+  protected static override _meta = cardMeta("kraut-control-climate-chart-card");
+
   static override styles = [
     KC_TOKENS,
     KC_CARD_CHROME_STYLES,
@@ -369,14 +374,6 @@ export class KrautControlClimateChartCard extends LitElement {
     _liveTick: { state: true },
   };
 
-  static getStubConfig(): ClimateChartCardConfig {
-    return cardMeta("kraut-control-climate-chart-card").stubConfig();
-  }
-
-  static getConfigForm(): Record<string, unknown> {
-    return cardConfigForm("kraut-control-climate-chart-card");
-  }
-
   private _lastLiveKey = "";
   private _settledSeriesKey = "";
   private _inFlightSeriesKey = "";
@@ -391,9 +388,7 @@ export class KrautControlClimateChartCard extends LitElement {
   private _probeSegments: Record<string, ClimateChartPoint[][]> | undefined;
   private _seriesTrailingOutage = false;
   private readonly _poll = new IntervalController(this);
-  private readonly _widget: WidgetDataController<ClimateTargetsPayload>;
 
-  declare private _config: ClimateChartCardConfig;
   declare private _metric: ClimateChartMetric;
   declare private _range: ClimateChartRange;
   declare private _series: ClimateChartPoint[];
@@ -407,8 +402,12 @@ export class KrautControlClimateChartCard extends LitElement {
   declare private _liveTick: number;
 
   constructor() {
-    super();
-    this._config = {};
+    super({
+      subscribeType: "kraut_control/subscribe_climate_targets",
+      fallbackType: "kraut_control/climate_targets",
+      initialConfig: {},
+      retryCooldownMs: 15_000,
+    });
     this._metric = "vpd";
     this._range = "24h";
     this._series = [];
@@ -425,32 +424,41 @@ export class KrautControlClimateChartCard extends LitElement {
     this._hoverIdx = null;
     this._hoverViaKeyboard = false;
     this._liveTick = 0;
-    this._widget = new WidgetDataController<ClimateTargetsPayload>(this, {
-      subscribeType: "kraut_control/subscribe_climate_targets",
-      fallbackType: "kraut_control/climate_targets",
-      retryCooldownMs: 15_000,
-      getParams: () => {
-        const params = buildStandardWsParams(this._resolvedLang(), this._config);
-        const scope = this._normalizedScope();
-        if (scope) {
-          params.scope = scope;
-        }
-        return params;
-      },
-      getWatchKey: () => this._computeMetaWatchKey(),
-      onData: (payload) => {
-        const forceSeries = this._forceNextSeriesRefresh;
-        this._forceNextSeriesRefresh = false;
-        this._onMetaPayload(payload, forceSeries);
-      },
-      onSubscribedHass: () => {
-        this._syncLiveTick();
-      },
-      onFallbackHass: () => {
-        this._syncLiveTick();
-        return false;
-      },
-    });
+  }
+
+  protected override _normalizeConfig(
+    _raw: Record<string, unknown>,
+    rawInput?: unknown,
+  ): ClimateChartCardConfig {
+    return isPlainRecord(rawInput) ? { ...(rawInput as ClimateChartCardConfig) } : {};
+  }
+
+  protected override _wsParams(): Record<string, unknown> {
+    const params = buildStandardWsParams(this._resolvedLang(), this._config);
+    const scope = this._normalizedScope();
+    if (scope) {
+      params.scope = scope;
+    }
+    return params;
+  }
+
+  protected override _watchKey(): string {
+    return this._computeMetaWatchKey();
+  }
+
+  protected override _onPayload(payload: ClimateTargetsPayload): void {
+    const forceSeries = this._forceNextSeriesRefresh;
+    this._forceNextSeriesRefresh = false;
+    this._onMetaPayload(payload, forceSeries);
+  }
+
+  protected override _onSubscribedHass(): void {
+    this._syncLiveTick();
+  }
+
+  protected override _onFallbackHass(): boolean {
+    this._syncLiveTick();
+    return false;
   }
 
   override connectedCallback(): void {
@@ -484,7 +492,7 @@ export class KrautControlClimateChartCard extends LitElement {
     this._forceNextSeriesRefresh = false;
   }
 
-  setConfig(config: ClimateChartCardConfig): void {
+  override setConfig(config: ClimateChartCardConfig): void {
     const prevGrowbox = trimmedStr(this._config.growbox);
     const prevEntity = trimmedStr(this._config.entity);
     const prevScope = this._normalizedScope();
@@ -493,6 +501,7 @@ export class KrautControlClimateChartCard extends LitElement {
     const prevRangeCfg = normalizeRange(this._config.default_range);
 
     this._config = isPlainRecord(config) ? { ...config } : {};
+    this._hasConfig = true;
 
     const nextScope = this._normalizedScope();
     const nextMetricCfg = normalizeMetric(this._config.default_metric);
@@ -557,22 +566,20 @@ export class KrautControlClimateChartCard extends LitElement {
     this._widget.resetForConfig(resetTarget, true);
   }
 
-  set hass(hass: HomeAssistant | null) {
-    if (!hass) {
+  protected override _onHassChanged(
+    _prevHass: HomeAssistant | null | undefined,
+    nextHass: HomeAssistant | null | undefined,
+  ): void {
+    if (!nextHass) {
       this._cancelInFlightSeries();
       this._hoverIdx = null;
       this._hoverViaKeyboard = false;
       this._lastLiveKey = "";
       this._forceNextSeriesRefresh = false;
     }
-    this._widget.setHass(hass);
   }
 
-  get hass(): HomeAssistant | null {
-    return this._widget.hass;
-  }
-
-  getCardSize(): number {
+  override getCardSize(): number {
     let size = this._config.show_header !== false ? 7 : 6;
     const meta = this._widget.data;
     if (meta?.found) {
@@ -587,10 +594,6 @@ export class KrautControlClimateChartCard extends LitElement {
       }
     }
     return size;
-  }
-
-  getGridOptions(): Record<string, unknown> {
-    return { ...cardMeta("kraut-control-climate-chart-card").gridOptions };
   }
 
   private _cancelInFlightSeries(): void {

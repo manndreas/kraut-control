@@ -2080,11 +2080,12 @@ describe("Real-Chromium computed-style & interaction regressions", () => {
         );
         const bubble = queryRequired<HTMLElement>(tipRoot, "#kc-tip-bubble", `${mode} kc-tooltip`);
 
-        // Hover trigger -> tooltip opens with AA contrast
+        // Hover trigger -> tooltip opens with AA contrast (settle @starting-style fade first)
         await userEvent.hover(trigger);
         await nextFrame(tip);
         expect(tip.hasAttribute("data-open")).toBe(true);
         expect(bubble.classList.contains("is-open")).toBe(true);
+        for (const anim of bubble.getAnimations()) anim.finish();
         assertTextContrast(bubble, cardBg, `${mode} kc-tooltip bubble`);
 
         // Move pointer onto tooltip bubble -> must stay open (WCAG 1.4.13 Hoverable)
@@ -2856,6 +2857,9 @@ describe("Real HA Core Light (#e5e5e5) & Dark contrast, tooltip halos, and RTL 3
           yieldInput.dispatchEvent(new Event("input"));
           const yieldErr = await waitForShadow<HTMLElement>(run, ".run-confirm-yield-err");
           const runRoot = requireShadow(run, `${mode} run`);
+          for (const anim of runRoot.querySelector(".kc-confirm-bar")?.getAnimations() ?? []) {
+            anim.finish();
+          }
           assertTextContrast(
             runRoot.querySelector(".run-plan-field-lbl"),
             cardBg,

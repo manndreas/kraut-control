@@ -14,6 +14,55 @@ export function isGermanLang(lang: string | null | undefined): boolean {
   return base === "de";
 }
 
+export interface DetectLangOptions {
+  /** Also check `document.documentElement.lang` and `navigator.language` when explicit inputs are blank. */
+  readonly includeBrowser?: boolean;
+}
+
+function _trimLangValue(value: unknown): string {
+  return typeof value === "string" ? value.trim() : "";
+}
+
+/**
+ * Resolve the effective BCP-47 language tag across config, HA `hass`, fallback,
+ * and optional browser globals (`document.documentElement.lang` / `navigator.language`).
+ */
+export function detectLang(
+  hass?: {
+    readonly locale?: { readonly language?: unknown };
+    readonly language?: unknown;
+  } | null,
+  configLang?: unknown,
+  fallback?: unknown,
+  options?: DetectLangOptions,
+): string {
+  const fromConfig = _trimLangValue(configLang);
+  if (fromConfig) return fromConfig;
+  const fromLocale = _trimLangValue(hass?.locale?.language);
+  if (fromLocale) return fromLocale;
+  const fromHass = _trimLangValue(hass?.language);
+  if (fromHass) return fromHass;
+  const fromFallback = _trimLangValue(fallback);
+  if (fromFallback) return fromFallback;
+  if (options?.includeBrowser) {
+    if (typeof document !== "undefined") {
+      const haEl = document.querySelector("home-assistant") as {
+        hass?: { locale?: { language?: unknown }; language?: unknown };
+      } | null;
+      const fromShell =
+        _trimLangValue(haEl?.hass?.locale?.language) || _trimLangValue(haEl?.hass?.language);
+      if (fromShell) return fromShell;
+      const fromDoc = _trimLangValue(document.documentElement?.lang);
+      if (fromDoc) return fromDoc;
+    }
+    if (typeof navigator !== "undefined") {
+      const fromNav = _trimLangValue(navigator.language);
+      if (fromNav) return fromNav;
+    }
+  }
+  return "en";
+}
+
 /** Resolve a canonical BCP-47 Intl locale (`de` -> `de-DE`, `en` -> `en-GB`), preserving regional subtags. */
 export function resolveIntlLocale(lang: string | null | undefined): string {
   const raw = String(lang || "")

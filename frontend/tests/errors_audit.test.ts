@@ -34,7 +34,7 @@ describe("extractHaErrorMessage fallback and whitespace handling", () => {
     assert.equal(extractHaErrorMessage({ message: "[object Object]" }), "Unknown error");
     assert.equal(
       extractHaErrorMessage({ message: "[object Object]", code: "unauthorized" }),
-      "unauthorized",
+      "Unauthorized",
     );
     assert.equal(
       extractHaErrorMessage({ error: "[object Object]", code: "service_error" }),
@@ -158,13 +158,16 @@ describe("extractHaErrorMessage Error, DOMException, cause, and AggregateError",
 
 describe("extractHaErrorMessage nested objects, arrays, primitives, and serialization", () => {
   test("extracts nested HA error structures, non-string fields, and null-prototype objects", () => {
-    assert.equal(extractHaErrorMessage({ error: { code: "unauthorized" } }), "unauthorized");
+    assert.equal(extractHaErrorMessage({ error: { code: "unauthorized" } }), "Unauthorized");
     assert.equal(
       extractHaErrorMessage({ error: { error: { message: "Deeply nested" } } }),
       "Deeply nested",
     );
     assert.equal(extractHaErrorMessage({ error: new TypeError("") }), "TypeError");
-    assert.equal(extractHaErrorMessage({ message: 42, code: "invalid_format" }), "invalid_format");
+    assert.equal(
+      extractHaErrorMessage({ message: 42, code: "invalid_format" }),
+      "Invalid request format",
+    );
     assert.equal(extractHaErrorMessage({ message: new Error("Wrapped error") }), "Wrapped error");
     assert.equal(
       extractHaErrorMessage({ message: ["Field A invalid", "Field B invalid"] }),

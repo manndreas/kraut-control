@@ -7,14 +7,13 @@
  * lightbox, delegating stage/strip rendering to `render_stage.ts` and `render_strip.ts`.
  */
 
-import { html, LitElement, nothing, type TemplateResult } from "lit";
+import { html, nothing, type TemplateResult } from "lit";
 
 import { KC_MEDIA_LIGHTBOX_STYLES } from "../../components/media_lightbox.ts";
 import "../../components/tooltip.ts";
 import { IntervalController } from "../../controllers/interval.ts";
 import { MediaLightboxController } from "../../controllers/media_lightbox.ts";
 import { MediaLoaderController } from "../../controllers/media_loader.ts";
-import { WidgetDataController } from "../../controllers/widget_data.ts";
 import { extractHaErrorMessage } from "../../errors.ts";
 import { CAMERA_CARD_I18N, type CameraCardI18nKey } from "../../generated/i18n/camera_card.ts";
 import { defineElementOnce, registerCustomCard } from "../../registry.ts";
@@ -40,9 +39,9 @@ import type {
   HassEntityState,
   HomeAssistant,
 } from "../../types.ts";
-import { cardConfigForm, cardMeta } from "../meta.ts";
+import { type ConfigResetAction, KrautWidgetCard } from "../base_card.ts";
+import { cardMeta } from "../meta.ts";
 import {
-  buildStandardWsParams,
   callHaService,
   dispatchMoreInfo,
   escapeAttrValue,
@@ -53,7 +52,6 @@ import {
   renderCardEmptyState,
   renderCardErrorBox,
   renderDismissibleAlert,
-  resolveCardLang,
   resolveFieldGuidePath,
   tCard,
 } from "../shared.ts";
@@ -291,7 +289,12 @@ function _isPageHidden(): boolean {
   return Boolean(document.hidden) || document.visibilityState === "hidden";
 }
 
-export class KrautControlCameraCard extends LitElement {
+export class KrautControlCameraCard extends KrautWidgetCard<
+  CameraCardConfig,
+  CameraOverviewPayload
+> {
+  protected static override _meta = cardMeta("kraut-control-camera-card");
+
   static override styles = [
     KC_TOKENS,
     KC_CARD_CHROME_STYLES,
@@ -323,15 +326,6 @@ export class KrautControlCameraCard extends LitElement {
     _lightboxError: { state: true },
   };
 
-  static getStubConfig(): CameraCardConfig {
-    return cardMeta("kraut-control-camera-card").stubConfig();
-  }
-
-  static getConfigForm(): Record<string, unknown> {
-    return cardConfigForm("kraut-control-camera-card");
-  }
-
-  declare private _config: CameraCardConfig;
   declare private _selectedCameraId: string | null;
   declare private _allowDarkLiveOptIn: boolean;
   declare private _compareMode: boolean;
@@ -349,7 +343,6 @@ export class KrautControlCameraCard extends LitElement {
   declare private _mediaUrls: Record<string, string>;
   declare private _lightboxError: string | null;
 
-  private readonly _widget: WidgetDataController<CameraOverviewPayload>;
   private readonly _media: MediaLoaderController;
   private readonly _lightbox: MediaLightboxController<CameraLightboxState>;
   private readonly _pollInterval = new IntervalController(this);
@@ -377,8 +370,11 @@ export class KrautControlCameraCard extends LitElement {
   };
 
   constructor() {
-    super();
-    this._config = {};
+    super({
+      subscribeType: "kraut_control/subscribe_camera_overview",
+      fallbackType: "kraut_control/camera_overview",
+      initialConfig: {},
+    });
     this._selectedCameraId = null;
     this._allowDarkLiveOptIn = false;
     this._compareMode = false;
@@ -415,56 +411,63 @@ export class KrautControlCameraCard extends LitElement {
         this._mediaUrls = urls;
       },
     });
+  }
 
-    this._widget = new WidgetDataController<CameraOverviewPayload>(this, {
-      subscribeType: "kraut_control/subscribe_camera_overview",
-      fallbackType: "kraut_control/camera_overview",
-      getParams: () => this._wsParams(),
-      getWatchKey: () => this._computeWatchKey(),
-      onData: (payload) => {
-        if (payload.found) {
-          rememberActiveGrowbox(payload.entry_id, payload.growbox);
-        }
-        const block = payload.found ? _resolveEffectiveBlockReason(payload) : null;
-        // Reset non-flowering dark live opt-in whenever lighting resumes, flowering guard engages,
-        // or an unrecognized block reason arrives (Invariant #4).
-        if (block?.normalized !== "dark_period") {
-          this._allowDarkLiveOptIn = false;
-        }
-        const activeCam = payload.found
-          ? resolveActiveCamera(_collectCameras(payload.cameras), this._selectedCameraId)
-          : null;
-        if (activeCam) {
-          this._selectedCameraId = activeCam.entity_id;
-          if (!_isObject(activeCam.compare_snapshot) && this._compareMode) {
-            this._compareMode = false;
-          }
-          // Track camera identity separately from _camLoadedEntityId so persistent camera errors
-          // are not cleared on every 30 s coordinator push.
-          if (activeCam.entity_id !== this._lastCameraEntityId) {
-            this._lastCameraEntityId = activeCam.entity_id;
-            this._resetLiveFrameState();
-          }
-          this._hydrateCameraMedia(activeCam);
-        } else {
-          this._compareMode = false;
-          this._lastCameraEntityId = null;
-          this._resetLiveFrameState();
-        }
-        this._syncLightbox(activeCam, payload);
-        this._lastCamWatchKey = this._computeCameraWatchKey();
-        this._syncPollTimer();
-      },
-      onSubscribedHass: () => {
-        this._handleLocalCameraWatch();
-      },
-      onFallbackHass: () => {
-        // Re-render locally on camera token/availability changes without spamming backend callWS;
-        // return false so WidgetDataController still checks status/lights/phase watch keys.
-        this._handleLocalCameraWatch();
-        return false;
-      },
-    });
+  protected override _normalizeConfig(
+    _raw: Record<string, unknown>,
+    rawInput?: unknown,
+  ): CameraCardConfig {
+    return _normalizeCameraConfig(rawInput as CameraCardConfig);
+  }
+
+  protected override _watchKey(): string {
+    return this._computeWatchKey();
+  }
+
+  protected override _onPayload(payload: CameraOverviewPayload): void {
+    if (payload.found) {
+      rememberActiveGrowbox(payload.entry_id, payload.growbox);
+    }
+    const block = payload.found ? _resolveEffectiveBlockReason(payload) : null;
+    // Reset non-flowering dark live opt-in whenever lighting resumes, flowering guard engages,
+    // or an unrecognized block reason arrives (Invariant #4).
+    if (block?.normalized !== "dark_period") {
+      this._allowDarkLiveOptIn = false;
+    }
+    const activeCam = payload.found
+      ? resolveActiveCamera(_collectCameras(payload.cameras), this._selectedCameraId)
+      : null;
+    if (activeCam) {
+      this._selectedCameraId = activeCam.entity_id;
+      if (!_isObject(activeCam.compare_snapshot) && this._compareMode) {
+        this._compareMode = false;
+      }
+      // Track camera identity separately from _camLoadedEntityId so persistent camera errors
+      // are not cleared on every 30 s coordinator push.
+      if (activeCam.entity_id !== this._lastCameraEntityId) {
+        this._lastCameraEntityId = activeCam.entity_id;
+        this._resetLiveFrameState();
+      }
+      this._hydrateCameraMedia(activeCam);
+    } else {
+      this._compareMode = false;
+      this._lastCameraEntityId = null;
+      this._resetLiveFrameState();
+    }
+    this._syncLightbox(activeCam, payload);
+    this._lastCamWatchKey = this._computeCameraWatchKey();
+    this._syncPollTimer();
+  }
+
+  protected override _onSubscribedHass(): void {
+    this._handleLocalCameraWatch();
+  }
+
+  protected override _onFallbackHass(): boolean {
+    // Re-render locally on camera token/availability changes without spamming backend callWS;
+    // return false so WidgetDataController still checks status/lights/phase watch keys.
+    this._handleLocalCameraWatch();
+    return false;
   }
 
   private _resetLiveFrameState(): void {
@@ -475,14 +478,23 @@ export class KrautControlCameraCard extends LitElement {
     this._nativeStreamFailed = false;
   }
 
-  setConfig(config: CameraCardConfig): void {
-    const prevGrowbox = this._config.growbox;
-    const prevEntity = this._config.entity;
-    const prevLang = this._config.language;
-    this._config = _normalizeCameraConfig(config);
+  protected override _configResetAction(
+    prevConfig: CameraCardConfig,
+    nextConfig: CameraCardConfig,
+  ): ConfigResetAction {
+    if (nextConfig.growbox !== prevConfig.growbox || nextConfig.entity !== prevConfig.entity) {
+      return "clear";
+    }
+    return nextConfig.language !== prevConfig.language ? "refetch" : "none";
+  }
+
+  protected override _onConfigChanged(
+    prevConfig: CameraCardConfig,
+    nextConfig: CameraCardConfig,
+  ): void {
     const targetChanged =
-      this._config.growbox !== prevGrowbox || this._config.entity !== prevEntity;
-    const langChanged = this._config.language !== prevLang;
+      nextConfig.growbox !== prevConfig.growbox || nextConfig.entity !== prevConfig.entity;
+    const langChanged = nextConfig.language !== prevConfig.language;
     if (targetChanged) {
       this._actionGen += 1;
       this._selectedCameraId = null;
@@ -504,40 +516,32 @@ export class KrautControlCameraCard extends LitElement {
     if (targetChanged || langChanged) {
       this._lastCamWatchKey = "";
     }
-    this._widget.resetForConfig(targetChanged, false, { resync: targetChanged || langChanged });
     this._syncPollTimer();
   }
 
-  set hass(hass: HomeAssistant | null | undefined) {
-    const hadHass = Boolean(this._widget.hass);
-    this._widget.setHass(hass);
-    if (!hass) {
+  protected override _onHassChanged(
+    prevHass: HomeAssistant | null | undefined,
+    nextHass: HomeAssistant | null | undefined,
+  ): void {
+    if (!nextHass) {
       this._actionGen += 1;
       this._capturing = false;
       this._updatingStar = false;
       this._pollInterval.stop();
       this._media.teardown();
       this._lastCamWatchKey = "";
-    } else if (!hadHass && this.isConnected && this._widget.data) {
+    } else if (!prevHass && this.isConnected && this._widget.data) {
       this._hydrateActiveMedia();
       this._syncPollTimer();
     }
   }
 
-  get hass(): HomeAssistant | null {
-    return this._widget.hass;
-  }
-
-  getCardSize(): number {
+  override getCardSize(): number {
     const data = this._widget.data;
-    if (!data) return cardMeta("kraut-control-camera-card").cardSize;
+    if (!data) return super.getCardSize();
     const activeCam = this._activeCamera();
     if (!activeCam) return 2;
     return _collectSnapshots(activeCam.recent_snapshots).length > 0 ? 6 : 5;
-  }
-
-  getGridOptions(): Record<string, unknown> {
-    return { ...cardMeta("kraut-control-camera-card").gridOptions };
   }
 
   override connectedCallback(): void {
@@ -600,26 +604,10 @@ export class KrautControlCameraCard extends LitElement {
     }
   }
 
-  private _lang(): string {
-    const hass = this._widget.hass;
-    if (
-      this._config.language ||
-      _trimmedStr(hass?.locale?.language) ||
-      _trimmedStr(hass?.language)
-    ) {
-      return resolveCardLang(hass, this._config.language);
-    }
-    return _trimmedStr(this._widget.data?.language) || "en";
-  }
-
   private _t = (
     key: CameraCardI18nKey,
     params?: Readonly<Record<string, string | number>>,
   ): string => tCard(CAMERA_CARD_I18N, this._lang(), key, params);
-
-  private _wsParams(): Record<string, unknown> {
-    return buildStandardWsParams(this._lang(), this._config);
-  }
 
   private _activeCamera(): CameraCardCameraItem | null {
     const data = this._widget.data;

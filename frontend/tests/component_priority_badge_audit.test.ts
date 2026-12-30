@@ -102,7 +102,7 @@ describe("kc-priority-badge safety stack, normalization, a11y, and lifecycle", (
     expect(
       root.querySelector<HTMLAnchorElement>('a[data-action="open-priority-guide"]')?.href,
     ).toBe(
-      "https://github.com/manndreas/kraut-control/blob/main/docs/guide/en/15-physics-formulas-and-control-theory.md",
+      "https://github.com/manndreas/kraut-control/blob/main/docs/guide/en/15-physics-formulas-and-control-theory.md#deterministic-p0p4-priority-stack--lung-room-arbitration",
     );
 
     (badge as unknown as { lang: unknown }).lang = 42;
@@ -115,7 +115,7 @@ describe("kc-priority-badge safety stack, normalization, a11y, and lifecycle", (
     expect(
       root.querySelector<HTMLAnchorElement>('a[data-action="open-priority-guide"]')?.href,
     ).toBe(
-      "https://github.com/manndreas/kraut-control/blob/main/docs/guide/de/15-physik-formeln-und-regelungstechnik.md",
+      "https://github.com/manndreas/kraut-control/blob/main/docs/guide/de/15-physik-formeln-und-regelungstechnik.md#deterministische-p0p4-hierarchie--lung-room-arbitrierung",
     );
 
     // Invalid position values fall back to "top"
@@ -185,6 +185,7 @@ describe("kc-priority-badge safety stack, normalization, a11y, and lifecycle", (
         tab: "chapters",
         handbookMode: "chapters",
         chapterNum: "15",
+        sectionAnchor: "deterministic-p0p4-priority-stack--lung-room-arbitration",
         entryId: "entry_tent_alpha",
       });
 
@@ -202,6 +203,7 @@ describe("kc-priority-badge safety stack, normalization, a11y, and lifecycle", (
         tab: "chapters",
         handbookMode: "chapters",
         chapterNum: "15",
+        sectionAnchor: "deterministic-p0p4-priority-stack--lung-room-arbitration",
       });
 
       // Explicit null fieldGuidePath renders external anchor; clicking stops propagation and closes tooltip
@@ -368,7 +370,7 @@ describe("kc-priority-badge safety stack, normalization, a11y, and lifecycle", (
 
     expect(cssText).toContain("outline: var(--kc-focus-ring)");
     expect(cssText).not.toContain("outline: 2px solid var(--primary-color");
-    expect(cssText).toContain("color: var(--kc-primary-text)");
+    expect(cssText).toContain("color: var(--kc-primary-ink)");
     expect(cssText).toContain("min-width: min(210px, 100%)");
     expect(cssText).toContain("max-width: 100%");
     expect(cssText).toContain("text-align: start");

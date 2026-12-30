@@ -1,7 +1,13 @@
 import assert from "node:assert/strict";
 import { describe, test } from "vitest";
 
-import { defaultErrorFallback, extractHaErrorMessage } from "../src/errors.ts";
+import { isRecorderUnavailableError } from "../src/cards/climate_chart/series.ts";
+import {
+  defaultErrorFallback,
+  extractHaErrorCode,
+  extractHaErrorMessage,
+  localizeHaErrorCode,
+} from "../src/errors.ts";
 
 describe("defaultErrorFallback", () => {
   test("returns localized fallback labels for default, English, and German locale tags", () => {
@@ -50,7 +56,11 @@ describe("extractHaErrorMessage", () => {
       extractHaErrorMessage({ error: "   ", code: "blank_nested_str" }),
       "blank_nested_str",
     );
-    assert.equal(extractHaErrorMessage({ code: "unauthorized" }), "unauthorized");
+    assert.equal(extractHaErrorMessage({ code: "unauthorized" }), "Unauthorized");
+    assert.equal(
+      extractHaErrorMessage({ code: "unauthorized" }, undefined, "de"),
+      "Nicht autorisiert",
+    );
 
     // Precedence across structured error keys: message > error > errors > cause > code.
     assert.equal(
@@ -94,7 +104,7 @@ describe("extractHaErrorMessage", () => {
   });
 
   test("falls back to JSON serialization for unrecognized objects and guards circular graphs", () => {
-    assert.equal(extractHaErrorMessage({ code: "   " }), '{"code":"   "}');
+    assert.equal(extractHaErrorMessage({ code: "   " }), '{"code":" "}');
     assert.equal(extractHaErrorMessage({ detail: 42 }), '{"detail":42}');
 
     const circular: Record<string, unknown> = {};
@@ -123,5 +133,96 @@ describe("extractHaErrorMessage", () => {
       extractHaErrorMessage(twelveItems),
       "item-1; item-2; item-3; item-4; item-5; item-6; item-7; item-8; item-9; item-10",
     );
+  });
+
+  test("extracts and localizes HA WebSocket, numeric, network, and KrautControl error codes", () => {
+    assert.equal(extractHaErrorCode(1), "cannot_connect");
+    assert.equal(extractHaErrorCode(2), "invalid_auth");
+    assert.equal(extractHaErrorCode(3), "connection_lost");
+    assert.equal(extractHaErrorCode(4), "hass_host_required");
+    assert.equal(extractHaErrorCode(99), null);
+    assert.equal(
+      extractHaErrorMessage("Connection lost", undefined, "de"),
+      "Verbindung zu Home Assistant verloren",
+    );
+    assert.equal(extractHaErrorCode({ code: "  UNAUTHORIZED  " }), "UNAUTHORIZED");
+    assert.equal(extractHaErrorCode({ body: { code: "not_found" } }), "not_found");
+    assert.equal(extractHaErrorCode({ error: { code: 3 } }), "connection_lost");
+    assert.equal(
+      extractHaErrorMessage(new Error("Connection lost"), undefined, "de"),
+      "Verbindung zu Home Assistant verloren",
+    );
+    assert.equal(
+      extractHaErrorMessage(new DOMException("", "TimeoutError"), undefined, "de"),
+      "Zeitüberschreitung der Anfrage",
+    );
+    assert.equal(extractHaErrorCode(null), null);
+
+    // Cyclic graph safely terminates code extraction
+    const cyclic: Record<string, unknown> = {};
+    cyclic.cause = cyclic;
+    assert.equal(extractHaErrorCode(cyclic), null);
+
+    // localizeHaErrorCode translates known codes in EN and DE and returns null for unknown codes
+    assert.equal(localizeHaErrorCode("cannot_connect", "en"), "Cannot connect to Home Assistant");
+    assert.equal(
+      localizeHaErrorCode("cannot_connect", "de"),
+      "Verbindung zu Home Assistant nicht möglich",
+    );
+    assert.equal(localizeHaErrorCode(3, "de"), "Verbindung zu Home Assistant verloren");
+    assert.equal(localizeHaErrorCode("unknown_command", "en"), "Unknown command");
+    assert.equal(localizeHaErrorCode("unknown_command", "de"), "Unbekannter Befehl");
+    assert.equal(localizeHaErrorCode("growbox_not_found", "de"), "Growbox nicht gefunden");
+    assert.equal(
+      localizeHaErrorCode("too_many_subscriptions", "en"),
+      "Maximum KrautControl subscriptions per connection reached",
+    );
+    assert.equal(localizeHaErrorCode("totally_unknown_code", "en"), null);
+    assert.equal(localizeHaErrorCode("", "en"), null);
+
+    // extractHaErrorMessage preserves detailed custom messages while localizing generic code/message pairs
+    assert.equal(
+      extractHaErrorMessage(
+        { code: "connection_lost", message: "Connection lost" },
+        undefined,
+        "de",
+      ),
+      "Verbindung zu Home Assistant verloren",
+    );
+    assert.equal(
+      extractHaErrorMessage(
+        { code: "home_assistant_error", message: "Specific sensor failure" },
+        undefined,
+        "de",
+      ),
+      "Specific sensor failure",
+    );
+    assert.equal(extractHaErrorMessage(3, undefined, "en"), "Connection to Home Assistant lost");
+    assert.equal(
+      extractHaErrorMessage({ body: { message: "REST body error" } }),
+      "REST body error",
+    );
+    assert.equal(
+      extractHaErrorMessage({ body: "   ", error: "Fallback string error" }),
+      "Fallback string error",
+    );
+    assert.equal(
+      extractHaErrorMessage({ code: "home_assistant_error", message: "" }),
+      "Home Assistant error",
+    );
+    assert.equal(
+      extractHaErrorMessage(
+        { code: "home_assistant_error", message: "Home Assistant error." },
+        undefined,
+        "de",
+      ),
+      "Home-Assistant-Fehler",
+    );
+
+    // Recorder unavailability helper matches structured codes as well as legacy messages
+    assert.equal(isRecorderUnavailableError({ code: "unknown_command" }), true);
+    assert.equal(isRecorderUnavailableError({ code: "recorder_not_running" }), true);
+    assert.equal(isRecorderUnavailableError(new Error("Recorder component is not running")), true);
+    assert.equal(isRecorderUnavailableError({ code: "unauthorized" }), false);
   });
 });

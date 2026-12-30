@@ -15,12 +15,11 @@
  * - Real-time push updates via `kraut_control/subscribe_irrigation_overview`.
  */
 
-import { html, LitElement, nothing, type TemplateResult } from "lit";
+import { html, nothing, type TemplateResult } from "lit";
 
 import "../../components/tooltip.ts";
 import { ConfirmActionController } from "../../controllers/confirm_action.ts";
 import { IntervalController } from "../../controllers/interval.ts";
-import { WidgetDataController } from "../../controllers/widget_data.ts";
 import { extractHaErrorMessage } from "../../errors.ts";
 import {
   IRRIGATION_CARD_I18N,
@@ -43,9 +42,9 @@ import type {
   IrrigationOverviewPayload,
   IrrigationZonePayload,
 } from "../../types.ts";
-import { cardConfigForm, cardMeta } from "../meta.ts";
+import { type ConfigResetAction, KrautWidgetCard } from "../base_card.ts";
+import { cardMeta } from "../meta.ts";
 import {
-  buildStandardWsParams,
   callHaService,
   dispatchMoreInfo,
   escapeAttrValue,
@@ -163,7 +162,12 @@ function _canExecuteZoneAction(
     : isAdmin && _canResetLockout(zone);
 }
 
-export class KrautControlIrrigationCard extends LitElement {
+export class KrautControlIrrigationCard extends KrautWidgetCard<
+  IrrigationCardConfig,
+  IrrigationOverviewPayload
+> {
+  protected static override _meta = cardMeta("kraut-control-irrigation-card");
+
   static override styles = [
     KC_TOKENS,
     KC_CARD_CHROME_STYLES,
@@ -183,14 +187,6 @@ export class KrautControlIrrigationCard extends LitElement {
     _nowMs: { state: true },
   };
 
-  static getStubConfig(): IrrigationCardConfig {
-    return cardMeta("kraut-control-irrigation-card").stubConfig();
-  }
-
-  static getConfigForm(): Record<string, unknown> {
-    return cardConfigForm("kraut-control-irrigation-card");
-  }
-
   private _configGen = 0;
   private readonly _tickTimer = new IntervalController(this);
   private readonly _confirm = new ConfirmActionController<PendingConfirm>(this, {
@@ -198,67 +194,90 @@ export class KrautControlIrrigationCard extends LitElement {
     restoreFocusOnToggle: true,
     isBusy: (pending) => this._busyActions.has(pending.zoneId),
   });
-  private readonly _widget: WidgetDataController<IrrigationOverviewPayload>;
 
-  declare private _config: IrrigationCardConfig;
   declare private _actionError: ZoneActionError | null;
   // Map avoids Object.prototype collisions when zone_id matches keys like "constructor" or "__proto__".
   declare private _busyActions: ReadonlyMap<string, IrrigationConfirmAction>;
   declare private _nowMs: number;
 
   constructor() {
-    super();
-    this._config = {};
+    super({
+      subscribeType: "kraut_control/subscribe_irrigation_overview",
+      fallbackType: "kraut_control/irrigation_overview",
+      initialConfig: {},
+    });
     this._actionError = null;
     this._busyActions = new Map();
     this._nowMs = Date.now();
-    this._widget = new WidgetDataController<IrrigationOverviewPayload>(this, {
-      subscribeType: "kraut_control/subscribe_irrigation_overview",
-      fallbackType: "kraut_control/irrigation_overview",
-      getParams: () => this._wsParams(),
-      getWatchKey: () => this._computeWatchKey(),
-      onData: (payload, receivedAtMs) => {
-        this._nowMs = receivedAtMs;
-        if (!payload.found || _extractZones(payload).length === 0) {
-          this._actionError = null;
-        }
-        this._reconcilePendingConfirm();
-        this._syncCountdownTimer();
-      },
-      onWatchChange: () => {
-        this._nowMs = Date.now();
-      },
-    });
   }
 
-  setConfig(config: IrrigationCardConfig): void {
-    const prevGrowbox = this._config.growbox;
-    const prevEntity = this._config.entity;
-    const prevLang = this._lang();
-    this._config = _normalizeConfig(config);
+  protected override _normalizeConfig(
+    _raw: Record<string, unknown>,
+    rawInput?: unknown,
+  ): IrrigationCardConfig {
+    return _normalizeConfig(rawInput as IrrigationCardConfig);
+  }
+
+  protected override _watchKey(): string {
+    return this._computeWatchKey();
+  }
+
+  protected override _onPayload(payload: IrrigationOverviewPayload, receivedAtMs: number): void {
+    this._nowMs = receivedAtMs;
+    if (!payload.found || _extractZones(payload).length === 0) {
+      this._actionError = null;
+    }
+    this._reconcilePendingConfirm();
+    this._syncCountdownTimer();
+  }
+
+  protected override _onWatchChange(): void {
+    this._nowMs = Date.now();
+  }
+
+  protected override _configResetAction(
+    prevConfig: IrrigationCardConfig,
+    nextConfig: IrrigationCardConfig,
+  ): ConfigResetAction {
+    if (nextConfig.growbox !== prevConfig.growbox || nextConfig.entity !== prevConfig.entity) {
+      return "clear";
+    }
+    const langChanged =
+      resolveCardLang(this._hass, nextConfig.language) !==
+      resolveCardLang(this._hass, prevConfig.language);
+    if (langChanged || !this._widget.data || this._widget.error) {
+      return "refetch";
+    }
+    return "none";
+  }
+
+  protected override _onConfigChanged(
+    prevConfig: IrrigationCardConfig,
+    nextConfig: IrrigationCardConfig,
+  ): void {
     const targetChanged =
-      this._config.growbox !== prevGrowbox || this._config.entity !== prevEntity;
-    const langChanged = this._lang() !== prevLang;
+      nextConfig.growbox !== prevConfig.growbox || nextConfig.entity !== prevConfig.entity;
+    const langChanged =
+      resolveCardLang(this._hass, nextConfig.language) !==
+      resolveCardLang(this._hass, prevConfig.language);
     if (targetChanged) {
       this._resetTransientState();
     } else if (langChanged) {
       this._actionError = null;
     }
-    const needsResync =
-      targetChanged || langChanged || !this._widget.data || Boolean(this._widget.error);
-    this._widget.resetForConfig(targetChanged, false, { resync: needsResync });
   }
 
-  set hass(hass: HomeAssistant | null | undefined) {
-    const hadHass = Boolean(this._widget.hass);
-    this._widget.setHass(hass);
-    if (!this._widget.hass) {
-      if (hadHass) {
+  protected override _onHassChanged(
+    prevHass: HomeAssistant | null | undefined,
+    nextHass: HomeAssistant | null | undefined,
+  ): void {
+    if (!nextHass) {
+      if (prevHass) {
         this._resetTransientState();
       }
       return;
     }
-    if (!hadHass && this._widget.data) {
+    if (!prevHass && this._widget.data) {
       this._nowMs = Date.now();
       this._maybeBoundaryRefresh();
       this._syncCountdownTimer();
@@ -266,19 +285,11 @@ export class KrautControlIrrigationCard extends LitElement {
     this._reconcilePendingConfirm();
   }
 
-  get hass(): HomeAssistant | null {
-    return this._widget.hass;
-  }
-
-  getCardSize(): number {
+  override getCardSize(): number {
     const data = this._widget.data;
-    if (!data) return cardMeta("kraut-control-irrigation-card").cardSize;
+    if (!data) return super.getCardSize();
     const count = _extractZones(data).length;
     return Math.max(2, Math.min(8, count * 2 + 1));
-  }
-
-  getGridOptions(): Record<string, unknown> {
-    return { ...cardMeta("kraut-control-irrigation-card").gridOptions };
   }
 
   override connectedCallback(): void {
@@ -307,8 +318,8 @@ export class KrautControlIrrigationCard extends LitElement {
     return this.isConnected && configGen === this._configGen;
   }
 
-  private _lang(): string {
-    return resolveCardLang(this._widget.hass, this._config.language);
+  protected override _lang(): string {
+    return resolveCardLang(this._hass, this._config.language);
   }
 
   private _serverNowMs(): number {
@@ -323,10 +334,6 @@ export class KrautControlIrrigationCard extends LitElement {
     key: IrrigationCardI18nKey,
     params?: Readonly<Record<string, string | number>>,
   ): string => tCard(IRRIGATION_CARD_I18N, this._lang(), key, params);
-
-  private _wsParams(): Record<string, unknown> {
-    return buildStandardWsParams(this._lang(), this._config);
-  }
 
   private _computeWatchKey(): string {
     const states = this._widget.hass?.states;

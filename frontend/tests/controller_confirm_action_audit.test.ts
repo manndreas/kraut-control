@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
   ConfirmActionController,
   type ConfirmActionHost,
+  MAX_CONFIRM_TIMEOUT_MS,
 } from "../src/controllers/confirm_action.ts";
 
 class DeferredHost implements ConfirmActionHost {
@@ -525,6 +526,71 @@ describe("ConfirmActionController", () => {
     } finally {
       vi.unstubAllGlobals();
       removeSpy.mockRestore();
+    }
+  });
+
+  it("supports autoDisarmMs (clamped + busy-guarded), reset(), selector arrays, handleKeydown return, and ownerDocument", async () => {
+    vi.useFakeTimers();
+    const fixture = createShadowFixture();
+    try {
+      const host = new DeferredHost();
+      host.shadowRoot = fixture.shadow;
+      let busy = false;
+      const cancelled: string[] = [];
+      const closed: string[] = [];
+
+      const ctrl = new ConfirmActionController<string>(host, {
+        autoDisarmMs: 5000,
+        isBusy: () => busy,
+        onCancel: (prev) => cancelled.push(prev),
+        onClose: (prev) => closed.push(prev),
+      });
+
+      // Array open selectors fall through missing selector to valid Cancel button
+      ctrl.open("act-1", {
+        open: ["[data-missing]", '[data-cancel="1"]'],
+        returnPrimary: "[data-missing]",
+        returnFallback: ["[data-missing]", '[data-fallback="1"]'],
+      });
+      await flushMicrotasks();
+      expect(fixture.focused).toEqual(["cancel"]);
+
+      // Busy skips auto-disarm when timer fires
+      busy = true;
+      vi.advanceTimersByTime(5000);
+      expect(ctrl.isOpen).toBe(true);
+
+      // Non-busy auto-disarm closes confirmation cleanly
+      busy = false;
+      ctrl.open("act-2");
+      vi.advanceTimersByTime(5000);
+      expect(ctrl.isOpen).toBe(false);
+
+      // handleKeydown returns true when consuming Escape and false otherwise
+      ctrl.open("act-3", {
+        returnPrimary: "[data-missing]",
+        returnFallback: ['[data-fallback="1"]'],
+      });
+      expect(ctrl.handleKeydown(new KeyboardEvent("keydown", { key: "Enter" }))).toBe(false);
+      expect(ctrl.handleKeydown(new KeyboardEvent("keydown", { key: "Escape" }))).toBe(true);
+      await flushMicrotasks();
+      expect(cancelled).toEqual(["act-3"]);
+      expect(fixture.focused).toEqual(["cancel", "fallback"]);
+
+      // reset() clears pending state silently without requesting a host update
+      const clampedCtrl = new ConfirmActionController<string>(host, {
+        autoDisarmMs: MAX_CONFIRM_TIMEOUT_MS + 10_000,
+        onClose: (prev) => closed.push(`reset:${prev}`),
+      });
+      clampedCtrl.open("act-4");
+      const updatesBeforeReset = host.updates;
+      clampedCtrl.reset();
+      expect(clampedCtrl.isOpen).toBe(false);
+      expect(host.updates).toBe(updatesBeforeReset);
+      expect(closed).toContain("reset:act-4");
+    } finally {
+      fixture.container.remove();
+      vi.useRealTimers();
     }
   });
 });

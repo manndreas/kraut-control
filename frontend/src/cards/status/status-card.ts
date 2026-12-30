@@ -13,10 +13,10 @@
  *   reads from `hass.states`)
  */
 
-import { html, LitElement, nothing, type TemplateResult } from "lit";
+import { html, nothing, type TemplateResult } from "lit";
 
 import { IntervalController } from "../../controllers/interval.ts";
-import { WidgetDataController } from "../../controllers/widget_data.ts";
+import type { WidgetDataController } from "../../controllers/widget_data.ts";
 
 import "../../components/priority_badge.ts";
 import { KC_STATUS_CHIPS_STYLES, renderStatusContextChips } from "../../components/status_chips.ts";
@@ -70,7 +70,8 @@ import type {
   StatusTelemetryPayload,
 } from "../../types.ts";
 import { roleAccentColor } from "../actuators/helpers.ts";
-import { cardConfigForm, cardMeta } from "../meta.ts";
+import { KrautWidgetCard } from "../base_card.ts";
+import { cardMeta } from "../meta.ts";
 import {
   buildStandardWsParams,
   callHaService,
@@ -313,7 +314,12 @@ interface MetricChipOptions {
   staticTitle?: string;
 }
 
-export class KrautControlStatusCard extends LitElement {
+export class KrautControlStatusCard extends KrautWidgetCard<
+  StatusCardConfig,
+  StatusTelemetryPayload
+> {
+  protected static override _meta = cardMeta("kraut-control-status-card");
+
   static override styles = [
     KC_TOKENS,
     KC_CARD_CHROME_STYLES,
@@ -339,15 +345,6 @@ export class KrautControlStatusCard extends LitElement {
     _nowMs: { state: true },
   };
 
-  static getStubConfig(): StatusCardConfig {
-    return cardMeta("kraut-control-status-card").stubConfig();
-  }
-
-  static getConfigForm(): Record<string, unknown> {
-    return cardConfigForm("kraut-control-status-card");
-  }
-
-  private _hass: HomeAssistant | null = null;
   private _hydrateSeq = 0;
   private _resumeSeq = 0;
   private _hintSeq = 0;
@@ -364,7 +361,9 @@ export class KrautControlStatusCard extends LitElement {
   private _restoreFocusAfterHydrateRetry = false;
   private _restoreFocusAfterTelemetryRetry = false;
   private readonly _countdown = new IntervalController(this);
-  private readonly _telemetry: WidgetDataController<StatusTelemetryPayload>;
+  private get _telemetry(): WidgetDataController<StatusTelemetryPayload> {
+    return this._widget;
+  }
 
   private readonly _onCountdownTick = (): void => {
     this._nowMs = Date.now();
@@ -384,7 +383,6 @@ export class KrautControlStatusCard extends LitElement {
     this._telemetry.retry();
   };
 
-  declare private _config: StatusCardConfig;
   declare private _resolvedEntity: string | null;
   declare private _hydrating: boolean;
   declare private _hydrateError: string | null;
@@ -396,8 +394,14 @@ export class KrautControlStatusCard extends LitElement {
   declare private _nowMs: number;
 
   constructor() {
-    super();
-    this._config = {};
+    // Stays dormant (`hass = null`) unless `show_telemetry: true`, preserving zero WS traffic
+    // for compact Lung-Room and legacy entity-only status cards.
+    super({
+      subscribeType: "kraut_control/subscribe_status_telemetry",
+      fallbackType: "kraut_control/status_telemetry",
+      initialConfig: {},
+      retryCooldownMs: 30_000,
+    });
     this._resolvedEntity = null;
     this._hydrating = false;
     this._hydrateError = null;
@@ -407,21 +411,32 @@ export class KrautControlStatusCard extends LitElement {
     this._error = null;
     this._stateSig = "";
     this._nowMs = Date.now();
-    // Stays dormant (`hass = null`) unless `show_telemetry: true`, preserving zero WS traffic
-    // for compact Lung-Room and legacy entity-only status cards.
-    this._telemetry = new WidgetDataController<StatusTelemetryPayload>(this, {
-      subscribeType: "kraut_control/subscribe_status_telemetry",
-      fallbackType: "kraut_control/status_telemetry",
-      retryCooldownMs: 30_000,
-      getParams: () => this._telemetryWsParams(),
-      getWatchKey: () => this._computeTelemetryWatchKey(),
-      onData: (payload) => {
-        const entryId = payload.found ? _trimmedNonEmpty(payload.entry_id) : null;
-        if (entryId) {
-          rememberActiveGrowbox(entryId, payload.growbox);
-        }
-      },
-    });
+  }
+
+  protected override _normalizeConfig(
+    _raw: Record<string, unknown>,
+    rawInput?: unknown,
+  ): StatusCardConfig {
+    return _normalizeStatusConfig(rawInput as StatusCardConfig).config;
+  }
+
+  protected override _wsParams(): Record<string, unknown> {
+    return this._telemetryWsParams();
+  }
+
+  protected override _watchKey(): string {
+    return this._computeTelemetryWatchKey();
+  }
+
+  protected override _onPayload(payload: StatusTelemetryPayload): void {
+    const entryId = payload.found ? _trimmedNonEmpty(payload.entry_id) : null;
+    if (entryId) {
+      rememberActiveGrowbox(entryId, payload.growbox);
+    }
+  }
+
+  protected override _shouldFeedWidget(): boolean {
+    return this._config.show_telemetry === true;
   }
 
   override connectedCallback(): void {
@@ -483,7 +498,7 @@ export class KrautControlStatusCard extends LitElement {
     }
   }
 
-  setConfig(config: StatusCardConfig): void {
+  override setConfig(config: StatusCardConfig): void {
     const prev = this._config;
     const { config: next, contextLinks } = _normalizeStatusConfig(config);
     const telemetryEnabled = next.show_telemetry === true;
@@ -492,6 +507,7 @@ export class KrautControlStatusCard extends LitElement {
     const langChanged = (prev.language ?? "") !== (next.language ?? "");
     const resumeChanged = (prev.resume_entity ?? "") !== (next.resume_entity ?? "");
     this._config = next;
+    this._hasConfig = true;
     // Display-only Lung Room growbox links (never triggers WS subscriptions or hydration).
     this._contextLinksCache = contextLinks;
     if (next.entity) {
@@ -543,9 +559,9 @@ export class KrautControlStatusCard extends LitElement {
     }
   }
 
-  set hass(hass: HomeAssistant | null) {
-    this._hass = hass;
-    if (!hass) {
+  override set hass(hass: HomeAssistant | null | undefined) {
+    this._hass = hass ?? null;
+    if (!this._hass) {
       this._hydrateSeq += 1;
       this._resumeSeq += 1;
       this._hintSeq += 1;
@@ -558,9 +574,9 @@ export class KrautControlStatusCard extends LitElement {
     }
     this._syncStateSignature();
     if (this._config.show_telemetry === true) {
-      this._telemetry.setHass(hass);
+      this._telemetry.setHass(this._hass);
     }
-    if (!this._resolvedEntity && hass && !this._hydrating) {
+    if (!this._resolvedEntity && this._hass && !this._hydrating) {
       const attemptKey = `${this._config.growbox ?? ""}|${this._resolvedLang()}`;
       if (attemptKey !== this._hydrateAttemptedKey || Date.now() >= this._hydrateRetryAfterMs) {
         void this._hydrateEntity();
@@ -568,7 +584,7 @@ export class KrautControlStatusCard extends LitElement {
     }
   }
 
-  get hass(): HomeAssistant | null {
+  override get hass(): HomeAssistant | null {
     return this._hass;
   }
 
@@ -660,8 +676,8 @@ export class KrautControlStatusCard extends LitElement {
     };
   }
 
-  getCardSize(): number {
-    const baseSize = cardMeta("kraut-control-status-card").cardSize;
+  override getCardSize(): number {
+    const baseSize = super.getCardSize();
     const stateObj = this._lookupStatusState();
     if (!stateObj) return baseSize;
     const t = resolveCardLabels(STATUS_CARD_I18N, this._resolvedLang());
@@ -687,10 +703,6 @@ export class KrautControlStatusCard extends LitElement {
         contextLinksRow +
         telemetryRows,
     );
-  }
-
-  getGridOptions(): Record<string, unknown> {
-    return { ...cardMeta("kraut-control-status-card").gridOptions };
   }
 
   private _resolvedLang(): string {

@@ -1556,7 +1556,7 @@ export const SETTINGS_CARD_STYLES = css`
     line-height: 1.35;
     color: color-mix(
       in srgb,
-      var(--error-color, #e53935) 74%,
+      var(--error-color, #e53935) 64%,
       var(--primary-text-color, #212121)
     );
     overflow-wrap: anywhere;

@@ -4,7 +4,7 @@
  * `custom:kraut-control-climate-chart-card`.
  */
 
-import { extractHaErrorMessage } from "../../errors.ts";
+import { extractHaErrorCode, extractHaErrorMessage } from "../../errors.ts";
 import { formatDateTime, formatDecimal, formatPercent, isGermanLang } from "../../shared/format.ts";
 import type {
   ClimateChartMetric,
@@ -933,21 +933,13 @@ export function computeBulletGauge(
   };
 }
 
-function readErrorCode(err: object): string {
-  try {
-    const code = (err as Record<string, unknown>).code;
-    return typeof code === "string" ? code.trim().toLowerCase() : "";
-  } catch {
-    return "";
-  }
-}
-
 /** Return true when a WS error indicates the optional HA `recorder` integration is absent. */
 export function isRecorderUnavailableError(err: unknown): boolean {
-  if (err && typeof err === "object" && readErrorCode(err) === "unknown_command") {
+  const code = extractHaErrorCode(err)?.toLowerCase();
+  if (code === "unknown_command") {
     return true;
   }
-  const msg = extractHaErrorMessage(err).toLowerCase();
+  const msg = extractHaErrorMessage(err, undefined, "en").toLowerCase();
   return (
     msg.includes("unknown command") || msg.includes("unknown_command") || msg.includes("recorder")
   );

@@ -173,6 +173,43 @@ describe("field_guide_links deep-link handoff", () => {
     expect(({} as Record<string, unknown>).polluted).toBeUndefined();
   });
 
+  it("normalizes valid sectionAnchor slugs and rejects unsafe or overlong anchors", () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(25_000_000);
+
+    requestFieldGuideDeepLink({
+      tab: "chapters",
+      chapterNum: "15",
+      sectionAnchor: " #Deterministic-P0P4-Priority-Stack--Lung-Room-Arbitration ",
+    });
+    expect(consumeFieldGuideDeepLink()).toEqual({
+      tab: "chapters",
+      chapterNum: "15",
+      sectionAnchor: "Deterministic-P0P4-Priority-Stack--Lung-Room-Arbitration",
+    });
+
+    for (const badAnchor of [
+      "",
+      "   ",
+      "#",
+      "../escape",
+      "has space",
+      "a/b",
+      "javascript:alert(1)",
+      "a".repeat(130),
+    ]) {
+      requestFieldGuideDeepLink({
+        tab: "chapters",
+        chapterNum: "15",
+        sectionAnchor: badAnchor,
+      });
+      expect(consumeFieldGuideDeepLink()).toEqual({
+        tab: "chapters",
+        chapterNum: "15",
+      });
+    }
+  });
+
   it("handles missing window, nullish or throwing sessionStorage, and partial storage stubs safely", () => {
     vi.useFakeTimers();
     vi.setSystemTime(30_000_000);

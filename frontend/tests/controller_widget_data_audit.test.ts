@@ -305,15 +305,14 @@ describe("WidgetDataController audit", () => {
     pushCb!("raw");
     assert.equal(widget.data, "raw");
 
-    // Array labels must not be cached as Record<string, string>
+    // Array or object labels pass through untouched without mutating subsequent frames
     pushCb!({ count: 1, labels: ["bad"] });
     pushCb!({ count: 2 });
     assert.deepEqual(widget.data, { count: 2 });
 
-    // Valid object labels are cached, while explicit labels: null is NOT overwritten
     pushCb!({ count: 3, labels: { heading: "Tent" } });
     pushCb!({ count: 4 });
-    assert.deepEqual(widget.data, { count: 4, labels: { heading: "Tent" } });
+    assert.deepEqual(widget.data, { count: 4 });
     pushCb!({ count: 5, labels: null });
     assert.deepEqual(widget.data, { count: 5, labels: null });
   });
@@ -856,7 +855,7 @@ describe("WidgetDataController audit", () => {
       assert.equal(watchChangeCalls, 1);
       assert.equal(wsCalls, wsAfterLoad + 1);
 
-      // Overlapping refresh() calls: earlier completion does not clear isInFlight or overwrite newer data
+      // Overlapping refresh() calls serialize cleanly and coalesce to a single trailing fetch
       let resolveFirstRefresh!: (v: { lang: string }) => void;
       let resolveSecondRefresh!: (v: { lang: string }) => void;
       let overlapCount = 0;
@@ -875,9 +874,15 @@ describe("WidgetDataController audit", () => {
       widget.setHass(overlapHass);
       const r1 = widget.refresh();
       const r2 = widget.refresh();
+      const r3 = widget.refresh();
+      assert.equal(r1, r2);
+      assert.equal(r2, r3);
+      assert.equal(overlapCount, 1);
       assert.equal(widget.isInFlight, true);
-      resolveFirstRefresh({ lang: "stale-r1" });
-      await r1;
+      resolveFirstRefresh({ lang: "first-r1" });
+      await flushMicrotasks();
+      assert.equal(overlapCount, 2);
+      assert.deepEqual(widget.data, { lang: "first-r1" });
       assert.equal(widget.isInFlight, true);
       resolveSecondRefresh({ lang: "fresh-r2" });
       await r2;

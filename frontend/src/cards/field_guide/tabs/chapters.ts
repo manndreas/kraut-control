@@ -33,6 +33,7 @@ export interface ChaptersTabArgs {
   search: string;
   chapterPartIdx?: number | null;
   glossaryCategoryIdx: number | null;
+  chapterAnchor?: Readonly<{ chapterNum: string; anchor: string }> | null;
   docsUrl: (file: string) => string;
   scrollLabels?: { left: string; right: string };
   callbacks: ChaptersTabCallbacks;
@@ -338,6 +339,7 @@ function renderChapterRows(args: {
   readChapterLabel: string;
   externalSuffix: string;
   dashSep: string;
+  chapterAnchor?: Readonly<{ chapterNum: string; anchor: string }> | null;
   docsUrl: ((file: string) => string) | undefined;
 }): TemplateResult[] {
   const rows: TemplateResult[] = [];
@@ -352,13 +354,20 @@ function renderChapterRows(args: {
     }
     const headingId = `hb-ch-heading-${idx}`;
     const chapterRef = ch.num && ch.title ? `${ch.num} ${ch.title}` : ch.title || ch.num;
-    const href = resolveSafeDocHref(args.docsUrl, ch.file);
+    const anchor =
+      args.chapterAnchor && ch.num && ch.num === args.chapterAnchor.chapterNum
+        ? cleanText(args.chapterAnchor.anchor).replace(/^#/, "")
+        : "";
+    const docTarget =
+      anchor && ch.file && !ch.file.includes("#") ? `${ch.file}#${anchor}` : ch.file;
+    const href = resolveSafeDocHref(args.docsUrl, docTarget);
     // `role="heading"` avoids native heading UA margins incompatible with `.chapter-heading` grid
     // alignment; `tabindex="-1"` allows programmatic deep-link focus without adding a Tab stop.
     rows.push(html`
       <article
         class="chapter-row"
         data-chapter-num=${ch.num || nothing}
+        data-section-anchor=${anchor || nothing}
         aria-labelledby=${headingId}
       >
         <span class="chapter-icon-wrap" aria-hidden="true">
@@ -537,6 +546,7 @@ export function renderChaptersTab({
   search,
   chapterPartIdx = null,
   glossaryCategoryIdx,
+  chapterAnchor = null,
   docsUrl,
   scrollLabels,
   callbacks,
@@ -633,6 +643,7 @@ export function renderChaptersTab({
             readChapterLabel,
             externalSuffix,
             dashSep,
+            chapterAnchor,
             docsUrl,
           })
         : renderEmptyState(

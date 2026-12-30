@@ -7,6 +7,7 @@
  * grid sizing and config-form labels can no longer drift apart.
  */
 
+import { isGermanLang } from "../shared/format.ts";
 import type { CustomCardRegistration, FieldGuideConfig } from "../types.ts";
 import type { ActuatorsCardConfig } from "./actuators/helpers.ts";
 import type { CameraCardConfig } from "./camera/helpers.ts";
@@ -185,17 +186,45 @@ export interface CardConfigByTag {
 
 export type CardTagName = keyof CardConfigByTag;
 
+export type CardSizeSpec = number | ((config?: Readonly<Record<string, unknown>>) => number);
+
+export type CardGridOptionsSpec =
+  | Readonly<Record<string, unknown>>
+  | ((config?: Readonly<Record<string, unknown>>) => Readonly<Record<string, unknown>>);
+
 export interface CardMeta<TConfig extends object = Record<string, unknown>> {
   readonly tagName: CardTagName;
   readonly card: CustomCardRegistration;
+  readonly cardName?: (lang?: string) => string;
   readonly stubConfig: () => TConfig;
   readonly configForm: () => Record<string, unknown>;
   readonly cardSize: number;
   readonly gridOptions: Readonly<Record<string, unknown>>;
 }
 
+export function resolveCardSize(
+  meta: Readonly<{ cardSize: CardSizeSpec }>,
+  config?: object,
+): number {
+  return typeof meta.cardSize === "function"
+    ? meta.cardSize(config as Readonly<Record<string, unknown>> | undefined)
+    : meta.cardSize;
+}
+
+export function resolveGridOptions(
+  meta: Readonly<{ gridOptions: CardGridOptionsSpec }>,
+  config?: object,
+): Record<string, unknown> {
+  const opts =
+    typeof meta.gridOptions === "function"
+      ? meta.gridOptions(config as Readonly<Record<string, unknown>> | undefined)
+      : meta.gridOptions;
+  return { ...opts };
+}
+
 interface CardMetaSpec<TConfig extends object> {
   name: string;
+  nameDe?: string;
   description: string;
   stubDefaults?: Omit<Partial<TConfig>, "type">;
   configForm?: () => Record<string, unknown>;
@@ -220,9 +249,11 @@ function defineCardMeta<K extends CardTagName>(
       : { columns: "full", rows: "auto" },
   );
   const stubDefaults = spec.stubDefaults ? Object.freeze({ ...spec.stubDefaults }) : undefined;
+  const deName = spec.nameDe ?? spec.name;
   return Object.freeze({
     tagName,
     card,
+    cardName: (lang?: string) => (isGermanLang(lang) ? deName : spec.name),
     // Always return a fresh mutable object because HA's visual editor mutates stub configs in place.
     stubConfig: () =>
       ({
@@ -239,6 +270,7 @@ const _CARD_META_BY_TAG: Readonly<{ [K in CardTagName]: CardMeta<CardConfigByTag
   Object.freeze({
     "kraut-control-status-card": defineCardMeta("kraut-control-status-card", {
       name: "KrautControl Controller Status",
+      nameDe: "KrautControl Regler-Status",
       description:
         "Multi-line growbox controller status card with integrated active problem alerts, live pause/hold timers, P0–P4 priority context, optional live telemetry & climate actuators, and direct Resume Autopilot action.",
       configForm: () =>
@@ -262,6 +294,7 @@ const _CARD_META_BY_TAG: Readonly<{ [K in CardTagName]: CardMeta<CardConfigByTag
     }),
     "kraut-control-nav-card": defineCardMeta("kraut-control-nav-card", {
       name: "KrautControl Subview Navigation",
+      nameDe: "KrautControl Unteransicht-Navigation",
       description:
         "Reactive live navigation rows linking to a growbox's Run & Journal and Devices & Control subviews with live photo, note, filter wear, pause, and fault counters.",
       stubDefaults: { show_journal: true, show_devices: true },
@@ -287,6 +320,7 @@ const _CARD_META_BY_TAG: Readonly<{ [K in CardTagName]: CardMeta<CardConfigByTag
     }),
     "kraut-control-climate-chart-card": defineCardMeta("kraut-control-climate-chart-card", {
       name: "KrautControl Climate History",
+      nameDe: "KrautControl Klimaverlauf",
       description:
         "Interactive Leaf VPD, temperature, and humidity trend chart with horizontal target bullet gauge, green target bands, and dark-period shading.",
       stubDefaults: { default_metric: "vpd", default_range: "24h", show_header: true },
@@ -311,6 +345,7 @@ const _CARD_META_BY_TAG: Readonly<{ [K in CardTagName]: CardMeta<CardConfigByTag
     }),
     "kraut-control-field-guide-card": defineCardMeta("kraut-control-field-guide-card", {
       name: "KrautControl Field Guide",
+      nameDe: "KrautControl Kraut-Guide",
       description:
         "Bilingual (EN/DE) interactive leaf-symptom triage, auto-live PPFD/DLI & Leaf-VPD calculators, setup advisor, and growing reference.",
       stubDefaults: { initial_tab: "diagnostics" },
@@ -336,6 +371,7 @@ const _CARD_META_BY_TAG: Readonly<{ [K in CardTagName]: CardMeta<CardConfigByTag
     }),
     "kraut-control-phase-tip-card": defineCardMeta("kraut-control-phase-tip-card", {
       name: "KrautControl Phase Tip",
+      nameDe: "KrautControl Phasen-Tipp",
       description:
         "Live contextual phase targets, custom-recipe deviations, and substrate tips that update automatically on phase changes.",
       stubDefaults: { show_header: true },
@@ -347,6 +383,7 @@ const _CARD_META_BY_TAG: Readonly<{ [K in CardTagName]: CardMeta<CardConfigByTag
     }),
     "kraut-control-light-cycle-card": defineCardMeta("kraut-control-light-cycle-card", {
       name: "KrautControl 24h Light Cycle",
+      nameDe: "KrautControl 24h-Lichtzyklus",
       description:
         "Graphical 24-hour photoperiod bar with live halo marker, interactive scrubbing, dedicated purge & quiet-hours sub-tracks, schedule mismatch alerts, and DST-safe next switch countdown.",
       stubDefaults: { show_header: true },
@@ -354,6 +391,7 @@ const _CARD_META_BY_TAG: Readonly<{ [K in CardTagName]: CardMeta<CardConfigByTag
     }),
     "kraut-control-actuators-card": defineCardMeta("kraut-control-actuators-card", {
       name: "KrautControl Regulated Devices",
+      nameDe: "KrautControl Geregelte Geräte",
       description:
         "Live overview of all regulated growbox, irrigation, and Lung-Room actuators with capability-honest actual/target state, reason, P0–P4 priority, role grouping, and 1-click pause/extend controls.",
       stubDefaults: { scope: "all", show_header: true },
@@ -371,6 +409,7 @@ const _CARD_META_BY_TAG: Readonly<{ [K in CardTagName]: CardMeta<CardConfigByTag
     }),
     "kraut-control-journal-card": defineCardMeta("kraut-control-journal-card", {
       name: "KrautControl Grow Journal & Photo Timeline",
+      nameDe: "KrautControl Grow-Tagebuch & Foto-Timeline",
       description:
         "Run switcher, editable run metadata, backdatable grow notes with icon categories & automatic climate context, phase progress bar & calendar, responsive photo gallery, search/category filter, and MD/JSON/ZIP export.",
       stubDefaults: { show_header: true },
@@ -379,6 +418,7 @@ const _CARD_META_BY_TAG: Readonly<{ [K in CardTagName]: CardMeta<CardConfigByTag
     }),
     "kraut-control-irrigation-card": defineCardMeta("kraut-control-irrigation-card", {
       name: "KrautControl Irrigation & Root Zone",
+      nameDe: "KrautControl Bewässerung & Wurzelzone",
       description:
         "Multi-zone irrigation card with substrate-aware VWC target-band gauge, live pulse/soak countdowns, daily budget progress, EC/pH/water-temperature drift chips, and inline-confirmed Water Now & lockout reset.",
       stubDefaults: { show_header: true },
@@ -386,6 +426,7 @@ const _CARD_META_BY_TAG: Readonly<{ [K in CardTagName]: CardMeta<CardConfigByTag
     }),
     "kraut-control-curing-card": defineCardMeta("kraut-control-curing-card", {
       name: "KrautControl Drying & Curing",
+      nameDe: "KrautControl Trocknung & Curing",
       description:
         "Drying 60/60 equilibrium readiness progress, live target-band checks, curing jar 58–62% RH gauges with burp-threshold alerts, and interactive Grow Journal burp logging.",
       stubDefaults: { show_header: true },
@@ -397,6 +438,7 @@ const _CARD_META_BY_TAG: Readonly<{ [K in CardTagName]: CardMeta<CardConfigByTag
     }),
     "kraut-control-run-card": defineCardMeta("kraut-control-run-card", {
       name: "KrautControl Run, Energy & Maintenance",
+      nameDe: "KrautControl Durchgang, Energie & Wartung",
       description:
         "Tabbed run, harvest, energy & maintenance workspace (with optional compact read-only summary mode) featuring top-first alerts, stability, proportional phase plan, advisory trichome & 60/60 harvest readiness, paired energy/cost forecast & role breakdown, carbon filter wear bar, and guarded lifecycle actions.",
       stubDefaults: { show_header: true, initial_tab: "overview" },
@@ -426,6 +468,7 @@ const _CARD_META_BY_TAG: Readonly<{ [K in CardTagName]: CardMeta<CardConfigByTag
     }),
     "kraut-control-overview-card": defineCardMeta("kraut-control-overview-card", {
       name: "KrautControl Growbox Overview",
+      nameDe: "KrautControl Growbox-Übersicht",
       description:
         "Compact growbox summary with 1-tap navigation, read-only phase & mode context, integrated P0/P1 alerts, target-band colored climate KPIs, light/stability footer, and optional camera preview.",
       stubDefaults: { show_camera: true },
@@ -441,6 +484,7 @@ const _CARD_META_BY_TAG: Readonly<{ [K in CardTagName]: CardMeta<CardConfigByTag
     }),
     "kraut-control-camera-card": defineCardMeta("kraut-control-camera-card", {
       name: "KrautControl Tent Camera",
+      nameDe: "KrautControl Zeltkamera",
       description:
         "Dedicated tent camera card with flowering dark-period protection, guard-aware snapshot capture with cooldown, multi-camera tabs, recent photo strip with Lightbox & starring, Today vs. 7-day comparison, and timelapse playback.",
       stubDefaults: { show_header: true },
@@ -452,6 +496,7 @@ const _CARD_META_BY_TAG: Readonly<{ [K in CardTagName]: CardMeta<CardConfigByTag
     }),
     "kraut-control-settings-card": defineCardMeta("kraut-control-settings-card", {
       name: "KrautControl Settings Hub",
+      nameDe: "KrautControl Einstellungs-Hub",
       description:
         "Admin-only searchable Settings Hub grouping global, growbox, and sub-entry configuration with inline live-control editing, changed-from-default badges, active-limit hints, and integration deep links.",
       stubDefaults: { scope: "all", show_header: true },

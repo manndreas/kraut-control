@@ -12,6 +12,8 @@ export const FIELD_GUIDE_DEEPLINK_STORAGE_KEY = "kraut_control_field_guide_deepl
 const _DEEPLINK_TTL_MS = 30_000;
 // Strictly two ASCII digits: interpolated into a [data-chapter-num="..."] selector.
 const _CHAPTER_NUM_RE = /^\d{2}$/;
+// Strict GitHub/Markdown heading anchor slug (no whitespace, control chars, schemes, or `..`).
+const _SECTION_ANCHOR_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
 
 export type HandbookMode = "chapters" | "glossary";
 
@@ -28,6 +30,7 @@ export interface FieldGuideDeepLink {
   tab: FieldGuideTabKey;
   handbookMode?: HandbookMode;
   chapterNum?: string;
+  sectionAnchor?: string;
   entryId?: string;
   growbox?: string;
   symptomId?: string;
@@ -46,6 +49,14 @@ function _nonEmptyStr(raw: unknown): string | undefined {
   if (typeof raw !== "string") return undefined;
   const trimmed = raw.trim();
   return trimmed || undefined;
+}
+
+function _sanitizeSectionAnchor(raw: unknown): string | undefined {
+  const cleaned = _nonEmptyStr(raw)?.replace(/^#/, "");
+  if (!cleaned || cleaned.includes("..") || !_SECTION_ANCHOR_RE.test(cleaned)) {
+    return undefined;
+  }
+  return cleaned;
 }
 
 function _isExpired(ts: unknown): boolean {
@@ -70,6 +81,10 @@ function _normalizeDeepLink(raw: unknown): FieldGuideDeepLink | null {
   const chapterNum = _nonEmptyStr(obj.chapterNum);
   if (chapterNum && _CHAPTER_NUM_RE.test(chapterNum)) {
     normalized.chapterNum = chapterNum;
+  }
+  const sectionAnchor = _sanitizeSectionAnchor(obj.sectionAnchor);
+  if (sectionAnchor) {
+    normalized.sectionAnchor = sectionAnchor;
   }
   const entryId = _nonEmptyStr(obj.entryId);
   if (entryId) normalized.entryId = entryId;

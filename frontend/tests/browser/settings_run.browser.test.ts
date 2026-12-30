@@ -1688,7 +1688,7 @@ describe("kraut-control-settings-card browser layout & keyboard accessibility", 
       const root = requireShadowRoot(card);
       const haCard = requireEl<HTMLElement>(root, "ha-card");
 
-      // Harmonized radii: pill header action & scope selector (>= 99px), 10px search/category inputs
+      // Harmonized radii: pill header action & scope selector (>= 99px), 12px M3 search/category inputs
       const exportBtnRadius = Number.parseFloat(
         getComputedStyle(requireEl<HTMLElement>(root, "[data-portability-toggle]")).borderRadius,
       );
@@ -1700,12 +1700,12 @@ describe("kraut-control-settings-card browser layout & keyboard accessibility", 
       const searchRadius = Number.parseFloat(
         getComputedStyle(requireEl<HTMLElement>(root, "[data-settings-search]")).borderRadius,
       );
-      expect(searchRadius).toBeCloseTo(10, 0);
+      expect(searchRadius).toBeCloseTo(12, 0);
       const mobileCatRadius = Number.parseFloat(
         getComputedStyle(requireEl<HTMLElement>(root, "[data-mobile-category-select]"))
           .borderRadius,
       );
-      expect(mobileCatRadius).toBeCloseTo(10, 0);
+      expect(mobileCatRadius).toBeCloseTo(12, 0);
 
       // Streamlined context bar omits duplicate growbox heading when scope dropdown is shown
       const contextBar = requireEl<HTMLElement>(root, '[data-settings-context-bar="true"]');

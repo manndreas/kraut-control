@@ -171,9 +171,10 @@ describe("kc-priority-badge", () => {
     const learnMoreBtn = requireEl<HTMLButtonElement>(root, '[data-action="open-priority-guide"]');
 
     expect(tipBtn.getAttribute("aria-expanded")).toBe("false");
-    expect(tipBtn.getAttribute("aria-controls")).toBeNull();
+    expect(tipBtn.getAttribute("aria-controls")).toBe("kc-tip-bubble");
     expect(tipBtn.getAttribute("aria-describedby")).toBeNull();
-    expect(tipBubble.getAttribute("aria-hidden")).toBe("true");
+    expect(tipBubble.getAttribute("popover")).toBe("manual");
+    expect(tipBubble.getAttribute("aria-hidden")).toBeNull();
     expect(tip.hasAttribute("data-open")).toBe(false);
 
     // Hover open -> rich ARIA attributes are exposed, aria-describedby remains absent
@@ -184,7 +185,6 @@ describe("kc-priority-badge", () => {
     expect(tipBtn.getAttribute("aria-describedby")).toBeNull();
     expect(tipBubble.getAttribute("role")).toBe("region");
     expect(tipBubble.getAttribute("aria-label")).toBe("P1 — Crop & Mold Guard");
-    expect(tipBubble.getAttribute("aria-hidden")).toBe("false");
     expect(tip.hasAttribute("data-open")).toBe(true);
 
     // Moving pointer from trigger onto rich bubble keeps it open; leaving to outside closes it
@@ -195,8 +195,7 @@ describe("kc-priority-badge", () => {
     tipBubble.dispatchEvent(new MouseEvent("mouseleave", { relatedTarget: document.body }));
     await settle(tip);
     expect(tipBtn.getAttribute("aria-expanded")).toBe("false");
-    expect(tipBtn.getAttribute("aria-controls")).toBeNull();
-    expect(tipBubble.getAttribute("aria-hidden")).toBe("true");
+    expect(tipBtn.getAttribute("aria-controls")).toBe("kc-tip-bubble");
 
     // Keyboard focus transfer from trigger into slotted learn-more button keeps tooltip open
     tipBtn.dispatchEvent(new FocusEvent("focus"));
@@ -255,6 +254,7 @@ describe("kc-priority-badge", () => {
         tab: "chapters",
         handbookMode: "chapters",
         chapterNum: "15",
+        sectionAnchor: "deterministic-p0p4-priority-stack--lung-room-arbitration",
         entryId: "entry-tent-1",
       });
       expect(consumeFieldGuideDeepLink()).toBeNull();
@@ -299,7 +299,11 @@ describe("kc-priority-badge", () => {
       badge.lang = lang;
       await settle(badge);
       const link = requireEl<HTMLAnchorElement>(root, 'a[data-action="open-priority-guide"]');
-      expect(link.getAttribute("href")).toBe(EXTERNAL_CH15_URLS[lang]);
+      const expectedAnchor =
+        lang === "de"
+          ? "#deterministische-p0p4-hierarchie--lung-room-arbitrierung"
+          : "#deterministic-p0p4-priority-stack--lung-room-arbitration";
+      expect(link.getAttribute("href")).toBe(`${EXTERNAL_CH15_URLS[lang]}${expectedAnchor}`);
       expect(link.getAttribute("target")).toBe("_blank");
       expect(link.getAttribute("rel")).toBe("noopener noreferrer");
       expect(link.textContent?.trim()).toBe(STATUS_CARD_I18N[lang].prio_learn_more);
@@ -333,6 +337,121 @@ describe("kc-priority-badge", () => {
     badge.priority = "   ";
     await settle(badge);
     expect(root.querySelector(".kc-prio")).toBeNull();
+  });
+
+  it("supports interactive P0-P4 tier preview via hover, focus, click, and vertical keyboard navigation", async () => {
+    const badge = await mountPriorityBadge({
+      priority: "P3",
+      lang: "en",
+      detail: "Custom P3 runtime note",
+    });
+    const root = requireShadowRoot(badge);
+    const tip = requireEl<KrautControlTooltip>(root, "kc-tooltip");
+    await settle(tip);
+
+    const rows = Array.from(root.querySelectorAll<HTMLButtonElement>("button.kc-prio-stack-row"));
+    expect(rows).toHaveLength(5);
+    expect(rows.map((r) => r.dataset.tier)).toEqual(["P0", "P1", "P2", "P3", "P4"]);
+    expect(rows[3].classList.contains("is-active")).toBe(true);
+    expect(rows[3].getAttribute("aria-pressed")).toBe("true");
+    expect(requireEl(root, ".kc-prio-tip-detail").textContent?.trim()).toBe(
+      "Custom P3 runtime note",
+    );
+
+    // Hovering P0 previews P0 copy in the aria-live detail panel without changing active tier
+    rows[0].dispatchEvent(new MouseEvent("mouseenter"));
+    await settle(badge);
+    expect(rows[0].classList.contains("is-preview")).toBe(true);
+    expect(rows[0].getAttribute("aria-pressed")).toBe("true");
+    expect(rows[3].classList.contains("is-active")).toBe(true);
+    expect(requireEl(root, ".kc-prio-tip-detail").textContent?.trim()).toBe(
+      STATUS_CARD_I18N.en.prio_p0,
+    );
+
+    // Leaving stack resets preview back to active tier when no stack row holds focus
+    const stack = requireEl<HTMLElement>(root, ".kc-prio-stack");
+    stack.dispatchEvent(new MouseEvent("mouseleave"));
+    await settle(badge);
+    expect(requireEl(root, ".kc-prio-tip-detail").textContent?.trim()).toBe(
+      "Custom P3 runtime note",
+    );
+
+    // Click and keyboard navigation (ArrowDown, ArrowUp, Home, End, Enter, Space) preview tiers
+    rows[1].click();
+    await settle(badge);
+    expect(requireEl(root, ".kc-prio-tip-detail").textContent?.trim()).toBe(
+      STATUS_CARD_I18N.en.prio_p1,
+    );
+
+    rows[1].focus();
+    // Leaving with pointer while a stack row has focus keeps keyboard preview active
+    stack.dispatchEvent(new MouseEvent("mouseleave"));
+    await settle(badge);
+    expect(requireEl(root, ".kc-prio-tip-detail").textContent?.trim()).toBe(
+      STATUS_CARD_I18N.en.prio_p1,
+    );
+
+    rows[1].dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
+    await settle(badge);
+    expect(requireEl(root, ".kc-prio-tip-detail").textContent?.trim()).toBe(
+      STATUS_CARD_I18N.en.prio_p2,
+    );
+
+    rows[2].dispatchEvent(new KeyboardEvent("keydown", { key: "End", bubbles: true }));
+    await settle(badge);
+    expect(requireEl(root, ".kc-prio-tip-detail").textContent?.trim()).toBe(
+      STATUS_CARD_I18N.en.prio_p4,
+    );
+
+    rows[4].dispatchEvent(new KeyboardEvent("keydown", { key: "Home", bubbles: true }));
+    await settle(badge);
+    expect(requireEl(root, ".kc-prio-tip-detail").textContent?.trim()).toBe(
+      STATUS_CARD_I18N.en.prio_p0,
+    );
+
+    // Modified keys or unrelated keys are ignored; Enter/Space selects current tier
+    rows[0].dispatchEvent(
+      new KeyboardEvent("keydown", { key: "ArrowDown", ctrlKey: true, bubbles: true }),
+    );
+    rows[0].dispatchEvent(new KeyboardEvent("keydown", { key: "x", bubbles: true }));
+    rows[0].dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    await settle(badge);
+    expect(requireEl(root, ".kc-prio-tip-detail").textContent?.trim()).toBe(
+      STATUS_CARD_I18N.en.prio_p0,
+    );
+
+    // Focus moving from a stack row to the internal guide link resets preview while keeping tooltip open
+    rows[0].focus();
+    const tipWrap = requireEl<HTMLElement>(root, ".kc-prio-tip-wrap");
+    const guideBtn = requireEl<HTMLButtonElement>(root, '[data-action="open-priority-guide"]');
+    tipWrap.dispatchEvent(new FocusEvent("focusout", { relatedTarget: guideBtn }));
+    await settle(badge);
+    expect(rows[0].classList.contains("is-preview")).toBe(false);
+
+    // German internal deep-link records the German Chapter 15 section anchor
+    badge.lang = "de";
+    await settle(badge);
+    guideBtn.click();
+    await settle(badge);
+    expect(consumeFieldGuideDeepLink()?.sectionAnchor).toBe(
+      "deterministische-p0p4-hierarchie--lung-room-arbitrierung",
+    );
+
+    // Changing host priority resets preview tier cleanly back to active tier
+    badge.lang = "en";
+    rows[0].dispatchEvent(new MouseEvent("mouseenter"));
+    await settle(badge);
+    badge.priority = "P2";
+    await settle(badge);
+    expect(rows[0].classList.contains("is-preview")).toBe(false);
+    expect(requireEl(root, ".kc-prio-tip-detail").textContent?.trim()).toBe(
+      "Custom P3 runtime note",
+    );
+    badge.detail = "";
+    await settle(badge);
+    expect(requireEl(root, ".kc-prio-tip-detail").textContent?.trim()).toBe(
+      STATUS_CARD_I18N.en.prio_p2,
+    );
   });
 });
 

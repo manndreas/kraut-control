@@ -33,10 +33,10 @@ describe("kc-tooltip lifecycle, listener cleanup, and detached guards", () => {
     const counts = {
       docAdd: 0,
       docRemove: 0,
+      docScrollAdd: 0,
+      docScrollRemove: 0,
       winResizeAdd: 0,
       winResizeRemove: 0,
-      winScrollAdd: 0,
-      winScrollRemove: 0,
     };
     const origDocAdd = document.addEventListener.bind(document);
     const origDocRemove = document.removeEventListener.bind(document);
@@ -49,6 +49,9 @@ describe("kc-tooltip lifecycle, listener cleanup, and detached guards", () => {
       options?: boolean | AddEventListenerOptions,
     ) => {
       if (type === "pointerdown" || type === "keydown") counts.docAdd += 1;
+      if (type === "scroll" && typeof options === "object" && options?.capture === true) {
+        counts.docScrollAdd += 1;
+      }
       return origDocAdd(type, listener, options);
     }) as typeof document.addEventListener;
     document.removeEventListener = ((
@@ -57,6 +60,12 @@ describe("kc-tooltip lifecycle, listener cleanup, and detached guards", () => {
       options?: boolean | EventListenerOptions,
     ) => {
       if (type === "pointerdown" || type === "keydown") counts.docRemove += 1;
+      if (
+        type === "scroll" &&
+        (options === true || (typeof options === "object" && options?.capture === true))
+      ) {
+        counts.docScrollRemove += 1;
+      }
       return origDocRemove(type, listener, options);
     }) as typeof document.removeEventListener;
     window.addEventListener = ((
@@ -65,9 +74,6 @@ describe("kc-tooltip lifecycle, listener cleanup, and detached guards", () => {
       options?: boolean | AddEventListenerOptions,
     ) => {
       if (type === "resize") counts.winResizeAdd += 1;
-      if (type === "scroll" && typeof options === "object" && options?.capture === true) {
-        counts.winScrollAdd += 1;
-      }
       return origWinAdd(type, listener, options);
     }) as typeof window.addEventListener;
     window.removeEventListener = ((
@@ -76,12 +82,6 @@ describe("kc-tooltip lifecycle, listener cleanup, and detached guards", () => {
       options?: boolean | EventListenerOptions,
     ) => {
       if (type === "resize") counts.winResizeRemove += 1;
-      if (
-        type === "scroll" &&
-        (options === true || (typeof options === "object" && options?.capture === true))
-      ) {
-        counts.winScrollRemove += 1;
-      }
       return origWinRemove(type, listener, options);
     }) as typeof window.removeEventListener;
 
@@ -100,13 +100,13 @@ describe("kc-tooltip lifecycle, listener cleanup, and detached guards", () => {
         expect(tip.hasAttribute("data-open")).toBe(true);
         expect(counts.docAdd - counts.docRemove).toBe(2);
         expect(counts.winResizeAdd - counts.winResizeRemove).toBe(1);
-        expect(counts.winScrollAdd - counts.winScrollRemove).toBe(1);
+        expect(counts.docScrollAdd - counts.docScrollRemove).toBe(1);
 
         tip.remove();
         expect(tip.hasAttribute("data-open")).toBe(false);
         expect(counts.docAdd).toBe(counts.docRemove);
         expect(counts.winResizeAdd).toBe(counts.winResizeRemove);
-        expect(counts.winScrollAdd).toBe(counts.winScrollRemove);
+        expect(counts.docScrollAdd).toBe(counts.docScrollRemove);
       }
 
       // Triggering events on a detached button must never open or leak global listeners
@@ -134,7 +134,7 @@ describe("kc-tooltip lifecycle, listener cleanup, and detached guards", () => {
       expect(tip.shadowRoot?.querySelector("button.kc-tip-btn")).toBeNull();
       expect(counts.docAdd).toBe(counts.docRemove);
       expect(counts.winResizeAdd).toBe(counts.winResizeRemove);
-      expect(counts.winScrollAdd).toBe(counts.winScrollRemove);
+      expect(counts.docScrollAdd).toBe(counts.docScrollRemove);
     } finally {
       tip.remove();
       document.addEventListener = origDocAdd;
@@ -265,7 +265,7 @@ describe("kc-tooltip viewport clamping, scroll tracking, and vertical flip", () 
       Object.defineProperty(window, "innerWidth", { configurable: true, value: 24 });
       bubble.getBoundingClientRect = () =>
         makeRect({ left: 4, right: 28, width: 24, top: 80, bottom: 120 });
-      window.dispatchEvent(new Event("scroll"));
+      document.dispatchEvent(new Event("scroll"));
       expect(bubble.style.getPropertyValue("--kc-tip-shift")).toBe("-4px");
 
       // Smart vertical flip: short viewport keeps side with more available space
@@ -275,13 +275,13 @@ describe("kc-tooltip viewport clamping, scroll tracking, and vertical flip", () 
       tip.getBoundingClientRect = () => makeRect({ left: 160, top: 150, width: 18, height: 18 });
       bubble.getBoundingClientRect = () =>
         makeRect({ left: 80, right: 260, width: 180, top: -20, bottom: 143 });
-      window.dispatchEvent(new Event("scroll"));
+      document.dispatchEvent(new Event("scroll"));
       expect(bubble.classList.contains("is-top")).toBe(true);
       expect(bubble.classList.contains("is-bottom")).toBe(false);
 
       // Trigger near top edge -> spaceBelow (204) > spaceAbove (2) -> flip to bottom
       tip.getBoundingClientRect = () => makeRect({ left: 160, top: 10, width: 18, height: 18 });
-      window.dispatchEvent(new Event("scroll"));
+      document.dispatchEvent(new Event("scroll"));
       expect(bubble.classList.contains("is-bottom")).toBe(true);
       expect(bubble.classList.contains("is-top")).toBe(false);
 
@@ -296,13 +296,13 @@ describe("kc-tooltip viewport clamping, scroll tracking, and vertical flip", () 
 
       // Bottom-positioned trigger near bottom edge -> spaceAbove (192) > spaceBelow (14) -> flip to top
       tip.getBoundingClientRect = () => makeRect({ left: 160, top: 200, width: 18, height: 18 });
-      window.dispatchEvent(new Event("scroll"));
+      document.dispatchEvent(new Event("scroll"));
       expect(bubble.classList.contains("is-top")).toBe(true);
       expect(bubble.classList.contains("is-bottom")).toBe(false);
 
       // Non-finite host rect gracefully falls back to flipping
       tip.getBoundingClientRect = () => makeRect({ top: Number.NaN, bottom: Number.NaN });
-      window.dispatchEvent(new Event("scroll"));
+      document.dispatchEvent(new Event("scroll"));
       expect(bubble.classList.contains("is-top")).toBe(true);
 
       // Closing detaches scroll listener so subsequent scrolls do not recalculate
@@ -435,8 +435,8 @@ describe("kc-tooltip accessibility, Escape isolation, focus return, and WCAG tok
     const btn = tip.shadowRoot!.querySelector<HTMLButtonElement>("button.kc-tip-btn")!;
     const bubble = tip.shadowRoot!.querySelector<HTMLElement>("#kc-tip-bubble")!;
 
-    // Rich mode wires aria-controls only while open and omits aria-describedby
-    expect(btn.getAttribute("aria-controls")).toBeNull();
+    // Rich mode statically wires aria-controls to the popover and omits aria-describedby
+    expect(btn.getAttribute("aria-controls")).toBe("kc-tip-bubble");
     btn.click();
     await settle(tip);
     expect(btn.getAttribute("aria-controls")).toBe("kc-tip-bubble");
@@ -521,10 +521,10 @@ describe("kc-tooltip accessibility, Escape isolation, focus return, and WCAG tok
       }
     ).styles;
     const cssText = styles.map((s) => s.cssText).join("\n");
-    expect(cssText).toContain("color: var(--kc-text-muted)");
-    expect(cssText).toContain("border-color: var(--kc-primary-icon)");
+    expect(cssText).toContain("color: var(--kc-subtle-muted)");
+    expect(cssText).toContain("border-color: var(--kc-primary-accent)");
     expect(cssText).toContain("box-sizing: border-box");
-    expect(cssText).toContain("calc(100vw - 16px)");
+    expect(cssText).toContain("calc(var(--kc-tip-vp-width, 100vw) - 24px)");
     expect(cssText).toContain("@media (prefers-reduced-motion: reduce)");
     expect(cssText).toContain(".kc-tip-bubble.is-open");
   });
