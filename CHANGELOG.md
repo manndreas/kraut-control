@@ -9,6 +9,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Home Assistant Ecosystem Fit (Native Tile Card Features, Assist Intents & Smart-Home Bridge Guide):**
+  - Added two native Home Assistant Tile Card features registered in
+    `window.customCardFeatures` (with lazy-loaded Lit chunks, visual config
+    forms, and zero-WS-roundtrip sibling entity resolution):
+    `custom:kraut-control-mode-feature` (accessible operating-mode selector
+    plus **Maintenance pause (30 min)** / **Resume Autopilot** and **Inspection
+    light** tending actions enforcing `P0` fire-shutdown, Advisor, and
+    flowering dark-period lockouts) and `custom:kraut-control-climate-feature`
+    (compact read-only canopy temperature, relative humidity, Leaf VPD, growth
+    phase/day, and optional climate stability readout).
+  - Added three native Home Assistant **Assist** intents (`intent.py`,
+    localized in `en` / `de`): read-only `KrautControlStatus` (climate, VPD,
+    temperature, humidity, phase, stability, or active alerts across one or all
+    growboxes), `KrautControlMaintenancePause` (`start` / `resume`, refusing
+    multi-growbox ambiguity and `P0` fire shutdowns), and
+    `KrautControlInspectionLight` (enforcing light binding, `P0` fire,
+    Advisor, and flowering dark-period light-leak lockouts), paired with
+    ready-to-use `custom_sentences` YAML templates for offline rule-based
+    Assist pipelines.
+  - Added [docs/HA_ECOSYSTEM.md](docs/HA_ECOSYSTEM.md) documenting Tile Card
+    YAML, Assist LLM & `custom_sentences` setup, and the audited **HomeKit
+    Bridge**, **Google Assistant**, **Amazon Alexa**, and **Matter** entity
+    exposure matrix (keeping admin-only `EntityCategory.CONFIG` recovery
+    controls and raw underlying actuators out of unsafe voice or guest
+    exposure).
 - **Read-only Run-Plan Calendar entity (`calendar.<growbox>_run_plan`):**
   - Added a read-only Home Assistant `calendar` platform (`calendar.py`,
     backed by the pure derived planner `runs/calendar_plan.py`) exposing each

@@ -5,7 +5,9 @@ irrigation autonomously out of the box. In addition, it provides three
 ready-to-use **Automation Blueprints** alongside purpose-built **Triggers**,
 **Conditions**, and **Service Actions** for mobile push notifications and
 custom workflows. See [`CONTROLS.md`](./CONTROLS.md) for the complete entity
-and service-action reference.
+and service-action reference, and [`HA_ECOSYSTEM.md`](./HA_ECOSYSTEM.md) for
+Home Assistant Assist voice/text intents, Tile Card features, and smart-home
+bridge exposure guidance.
 
 ## Recommended Blueprint — Critical Safety & Outage Alerts
 

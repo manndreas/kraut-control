@@ -58,6 +58,7 @@ Original idea numbers are preserved so references from
 | **50** | Journal Entries: One Title and One Content Instead of Note + Extended Note | `M`–`L` | `Unreleased` |
 | **59** | Daily Grow Digest Blueprint & Read-Only `kraut_control.get_daily_digest` Service | `S` | `Unreleased` |
 | **57** | Calendar Entity for the Run Plan (`Platform.CALENDAR`, `runs/calendar_plan.py`) | `S`–`M` | `Unreleased` |
+| **61** | Fit into the Home Assistant Ecosystem (Native Tile Card Features, Assist Intents & Bridge Exposure Guide) | `S`–`M` | `Unreleased` |
 
 ---
 
@@ -801,3 +802,30 @@ Original idea numbers are preserved so references from
   (`off`) in **Standby** mode and keeps all `CalendarEvent` fields free of
   wall-clock timestamps or ticking counters so repeated coordinator ticks emit
   zero spurious Recorder writes.
+
+### 61. Fit into the Home Assistant Ecosystem (Tile Features, Assist & Bridges)
+
+- **Status:** `Implemented` (`Unreleased`)
+- **Effort:** `S`–`M`
+- **Summary:** Expanded KrautControl's native Home Assistant integration across
+  three surfaces without weakening `P0`–`P4` safety guards:
+  1. **Native HA Tile Card features (`window.customCardFeatures`,
+     `frontend/src/features/`):** Added lazy-loaded
+     `custom:kraut-control-mode-feature` (operating mode switcher +
+     maintenance pause / resume autopilot / inspection light toolbar with
+     `focusgroup` + roving-tabindex fallback, WCAG 2.2 AA contrast & touch
+     targets, and `P0` fire-shutdown / Advisor / flowering dark-period
+     lockouts) and `custom:kraut-control-climate-feature` (compact read-only
+     Temp, RH, Leaf VPD, growth phase/day, and optional climate stability pill
+     strip), backed by zero-WS-roundtrip sibling entity resolution from
+     `hass.entities` + `hass.states`.
+  2. **Home Assistant Assist intents (`intent.py`):** Registered localized
+     (`en` / `de`) `KrautControlStatus`, `KrautControlMaintenancePause`, and
+     `KrautControlInspectionLight` handlers with multi-growbox ambiguity
+     refusal, `P0` fire / Advisor / dark-period lockouts, and offline
+     `custom_sentences` YAML templates.
+  3. **Smart-home bridge exposure audit & guide (`docs/HA_ECOSYSTEM.md`,
+     `test_ecosystem_exposure.py`):** Verified `device_class`, units, and
+     `EntityCategory.CONFIG` isolation across KrautControl entities and
+     documented the recommended **HomeKit Bridge**, **Google Assistant**,
+     **Alexa**, and **Matter** exposure matrix.

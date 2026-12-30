@@ -8,6 +8,7 @@
 
 import "./strategy.ts";
 import { registerAllLazyCards } from "./cards/lazy_wrappers.ts";
+import { registerAllTileFeatures } from "./features/lazy_features.ts";
 
 // Accept safe version/hash cache-buster tokens (e.g. `0.14.0-a1b2c3d4`, `1.2.3-rc.1+01`)
 // and reject empty values, whitespace, control characters, URL delimiters, or oversized tokens.
@@ -56,3 +57,4 @@ export function captureBundleVersionQuery(moduleUrl: unknown): string | undefine
 // pre-existing DOM nodes synchronously and can kick off chunk/locale fetches immediately.
 captureBundleVersionQuery(typeof import.meta !== "undefined" ? import.meta.url : undefined);
 registerAllLazyCards();
+registerAllTileFeatures();

@@ -13,6 +13,7 @@ import {
   runBuild,
 } from "../build.mjs";
 import { CARD_METAS } from "../src/cards/meta.ts";
+import { FEATURE_METAS } from "../src/features/meta.ts";
 
 const BUILD_SCRIPT_PATH = path.resolve(import.meta.dirname, "../build.mjs");
 const TSCONFIG_PATH = path.resolve(import.meta.dirname, "../../tsconfig.json");
@@ -366,7 +367,7 @@ describe("build.mjs CLI", () => {
 });
 
 describe("runBuild", () => {
-  it("builds a Lit-free eager entry closure with one dynamic lazy chunk per CARD_METAS entry", async () => {
+  it("builds a Lit-free eager entry closure with one dynamic lazy chunk per card and tile feature", async () => {
     const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
     const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
     const tmpRoot = makeTempDir("kc-build-lit-free-");
@@ -399,7 +400,11 @@ describe("runBuild", () => {
         }),
       ),
     ];
-    expect(dynamicChunks).toHaveLength(CARD_METAS.length);
+    const allLazyTags = [
+      ...CARD_METAS.map((meta) => meta.tagName),
+      ...FEATURE_METAS.map((meta) => meta.tagName),
+    ];
+    expect(dynamicChunks).toHaveLength(allLazyTags.length);
 
     const dynamicBasenames = dynamicChunks.map((p) => path.basename(p));
     for (const chunkPath of dynamicChunks) {
@@ -407,15 +412,15 @@ describe("runBuild", () => {
       expect(eagerFiles.has(chunkPath), `card chunk statically imported: ${chunkPath}`).toBe(false);
     }
 
-    // Verify every card in CARD_METAS maps 1:1 to a dedicated dynamic lazy chunk.
-    for (const meta of CARD_METAS) {
-      const expectedStem = meta.tagName.replace(/^kraut-control-/, "");
+    // Verify every card in CARD_METAS and tile feature in FEATURE_METAS maps 1:1 to a lazy chunk.
+    for (const tagName of allLazyTags) {
+      const expectedStem = tagName.replace(/^kraut-control-/, "");
       const matchingChunks = dynamicBasenames.filter((name) =>
         new RegExp(`^${expectedStem}-[A-Z0-9]+\\.js$`).test(name),
       );
       expect(
         matchingChunks,
-        `CARD_METAS entry "${meta.tagName}" must map to one lazy chunk (${expectedStem}-<HASH>.js)`,
+        `entry "${tagName}" must map to one lazy chunk (${expectedStem}-<HASH>.js)`,
       ).toHaveLength(1);
     }
 

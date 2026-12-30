@@ -34,6 +34,14 @@ export interface HassUser {
   readonly is_owner?: boolean;
 }
 
+export interface HassEntityRegistryDisplayEntry {
+  readonly entity_id?: string;
+  readonly platform?: string;
+  readonly device_id?: string | null;
+  readonly translation_key?: string | null;
+  readonly area_id?: string | null;
+}
+
 export interface HomeAssistant {
   language?: string;
   locale?: {
@@ -41,6 +49,7 @@ export interface HomeAssistant {
   };
   user?: HassUser;
   states?: Readonly<Record<string, HassEntityState | undefined>>;
+  entities?: Readonly<Record<string, HassEntityRegistryDisplayEntry | undefined>>;
   connection?: HassConnection;
   callWS<T = unknown>(msg: Record<string, unknown>): Promise<T>;
   fetchWithAuth?(path: string, init?: RequestInit): Promise<Response>;
@@ -63,11 +72,24 @@ export interface CustomCardRegistration {
   readonly documentationURL?: string;
 }
 
+export interface CustomCardFeatureContext {
+  readonly entity_id?: string;
+  readonly area_id?: string;
+}
+
+export interface CustomCardFeatureRegistration {
+  readonly type: string;
+  readonly name: string;
+  readonly isSupported?: (hass: HomeAssistant, context: CustomCardFeatureContext) => boolean;
+  readonly configurable?: boolean;
+}
+
 declare global {
   const __KC_BUILD_VERSION__: string | undefined;
   var __kcBundleVersionQuery: string | undefined;
   interface Window {
     customCards?: CustomCardRegistration[];
+    customCardFeatures?: CustomCardFeatureRegistration[];
   }
 }
 
