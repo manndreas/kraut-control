@@ -40,6 +40,7 @@ from ..const import (
     JOURNAL_TAG_PHASE_CHANGE,
 )
 from ..engine import (
+    PLAN_PHASES,
     ActionHintState,
     ClimateLoopState,
     EnergyCounters,
@@ -81,6 +82,7 @@ __all__ = [
     "apply_finish_run",
     "apply_phase_change",
     "apply_reconfigured_state",
+    "apply_reset_setup_recommendations",
     "apply_set_phase_day",
     "apply_start_new_run",
     "apply_update_run_metadata",
@@ -115,6 +117,37 @@ POST_HARVEST_PHASES: Final[frozenset[GrowthPhase]] = frozenset(
     }
 )
 _VALID_GENETICS: Final[frozenset[str]] = frozenset(g.value for g in GeneticsType)
+_PLAN_PHASE_SET: Final[frozenset[GrowthPhase]] = frozenset(PLAN_PHASES)
+
+
+def _record_completed_phase_actual_days(
+    state: StoredGrowboxState,
+    *,
+    phase: GrowthPhase,
+    closed_history: Sequence[PhaseRecord],
+) -> None:
+    """Persist accumulated completed duration (days) for ``phase`` on phase transitions."""
+    if phase not in _PLAN_PHASE_SET:
+        return
+    phase_key = phase.value
+    total_days = sum(
+        max(1, rec.duration_days)
+        for rec in closed_history
+        if rec.ended_at is not None
+        and is_strict_int(rec.duration_days)
+        and (rec_phase := opt_str(rec.phase)) is not None
+        and rec_phase.lower() == phase_key
+    )
+    if total_days > 0:
+        state.current_run_phase_actual_days[phase_key] = _clamp_phase_day(total_days)
+
+
+def apply_reset_setup_recommendations(state: StoredGrowboxState) -> int:
+    """Clear only Setup Advisor hardware observation counters, preserving all other state."""
+    cleared = len(state.counters.role_load)
+    if cleared:
+        state.counters = replace(state.counters, role_load=())
+    return cleared
 
 
 def _clamp_phase_day(phase_day: int) -> int:
@@ -778,6 +811,7 @@ def apply_start_new_run(
     )
     if not keep_phase_plan:
         state.current_run_phase_plan = {}
+    state.current_run_phase_actual_days = {}
 
     if operating_mode is not None:
         state.operating_mode = operating_mode
@@ -844,6 +878,12 @@ def apply_phase_change(
         fallback_started_at=state.counters.phase_started_at,
         phase_energy_kwh=state.counters.energy.phase_energy_kwh,
     )
+    if prev_phase is not next_phase:
+        _record_completed_phase_actual_days(
+            state,
+            phase=prev_phase,
+            closed_history=closed_history,
+        )
     closed_history.append(
         PhaseRecord(
             phase=next_phase.value,
@@ -1037,6 +1077,7 @@ def apply_finish_run(
     """Finish the active run, archive/enrich telemetry, and enter Drying or Curing."""
     now_utc = ensure_utc(now)
     prev = state.counters
+    prev_phase = state.active_phase
     summary = _archive_or_enrich_active_run(
         hass,
         entry,
@@ -1048,6 +1089,12 @@ def apply_finish_run(
         primary_camera_id=primary_camera_id,
         evicted_journal_entries=evicted_journal_entries,
     )
+    if prev_phase in _PLAN_PHASE_SET and summary is not None:
+        _record_completed_phase_actual_days(
+            state,
+            phase=prev_phase,
+            closed_history=summary.phase_history,
+        )
 
     # Intentionally keep state.run_counter unchanged so current_run_id still matches the
     # archived run during Drying/Curing, letting later finish/edit/start calls enrich it.

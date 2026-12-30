@@ -1921,4 +1921,4 @@ async def test_nav_summary_not_found_no_akf_and_paused_faulted_actuators(
     assert nav_res["devices_total"] == 2
     assert nav_res["devices_paused"] == 1
     assert nav_res["devices_fault"] == 1
-    assert nav_res["devices_active"] == 1
+    assert nav_res["devices_active"] == 0

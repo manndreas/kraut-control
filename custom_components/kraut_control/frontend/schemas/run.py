@@ -75,6 +75,7 @@ class RunPhasePlanItem(TypedDict):
     label: str
     planned_days: int
     actual_days: NotRequired[int | None]
+    is_actual: NotRequired[bool]
     status: RunPhasePlanStatus
     is_custom: bool
     due: bool

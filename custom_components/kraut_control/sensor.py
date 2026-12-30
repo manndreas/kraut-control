@@ -66,7 +66,7 @@ from .coordinator import (
     IrrigationZoneRuntime,
     KrautControlCoordinator,
 )
-from .coordinator.formatting import format_action_hint
+from .coordinator.formatting import format_action_hint, format_advisor_recommendation
 from .coordinator.read_models import (
     ReadModelCache,
     RunEnergyProjection,
@@ -515,7 +515,9 @@ def _status_extra_attributes(coord: KrautControlCoordinator) -> dict[str, object
         "phase_plan_days": plan_status.phase_plan_days,
         "operating_mode": data.snapshot.operating_mode.value,
         "is_lights_on": data.result.is_lights_on,
-        "advisor_recommendation": data.result.advisor_recommendation,
+        "advisor_recommendation": format_advisor_recommendation(
+            data.result.advisor_recommendation, lang=lang
+        ),
         "maintenance_pause_active": maint_active,
         "inspection_light_active": insp_active,
         "inspection_light_ends_at": (

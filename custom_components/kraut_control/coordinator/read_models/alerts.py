@@ -8,7 +8,11 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import TYPE_CHECKING, Final, Literal
 
-from ...bindings import has_role_binding
+from ...bindings import (
+    collect_referenced_actuator_entities,
+    collect_referenced_sensor_entities,
+    has_role_binding,
+)
 from ...coercion import ensure_utc, is_finite_number, opt_str, safe_float, strict_finite_float
 from ...const import (
     CARBON_FILTER_WEAR_RECOMMENDED_HOURS,
@@ -27,7 +31,7 @@ from ...engine import (
     TickResult,
     compute_psychrometrics,
 )
-from ...identifiers import strip_actuator_role_prefix
+from ...identifiers import friendly_entity_name, strip_actuator_role_prefix
 
 if TYPE_CHECKING:
     from homeassistant.config_entries import ConfigEntry
@@ -44,6 +48,7 @@ __all__ = [
     "CarbonFilterWear",
     "ClassifiedStabilityLevel",
     "CuringBurpAlertJar",
+    "DeviceFaultAlertItem",
     "GrowboxAlertSnapshot",
     "IrrigationLockoutAlert",
     "IrrigationZoneAlertRef",
@@ -556,12 +561,34 @@ class CuringBurpAlertJar:
     threshold_rh_pct: float
 
 
+_SPECIFIC_SENSOR_FAULT_REASONS: Final[frozenset[str]] = frozenset(
+    {
+        "sensor_stale",
+        "sensor_probe_spread",
+        "sensor_unavailable",
+        "lung_room_sensor_unavailable",
+        "lung_room_sensor_stale",
+    }
+)
+
+
+@dataclass(frozen=True, slots=True)
+class DeviceFaultAlertItem:
+    """Single affected entity paired with its friendly name and active fault reasons."""
+
+    entity_id: str
+    name: str
+    reasons: tuple[str, ...]
+
+
 @dataclass(frozen=True, slots=True)
 class GrowboxAlertSnapshot:
     """Single domain evaluation of all active growbox P0/P1/maintenance alerts."""
 
     light_leak_codes: frozenset[str] = frozenset()
     device_fault_reasons: tuple[str, ...] = ()
+    device_fault_items: tuple[DeviceFaultAlertItem, ...] = ()
+    device_fault_all_affected: bool = False
     growbox_mold: MoldAssessment | None = None
     lung_room_mold: MoldAssessment | None = None
     lung_room_subentry_id: str | None = None
@@ -651,6 +678,61 @@ def _collect_curing_burp_alerts(
     return tuple(burp_jars)
 
 
+def _collect_device_fault_alert_items(
+    coord: KrautControlCoordinator,
+    data: GrowboxCoordinatorData,
+) -> tuple[tuple[DeviceFaultAlertItem, ...], bool]:
+    """Build per-entity named fault items and detect when all bound devices are affected."""
+    reasons_by_entity: dict[str, list[str]] = {}
+    details = getattr(data, "device_fault_details", ())
+    if details:
+        for detail in details:
+            reason = opt_str(detail.reason)
+            if reason is None:
+                continue
+            for raw_eid in detail.entity_ids:
+                eid = opt_str(raw_eid)
+                if eid is None:
+                    continue
+                norm = eid.lower()
+                bucket = reasons_by_entity.setdefault(norm, [])
+                if reason not in bucket:
+                    bucket.append(reason)
+    else:
+        for raw_eid in getattr(data, "device_fault_entities", ()):
+            eid = opt_str(raw_eid)
+            if eid is None:
+                continue
+            reasons_by_entity.setdefault(eid.lower(), [])
+
+    if not reasons_by_entity:
+        return (), False
+
+    hass = getattr(coord, "hass", None)
+    items: list[DeviceFaultAlertItem] = []
+    for eid, raw_reasons in reasons_by_entity.items():
+        # Drop generic sensor_degraded on an entity when a specific sensor reason already applies.
+        if "sensor_degraded" in raw_reasons and any(
+            r in _SPECIFIC_SENSOR_FAULT_REASONS for r in raw_reasons
+        ):
+            filtered = tuple(r for r in raw_reasons if r != "sensor_degraded")
+        else:
+            filtered = tuple(raw_reasons)
+        name = friendly_entity_name(hass, eid) if hass is not None else eid
+        items.append(DeviceFaultAlertItem(entity_id=eid, name=name, reasons=filtered))
+
+    bound_entities = {
+        eid.lower()
+        for eid in (
+            collect_referenced_sensor_entities(coord.entry, include_optional_auxiliary=False)
+            | collect_referenced_actuator_entities(coord.entry)
+        )
+        if eid.strip()
+    }
+    all_affected = len(bound_entities) >= 2 and bound_entities.issubset(reasons_by_entity)
+    return tuple(items), all_affected
+
+
 def evaluate_growbox_alerts(
     coord: KrautControlCoordinator,
     data: GrowboxCoordinatorData | None,
@@ -666,7 +748,13 @@ def evaluate_growbox_alerts(
         return GrowboxAlertSnapshot(carbon_filter_replace=filter_replace)
 
     leaks = light_leak_codes(data)
-    fault_reasons = tuple(data.device_fault_reasons) if device_fault_active(data) else ()
+    if device_fault_active(data):
+        fault_reasons = tuple(data.device_fault_reasons)
+        fault_items, all_affected = _collect_device_fault_alert_items(coord, data)
+    else:
+        fault_reasons = ()
+        fault_items = ()
+        all_affected = False
 
     mold = assess_growbox_mold(data)
     active_mold = mold if mold is not None and mold.at_risk else None
@@ -687,6 +775,8 @@ def evaluate_growbox_alerts(
     return GrowboxAlertSnapshot(
         light_leak_codes=leaks,
         device_fault_reasons=fault_reasons,
+        device_fault_items=fault_items,
+        device_fault_all_affected=all_affected,
         growbox_mold=active_mold,
         lung_room_mold=active_room_mold,
         lung_room_subentry_id=lung_sub_id,

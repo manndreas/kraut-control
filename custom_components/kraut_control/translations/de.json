@@ -1805,6 +1805,10 @@
       "name": "Aktivkohlefilter-Verschleiß zurücksetzen",
       "description": "Setzt den feuchtegewichteten Aktivkohlefilter-Verschleißzähler nach einem Filterwechsel auf 0 Stunden zurück."
     },
+    "reset_setup_recommendations": {
+      "name": "Setup-Berater-Zähler zurücksetzen",
+      "description": "Löscht gesammelte Auslastungs- und Beobachtungszähler des Setup-Beraters nach einem Geräte-Upgrade während des Durchgangs, ohne Durchgangsdaten, Energiezähler oder Sicherheitsstatus zu verändern."
+    },
     "shift_lights_on_time": {
       "name": "Licht-Startzeit schrittweise verschieben",
       "description": "Verschiebt die tägliche Licht-Startzeit über mehrere Zyklen Richtung Zielzeit, ohne jemals eine Blüte-Dunkelphase zu verkürzen (später verlängert die Nacht; früher verkürzt die Lichtphase).",

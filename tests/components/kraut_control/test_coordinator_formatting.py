@@ -37,6 +37,7 @@ def test_module_exports_public_api() -> None:
     assert set(formatting.__all__) == {
         "FormattedActionHint",
         "format_action_hint",
+        "format_advisor_recommendation",
         "format_mold_alert_detail",
     }
     assert FormattedActionHint is formatting.FormattedActionHint

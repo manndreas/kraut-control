@@ -103,6 +103,7 @@ from custom_components.kraut_control.frontend.const import (
     WS_TYPE_LIGHT_CYCLE,
     WS_TYPE_NAV_SUMMARY,
     WS_TYPE_PHASE_TIP,
+    WS_TYPE_RESET_SETUP_RECOMMENDATIONS,
     WS_TYPE_RUN_OVERVIEW,
     WS_TYPE_SAVE_AI_CHECK_TO_JOURNAL,
     WS_TYPE_SETTINGS_CATALOG,
@@ -124,6 +125,7 @@ from custom_components.kraut_control.frontend.schemas import (
     LightCyclePayload,
     NavSummaryPayload,
     PhaseTipPayload,
+    ResetSetupRecommendationsPayload,
     RunOverviewPayload,
     SaveAiCheckJournalPayload,
     SettingsCatalogPayload,
@@ -244,6 +246,7 @@ _CUSTOM_WS_TYPES: Final[frozenset[str]] = frozenset(
         WS_TYPE_UPDATE_SETTING,
         WS_TYPE_EXPORT_SETTINGS,
         WS_TYPE_IMPORT_SETTINGS,
+        WS_TYPE_RESET_SETUP_RECOMMENDATIONS,
         WS_TYPE_ISSUE_REPORT,
     }
 )
@@ -565,10 +568,21 @@ async def _setup_rich_contract_tent(hass: HomeAssistant) -> tuple[ConfigEntry[An
     hass.states.async_set("switch.tent_dehum", "on")
     hass.states.async_set("number.uis_speed", "4", {"min": 0, "max": 10})
     hass.states.async_set("select.uis_mode", "VPD")
+    hass.states.async_set("switch.uis_plug", "on")
 
     entry = await create_tent(hass, "Contract Tent", with_uis=True)
     name = entry.title
-    existing_bindings = list(entry.data.get(CONF_DEVICE_BINDINGS, ()))
+    existing_bindings = [
+        {
+            **b,
+            **(
+                {"power_switch": "switch.uis_plug", "power_sensor": "sensor.power_w"}
+                if b.get("role") == ActuatorRole.EXHAUST_FAN.value
+                else {}
+            ),
+        }
+        for b in entry.data.get(CONF_DEVICE_BINDINGS, ())
+    ]
     existing_bindings.append({"role": CONF_DEHUMIDIFIER, "control": "switch.tent_dehum"})
 
     hass.config_entries.async_update_entry(
@@ -1301,6 +1315,23 @@ async def _validate_settings_and_action_ws_contracts(
         imp_res,
         SettingsImportResultPayload,
         label="import_settings",
+        coverage=coverage,
+        forbid_secrets=_CONTRACT_FORBIDDEN_SECRETS,
+    )
+
+    reset_res = await _call_ws_command(
+        hass,
+        {
+            "id": 780,
+            "type": WS_TYPE_RESET_SETUP_RECOMMENDATIONS,
+            "growbox": name,
+            "language": "en",
+        },
+    )
+    assert_matches_typeddict(
+        reset_res,
+        ResetSetupRecommendationsPayload,
+        label="reset_setup_recommendations",
         coverage=coverage,
         forbid_secrets=_CONTRACT_FORBIDDEN_SECRETS,
     )

@@ -19,6 +19,7 @@ from ...const import (
     CONF_ROOM_NAME,
     CONF_TENT_DOOR_SENSOR,
 )
+from ...coordinator.formatting import format_advisor_recommendation
 from ...coordinator.read_models import compute_carbon_filter_wear, resolve_stability_summary
 from ...engine import (
     ActuatorCommand,
@@ -36,12 +37,14 @@ from ..schemas import (
     RunLimitingFactor,
     StatusActuatorChip,
     StatusCarbonFilterAlert,
+    StatusDevicesNavSummary,
     StatusLungRoomContext,
     StatusTelemetryPayload,
 )
 from .actuators import _collect_ranked_commands, _serialize_device_row
 from .alerts import build_active_growbox_alerts
 from .common import VALID_LIMITING_FACTORS, WidgetContext, WidgetNavPaths, resolve_widget_context
+from .nav import _collect_actuator_summary
 
 if TYPE_CHECKING:
     from ...adapters import HardwareAdapter
@@ -348,6 +351,29 @@ def build_status_telemetry_response(
             and is_time_in_window(local_dt.time(), cfg.quiet_hours_start, cfg.quiet_hours_end)
         )
 
+    actuators_summary = _collect_actuator_summary(hass, coord.adapters.values(), now_utc=now_utc)
+    devices_nav: StatusDevicesNavSummary = {
+        "path": nav.devices_path,
+        "active_count": actuators_summary.active,
+        "paused_count": actuators_summary.paused,
+        "total_count": actuators_summary.total,
+        "fault_count": actuators_summary.fault,
+    }
+    advisor_rec = (
+        format_advisor_recommendation(
+            getattr(data.result, "advisor_recommendation", None), lang=resolved_lang
+        )
+        if data is not None
+        else None
+    )
+    if data is not None:
+        startup_grace_active = bool(getattr(data, "in_startup_grace", False))
+    else:
+        grace_tracker = getattr(coord, "startup_grace", None)
+        startup_grace_active = (
+            bool(grace_tracker.in_grace_period()) if grace_tracker is not None else False
+        )
+
     payload: StatusTelemetryPayload = {
         "found": True,
         "language": resolved_lang,
@@ -363,6 +389,9 @@ def build_status_telemetry_response(
         "stability_entity_id": opt_str(ctx.entity_id("stability_score")),
         "quiet_hours_active": quiet_hours_active,
         "quiet_hours_entity_id": opt_str(ctx.entity_id("quiet_hours_enabled")) if has_fan else None,
+        "advisor_recommendation": advisor_rec,
+        "startup_grace_active": startup_grace_active,
+        "devices_nav": devices_nav,
         "alerts": build_active_growbox_alerts(
             ctx,
             data=data,

@@ -64,6 +64,7 @@ __all__ = [
     "collect_curing_container_states",
     "evaluate_coordinator_harvest_readiness",
     "evaluate_phase_plan_status",
+    "has_custom_phase_plan",
     "is_harvest_slot_open_one_shot",
     "resolve_drying_equilibrium_display",
 ]
@@ -434,6 +435,26 @@ def is_harvest_slot_open_one_shot(
     return same_window and safe_now < active_end_utc, ev
 
 
+_PLAN_PHASE_VALUES: Final[frozenset[str]] = frozenset(p.value for p in PLAN_PHASES)
+_MIN_PHASE_PLAN_DAYS: Final = 1
+_MAX_PHASE_PLAN_DAYS: Final = 365
+
+
+def has_custom_phase_plan(custom_plan: Mapping[str, int] | None) -> bool:
+    """Return True when the user explicitly configured at least one valid phase-plan duration."""
+    if not isinstance(custom_plan, Mapping):
+        return False
+    for key, raw_days in custom_plan.items():
+        if (
+            isinstance(key, str)
+            and key in _PLAN_PHASE_VALUES
+            and is_strict_int(raw_days)
+            and _MIN_PHASE_PLAN_DAYS <= raw_days <= _MAX_PHASE_PLAN_DAYS
+        ):
+            return True
+    return False
+
+
 @dataclass(frozen=True, slots=True)
 class PhasePlanStatus:
     """Resolved phase-plan progress and due state shared by sensors and binary sensors."""
@@ -460,12 +481,15 @@ def evaluate_phase_plan_status(coord: KrautControlCoordinator) -> PhasePlanStatu
     custom_plan = (
         state.current_run_phase_plan if isinstance(state.current_run_phase_plan, Mapping) else None
     )
-    due, planned_days = is_phase_plan_due(
+    raw_due, planned_days = is_phase_plan_due(
         active_phase=state.active_phase,
         phase_day=phase_day,
         genetics=genetics,
         custom_plan=custom_plan,
     )
+    # Mute advisory due warnings when using unconfirmed genetics defaults; keep planned_days
+    # and phase_plan_days intact for energy forecasts and curing duration estimates.
+    due = raw_due and has_custom_phase_plan(custom_plan)
     resolved = resolve_phase_plan_days(genetics, custom_plan)
     overdue_days = max(0, phase_day - planned_days) if (due and planned_days is not None) else 0
     return PhasePlanStatus(

@@ -672,7 +672,8 @@ async def test_dashboard_tabs_and_short_card_names(hass: HomeAssistant) -> None:
         assert view.get("icon")
         assert view.get("title")
         if not view.get("subview"):
-            assert view.get("show_icon_and_title") is True
+            expected_titled = view.get("path") != "settings"
+            assert view.get("show_icon_and_title") is expected_titled
 
     tent_view = dash["views"][1]
     devices_subview = dash["views"][3]
@@ -2066,10 +2067,14 @@ async def test_dashboard_entry_precedence_recipe_badges_fallbacks_and_export(
     t2_sparse_dev = next(
         v for v in dash_sparse["views"] if v["path"] == f"{t2_sparse_view['path']}-devices"
     )
-    assert len(t2_sparse_dev["sections"]) == 2
+    # Monitor-only tents (0 bound actuators) omit the empty 24h logbook card on Devices & control.
+    assert len(t2_sparse_dev["sections"]) == 1
     assert t2_sparse_dev["sections"][0]["cards"][1]["type"] == "custom:kraut-control-actuators-card"
-    assert t2_sparse_dev["sections"][1]["column_span"] == 2
-    assert t2_sparse_dev["sections"][1]["cards"][1]["type"] == "logbook"
+    # Tents with bound actuators keep the 24h Activity logbook section on Devices & control.
+    t1_dev = next(v for v in dash_sparse["views"] if v["path"] == "tent_1-devices")
+    assert len(t1_dev["sections"]) == 2
+    assert t1_dev["sections"][1]["column_span"] == 2
+    assert t1_dev["sections"][1]["cards"][1]["type"] == "logbook"
 
     hass.config_entries.async_update_entry(
         t_space,
@@ -2611,7 +2616,10 @@ async def test_four_growboxes_compact_utility_tabs(hass: HomeAssistant) -> None:
         top_3.keys()
     )
     for path, view in top_3.items():
-        assert view.get("show_icon_and_title") is True, f"3-tent {path} should show icon and title"
+        expected_titled = path != "settings"
+        assert view.get("show_icon_and_title") is expected_titled, (
+            f"3-tent {path} show_icon_and_title mismatch"
+        )
 
     # Once a 4th growbox is loaded, utility tabs switch to icon-only while Overview & tents stay titled.
     entries[3].add_to_hass(hass)

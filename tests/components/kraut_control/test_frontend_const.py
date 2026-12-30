@@ -165,6 +165,14 @@ async def test_ws_type_constants_match_registered_ws_commands(hass: HomeAssistan
             assert spec.subscribe_type == f"{DOMAIN}/subscribe_{cmd_name}"
 
 
+_BACKEND_ONLY_WS_TYPES: Final[frozenset[str]] = frozenset(
+    {
+        # Registered for admin clients ahead of upcoming UI button wiring.
+        frontend_const.WS_TYPE_RESET_SETUP_RECOMMENDATIONS,
+    }
+)
+
+
 def test_ws_type_constants_match_typescript_frontend_usage() -> None:
     """Every ``WS_TYPE_*`` command must stay in strict bidirectional sync with ``frontend/src/``."""
     ts_ws_types: set[str] = set()
@@ -176,7 +184,8 @@ def test_ws_type_constants_match_typescript_frontend_usage() -> None:
         ts_sub_pairs.update(_TS_WIDGET_SUB_PAIR_RE.findall(stripped))
 
     const_ws_types = set(_ws_type_constants().values())
-    assert ts_ws_types == const_ws_types
+    assert ts_ws_types <= const_ws_types
+    assert (const_ws_types - ts_ws_types) <= _BACKEND_ONLY_WS_TYPES
 
     backend_sub_pairs = {
         (spec.subscribe_type, spec.ws_type)

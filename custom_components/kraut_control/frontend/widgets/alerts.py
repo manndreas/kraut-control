@@ -35,6 +35,8 @@ if TYPE_CHECKING:
 __all__ = ["build_active_growbox_alerts"]
 
 _DETAIL_SEPARATOR: Final = " · "
+_MAX_NAMED_FAULT_DEVICES: Final = 3
+_SUMMARY_FAULT_DEVICE_SAMPLE: Final = 2
 _UNKNOWN_SEVERITY_RANK: Final = 99
 _SEVERITY_ORDER: Final[Mapping[OverviewAlertSeverity, int]] = MappingProxyType(
     {"error": 0, "warning": 1, "info": 2}
@@ -159,32 +161,97 @@ def _build_light_leak_alert(
     )
 
 
-def _build_device_fault_alert(
-    ctx: WidgetContext,
-    *,
-    lang: str,
-    status_labels: Mapping[str, str],
-    snapshot: GrowboxAlertSnapshot,
-    devices_path: str | None,
-) -> OverviewAlertItem | None:
-    """Format the active device/sensor fault alert with deduplicated reasons."""
-    if not snapshot.device_fault_reasons:
-        return None
-    reasons: list[str] = []
+def _localize_fault_reasons(reasons: Sequence[str], *, lang: str) -> list[str]:
+    """Translate and deduplicate device-fault reason keys in declaration order."""
+    labels: list[str] = []
     seen: set[str] = set()
-    for raw_reason in snapshot.device_fault_reasons:
+    for raw_reason in reasons:
         reason = opt_str(raw_reason)
         if reason is None:
             continue
         label = t_or(lang, f"logbook.reasons.{reason}", reason).strip()
         if label not in seen:
             seen.add(label)
-            reasons.append(label)
+            labels.append(label)
+    return labels
+
+
+def _build_device_fault_alert(
+    ctx: WidgetContext,
+    *,
+    lang: str,
+    status_labels: Mapping[str, str],
+    overview_labels: Mapping[str, str],
+    snapshot: GrowboxAlertSnapshot,
+    devices_path: str | None,
+) -> OverviewAlertItem | None:
+    """Format the active device/sensor fault alert naming affected devices cleanly."""
+    if not snapshot.device_fault_reasons:
+        return None
+    all_reason_labels = _localize_fault_reasons(snapshot.device_fault_reasons, lang=lang)
+    reasons_text = ", ".join(all_reason_labels)
+    items = snapshot.device_fault_items
+    if not items:
+        detail = reasons_text
+    elif len(items) > _MAX_NAMED_FAULT_DEVICES:
+        if snapshot.device_fault_all_affected:
+            tpl = _label(
+                overview_labels,
+                "alert_detail_device_fault_all",
+                lang=lang,
+                section="backend_widgets.overview",
+            )
+            detail = _format_label(tpl, count=len(items), reasons=reasons_text) or reasons_text
+        else:
+            sample_names = ", ".join(item.name for item in items[:_SUMMARY_FAULT_DEVICE_SAMPLE])
+            more_count = len(items) - _SUMMARY_FAULT_DEVICE_SAMPLE
+            tpl = _label(
+                overview_labels,
+                "alert_detail_device_fault_many",
+                lang=lang,
+                section="backend_widgets.overview",
+            )
+            detail = (
+                _format_label(tpl, names=sample_names, more=more_count, reasons=reasons_text)
+                or reasons_text
+            )
+    else:
+        item_tpl = _label(
+            overview_labels,
+            "alert_detail_device_fault_item",
+            lang=lang,
+            section="backend_widgets.overview",
+        )
+        named_parts: list[str] = []
+        covered_reasons: set[str] = set()
+        for item in items:
+            item_reason_labels = _localize_fault_reasons(item.reasons, lang=lang)
+            covered_reasons.update(item_reason_labels)
+            if item_reason_labels:
+                formatted_item = _format_label(
+                    item_tpl,
+                    name=item.name,
+                    reasons=", ".join(item_reason_labels),
+                )
+                named_parts.append(
+                    formatted_item or f"{item.name}: {', '.join(item_reason_labels)}"
+                )
+            else:
+                named_parts.append(item.name)
+        unattached = [lbl for lbl in all_reason_labels if lbl not in covered_reasons]
+        if unattached and any(item.reasons for item in items):
+            degraded_label = t_or(
+                lang, "logbook.reasons.sensor_degraded", "sensor_degraded"
+            ).strip()
+            unattached = [lbl for lbl in unattached if lbl != degraded_label]
+        if unattached:
+            named_parts.append(", ".join(unattached))
+        detail = _join_parts(named_parts)
     return _make_alert(
         kind="device_fault",
         severity="error",
         title=_label(status_labels, "alert_device_fault", lang=lang, section="status_card"),
-        detail=", ".join(reasons),
+        detail=detail,
         entity_id=ctx.entity_id("device_fault"),
         navigation_path=devices_path,
     )
@@ -500,6 +567,7 @@ def build_active_growbox_alerts(
             ctx,
             lang=resolved_lang,
             status_labels=resolved_status,
+            overview_labels=resolved_overview,
             snapshot=snapshot,
             devices_path=devices_path,
         ),

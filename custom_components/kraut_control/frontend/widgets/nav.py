@@ -105,8 +105,8 @@ def _collect_actuator_summary(
         snap = adapter.read_snapshot(now_utc=now_utc)
         is_unavail = any(is_missing_or_unavailable(hass, eid) for eid in watched_eids)
         mode_conflict = adapter.has_controller_mode_conflict()
-        # Paused counts independently of fault/active (a held device can still be on or faulted);
-        # faults suppress devices_active so unavailable devices are not counted as running.
+        # Paused/held and faulted devices are excluded from devices_active so active automated
+        # actuators and paused/faulted counts always reconcile cleanly.
         if _is_snapshot_paused(snap, now_utc):
             paused_ids.add(phys_id)
         if is_unavail or mode_conflict:
@@ -114,7 +114,7 @@ def _collect_actuator_summary(
         elif snap.is_on:
             active_ids.add(phys_id)
 
-    active_ids -= fault_ids
+    active_ids -= fault_ids | paused_ids
     return _ActuatorNavSummary(
         total=len(total_ids),
         active=len(active_ids),

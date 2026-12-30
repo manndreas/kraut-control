@@ -44,7 +44,7 @@ from ..telemetry import (
 )
 from .activity import emit_safety_and_hold_activities
 from .dispatch import async_dispatch_tick_commands
-from .faults import collect_device_faults
+from .faults import collect_device_fault_details
 from .irrigation import (
     IrrigationZoneRuntime,
     evaluate_all_irrigation_zones,
@@ -794,7 +794,7 @@ def publish_tick(
             now_utc=now_utc,
         )
     )
-    fault_reasons, fault_entities = collect_device_faults(
+    fault_reasons, fault_entities, fault_details = collect_device_fault_details(
         coord.hass,
         entry=coord.entry,
         adapters=coord.adapters,
@@ -836,6 +836,7 @@ def publish_tick(
         ),
         device_fault_reasons=fault_reasons,
         device_fault_entities=fault_entities,
+        device_fault_details=fault_details,
         room_power_fault_entities=room_power_faults,
     )
     if not coord.is_unloading:

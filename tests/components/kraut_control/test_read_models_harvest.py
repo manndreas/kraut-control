@@ -217,6 +217,7 @@ def test_public_exports_and_dataclass_immutability() -> None:
         "collect_curing_container_states",
         "evaluate_coordinator_harvest_readiness",
         "evaluate_phase_plan_status",
+        "has_custom_phase_plan",
         "is_harvest_slot_open_one_shot",
         "resolve_drying_equilibrium_display",
     }
@@ -380,8 +381,9 @@ def test_evaluate_phase_plan_status_live_cold_start_genetics_and_plan_guards() -
         cold_status = evaluate_phase_plan_status(_as_coord(cold_coord))
     assert cold_status.phase_day == 13
     assert cold_status.planned_days == 7
-    assert cold_status.due is True
-    assert cold_status.overdue_days == 6
+    # Unconfirmed / invalid default plan mutes due warning while keeping planned_days intact.
+    assert cold_status.due is False
+    assert cold_status.overdue_days == 0
 
     # 5) Backward clock skew and missing phase_started_at clamp safely to day 1
     cold_coord.stored_state.counters = PersistentCounters(

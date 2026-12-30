@@ -2199,7 +2199,8 @@ def test_run_demo_hass_validation_missing_dep_and_mocked_launch(
     monkeypatch.setattr(sys, "path", ["", str(cs.REPO_ROOT), "/keep/me"])
     monkeypatch.setattr(sys, "argv", ["original"])
 
-    rc = cs._run_demo_hass(str(tmp_path), cs.DEMO_FIXED_NOW.isoformat())
+    with patch.dict(sys.modules):
+        rc = cs._run_demo_hass(str(tmp_path), cs.DEMO_FIXED_NOW.isoformat())
     assert rc == 0
     assert travel_args == [(cs.DEMO_FIXED_NOW.isoformat(), True)]
     assert ha_argv_seen == [["hass", "-c", str(tmp_path)]]
@@ -3349,8 +3350,11 @@ def test_isolated_temp_staging_loopback_guard_and_fast_reload_delay(
     monkeypatch.setitem(sys.modules, "homeassistant", fake_ha_pkg)
     monkeypatch.setitem(sys.modules, "homeassistant.config_entries", fake_ha_ce)
     monkeypatch.setitem(sys.modules, "homeassistant.__main__", fake_ha_main)
+    monkeypatch.setattr(sys, "path", list(sys.path))
+    monkeypatch.setattr(sys, "argv", list(sys.argv))
 
-    assert cs._run_demo_hass(str(tmp_path), cs.DEMO_FIXED_NOW.isoformat()) == 0
+    with patch.dict(sys.modules):
+        assert cs._run_demo_hass(str(tmp_path), cs.DEMO_FIXED_NOW.isoformat()) == 0
     assert observed_delay == [pytest.approx(0.2)]
     assert fake_ha_ce.RELOAD_AFTER_UPDATE_DELAY == 30
 

@@ -62,6 +62,7 @@ from ..runs.lifecycle import (
     apply_finish_run,
     apply_phase_change,
     apply_reconfigured_state,
+    apply_reset_setup_recommendations,
     apply_set_phase_day,
     apply_start_new_run,
     apply_update_run_metadata,
@@ -85,6 +86,7 @@ __all__ = (
     "LightsOnShiftResult",
     "async_finish_run",
     "async_reset_carbon_filter_wear",
+    "async_reset_setup_recommendations",
     "async_resume_autopilot",
     "async_select_phase_option",
     "async_set_operating_mode",
@@ -805,6 +807,21 @@ async def async_reset_carbon_filter_wear(coord: KrautControlCoordinator) -> floa
         )
     await coord.async_refresh()
     return previous_hours
+
+
+async def async_reset_setup_recommendations(coord: KrautControlCoordinator) -> int:
+    """Clear Setup Advisor observation counters without affecting run or safety state."""
+    async with coord.tick_lock:
+        async with _async_state_transaction(coord) as tx:
+            cleared_roles = apply_reset_setup_recommendations(coord.stored_state)
+            tx.should_save = cleared_roles > 0
+        coord.emit_lifecycle_activity(
+            kind="setup_recommendations_reset",
+            reason_key="setup_recommendations_reset",
+        )
+    await coord.async_refresh()
+    async_notify_frontend_update(coord.hass, entry_id=coord.entry.entry_id, topic="config")
+    return cleared_roles
 
 
 async def async_sync_reconfigured_state(

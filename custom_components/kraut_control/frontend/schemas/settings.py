@@ -3,6 +3,7 @@
 from typing import Literal, NotRequired, TypedDict
 
 from .actuators import LightsOnShiftPayload
+from .common import SensorPlacementKind
 
 type SettingsSourceKind = Literal["live_control", "options", "reconfigure", "subentry"]
 type SettingsControlDomain = Literal["number", "switch", "select"]
@@ -95,6 +96,50 @@ class SettingsGroupPayload(TypedDict):
     rows: list[SettingsRowItem]
 
 
+class SettingsWiringBindingItem(TypedDict):
+    """Single resolved physical actuator binding in the read-only wiring summary."""
+
+    role: str
+    role_label: str
+    actuator_id: str
+    control_entity_id: str
+    control_name: str
+    mode_select_entity_id: NotRequired[str | None]
+    power_switch_entity_id: NotRequired[str | None]
+    power_sensor_entity_id: NotRequired[str | None]
+    power_sensor_shared: bool
+
+
+class SettingsWiringSensorItem(TypedDict):
+    """Single configured tent climate sensor and its resolved placement."""
+
+    entity_id: str
+    name: str
+    metric: Literal["temperature", "humidity"]
+    placement: SensorPlacementKind
+    placement_label: str
+
+
+class SettingsWiringSubentryItem(TypedDict):
+    """Single attached ConfigSubentry summary in the read-only wiring summary."""
+
+    subentry_id: str
+    subentry_type: str
+    subentry_type_label: str
+    title: str
+    entity_ids: list[str]
+
+
+class SettingsHardwareWiringSummary(TypedDict):
+    """Read-only hardware wiring overview for one growbox (editing stays in HA flows)."""
+
+    bindings: list[SettingsWiringBindingItem]
+    sensors: list[SettingsWiringSensorItem]
+    subentries: list[SettingsWiringSubentryItem]
+    ambiguous_group_count: int
+    deep_link: str
+
+
 class SettingsGrowboxPayload(TypedDict):
     """All topic groups for a single loaded growbox in ``SettingsCatalogPayload``."""
 
@@ -111,6 +156,7 @@ class SettingsGrowboxPayload(TypedDict):
     journal_path: NotRequired[str | None]
     modified_count: int
     groups: list[SettingsGroupPayload]
+    hardware_wiring: NotRequired[SettingsHardwareWiringSummary]
 
 
 class SettingsCatalogPayload(TypedDict):
@@ -173,6 +219,14 @@ class SettingsImportResultPayload(TypedDict):
     changes: list[SettingsImportDiffItem]
     requires_reload: bool
     has_mid_run_risky: bool
+
+
+class ResetSetupRecommendationsPayload(TypedDict):
+    """Admin-only response for ``kraut_control/reset_setup_recommendations``."""
+
+    ok: bool
+    entry_id: str
+    cleared_roles: int
 
 
 class IssueReportPayload(TypedDict):

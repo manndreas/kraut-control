@@ -76,6 +76,7 @@ from .rows_live import (
     fmt_bool,
     make_row,
 )
+from .wiring import build_hardware_wiring_summary
 
 __all__ = ["build_settings_catalog_response"]
 
@@ -451,6 +452,7 @@ def _build_growbox_payload(
         "journal_path": journal_path,
         "modified_count": sum(g["modified_count"] for g in groups),
         "groups": groups,
+        "hardware_wiring": build_hardware_wiring_summary(ctx),
     }
 
 

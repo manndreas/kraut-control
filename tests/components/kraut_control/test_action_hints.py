@@ -1285,7 +1285,7 @@ def test_hint_priority_ordering_and_irrigation_merge_sorting() -> None:
 
 def test_store_action_hints_roundtrip_and_lifecycle_resets() -> None:
     """action_hint counter fields roundtrip cleanly and phase/run resets behave properly."""
-    assert STORAGE_MINOR_VERSION == 2
+    assert STORAGE_MINOR_VERSION == 3
     now = datetime(2026, 7, 1, 12, 0, tzinfo=UTC)
     state = StoredGrowboxState(
         active_phase=GrowthPhase.EARLY_FLOWER,

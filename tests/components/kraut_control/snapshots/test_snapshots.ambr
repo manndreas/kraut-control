@@ -788,6 +788,8 @@
           'run_name': None,
           'substrate_note': None,
         }),
+        'current_run_phase_actual_days': dict({
+        }),
         'current_run_phase_history': list([
           dict({
             'custom_recipe_name': None,
@@ -2424,7 +2426,7 @@
             'type': 'grid',
           }),
         ]),
-        'show_icon_and_title': True,
+        'show_icon_and_title': False,
         'title': 'Settings',
         'type': 'sections',
       }),

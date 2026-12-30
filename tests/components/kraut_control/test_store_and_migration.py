@@ -165,7 +165,7 @@ def test_immutable_identifiers_never_depend_on_mutable_names() -> None:
 async def test_store_roundtrip_and_corrupted_payload_resilience(hass: HomeAssistant) -> None:
     """Verify atomic v1.2 Store save/load/remove and graceful fallback on malformed values."""
     assert (CONFIG_ENTRY_VERSION, CONFIG_ENTRY_MINOR_VERSION) == (1, 1)
-    assert (STORAGE_VERSION, STORAGE_MINOR_VERSION) == (1, 2)
+    assert (STORAGE_VERSION, STORAGE_MINOR_VERSION) == (1, 3)
 
     store = KrautControlStore(hass, "entry_123")
     assert store.key == f"{DOMAIN}.entry_123"

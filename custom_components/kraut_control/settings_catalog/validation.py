@@ -154,7 +154,10 @@ def validate_setting_value(
     """Validate and coerce ``raw_value`` against the catalog's ``SettingValueSpec``."""
     defn = SETTING_DEFINITIONS_BY_KEY.get(key)
     if defn is None:
-        raise SettingValidationError("unknown_setting", f"Unknown setting '{key}'.")
+        raise SettingValidationError(
+            "unknown_setting",
+            t(language, "backend_widgets.errors.unknown_setting", key=key),
+        )
     spec = defn.value_spec
     if spec is None:
         raise SettingValidationError(

@@ -34,6 +34,7 @@ from custom_components.kraut_control.const import (
     SERVICE_EXPORT_RUN_DATA,
     SERVICE_FINISH_RUN,
     SERVICE_RESET_CARBON_FILTER_WEAR,
+    SERVICE_RESET_SETUP_RECOMMENDATIONS,
     SERVICE_SET_ACTUATOR_EXCLUSION,
     SERVICE_SET_PHASE_DAY,
     SERVICE_SET_PHASE_PLAN,
@@ -70,6 +71,7 @@ from custom_components.kraut_control.services.runs import (
     EXPORT_RUN_DATA_SCHEMA,
     FINISH_RUN_SCHEMA,
     RESET_CARBON_FILTER_WEAR_SCHEMA,
+    RESET_SETUP_RECOMMENDATIONS_SCHEMA,
     SET_PHASE_DAY_SCHEMA,
     SET_PHASE_PLAN_SCHEMA,
     START_NEW_RUN_SCHEMA,
@@ -78,6 +80,7 @@ from custom_components.kraut_control.services.runs import (
     _handle_export_run_data,
     _handle_finish_run,
     _handle_reset_carbon_filter_wear,
+    _handle_reset_setup_recommendations,
     _handle_set_phase_day,
     _handle_set_phase_plan,
     _handle_start_new_run,
@@ -179,6 +182,13 @@ _EXPECTED_REGISTRATIONS: Final[tuple[_ServiceRegistration, ...]] = (
         require_admin=True,
     ),
     _ServiceRegistration(
+        service=SERVICE_RESET_SETUP_RECOMMENDATIONS,
+        handler=_handle_reset_setup_recommendations,
+        schema=RESET_SETUP_RECOMMENDATIONS_SCHEMA,
+        supports_response=SupportsResponse.NONE,
+        require_admin=True,
+    ),
+    _ServiceRegistration(
         service=SERVICE_SHIFT_LIGHTS_ON_TIME,
         handler=_handle_shift_lights_on_time,
         schema=SHIFT_LIGHTS_ON_TIME_SCHEMA,
@@ -208,7 +218,7 @@ def test_public_exports_and_frozen_registration_specs() -> None:
     """Verify public exports, callback decoration, immutability, and zero duplicates."""
     assert services_pkg.__all__ == ["async_setup_services"]
     assert is_callback(async_setup_services)
-    assert len(_SERVICE_REGISTRATIONS) == 15
+    assert len(_SERVICE_REGISTRATIONS) == 16
     assert _SERVICE_REGISTRATIONS == _EXPECTED_REGISTRATIONS
 
     service_names = [reg.service for reg in _SERVICE_REGISTRATIONS]

@@ -1061,7 +1061,7 @@ def test_full_harvest_evaluation_genetics_relevance_and_eligibility() -> None:
 
 def test_persistence_v22_to_v23_roundtrip_and_hashability() -> None:
     """Verify backward-compatible v22 load, v23 round-trip, invalid reading fallback, and hashing."""
-    assert STORAGE_MINOR_VERSION == 2
+    assert STORAGE_MINOR_VERSION == 3
 
     v22_raw = {
         "active_phase": "late_flower",

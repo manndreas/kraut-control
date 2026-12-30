@@ -26,6 +26,7 @@ from ..const import (
     CONF_DAY_LEAF_TEMP_OFFSET_C,
     CONF_ELECTRICITY_PRICE_PER_KWH,
     CONF_FUSION_STRATEGY,
+    CONF_GENETICS_TYPE,
     CONF_HEAT_LIMITED_LIGHT_MAX_CUT_PCT,
     CONF_LUNG_ROOM_QUIET_HOURS_ENABLED,
     CONF_LUNG_ROOM_QUIET_MAX_VENTILATION_PCT,
@@ -107,7 +108,7 @@ from ..const import (
     OPT_SUNRISE_RAMP_MINUTES,
     OPT_VPD_OFFSET_KPA,
 )
-from ..engine.models import FusionStrategy, LightIntensityMode, ManualTargetMode
+from ..engine.models import FusionStrategy, GeneticsType, LightIntensityMode, ManualTargetMode
 
 INTEGRATION_SETTINGS_URL: Final = "/config/integrations/integration/kraut_control"
 SETTINGS_EXPORT_SCHEMA_VERSION: Final = 1
@@ -294,7 +295,7 @@ GROWBOX_GROUP_SPECS: Final[tuple[SettingGroupSpec, ...]] = (
     SettingGroupSpec(key="quiet_hours", icon="mdi:weather-night", optional=True),
     SettingGroupSpec(key="lung_room", icon="mdi:home-thermometer-outline", optional=True),
     SettingGroupSpec(key="irrigation", icon="mdi:watering-can-outline", optional=True),
-    SettingGroupSpec(key="curing", icon="mdi:jar-outline", optional=True),
+    SettingGroupSpec(key="curing", icon="mdi:bottle-tonic-outline", optional=True),
     SettingGroupSpec(key="device_wiring", icon="mdi:connection", optional=True),
     SettingGroupSpec(key="auxiliary_safety", icon="mdi:shield-check-outline", optional=False),
     SettingGroupSpec(key="camera_export", icon="mdi:camera-outline", optional=False),
@@ -526,11 +527,18 @@ SETTING_DEFINITIONS: Final[tuple[SettingDefinition, ...]] = (
         "reconfigure_actuators",
         "grow light lamp lampe led beleuchtung licht grow_light",
     ),
-    _reconfigure_setting(
+    _option_setting(
         "genetics_type",
         "light_photoperiod",
-        "reconfigure_sensors",
         "genetics photoperiod autoflower genetik 18/6 12/12 genetics_type",
+        option_key=CONF_GENETICS_TYPE,
+        value_type="select",
+        default=GeneticsType.PHOTOPERIOD.value,
+        menu_key="reconfigure_sensors",
+        options=tuple(g.value for g in GeneticsType),
+        mid_run_risky=True,
+        sync_sidebar=True,
+        enum_section="genetics_type",
     ),
     _reconfigure_setting(
         "lights_on_time",
