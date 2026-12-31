@@ -124,7 +124,7 @@ function _nextComposedParent(el: Element): Element | null {
  * Prefers computed CSS `direction` (authoritative in Chromium/Firefox/Safari) and falls
  * back to composed ancestor `style.direction` / `dir` attributes for headless DOM engines.
  */
-function _isRtl(el: HTMLElement): boolean {
+export function isElementRtl(el: HTMLElement): boolean {
   if (_readComputedDirection(el) === "rtl") {
     return true;
   }
@@ -309,7 +309,7 @@ export class ScrollStripController implements ReactiveController {
     }
     const { canLeft, canRight } = _computeScrollHints(
       metrics,
-      _isRtl(list),
+      isElementRtl(list),
       this._options.requireOverflowForLeft,
     );
     wrap.classList.toggle("can-scroll-left", canLeft);
@@ -344,7 +344,7 @@ export class ScrollStripController implements ReactiveController {
       list.scrollLeft = _clampScrollLeft(
         metrics.scrollLeft + delta,
         metrics.maxScroll,
-        _isRtl(list),
+        isElementRtl(list),
       );
     }
     this.updateHints();
@@ -371,7 +371,7 @@ export class ScrollStripController implements ReactiveController {
         list.scrollLeft = _clampScrollLeft(
           metrics.scrollLeft + deltaX,
           metrics.maxScroll,
-          _isRtl(list),
+          isElementRtl(list),
         );
         this.updateHints();
         return;

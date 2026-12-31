@@ -14,6 +14,7 @@ import {
   formatGeneticsLabel,
   formatQuotes,
 } from "../../shared/format.ts";
+import { cleanString, safeNonNegativeInt } from "../../shared/guards.ts";
 import type { JournalPayload, JournalRunSummary, JournalTagMeta } from "../../types.ts";
 import { handleRovingTabKeydown } from "../shared.ts";
 import type { JournalComposerController } from "./composer_controller.ts";
@@ -41,12 +42,8 @@ export interface JournalToolbarProps {
   onJumpToRun?: () => void;
 }
 
-function _trimStr(value: unknown): string {
-  return typeof value === "string" ? value.trim() : "";
-}
-
 function _nonEmptyAttr(value: string): string | typeof nothing {
-  const trimmed = _trimStr(value);
+  const trimmed = cleanString(value);
   return trimmed || nothing;
 }
 
@@ -60,17 +57,13 @@ function _safeNonNegativeIntOrNull(value: number | null | undefined): number | n
   return Math.trunc(value) + 0;
 }
 
-function _safeNonNegativeInt(value: number | null | undefined): number {
-  return _safeNonNegativeIntOrNull(value) ?? 0;
-}
-
 function _normalizeTagKey(value: string | null | undefined): string | null {
-  const trimmed = _trimStr(value).normalize("NFC").toLowerCase();
+  const trimmed = cleanString(value).normalize("NFC").toLowerCase();
   return trimmed || null;
 }
 
 function _chipClearLabel(visible: string, action: string, dashSep: string): string {
-  const cleanAction = _trimStr(action);
+  const cleanAction = cleanString(action);
   return cleanAction ? `${visible}${dashSep}${cleanAction}` : visible;
 }
 
@@ -87,7 +80,7 @@ function _focusButtonGroupOnKeydown(ev: KeyboardEvent, selector: string): void {
 
 function _runOptionLabel(run: JournalRunSummary, L: JournalCardLabels): string {
   const label = runDisplayLabel(run);
-  const statusText = _trimStr(run.status === "active" ? L.status_active : L.status_completed);
+  const statusText = cleanString(run.status === "active" ? L.status_active : L.status_completed);
   const prefix = [label, statusText].filter(Boolean).join(" · ");
   const totalDays = _safeNonNegativeIntOrNull(run.total_days);
   if (totalDays === null) return prefix;
@@ -99,7 +92,7 @@ export function renderJournalToolbar(props: JournalToolbarProps): TemplateResult
   const { payload, run, runs, lang, composer, exportCtrl, labels: L } = props;
   const optionRuns = runs.some((item) => item.selector === run.selector) ? runs : [run, ...runs];
   const runLabel = runDisplayLabel(run);
-  const runId = _trimStr(run.run_id);
+  const runId = cleanString(run.run_id);
   const selectTitle =
     runLabel && runId && runLabel !== runId ? `${runLabel} (${runId})` : runLabel || runId;
 
@@ -251,11 +244,11 @@ export function renderJournalViewBar(props: JournalViewBarProps): TemplateResult
   const L = props.labels;
   // Normalize unknown runtime values so one tab always stays focusable (tabindex="0").
   const activeTab: TimelineFilter = props.activeTab === "photos" ? "photos" : "all";
-  const timelineCount = _safeNonNegativeInt(props.timelineCount);
-  const snapshotCount = _safeNonNegativeInt(props.snapshotCount);
-  const drawerFilterCount = _safeNonNegativeInt(props.drawerFilterCount);
-  const hasSelectedDate = Boolean(_trimStr(props.selectedDateKey));
-  const searchToggleBase = _trimStr(L.search_toggle) || _trimStr(L.filter_btn);
+  const timelineCount = safeNonNegativeInt(props.timelineCount);
+  const snapshotCount = safeNonNegativeInt(props.snapshotCount);
+  const drawerFilterCount = safeNonNegativeInt(props.drawerFilterCount);
+  const hasSelectedDate = Boolean(cleanString(props.selectedDateKey));
+  const searchToggleBase = cleanString(L.search_toggle) || cleanString(L.filter_btn);
   const searchToggleLabel =
     searchToggleBase && drawerFilterCount > 0
       ? `${searchToggleBase} (${drawerFilterCount})`
@@ -414,16 +407,16 @@ function _joinWithMidDot(parts: readonly TemplateResult[]): TemplateResult[] {
 }
 
 function _buildIdentityItems(run: JournalRunSummary, L: JournalCardLabels): TemplateResult[] {
-  const cultivar = _trimStr(run.cultivar);
-  const breeder = _trimStr(run.breeder);
-  const geneticsType = _trimStr(run.genetics_type);
+  const cultivar = cleanString(run.cultivar);
+  const breeder = cleanString(run.breeder);
+  const geneticsType = cleanString(run.genetics_type);
   const geneticsLabel = formatGeneticsLabel(geneticsType, L);
   const isAuto = geneticsType.toLowerCase() === "autoflower";
-  const plantCount = _safeNonNegativeInt(run.plant_count);
-  const substrateNote = _trimStr(run.substrate_note);
-  const activePhaseLabel = _trimStr(run.active_phase_label);
+  const plantCount = safeNonNegativeInt(run.plant_count);
+  const substrateNote = cleanString(run.substrate_note);
+  const activePhaseLabel = cleanString(run.active_phase_label);
   const isMother = run.run_type === "mother";
-  const sourceMotherLabel = _trimStr(run.source_mother_label);
+  const sourceMotherLabel = cleanString(run.source_mother_label);
 
   const items: TemplateResult[] = [];
   if (isMother) {
@@ -488,7 +481,7 @@ function _buildFactItems(
   const items: TemplateResult[] = [];
   if (showFacts) {
     const totalDays = _safeNonNegativeIntOrNull(run.total_days);
-    const flowerDays = _safeNonNegativeInt(run.flower_days);
+    const flowerDays = safeNonNegativeInt(run.flower_days);
     if (totalDays !== null) {
       const dayFactLabel =
         flowerDays > 0
@@ -541,7 +534,7 @@ function _buildFactItems(
       </span>
     `);
   }
-  const cuttingsTotal = _safeNonNegativeInt(run.total_cuttings_taken);
+  const cuttingsTotal = safeNonNegativeInt(run.total_cuttings_taken);
   if (cuttingsTotal > 0) {
     items.push(html`
       <span class="jr-fact jr-cuttings-fact" data-cuttings-total="true">
@@ -625,13 +618,13 @@ export function renderSearchBar(props: JournalSearchBarProps): TemplateResult | 
   if (props.showTagFilters) {
     const seenKeys = new Set<string>();
     for (const tag of props.filterTags) {
-      const cleanId = _trimStr(tag.id);
+      const cleanId = cleanString(tag.id);
       const key = _normalizeTagKey(cleanId);
       if (!key || seenKeys.has(key)) continue;
       seenKeys.add(key);
       visibleTags.push({
         id: cleanId,
-        label: _trimStr(tag.label) || cleanId,
+        label: cleanString(tag.label) || cleanId,
         icon: tagIcon(cleanId, tag.icon),
         key,
       });
@@ -777,18 +770,18 @@ export interface ActiveFiltersProps {
 
 export function renderActiveFilters(props: ActiveFiltersProps): TemplateResult | typeof nothing {
   const L = props.labels;
-  const phaseLabel = _trimStr(props.selectedPhaseLabel);
-  const tagId = _trimStr(props.selectedTag?.id);
-  const tagLabel = _trimStr(props.selectedTag?.label) || tagId;
+  const phaseLabel = cleanString(props.selectedPhaseLabel);
+  const tagId = cleanString(props.selectedTag?.id);
+  const tagLabel = cleanString(props.selectedTag?.label) || tagId;
   const tagChip =
     props.selectedTag && tagLabel
       ? { label: tagLabel, icon: tagIcon(tagId, props.selectedTag.icon) }
       : null;
-  const cameraLabel = props.onClearCamera ? _trimStr(props.selectedCameraLabel) : "";
+  const cameraLabel = props.onClearCamera ? cleanString(props.selectedCameraLabel) : "";
   const hasStarredChip = Boolean(props.starredOnly && props.onClearStarred);
   const hasPhotosChip = Boolean(props.photosOnly && props.onClearPhotosOnly);
-  const queryText = _trimStr(props.queryLower)
-    ? _trimStr(props.searchQueryTrimmed) || _trimStr(props.queryLower)
+  const queryText = cleanString(props.queryLower)
+    ? cleanString(props.searchQueryTrimmed) || cleanString(props.queryLower)
     : "";
 
   const renderedChipCount =
@@ -804,8 +797,7 @@ export function renderActiveFilters(props: ActiveFiltersProps): TemplateResult |
 
   const dashSep = formatDashSep(props.lang);
   const quotedQuery = queryText ? formatQuotes(queryText, props.lang) : "";
-  const showClearAll =
-    Math.max(renderedChipCount, _safeNonNegativeInt(props.activeFilterCount)) > 1;
+  const showClearAll = Math.max(renderedChipCount, safeNonNegativeInt(props.activeFilterCount)) > 1;
 
   return html`
     <div

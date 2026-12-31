@@ -10,6 +10,7 @@ import { html, nothing, type TemplateResult } from "lit";
 
 import type { ActuatorsCardI18nKey } from "../../generated/i18n/actuators_card.ts";
 import { formatCompactDecimal } from "../../shared/format.ts";
+import { cleanString } from "../../shared/guards.ts";
 import type {
   ActuatorLimitKind,
   ActuatorOverviewDevice,
@@ -140,10 +141,6 @@ const _DURATION_PRESETS: readonly DurationPreset[] = Object.freeze([
   }),
 ]);
 
-function _trimOrEmpty(value: unknown): string {
-  return typeof value === "string" ? value.trim() : "";
-}
-
 function _isExcludedDevice(dev: ActuatorOverviewDevice): boolean {
   return dev.excluded === true || dev.control_state === "excluded";
 }
@@ -171,13 +168,13 @@ function _buildMenuId(rawId: string): string {
 }
 
 function _formatEntityTitle(prefix: string, entityId: string): string {
-  const cleanPrefix = _trimOrEmpty(prefix);
+  const cleanPrefix = cleanString(prefix);
   return cleanPrefix ? `${cleanPrefix} · ${entityId}` : entityId;
 }
 
 function _scopedControlLabel(actionLabel: string, itemName: string): string {
-  const cleanAction = _trimOrEmpty(actionLabel);
-  const cleanItem = _trimOrEmpty(itemName);
+  const cleanAction = cleanString(actionLabel);
+  const cleanItem = cleanString(itemName);
   if (cleanAction && cleanItem) return `${cleanAction}: ${cleanItem}`;
   return cleanAction || cleanItem;
 }
@@ -186,8 +183,8 @@ function _disambiguatedButtonLabel(
   visibleLabel: string,
   itemName: string,
 ): string | typeof nothing {
-  const cleanVisible = _trimOrEmpty(visibleLabel);
-  const cleanItem = _trimOrEmpty(itemName);
+  const cleanVisible = cleanString(visibleLabel);
+  const cleanItem = cleanString(itemName);
   // Prefix with the exact visible label (WCAG 2.5.3) only when item context disambiguates repeated rows.
   return cleanVisible && cleanItem ? `${cleanVisible}: ${cleanItem}` : nothing;
 }
@@ -227,7 +224,7 @@ function _renderLimitChip(
   const isWarn = lim.safety_purge_capped === true;
   const applied = _clampRoundedPct(lim.applied_pct);
   const target = _clampRoundedPct(lim.unconstrained_pct);
-  const rawKind = _trimOrEmpty(lim.kind);
+  const rawKind = cleanString(lim.kind);
   const labelKey = _lookupLimitLabelKey(rawKind);
   const chipLabel = ctx.lbl(labelKey, { pct: applied });
   const scopedLabel = _scopedControlLabel(chipLabel, deviceName);
@@ -237,9 +234,9 @@ function _renderLimitChip(
     applied,
   });
   const icon = isWarn ? "mdi:alert-circle-outline" : "mdi:tune-variant";
-  const settingEid = _trimOrEmpty(lim.setting_entity_id);
+  const settingEid = cleanString(lim.setting_entity_id);
   const toneCls = isWarn ? "is-warn is-warning" : "is-info";
-  const settingsBtnTitle = _trimOrEmpty(ctx.lbl("open_settings_title")) || nothing;
+  const settingsBtnTitle = cleanString(ctx.lbl("open_settings_title")) || nothing;
 
   return html`
     <span
@@ -313,7 +310,7 @@ function _renderCapacityChip(
     isWarn ? "capacity_at_capacity_tooltip" : "capacity_idle_overshoot_tooltip",
   );
   const icon = isWarn ? "mdi:gauge-full" : "mdi:chart-bell-curve";
-  const guideTitle = _trimOrEmpty(ctx.lbl("capacity_open_guide")) || nothing;
+  const guideTitle = cleanString(ctx.lbl("capacity_open_guide")) || nothing;
 
   return html`
     <span
@@ -357,8 +354,8 @@ function _renderBundledAuxChips(
   deviceName: string,
   ctx: ActuatorRowRenderContext,
 ): TemplateResult | typeof nothing {
-  const modeSelectId = _trimOrEmpty(dev.mode_select_entity_id);
-  const powerSwitchId = _trimOrEmpty(dev.power_switch_entity_id);
+  const modeSelectId = cleanString(dev.mode_select_entity_id);
+  const powerSwitchId = cleanString(dev.power_switch_entity_id);
   // Keep simple single-entity rows free of extra DOM nodes when no bundled helpers exist.
   if (!modeSelectId && !powerSwitchId) {
     return nothing;
@@ -465,14 +462,14 @@ function _renderOverridePill(
     `;
   }
   if (isHold) {
-    const holdUntil = _trimOrEmpty(dev.manual_hold_until);
+    const holdUntil = cleanString(dev.manual_hold_until);
     const hasValidHoldUntil = Boolean(holdUntil && Number.isFinite(Date.parse(holdUntil)));
     const rem = hasValidHoldUntil
       ? formatRemainingUntil(holdUntil, ctx.serverNowMs, ctx.lang, lessThanMin)
       : null;
     const text = hasValidHoldUntil
       ? ctx.lbl("hold_remaining", { duration: rem ?? lessThanMin })
-      : _trimOrEmpty(dev.control_state_label) || dev.control_state;
+      : cleanString(dev.control_state_label) || dev.control_state;
     return html`
       <span class="kc-chip is-compact is-warn ac-ctrl-pill">
         <ha-icon icon="mdi:hand-back-left-outline" aria-hidden="true"></ha-icon>
@@ -556,9 +553,9 @@ function _renderRowActions(
   },
   ctx: ActuatorRowRenderContext,
 ): TemplateResult {
-  const pauseLabel = _trimOrEmpty(ctx.lbl("pause_btn"));
-  const resumeLabel = _trimOrEmpty(ctx.lbl("resume_btn"));
-  const extendLabel = _trimOrEmpty(ctx.lbl("extend_btn"));
+  const pauseLabel = cleanString(ctx.lbl("pause_btn"));
+  const resumeLabel = cleanString(ctx.lbl("resume_btn"));
+  const extendLabel = cleanString(ctx.lbl("extend_btn"));
   const ariaBusy = state.busy ? "true" : nothing;
 
   return html`
@@ -632,7 +629,7 @@ export function renderActuatorDeviceRow(
   const isHold = dev.control_state === "manual_hold";
   const isFault = isFaultDevice(dev);
   const isPausedOrHold = isExcluded || isHold;
-  const excludedUntil = _trimOrEmpty(dev.excluded_until);
+  const excludedUntil = cleanString(dev.excluded_until);
   const hasValidExcludedUntil = Boolean(
     excludedUntil && Number.isFinite(Date.parse(excludedUntil)),
   );
@@ -640,10 +637,10 @@ export function renderActuatorDeviceRow(
   const canExtend = isPausedOrHold && (!isExcluded || hasValidExcludedUntil);
   const entityId = resolveDeviceEntityId(dev);
   const hasEntityId = Boolean(entityId);
-  const menuTargetId = _trimOrEmpty(dev.actuator_id) || entityId;
-  const deviceName = _trimOrEmpty(dev.name) || entityId;
-  const roleLabel = _trimOrEmpty(dev.role_label);
-  const deviceIcon = _trimOrEmpty(dev.icon) || _DEFAULT_ACTUATOR_ICON;
+  const menuTargetId = cleanString(dev.actuator_id) || entityId;
+  const deviceName = cleanString(dev.name) || entityId;
+  const roleLabel = cleanString(dev.role_label);
+  const deviceIcon = cleanString(dev.icon) || _DEFAULT_ACTUATOR_ICON;
 
   const rowClasses = ["ac-row"];
   if (isSubrow) rowClasses.push("is-subrow");
@@ -689,13 +686,13 @@ export function renderActuatorDeviceRow(
   const divMeta = _lookupDivergenceMeta(status.divergenceKind);
   const divergenceTip =
     divMeta && status.target
-      ? _trimOrEmpty(ctx.lbl(divMeta.tipKey, { actual: status.primary, target: status.target }))
+      ? cleanString(ctx.lbl(divMeta.tipKey, { actual: status.primary, target: status.target }))
       : "";
   const powerW =
     typeof dev.power_w === "number" && Number.isFinite(dev.power_w) ? dev.power_w : null;
-  const powerSensorId = _trimOrEmpty(dev.power_sensor_entity_id);
+  const powerSensorId = cleanString(dev.power_sensor_entity_id);
   const powerText = powerW !== null ? `${formatCompactDecimal(powerW, 1, ctx.lang)} W` : "—";
-  const reasonLabel = _trimOrEmpty(dev.reason_label);
+  const reasonLabel = cleanString(dev.reason_label);
   // Group headers hoist shared reason/priority, but paused/faulted subrows still show theirs.
   const showReason = Boolean(reasonLabel) && (!opts?.hideSharedReason || isPausedOrHold || isFault);
   const showPrio = shouldShowPriorityBadge(dev) && (!opts?.hideSharedPrio || isFault);
@@ -866,11 +863,11 @@ export function renderActuatorRoleGroup(
     group.devices.length > 0 &&
     group.devices.every((d) => _isExcludedDevice(d) || d.control_state === "manual_hold");
   const iconStateClass = _iconStateClass(anyFault, allPaused, !anyOn);
-  const groupRole = _trimOrEmpty(group.role);
-  const groupRoleLabel = _trimOrEmpty(group.roleLabel) || groupRole;
-  const groupIcon = _trimOrEmpty(group.icon) || _DEFAULT_ACTUATOR_ICON;
-  const sharedReason = _trimOrEmpty(group.sharedReason);
-  const sharedPriority = _trimOrEmpty(group.sharedPriority);
+  const groupRole = cleanString(group.role);
+  const groupRoleLabel = cleanString(group.roleLabel) || groupRole;
+  const groupIcon = cleanString(group.icon) || _DEFAULT_ACTUATOR_ICON;
+  const sharedReason = cleanString(group.sharedReason);
+  const sharedPriority = cleanString(group.sharedPriority);
 
   return html`
     <div class="ac-group" data-role-group=${groupRole || nothing}>
@@ -931,16 +928,16 @@ export function renderActuatorSensorsSection(
             sensor.is_unavailable === true || sensor.is_stale === true || isImplausible;
           const isControl = sensor.is_control === true;
           const stateCls = _iconStateClass(isSensorFault, false, !isControl);
-          const sensorEid = _trimOrEmpty(sensor.entity_id);
+          const sensorEid = cleanString(sensor.entity_id);
           const hasSensorEid = Boolean(sensorEid);
-          const sensorName = _trimOrEmpty(sensor.name) || sensorEid;
-          const placement = _trimOrEmpty(sensor.placement);
+          const sensorName = cleanString(sensor.name) || sensorEid;
+          const placement = cleanString(sensor.placement);
           const placementMod = _KNOWN_PLACEMENTS.has(placement) ? `is-${placement}` : "";
-          const placementLabel = _trimOrEmpty(sensor.placement_label) || placement;
-          const valueLabel = _trimOrEmpty(sensor.value_label) || "—";
-          const calOffsetLabel = _trimOrEmpty(sensor.calibration_offset_label);
-          const rawValueLabel = _trimOrEmpty(sensor.raw_value_label);
-          const calibratedAt = _trimOrEmpty(sensor.calibrated_at);
+          const placementLabel = cleanString(sensor.placement_label) || placement;
+          const valueLabel = cleanString(sensor.value_label) || "—";
+          const calOffsetLabel = cleanString(sensor.calibration_offset_label);
+          const rawValueLabel = cleanString(sensor.raw_value_label);
+          const calibratedAt = cleanString(sensor.calibrated_at);
           const calDue = sensor.calibration_due === true;
           const calBadgeText = calOffsetLabel
             ? lbl("sensor_cal_offset_badge", { offset: calOffsetLabel })
@@ -960,8 +957,8 @@ export function renderActuatorSensorsSection(
             : "";
           const implausibleBadgeText = isImplausible ? lbl("sensor_implausible_badge") : "";
           const implausibleReason = isImplausible
-            ? _trimOrEmpty(sensor.plausibility_reason_label) ||
-              _trimOrEmpty(sensor.plausibility_reason)
+            ? cleanString(sensor.plausibility_reason_label) ||
+              cleanString(sensor.plausibility_reason)
             : "";
           const implausibleTooltip = isImplausible
             ? lbl("sensor_implausible_tooltip", {
@@ -1131,7 +1128,7 @@ export function renderActuatorsSkeleton(
   options?: { showHeader?: boolean; header?: TemplateResult | typeof nothing },
 ): TemplateResult {
   const showHeader = options?.showHeader !== false;
-  const cleanLabel = _trimOrEmpty(loadingLabel);
+  const cleanLabel = cleanString(loadingLabel);
   return html`
     <ha-card class=${showHeader ? nothing : "no-header"}>
       ${showHeader && options?.header ? options.header : nothing}

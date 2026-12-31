@@ -1596,13 +1596,15 @@ describe("KrautControlSettingsCard audit suite", () => {
         value: boolean;
         reset: boolean;
       }) => Promise<void>;
-      _executeLightsOnShift: (
-        box: SettingsCatalogPayload["growboxes"][number],
-        targetTime: string,
-        stepMinutes: number,
-        currentTime: string,
-      ) => Promise<void>;
-      _cancelLightsOnShift: (box: SettingsCatalogPayload["growboxes"][number]) => Promise<void>;
+      _lightsOnShift: {
+        executeShift: (
+          box: SettingsCatalogPayload["growboxes"][number],
+          targetTime: string,
+          stepMinutes: number,
+          currentTime: string,
+        ) => Promise<void>;
+        cancelShift: (box: SettingsCatalogPayload["growboxes"][number]) => Promise<void>;
+      };
     };
     const beforeDetachedWs = mock.wsCalls.length;
     await internals._applyOptionUpdate({
@@ -1613,8 +1615,8 @@ describe("KrautControlSettingsCard audit suite", () => {
       value: true,
       reset: false,
     });
-    await internals._executeLightsOnShift(catalog.growboxes[0], "09:00", 30, "06:30");
-    await internals._cancelLightsOnShift(catalog.growboxes[0]);
+    await internals._lightsOnShift.executeShift(catalog.growboxes[0], "09:00", 30, "06:30");
+    await internals._lightsOnShift.cancelShift(catalog.growboxes[0]);
     expect(mock.wsCalls).toHaveLength(beforeDetachedWs);
   });
 
@@ -1845,23 +1847,27 @@ describe("KrautControlSettingsCard audit suite", () => {
     pushCbs[0](makeShiftCatalog({ hasActiveShift: true }));
     await settle(card);
     const internals = card as unknown as {
-      _shiftBusy: boolean;
-      _buildLightsOnShiftContext: (
-        b: SettingsCatalogPayload["growboxes"][number] | null,
-      ) => NonNullable<ReturnType<typeof Object>> | null;
-      _shiftToggleSelector: (id: string | null) => string;
+      _lightsOnShift: {
+        busy: boolean;
+        buildContext: (
+          b: SettingsCatalogPayload["growboxes"][number] | null,
+        ) => NonNullable<ReturnType<typeof Object>> | null;
+        shiftToggleSelector: (id: string | null) => string;
+      };
       _rowRenderContext: (
         d: SettingsCatalogPayload,
         b: SettingsCatalogPayload["growboxes"][number] | null,
       ) => { getLightsOnShift?: (id: string) => unknown };
     };
-    expect(internals._shiftToggleSelector(null)).toBe('[data-settings-shift-toggle="true"]');
+    expect(internals._lightsOnShift.shiftToggleSelector(null)).toBe(
+      '[data-settings-shift-toggle="true"]',
+    );
     expect(
       internals._rowRenderContext(initial, null).getLightsOnShift?.("unknown_entry"),
     ).toBeNull();
 
-    internals._shiftBusy = true;
-    const shiftCtx = internals._buildLightsOnShiftContext(initial.growboxes[0]) as {
+    internals._lightsOnShift.busy = true;
+    const shiftCtx = internals._lightsOnShift.buildContext(initial.growboxes[0]) as {
       onToggleOpen: (t: string, s: number) => void;
       onTargetTimeChange: (v: string) => void;
       onStepMinutesChange: (v: string) => void;
@@ -1875,7 +1881,7 @@ describe("KrautControlSettingsCard audit suite", () => {
     shiftCtx.onRequestCancelActiveShift();
     expect(root.querySelector('[data-settings-shift-panel="true"]')).toBeNull();
     expect(root.querySelector('[data-shift-cancel-confirm-bar="true"]')).toBeNull();
-    internals._shiftBusy = false;
+    internals._lightsOnShift.busy = false;
   });
 
   it("covers all handoff paths, _findRowLocation fallbacks, _handleJumpToLimit, highlight timer, details expansion, and disabled-skipping focus", async () => {
@@ -2168,8 +2174,10 @@ describe("KrautControlSettingsCard audit suite", () => {
     };
 
     (
-      card as unknown as { _highlightAndScrollToRow: (key: string, focus?: boolean) => void }
-    )._highlightAndScrollToRow("min_at_floor", true);
+      card as unknown as {
+        _highlightScroll: { highlightAndScroll: (key: string, focus?: boolean) => void };
+      }
+    )._highlightScroll.highlightAndScroll("min_at_floor", true);
     await settle(card);
     expect(detailsEl.open).toBe(true);
     expect(scrollCalls.at(-1)?.behavior).toBe("auto");
@@ -2183,14 +2191,18 @@ describe("KrautControlSettingsCard audit suite", () => {
 
     // Missing rowEl, disconnected before updateComplete, and rejected updateComplete all handle cleanly
     (
-      card as unknown as { _highlightAndScrollToRow: (key: string, focus?: boolean) => void }
-    )._highlightAndScrollToRow("nonexistent_row", true);
+      card as unknown as {
+        _highlightScroll: { highlightAndScroll: (key: string, focus?: boolean) => void };
+      }
+    )._highlightScroll.highlightAndScroll("nonexistent_row", true);
     await settle(card);
 
     // Superseded scroll sequence (calling twice back-to-back)
     (
-      card as unknown as { _highlightAndScrollToRow: (key: string, focus?: boolean) => void }
-    )._highlightAndScrollToRow("min_at_floor", false);
+      card as unknown as {
+        _highlightScroll: { highlightAndScroll: (key: string, focus?: boolean) => void };
+      }
+    )._highlightScroll.highlightAndScroll("min_at_floor", false);
     card.remove();
     await settle(card);
 
@@ -2205,8 +2217,10 @@ describe("KrautControlSettingsCard audit suite", () => {
       get: () => Promise.reject(new Error("update aborted")),
     });
     (
-      card as unknown as { _highlightAndScrollToRow: (key: string, focus?: boolean) => void }
-    )._highlightAndScrollToRow("min_at_floor", false);
+      card as unknown as {
+        _highlightScroll: { highlightAndScroll: (key: string, focus?: boolean) => void };
+      }
+    )._highlightScroll.highlightAndScroll("min_at_floor", false);
     await Promise.resolve();
     await Promise.resolve();
     if (origDesc) {

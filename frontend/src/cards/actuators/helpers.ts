@@ -4,6 +4,7 @@
  */
 
 import { formatRemainingFromIso } from "../../shared/format.ts";
+import { cleanString } from "../../shared/guards.ts";
 import { formatPriorityBadge } from "../../shared/status.ts";
 import type { ActuatorOverviewDevice, ClimateProbeMetric } from "../../types.ts";
 
@@ -96,18 +97,14 @@ const _IDLE_PRIO_REASONS: ReadonlySet<string> = new Set([
   "advisor_observing",
 ]);
 
-function _trimOrEmpty(value: unknown): string {
-  return typeof value === "string" ? value.trim() : "";
-}
-
 function _normalizePriority(raw: string | null | undefined): string | null {
-  const trimmed = _trimOrEmpty(raw);
+  const trimmed = cleanString(raw);
   if (!trimmed) return null;
   return formatPriorityBadge(trimmed) ?? trimmed;
 }
 
 function _extractBaseReasonKey(reasonKey: string | null | undefined): string {
-  const raw = _trimOrEmpty(reasonKey);
+  const raw = cleanString(reasonKey);
   if (!raw) return "";
   const colonIdx = raw.indexOf(":");
   return (colonIdx === -1 ? raw : raw.slice(0, colonIdx)).trim().toLowerCase();
@@ -139,7 +136,7 @@ export function stripActuatorRolePrefix(actuatorId: string): string {
 export function resolveDeviceEntityId(
   dev: Pick<ActuatorOverviewDevice, "actuator_id" | "entity_id">,
 ): string {
-  const raw = _trimOrEmpty(dev.entity_id) || _trimOrEmpty(dev.actuator_id);
+  const raw = cleanString(dev.entity_id) || cleanString(dev.actuator_id);
   return stripActuatorRolePrefix(raw);
 }
 
@@ -151,7 +148,7 @@ export function quantizeSensorState(
   rawState: string | undefined,
   metric: ClimateProbeMetric,
 ): string {
-  const trimmed = _trimOrEmpty(rawState);
+  const trimmed = cleanString(rawState);
   if (!trimmed) return "";
   const num = Number(trimmed);
   const quantized = metric === "temp" ? Math.round(num * 10) / 10 : Math.round(num);
@@ -191,16 +188,16 @@ export function formatRemainingUntil(
   lang?: string | null,
   lessThanMinuteLabel?: string,
 ): string | null {
-  return formatRemainingFromIso(_trimOrEmpty(isoUntil), nowMs, lang, {
+  return formatRemainingFromIso(cleanString(isoUntil), nowMs, lang, {
     style: "spaced",
     includeDays: true,
-    lessThanMinuteLabel: _trimOrEmpty(lessThanMinuteLabel) || undefined,
+    lessThanMinuteLabel: cleanString(lessThanMinuteLabel) || undefined,
   });
 }
 
 /** Return semantic CSS accent color for an active actuator role. */
 export function roleAccentColor(role: string): string {
-  const key = _trimOrEmpty(role).toLowerCase();
+  const key = cleanString(role).toLowerCase();
   return Object.hasOwn(_ROLE_ACCENT_COLORS, key)
     ? _ROLE_ACCENT_COLORS[key as StyledActuatorRole]
     : _DEFAULT_ROLE_ACCENT;
@@ -208,7 +205,7 @@ export function roleAccentColor(role: string): string {
 
 /** Format capability-honest Actual / Target display without redundant identical arrows. */
 export function formatDeviceStatusDisplay(dev: ActuatorOverviewDevice): DeviceStatusDisplay {
-  const primary = _trimOrEmpty(dev.actual_label) || "—";
+  const primary = cleanString(dev.actual_label) || "—";
   if (_isUnavailableDevice(dev)) {
     return {
       primary,
@@ -218,8 +215,8 @@ export function formatDeviceStatusDisplay(dev: ActuatorOverviewDevice): DeviceSt
       divergenceKind: "none",
     };
   }
-  const target = _trimOrEmpty(dev.target_label);
-  const hint = _trimOrEmpty(dev.target_hint) || null;
+  const target = cleanString(dev.target_label);
+  const hint = cleanString(dev.target_hint) || null;
   const hasTarget = Boolean(dev.has_command && target && target !== "—");
   const sameLabel = hasTarget && _labelsVisuallyEqual(primary, target);
   const converged =
@@ -263,8 +260,8 @@ export function groupActuatorDevices(devices: readonly ActuatorOverviewDevice[])
     { scope: string; label: string; devs: ActuatorOverviewDevice[] }
   >();
   for (const dev of devices) {
-    const sc = _trimOrEmpty(dev.scope) || "tent";
-    const label = _trimOrEmpty(dev.scope_label) || sc;
+    const sc = cleanString(dev.scope) || "tent";
+    const label = cleanString(dev.scope_label) || sc;
     // Irrigation subentries carry per-zone names in scope_label; keep distinct zones separate.
     const bucketKey = sc === "irrigation" ? `zone:${label}` : `scope:${sc}`;
     let bucket = byScope.get(bucketKey);
@@ -279,7 +276,7 @@ export function groupActuatorDevices(devices: readonly ActuatorOverviewDevice[])
   return Array.from(byScope.values(), (bucket) => {
     const byRole = new Map<string, ActuatorOverviewDevice[]>();
     for (const dev of bucket.devs) {
-      const role = _trimOrEmpty(dev.role) || _trimOrEmpty(dev.actuator_id);
+      const role = cleanString(dev.role) || cleanString(dev.actuator_id);
       let list = byRole.get(role);
       if (!list) {
         list = [];
@@ -293,9 +290,9 @@ export function groupActuatorDevices(devices: readonly ActuatorOverviewDevice[])
         return { kind: "single", device: list[0] };
       }
       const first = list[0];
-      const firstReason = _trimOrEmpty(first.reason_label);
+      const firstReason = cleanString(first.reason_label);
       const allSameReason =
-        Boolean(firstReason) && list.every((d) => _trimOrEmpty(d.reason_label) === firstReason);
+        Boolean(firstReason) && list.every((d) => cleanString(d.reason_label) === firstReason);
       const firstPrio = shouldShowPriorityBadge(first) ? _normalizePriority(first.priority) : null;
       const allSamePrio =
         Boolean(firstPrio) &&
@@ -305,8 +302,8 @@ export function groupActuatorDevices(devices: readonly ActuatorOverviewDevice[])
       return {
         kind: "group",
         role,
-        roleLabel: _trimOrEmpty(first.role_label) || role,
-        icon: _trimOrEmpty(first.icon),
+        roleLabel: cleanString(first.role_label) || role,
+        icon: cleanString(first.icon),
         devices: list,
         sharedReason: allSameReason ? firstReason : null,
         sharedPriority: allSamePrio ? firstPrio : null,

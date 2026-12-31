@@ -6,14 +6,17 @@
 import { html, nothing, type TemplateResult } from "lit";
 
 import { formatDashSep } from "../../shared/format.ts";
+import { optText } from "../../shared/guards.ts";
 import type { RunCarbonFilterPayload, RunOverviewPayload } from "../../types.ts";
 import {
   akfDisplayPercent,
   akfStatusLabelKey,
   akfTone,
+  clampOptPercent,
   formatDecimal,
   formatHours,
   formatPercent,
+  optAttr,
   type RunTone,
   statusToneIcon,
 } from "./helpers.ts";
@@ -60,16 +63,6 @@ interface CarbonFilterViewModel {
   readonly entityId: string | null;
 }
 
-function _optText(value: string | null | undefined): string | null {
-  if (typeof value !== "string") return null;
-  const trimmed = value.trim();
-  return trimmed || null;
-}
-
-function _optAttr(value: string | null | undefined): string | typeof nothing {
-  return _optText(value) ?? nothing;
-}
-
 function _nonNegativeFinite(value: number | null | undefined): number | null {
   // Adding 0 normalizes -0 to +0 so downstream comparisons and formatters stay sign-clean.
   return typeof value === "number" && Number.isFinite(value) && value >= 0 ? value + 0 : null;
@@ -84,10 +77,7 @@ function _positiveFinite(value: number | null | undefined): number | null {
  * to `0` on non-finite or non-positive inputs to match `akfDisplayPercent()`.
  */
 export function clampCarbonFilterBarPercent(wearPct: number | null | undefined): number {
-  if (typeof wearPct !== "number" || !Number.isFinite(wearPct) || wearPct <= 0) {
-    return 0;
-  }
-  return Math.min(100, wearPct);
+  return clampOptPercent(wearPct);
 }
 
 function _composeDisambiguatedLabel(
@@ -95,7 +85,7 @@ function _composeDisambiguatedLabel(
   contextLabel: string | null,
   lang: string,
 ): string | typeof nothing {
-  const cleanVisible = _optText(visibleText);
+  const cleanVisible = optText(visibleText);
   if (!cleanVisible || !contextLabel) return nothing;
   // Prefix with the exact visible label so WCAG 2.5.3 Label in Name holds for voice control.
   return `${cleanVisible}${formatDashSep(lang)}${contextLabel}`;
@@ -121,7 +111,7 @@ function _buildCarbonFilterViewModel(
   // 80%/95%/100% status thresholds early; convey >100% overflow via aria-valuetext.
   const ariaValueNow = Math.min(100, displayPct);
   const ariaValueText = displayPct > 100 ? displayPctText : nothing;
-  const ariaProgress = _optAttr(
+  const ariaProgress = optAttr(
     t("akf_aria_progress", {
       used: usedText,
       max: maxText,
@@ -140,11 +130,11 @@ function _buildCarbonFilterViewModel(
     canReset: wearHours !== null && wearHours > 0,
     maxText,
     heading,
-    cleanHeading: _optText(heading),
+    cleanHeading: optText(heading),
     statusLabel,
     progressText,
     ariaProgress,
-    entityId: _optText(akf.entity_id),
+    entityId: optText(akf.entity_id),
   };
 }
 
@@ -167,7 +157,7 @@ export function renderCarbonFilterBlock(ctx: RenderCarbonFilterContext): Templat
   const canopyRh = _nonNegativeFinite(akf.canopy_rh_pct);
   const multiplierHint =
     multiplier !== null && multiplier > 1.05 && canopyRh !== null && canopyRh <= 100
-      ? _optText(
+      ? optText(
           t("akf_multiplier_hint", {
             mult: formatDecimal(multiplier, 1, lang),
             rh: formatPercent(canopyRh, 0, lang),
@@ -235,7 +225,7 @@ export function renderCarbonFilterBlock(ctx: RenderCarbonFilterContext): Templat
                   type="button"
                   class="run-akf-hours-btn kc-tabular"
                   aria-label=${hoursAriaLabel}
-                  title=${_optAttr(t("open_details"))}
+                  title=${optAttr(t("open_details"))}
                   @click=${() => onOpenMoreInfo(entityId)}
                 >
                   <span>${view.progressText}</span>
@@ -360,8 +350,8 @@ export function renderCompactCarbonFilterRow(
 
   if (onCompactClick !== null) {
     const buttonTitle = usesNav
-      ? (_optText(navTooltip) ?? _optText(t("compact_open_journal")))
-      : _optText(t("open_details"));
+      ? (optText(navTooltip) ?? optText(t("compact_open_journal")))
+      : optText(t("open_details"));
     return html`
       <button
         type="button"

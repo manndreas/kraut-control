@@ -5,6 +5,7 @@
  */
 
 import { formatDashSep, formatDecimal, formatPercent, isGermanLang } from "../../shared/format.ts";
+import { lookupOwnState } from "../../shared/guards.ts";
 import { type RunTone, stabilityTone } from "../../shared/phases.ts";
 import {
   formatRemainingCountdown,
@@ -26,6 +27,7 @@ import type {
   StatusLungRoomContext,
   StatusTelemetryPayload,
 } from "../../types.ts";
+import { sanitizeNavigationPath } from "../shared.ts";
 
 export type StatusAlertSeverity = OverviewAlertSeverity;
 export type StatusAlertKind = OverviewAlertKind;
@@ -77,7 +79,6 @@ const _RESUMABLE_STATES: ReadonlySet<string> = new Set([
 ]);
 
 const _UNKNOWN_SEVERITY_RANK = 99;
-const _URI_SCHEME_RE = /^[a-z][a-z0-9+.-]*:/i;
 // Require ISO-8601 date+time because V8 Date.parse accepts bare numbers ("42", "3000") as future years.
 const _ISO_TIMESTAMP_RE =
   /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?$/i;
@@ -116,13 +117,6 @@ function _lookupOwnLabel(labels: StatusLocaleStrings, key: string): string {
   return typeof val === "string" ? val : "";
 }
 
-function _lookupOwnState(
-  states: Readonly<Record<string, HassEntityState | undefined>>,
-  entityId: string,
-): HassEntityState | undefined {
-  return Object.hasOwn(states, entityId) ? states[entityId] : undefined;
-}
-
 function _formatOwnAttributeDetail(attrs: Readonly<Record<string, unknown>>, key: string): string {
   if (!Object.hasOwn(attrs, key)) return "";
   const val = attrs[key];
@@ -132,30 +126,8 @@ function _formatOwnAttributeDetail(attrs: Readonly<Record<string, unknown>>, key
   return "";
 }
 
-function _hasUnsafeNavigationChars(value: string): boolean {
-  if (/\s/.test(value)) return true;
-  for (let i = 0; i < value.length; i += 1) {
-    const code = value.charCodeAt(i);
-    // Reject C0/DEL/C1 control chars and backslashes (`/\` protocol-relative open redirect).
-    if (code <= 0x1f || (code >= 0x7f && code <= 0x9f) || code === 0x5c) {
-      return true;
-    }
-  }
-  return false;
-}
-
 function _sanitizeNavPath(raw: unknown): string | undefined {
-  if (typeof raw !== "string") return undefined;
-  const trimmed = raw.trim();
-  if (
-    !trimmed ||
-    trimmed.startsWith("//") ||
-    _URI_SCHEME_RE.test(trimmed) ||
-    _hasUnsafeNavigationChars(trimmed)
-  ) {
-    return undefined;
-  }
-  return trimmed;
+  return sanitizeNavigationPath(raw) || undefined;
 }
 
 function _normalizeAlertKind(raw: unknown): StatusAlertKind | undefined {
@@ -258,7 +230,7 @@ export function collectActiveAlerts(
   for (const cfg of alertsConfig) {
     const entity = typeof cfg?.entity === "string" ? cfg.entity.trim() : "";
     if (!entity) continue;
-    const st = _lookupOwnState(states, entity);
+    const st = lookupOwnState(states, entity);
     if (!st || typeof st.state !== "string" || !_isAlertStateActive(st.state, cfg)) continue;
 
     const kind = _normalizeAlertKind(cfg.kind);
@@ -507,7 +479,7 @@ export function collectActiveTimers(
     _appendTimerIfFuture(
       timers,
       "maintenance_pause",
-      _lookupOwnState(states, maintEid)?.state,
+      lookupOwnState(states, maintEid)?.state,
       nowMs,
       labels,
       maintEid,
@@ -521,7 +493,7 @@ export function collectActiveTimers(
     _appendTimerIfFuture(
       timers,
       "manual_hold",
-      _lookupOwnState(states, holdEid)?.state,
+      lookupOwnState(states, holdEid)?.state,
       nowMs,
       labels,
       holdEid,
@@ -908,7 +880,7 @@ function _findFirstPresentEntity(
     if (typeof raw !== "string") continue;
     const clean = raw.trim();
     if (!clean) continue;
-    const st = _lookupOwnState(states, clean);
+    const st = lookupOwnState(states, clean);
     if (st && typeof st.state === "string") {
       return { entityId: clean, state: st };
     }
@@ -991,7 +963,7 @@ export function resolveMobileClimateReadings(
   const readings: StatusMobileClimateReading[] = [];
   for (const spec of specs) {
     if (!spec.entityId) continue;
-    const st = _lookupOwnState(states, spec.entityId);
+    const st = lookupOwnState(states, spec.entityId);
     if (!st || typeof st.state !== "string") continue;
     const num = _parseFiniteNumber(st.state);
     readings.push({

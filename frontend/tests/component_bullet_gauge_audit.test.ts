@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { render } from "lit";
 import { describe, test, vi } from "vitest";
 
-import { BULLET_GAUGE_STYLES, renderBulletGauge } from "../src/components/bullet_gauge.ts";
+import { renderBulletGauge } from "../src/components/bullet_gauge.ts";
 import { KC_BULLET_GAUGE_STYLES } from "../src/styles/tokens.ts";
 
 function renderGauge(opts: Parameters<typeof renderBulletGauge>[0]): {
@@ -333,6 +333,5 @@ describe("bullet_gauge accessibility and HTML5 semantics", () => {
     assert.ok(cssText.includes("@media (forced-colors: active)"));
     assert.ok(cssText.includes("border-inline: 2px solid Highlight"));
     assert.ok(cssText.includes("@media (prefers-reduced-motion: reduce)"));
-    assert.equal(BULLET_GAUGE_STYLES.cssText.trim(), "");
   });
 });

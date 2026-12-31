@@ -6,6 +6,7 @@
 
 import { html, nothing, type TemplateResult } from "lit";
 
+import { cleanString, safeNonNegativeInt } from "../../shared/guards.ts";
 import type {
   SensorPlacementKind,
   SettingsHardwareWiringSummary,
@@ -14,6 +15,7 @@ import type {
   SettingsWiringSensorItem,
   SettingsWiringSubentryItem,
 } from "../../types.ts";
+import { sanitizeNavigationPath } from "../shared.ts";
 import type { SettingsTranslate } from "./portability_controller.ts";
 
 export interface HardwareWiringRenderOptions {
@@ -90,32 +92,8 @@ const _VALID_PLACEMENTS: ReadonlySet<SensorPlacementKind> = new Set([
   "monitor_only",
 ]);
 
-const _URI_SCHEME_RE = /^[a-z][a-z0-9+.-]*:/i;
-
-function _cleanString(value: unknown): string {
-  return typeof value === "string" ? value.trim() : "";
-}
-
-function _safeNonNegativeInt(value: unknown): number {
-  if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) {
-    return 0;
-  }
-  return Math.floor(value);
-}
-
 function _safeDeepLinkHref(raw: string | null | undefined): string | null {
-  if (typeof raw !== "string") return null;
-  const trimmed = raw.trim();
-  if (!trimmed || trimmed.startsWith("//") || _URI_SCHEME_RE.test(trimmed) || /\s/.test(trimmed)) {
-    return null;
-  }
-  for (let i = 0; i < trimmed.length; i += 1) {
-    const code = trimmed.charCodeAt(i);
-    if (code <= 0x1f || (code >= 0x7f && code <= 0x9f) || code === 0x5c) {
-      return null;
-    }
-  }
-  return trimmed;
+  return sanitizeNavigationPath(raw) || null;
 }
 
 function _normalizePlacement(raw: unknown): SensorPlacementKind {
@@ -127,9 +105,9 @@ function _normalizePlacement(raw: unknown): SensorPlacementKind {
 
 function _isGroupedBinding(binding: SettingsWiringBindingItem): boolean {
   return Boolean(
-    _cleanString(binding.mode_select_entity_id) ||
-      _cleanString(binding.power_switch_entity_id) ||
-      _cleanString(binding.power_sensor_entity_id),
+    cleanString(binding.mode_select_entity_id) ||
+      cleanString(binding.power_switch_entity_id) ||
+      cleanString(binding.power_sensor_entity_id),
   );
 }
 
@@ -151,18 +129,18 @@ function _renderBindingItem(
   binding: SettingsWiringBindingItem,
   copy: WiringCopy,
 ): TemplateResult | typeof nothing {
-  const controlId = _cleanString(binding.control_entity_id);
+  const controlId = cleanString(binding.control_entity_id);
   if (!controlId) return nothing;
-  const roleLabel = _cleanString(binding.role_label) || _cleanString(binding.role);
-  const controlName = _cleanString(binding.control_name) || controlId;
-  const modeId = _cleanString(binding.mode_select_entity_id);
-  const switchId = _cleanString(binding.power_switch_entity_id);
-  const powerId = _cleanString(binding.power_sensor_entity_id);
+  const roleLabel = cleanString(binding.role_label) || cleanString(binding.role);
+  const controlName = cleanString(binding.control_name) || controlId;
+  const modeId = cleanString(binding.mode_select_entity_id);
+  const switchId = cleanString(binding.power_switch_entity_id);
+  const powerId = cleanString(binding.power_sensor_entity_id);
   const isCrossDevice = binding.cross_device === true;
   const isGrouped = _isGroupedBinding(binding);
 
   return html`
-    <li class="sh-wiring-item" data-wiring-binding=${_cleanString(binding.actuator_id) || controlId}>
+    <li class="sh-wiring-item" data-wiring-binding=${cleanString(binding.actuator_id) || controlId}>
       <div class="sh-wiring-item-head">
         ${roleLabel ? html`<span class="kc-chip is-compact is-info">${roleLabel}</span>` : nothing}
         <span class="sh-wiring-item-name">${controlName}</span>
@@ -199,11 +177,11 @@ function _renderSensorItem(
   sensor: SettingsWiringSensorItem,
   copy: WiringCopy,
 ): TemplateResult | typeof nothing {
-  const entityId = _cleanString(sensor.entity_id);
+  const entityId = cleanString(sensor.entity_id);
   if (!entityId) return nothing;
-  const name = _cleanString(sensor.name) || entityId;
+  const name = cleanString(sensor.name) || entityId;
   const placement = _normalizePlacement(sensor.placement);
-  const placementLabel = _cleanString(sensor.placement_label) || placement;
+  const placementLabel = cleanString(sensor.placement_label) || placement;
   const isFire = sensor.metric === "fire_detector";
   const isHumidity = sensor.metric === "humidity";
   const metricIcon = isFire
@@ -242,15 +220,15 @@ function _renderSensorItem(
 }
 
 function _renderSubentryItem(sub: SettingsWiringSubentryItem): TemplateResult | typeof nothing {
-  const title = _cleanString(sub.title) || _cleanString(sub.subentry_id);
+  const title = cleanString(sub.title) || cleanString(sub.subentry_id);
   if (!title) return nothing;
-  const typeLabel = _cleanString(sub.subentry_type_label) || _cleanString(sub.subentry_type);
+  const typeLabel = cleanString(sub.subentry_type_label) || cleanString(sub.subentry_type);
   const entityIds = Array.isArray(sub.entity_ids)
-    ? sub.entity_ids.map(_cleanString).filter(Boolean)
+    ? sub.entity_ids.map(cleanString).filter(Boolean)
     : [];
 
   return html`
-    <li class="sh-wiring-item" data-wiring-subentry=${_cleanString(sub.subentry_id) || title}>
+    <li class="sh-wiring-item" data-wiring-subentry=${cleanString(sub.subentry_id) || title}>
       <div class="sh-wiring-item-head">
         ${typeLabel ? html`<span class="kc-chip is-compact is-muted">${typeLabel}</span>` : nothing}
         <span class="sh-wiring-item-name">${title}</span>
@@ -276,11 +254,11 @@ function _renderAmbiguousGroupItem(
   copy: WiringCopy,
 ): TemplateResult | typeof nothing {
   const entityIds = Array.isArray(group.entity_ids)
-    ? group.entity_ids.map(_cleanString).filter(Boolean)
+    ? group.entity_ids.map(cleanString).filter(Boolean)
     : [];
   if (entityIds.length === 0) return nothing;
-  const role = _cleanString(group.role);
-  const roleLabel = _cleanString(group.role_label) || role;
+  const role = cleanString(group.role);
+  const roleLabel = cleanString(group.role_label) || role;
   const reasonLabel =
     group.reason === "multiple_controls"
       ? copy.ambiguousReasonMultipleControls
@@ -320,12 +298,12 @@ export function renderHardwareWiringOverview(
           group &&
             typeof group === "object" &&
             Array.isArray(group.entity_ids) &&
-            group.entity_ids.some((eid) => Boolean(_cleanString(eid))),
+            group.entity_ids.some((eid) => Boolean(cleanString(eid))),
         ),
       )
     : [];
   const ambiguousCount = Math.max(
-    _safeNonNegativeInt(wiring.ambiguous_group_count),
+    safeNonNegativeInt(wiring.ambiguous_group_count),
     ambiguousGroups.length,
   );
 

@@ -10,6 +10,24 @@
 import { css } from "lit";
 
 export const CAMERA_CARD_STYLES = css`
+  :host {
+    /* Dark-media stage tokens (high-contrast light-on-dark overlays over live/archived frames). */
+    --cam-stage-bg: #11161c;
+    --cam-stage-grad-start: #171d24;
+    --cam-stage-grad-end: #0e1318;
+    --cam-on-media: #fff;
+    --cam-on-media-soft: rgba(255, 255, 255, 0.88);
+    --cam-on-media-muted: rgba(255, 255, 255, 0.78);
+    --cam-on-media-disabled: rgba(255, 255, 255, 0.48);
+    --cam-on-media-border: rgba(255, 255, 255, 0.42);
+    --cam-on-media-border-hover: rgba(255, 255, 255, 0.68);
+    --cam-on-media-border-subtle: rgba(255, 255, 255, 0.24);
+    --cam-on-media-border-disabled: rgba(255, 255, 255, 0.16);
+    --cam-scrim-hover: rgba(20, 28, 40, 0.94);
+    --cam-scrim-disabled: rgba(10, 14, 20, 0.62);
+    --cam-scrim-focus-halo: rgba(10, 14, 20, 0.9);
+  }
+
   .cam-wrap {
     display: flex;
     flex-direction: column;
@@ -122,11 +140,11 @@ export const CAMERA_CARD_STYLES = css`
     min-width: 32px;
     min-height: 32px;
     border-radius: 50%;
-    border: 1px solid rgba(255, 255, 255, 0.42);
-    background: rgba(10, 14, 20, 0.8);
-    color: #fff;
+    border: 1px solid var(--cam-on-media-border);
+    background: var(--kc-scrim-heavy);
+    color: var(--cam-on-media);
     --mdc-icon-size: 18px;
-    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
+    box-shadow: 0 2px 6px var(--kc-scrim-light);
     transition:
       background-color var(--kc-dur-normal, 160ms)
         var(--kc-ease-standard, cubic-bezier(0.2, 0, 0, 1)),
@@ -139,22 +157,22 @@ export const CAMERA_CARD_STYLES = css`
   }
 
   .cam-stage-wrap .cam-fullscreen-btn:hover:not(:disabled) {
-    background: rgba(20, 28, 40, 0.94);
-    border-color: rgba(255, 255, 255, 0.68);
-    color: #fff;
+    background: var(--cam-scrim-hover);
+    border-color: var(--cam-on-media-border-hover);
+    color: var(--cam-on-media);
   }
 
   .cam-stage-wrap .cam-fullscreen-btn:disabled {
-    background: rgba(10, 14, 20, 0.62);
-    border-color: rgba(255, 255, 255, 0.16);
-    color: rgba(255, 255, 255, 0.48);
+    background: var(--cam-scrim-disabled);
+    border-color: var(--cam-on-media-border-disabled);
+    color: var(--cam-on-media-disabled);
     opacity: 1;
   }
 
   .cam-stage-wrap .cam-fullscreen-btn:focus-visible {
-    outline: 2px solid #fff;
+    outline: 2px solid var(--cam-on-media);
     outline-offset: 2px;
-    box-shadow: 0 0 0 2px rgba(10, 14, 20, 0.9), 0 2px 6px rgba(0, 0, 0, 0.35);
+    box-shadow: 0 0 0 2px var(--cam-scrim-focus-halo), 0 2px 6px var(--kc-scrim-light);
   }
 
   .cam-stage {
@@ -164,7 +182,7 @@ export const CAMERA_CARD_STYLES = css`
     aspect-ratio: 16 / 9;
     border-radius: var(--kc-radius-m);
     overflow: hidden;
-    background: #11161c;
+    background: var(--cam-stage-bg);
     color-scheme: dark;
     border: none;
   }
@@ -192,8 +210,12 @@ export const CAMERA_CARD_STYLES = css`
     gap: 6px;
     padding: 16px;
     text-align: center;
-    color: rgba(255, 255, 255, 0.86);
-    background: linear-gradient(155deg, #171d24 0%, #0e1318 100%);
+    color: var(--cam-on-media-soft);
+    background: linear-gradient(
+      155deg,
+      var(--cam-stage-grad-start) 0%,
+      var(--cam-stage-grad-end) 100%
+    );
   }
 
   .cam-stage-placeholder ha-icon {
@@ -218,18 +240,18 @@ export const CAMERA_CARD_STYLES = css`
     padding: 10px 14px;
     overflow-y: auto;
     text-align: center;
-    background: rgba(10, 14, 20, 0.56);
-    color: #fff;
+    background: var(--kc-scrim-medium);
+    color: var(--cam-on-media);
   }
 
   .cam-dark-badge {
     gap: 6px;
     padding-block: 4px;
     padding-inline: 11px;
-    background: rgba(16, 22, 30, 0.84);
-    border: 1px solid rgba(255, 255, 255, 0.22);
+    background: var(--kc-scrim-backdrop);
+    border: 1px solid var(--cam-on-media-border-subtle);
     font-size: var(--kc-font-s);
-    color: #fff;
+    color: var(--cam-on-media);
     --mdc-icon-size: 16px;
   }
 
@@ -242,34 +264,34 @@ export const CAMERA_CARD_STYLES = css`
     max-width: 340px;
     font-size: var(--kc-font-xs);
     line-height: var(--kc-lh-normal);
-    color: rgba(255, 255, 255, 0.9);
-    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.6);
+    color: var(--cam-on-media-soft);
+    text-shadow: 0 1px 2px var(--kc-scrim-medium);
     overflow-wrap: anywhere;
   }
 
   .cam-dark-sub {
     font-size: var(--kc-font-xs);
-    color: rgba(255, 255, 255, 0.78);
+    color: var(--cam-on-media-muted);
     overflow-wrap: anywhere;
   }
 
   .cam-dark-optin-btn {
     gap: 6px;
-    border: 1px solid rgba(255, 255, 255, 0.42);
-    background: rgba(20, 28, 38, 0.86);
-    color: #fff;
+    border: 1px solid var(--cam-on-media-border);
+    background: var(--kc-scrim-backdrop);
+    color: var(--cam-on-media);
   }
 
   .cam-dark-optin-btn:hover:not(:disabled) {
-    border-color: rgba(255, 255, 255, 0.68);
-    background: rgba(34, 46, 62, 0.94);
-    color: #fff;
+    border-color: var(--cam-on-media-border-hover);
+    background: var(--cam-scrim-hover);
+    color: var(--cam-on-media);
   }
 
   .cam-dark-optin-btn:focus-visible {
-    outline: 2px solid #fff;
+    outline: 2px solid var(--cam-on-media);
     outline-offset: 2px;
-    box-shadow: 0 0 0 2px rgba(10, 14, 20, 0.9);
+    box-shadow: 0 0 0 2px var(--cam-scrim-focus-halo);
   }
 
   .cam-overlay-top-right {
@@ -287,9 +309,9 @@ export const CAMERA_CARD_STYLES = css`
 
   .cam-overlay-pill {
     gap: 5px;
-    background: rgba(10, 14, 20, 0.8);
-    border: 1px solid rgba(255, 255, 255, 0.28);
-    color: #fff;
+    background: var(--kc-scrim-heavy);
+    border: 1px solid var(--cam-on-media-border-subtle);
+    color: var(--cam-on-media);
     font-weight: 500;
     --mdc-icon-size: 14px;
   }
@@ -299,19 +321,19 @@ export const CAMERA_CARD_STYLES = css`
     padding-block: 4px;
     padding-inline: 10px;
     /* Clear >= 3:1 non-text border contrast over dark media stages. */
-    border: 1px solid rgba(255, 255, 255, 0.42);
+    border: 1px solid var(--cam-on-media-border);
   }
 
   button.cam-overlay-pill:hover:not(:disabled) {
-    border-color: rgba(255, 255, 255, 0.68);
-    background: rgba(26, 36, 48, 0.94);
-    color: #fff;
+    border-color: var(--cam-on-media-border-hover);
+    background: var(--cam-scrim-hover);
+    color: var(--cam-on-media);
   }
 
   button.cam-overlay-pill:focus-visible {
-    outline: 2px solid #fff;
+    outline: 2px solid var(--cam-on-media);
     outline-offset: 2px;
-    box-shadow: 0 0 0 2px rgba(10, 14, 20, 0.9);
+    box-shadow: 0 0 0 2px var(--cam-scrim-focus-halo);
   }
 
   /* Side-by-side compare stage locked to the exact same 16:9 height as .cam-stage for 0px CLS. */
@@ -334,7 +356,7 @@ export const CAMERA_CARD_STYLES = css`
     padding: 0;
     border-radius: var(--kc-radius-s);
     overflow: hidden;
-    background: #11161c;
+    background: var(--cam-stage-bg);
     color-scheme: dark;
     border: none;
     min-width: 0;
@@ -351,7 +373,7 @@ export const CAMERA_CARD_STYLES = css`
   }
 
   button.cam-compare-pane:hover {
-    box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.72);
+    box-shadow: inset 0 0 0 2px var(--cam-on-media-border-hover);
   }
 
   button.cam-compare-pane:focus-visible {
@@ -368,7 +390,7 @@ export const CAMERA_CARD_STYLES = css`
   }
 
   .cam-compare-pane .cam-thumb-placeholder {
-    color: rgba(255, 255, 255, 0.78);
+    color: var(--cam-on-media-muted);
   }
 
   .cam-compare-caption {
@@ -385,14 +407,14 @@ export const CAMERA_CARD_STYLES = css`
     pointer-events: none;
     background: linear-gradient(
       180deg,
-      rgba(10, 14, 20, 0) 0%,
-      rgba(10, 14, 20, 0.78) 38%,
-      rgba(10, 14, 20, 0.92) 100%
+      transparent 0%,
+      var(--kc-scrim-heavy) 38%,
+      var(--cam-scrim-focus-halo) 100%
     );
-    color: #fff;
+    color: var(--cam-on-media);
     font-size: var(--kc-font-xs);
     line-height: 1.25;
-    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.65);
+    text-shadow: 0 1px 2px var(--kc-scrim-medium);
   }
 
   .cam-compare-caption strong {
@@ -400,7 +422,7 @@ export const CAMERA_CARD_STYLES = css`
   }
 
   .cam-compare-climate {
-    color: rgba(255, 255, 255, 0.88);
+    color: var(--cam-on-media-soft);
     font-variant-numeric: tabular-nums;
   }
 
@@ -648,8 +670,8 @@ export const CAMERA_CARD_STYLES = css`
     bottom: 3px;
     padding: 1px 5px;
     border-radius: 5px;
-    background: rgba(10, 14, 20, 0.8);
-    color: #fff;
+    background: var(--kc-scrim-heavy);
+    color: var(--cam-on-media);
     font-size: var(--kc-font-xs);
     font-weight: 600;
     line-height: 1.2;
@@ -666,7 +688,7 @@ export const CAMERA_CARD_STYLES = css`
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    background: rgba(10, 14, 20, 0.8);
+    background: var(--kc-scrim-heavy);
     color: #ffca28;
   }
 
@@ -677,7 +699,7 @@ export const CAMERA_CARD_STYLES = css`
   /* Lightbox extras (extends KC_MEDIA_LIGHTBOX_STYLES) */
   .cam-lb-star.is-starred ha-icon {
     color: #a96d12;
-    color: color-mix(in srgb, #f59e0b 65%, var(--primary-text-color, #212121));
+    color: color-mix(in srgb, var(--kc-accent-amber, #f59e0b) 65%, var(--primary-text-color, #212121));
   }
 
   .cam-lb-alert {

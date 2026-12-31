@@ -8,6 +8,7 @@
 
 import { html, nothing, type SVGTemplateResult, svg, type TemplateResult } from "lit";
 
+import { cleanString } from "../../shared/guards.ts";
 import type { NumberBand } from "../../types.ts";
 import { CALC_SLIDER_SPECS } from "./constants.ts";
 import {
@@ -100,10 +101,6 @@ function _isFiniteNum(value: unknown): value is number {
   return typeof value === "number" && Number.isFinite(value);
 }
 
-function _cleanText(value: unknown): string {
-  return typeof value === "string" ? value.trim() : "";
-}
-
 function _tText(
   t: Partial<FieldGuideUiStrings> | null | undefined,
   key: UiStringKey,
@@ -112,7 +109,7 @@ function _tText(
   if (!t || typeof t !== "object" || !Object.hasOwn(t, key)) {
     return fallback;
   }
-  return _cleanText(t[key]) || fallback;
+  return cleanString(t[key]) || fallback;
 }
 
 function _safeSep(sep: unknown): string {
@@ -194,7 +191,7 @@ export function renderVpdHeatmapSvg({
       svg`<text x=${padL - 6} y=${(yOfRh(rv) + 3.5).toFixed(1)} text-anchor="end" font-size="10.5" fill=${_COLOR_MUTED}>${`${rv}${pct}`}</text>`,
   );
 
-  const liveLabel = _cleanText(tentName) || _tText(t, "chart_live_marker", "Live");
+  const liveLabel = cleanString(tentName) || _tText(t, "chart_live_marker", "Live");
   const simLabel = _tText(t, "chart_sim_marker", "Simulation");
   let liveDot: SVGTemplateResult | typeof nothing = nothing;
   const liveTemp = live?.temp;
@@ -360,7 +357,7 @@ export function renderDliChartSvg({
     tentHighlight = svg`<rect x=${bandX.toFixed(1)} y=${barY - 3} width=${bandW.toFixed(1)} height=${barH + 6} rx="4" fill="none" stroke=${_COLOR_PRIMARY} stroke-width="2" />`;
   }
 
-  const liveLabel = _cleanText(tentName) || _tText(t, "chart_live_marker", "Live");
+  const liveLabel = cleanString(tentName) || _tText(t, "chart_live_marker", "Live");
   const simLabel = _tText(t, "chart_sim_marker", "Simulation");
   let liveMark: SVGTemplateResult | typeof nothing = nothing;
   const hasLiveDli = _isFiniteNum(liveDli);

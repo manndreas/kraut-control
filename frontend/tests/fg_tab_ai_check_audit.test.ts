@@ -255,10 +255,10 @@ function makeSymptom(overrides: Partial<TriageSymptom> = {}): TriageSymptom {
 describe("field_guide/tabs/ai_check.ts exports, empty setup state, and source invariants", () => {
   it("re-exports AI_CHECK_TAB_STYLES as TAB_STYLES and keeps source free of non-null assertions and as any", () => {
     expect(TAB_STYLES).toBe(AI_CHECK_TAB_STYLES);
-    const src = fs.readFileSync(
-      path.resolve(import.meta.dirname, "../src/cards/field_guide/tabs/ai_check.ts"),
-      "utf8",
-    );
+    const tabDir = path.resolve(import.meta.dirname, "../src/cards/field_guide/tabs");
+    const src = ["ai_check.ts", "ai_check_shared.ts", "ai_check_composer.ts", "ai_check_results.ts"]
+      .map((f) => fs.readFileSync(path.join(tabDir, f), "utf8"))
+      .join("\n");
     expect(src).not.toMatch(/\bas\s+any\b/);
     // No TypeScript postfix non-null assertions on identifiers/properties/calls.
     expect(src).not.toMatch(/[a-zA-Z0-9_)\]]!(?!=)/);

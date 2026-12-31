@@ -87,7 +87,7 @@ const HA_THEMES: readonly HaThemePalette[] = [
   },
 ];
 
-const SETTINGS_CSS = SETTINGS_CARD_STYLES.cssText;
+const SETTINGS_CSS = SETTINGS_CARD_STYLES.map((sheet) => sheet.cssText).join("\n");
 
 function stripCssComments(cssText: string): string {
   return cssText.replace(/\/\*[\s\S]*?\*\//g, "");
@@ -387,7 +387,7 @@ describe("settings/styles.ts structural integrity, hygiene & motion", () => {
     const settingsDir = path.resolve(import.meta.dirname, "../src/cards/settings");
     const siblingSrc = fs
       .readdirSync(settingsDir)
-      .filter((f) => f.endsWith(".ts") && f !== "styles.ts")
+      .filter((f) => f.endsWith(".ts") && !f.startsWith("styles"))
       .map((f) => fs.readFileSync(path.join(settingsDir, f), "utf8"))
       .join("\n");
 

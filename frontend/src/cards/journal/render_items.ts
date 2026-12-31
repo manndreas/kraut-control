@@ -12,6 +12,7 @@ import { unsafeHTML } from "lit/directives/unsafe-html.js";
 import type { JournalCardLabels } from "../../generated/i18n/journal_card.ts";
 import { renderSafeMarkdownHtml } from "../../markdown.ts";
 import { formatDashSep } from "../../shared/format.ts";
+import { cleanString, toDomIdSuffix } from "../../shared/guards.ts";
 import { isSafeMediaPath, resolveSafeMediaSrc } from "../../shared/media_url.ts";
 import { renderTrichomeBar } from "../../shared/trichome.ts";
 import type {
@@ -75,10 +76,6 @@ const _CSS_VAR_COLOR_RE =
   /^var\(\s*--[a-z0-9_-]+(?:\s*,\s*#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8}))?\s*\)$/i;
 const _SAFE_HA_ICON_RE = /^(?:mdi|hass|phu|si|fa[srb]?):[a-z0-9][a-z0-9_-]*$/i;
 
-// Encode `%`, whitespace, and control chars so IDs remain valid single tokens in `aria-controls` / `for`.
-// biome-ignore lint/suspicious/noControlCharactersInRegex: explicitly encode ASCII control chars in DOM id tokens
-const _UNSAFE_DOM_ID_CHAR_RE = /[%\s\u0000-\u001f\u007f]/g;
-
 interface ResolvedInlineMedia {
   safeMediaPath: string | null;
   src: string | null;
@@ -96,12 +93,8 @@ interface TagEntry {
   label: string;
 }
 
-function _trimStr(value: unknown): string {
-  return typeof value === "string" ? value.trim() : "";
-}
-
 function _nonEmptyAttr(value: string | null | undefined): string | typeof nothing {
-  const trimmed = _trimStr(value);
+  const trimmed = cleanString(value);
   return trimmed || nothing;
 }
 
@@ -111,15 +104,8 @@ function _joinClasses(...parts: ReadonlyArray<string | false | null | undefined>
     .join(" ");
 }
 
-function _toDomIdSuffix(entryId: string): string {
-  return entryId.replace(
-    _UNSAFE_DOM_ID_CHAR_RE,
-    (ch) => `%${ch.charCodeAt(0).toString(16).padStart(2, "0")}`,
-  );
-}
-
 function _sanitizeCssColor(raw: string | null | undefined, fallback: string): string {
-  const trimmed = _trimStr(raw);
+  const trimmed = cleanString(raw);
   if (
     trimmed &&
     (_HEX_COLOR_RE.test(trimmed) || _FUNC_COLOR_RE.test(trimmed) || _CSS_VAR_COLOR_RE.test(trimmed))
@@ -130,7 +116,7 @@ function _sanitizeCssColor(raw: string | null | undefined, fallback: string): st
 }
 
 function _resolveItemIcon(item: JournalTimelineItem, primaryTag: string): string {
-  const explicit = _trimStr(item.primary_icon);
+  const explicit = cleanString(item.primary_icon);
   if (explicit && _SAFE_HA_ICON_RE.test(explicit)) {
     return explicit;
   }
@@ -202,7 +188,7 @@ function _buildSafeEditMediaProps(ctx: TimelineRowContext): {
 
 function _formatRunDay(runDay: number | null | undefined, dayPrefix: string): string {
   if (typeof runDay !== "number" || !Number.isFinite(runDay) || runDay < 0) return "";
-  const prefix = _trimStr(dayPrefix);
+  const prefix = cleanString(dayPrefix);
   const day = Math.trunc(runDay);
   return prefix ? `${prefix} ${day}` : String(day);
 }
@@ -211,14 +197,14 @@ function _formatDurationDays(durationDays: number | null | undefined, daysUnit: 
   if (typeof durationDays !== "number" || !Number.isFinite(durationDays) || durationDays <= 0) {
     return "";
   }
-  const unit = _trimStr(daysUnit);
+  const unit = cleanString(daysUnit);
   const days = Math.max(1, Math.round(durationDays));
   return unit ? `${days} ${unit}` : String(days);
 }
 
 function _formatContextualLabel(actionLabel: string, context: string, lang: string): string {
-  const action = _trimStr(actionLabel);
-  const ctxText = _trimStr(context);
+  const action = cleanString(actionLabel);
+  const ctxText = cleanString(context);
   if (!action) return ctxText;
   if (!ctxText) return action;
   return `${action}${formatDashSep(lang)}${ctxText}`;
@@ -252,9 +238,9 @@ function _extractTagEntries(item: JournalTimelineItem): TagEntry[] {
   const rawLabels = Array.isArray(item.tag_labels) ? item.tag_labels : [];
   const entries: TagEntry[] = [];
   for (let i = 0; i < rawTags.length; i += 1) {
-    const id = _trimStr(rawTags[i]);
+    const id = cleanString(rawTags[i]);
     if (!id) continue;
-    const label = _trimStr(rawLabels[i]) || id;
+    const label = cleanString(rawLabels[i]) || id;
     entries.push({ id, label });
   }
   return entries;
@@ -264,7 +250,7 @@ function _extractCameraLabels(mediaList: readonly JournalMediaItem[]): string[] 
   const seen = new Set<string>();
   const labels: string[] = [];
   for (const media of mediaList) {
-    const label = _trimStr(media.camera_label);
+    const label = cleanString(media.camera_label);
     if (label && !seen.has(label)) {
       seen.add(label);
       labels.push(label);
@@ -318,7 +304,7 @@ function _renderInlineEditForm(
     cuttingsCountProvided: editCuttings.provided && editCuttings.valid,
     tags: draftTags,
   });
-  const domId = _toDomIdSuffix(entryId);
+  const domId = toDomIdSuffix(entryId);
   const editFormId = `jr-edit-form-${domId}`;
   const editTsId = `jr-edit-ts-${domId}`;
   const actionBusy = Boolean(composer.submitting || composer.updatingEntry);
@@ -493,7 +479,7 @@ function _renderDeleteConfirmBar(
   actionBusy: boolean,
 ): TemplateResult {
   const { composer, labels: L } = ctx;
-  const confirmDelId = `jr-confirm-del-${_toDomIdSuffix(entryId)}`;
+  const confirmDelId = `jr-confirm-del-${toDomIdSuffix(entryId)}`;
   return html`
     <div
       id=${confirmDelId}
@@ -541,7 +527,7 @@ function _renderRowActionMenu(
 ): TemplateResult | typeof nothing {
   if (!entryId) return nothing;
   const { lang, composer, labels: L } = ctx;
-  const domId = _toDomIdSuffix(entryId);
+  const domId = toDomIdSuffix(entryId);
   const menuId = `jr-entry-menu-${domId}`;
   const editFormId = `jr-edit-form-${domId}`;
   const confirmDelId = `jr-confirm-del-${domId}`;
@@ -673,7 +659,7 @@ function _renderContentBlock(
   const { lang, labels: L } = ctx;
   const isLong = isLongJournalContent(content);
   const isClamped = isLong && !isExpanded;
-  const contentId = entryId ? `jr-item-content-${_toDomIdSuffix(entryId)}` : "";
+  const contentId = entryId ? `jr-item-content-${toDomIdSuffix(entryId)}` : "";
   const toggleText = isExpanded ? L.content_show_less : L.content_show_more;
   // Keep visible text first in aria-label so WCAG 2.5.3 Label-in-Name holds while disambiguating rows.
   const toggleAriaLabel = _formatContextualLabel(toggleText, entryContext, lang);
@@ -719,12 +705,12 @@ function _renderAiProvenance(
   labels: JournalCardLabels,
 ): TemplateResult | typeof nothing {
   if (!aiMeta || typeof aiMeta !== "object") return nothing;
-  const aiTaskEntity = _trimStr(aiMeta.ai_task_entity);
-  const focus = _trimStr(aiMeta.focus);
+  const aiTaskEntity = cleanString(aiMeta.ai_task_entity);
+  const focus = cleanString(aiMeta.focus);
   const includedSections = Array.isArray(aiMeta.included_sections)
-    ? aiMeta.included_sections.map((section) => _trimStr(section)).filter(Boolean)
+    ? aiMeta.included_sections.map((section) => cleanString(section)).filter(Boolean)
     : [];
-  const language = _trimStr(aiMeta.language);
+  const language = cleanString(aiMeta.language);
   const cameraAttached = Boolean(aiMeta.camera_attached);
   const turnCount =
     typeof aiMeta.turn_count === "number" &&
@@ -861,7 +847,7 @@ export function renderPhaseGroupHeader(
   ctx: TimelineRowContext,
 ): TemplateResult | typeof nothing {
   const { composer, labels: L } = ctx;
-  const phaseLabel = _trimStr(group.phaseLabel);
+  const phaseLabel = cleanString(group.phaseLabel);
   const headerEntry = group.headerEntry;
   if (!phaseLabel && !headerEntry) return nothing;
 
@@ -869,28 +855,30 @@ export function renderPhaseGroupHeader(
   const phaseColor = _sanitizeCssColor(group.color, _DEFAULT_PHASE_COLOR);
   const metaParts = [
     _formatDurationDays(group.durationDays, L.days_unit),
-    _trimStr(group.dateRange),
+    cleanString(group.dateRange),
   ]
     .filter(Boolean)
     .join(" · ");
 
   if (headerEntry) {
-    const entryId = _trimStr(headerEntry.entry_id);
+    const entryId = cleanString(headerEntry.entry_id);
     const editingDraft =
-      entryId && composer.editingEntry && _trimStr(composer.editingEntry.entryId) === entryId
+      entryId && composer.editingEntry && cleanString(composer.editingEntry.entryId) === entryId
         ? composer.editingEntry
         : null;
     const isEditing = editingDraft !== null;
-    const isConfirmingDel = Boolean(entryId && _trimStr(composer.confirmDeleteEntryId) === entryId);
-    const isMenuOpen = Boolean(entryId && _trimStr(ctx.openMenuEntryId) === entryId);
-    const isHighlighted = Boolean(entryId && _trimStr(ctx.highlightedEntryKey) === entryId);
+    const isConfirmingDel = Boolean(
+      entryId && cleanString(composer.confirmDeleteEntryId) === entryId,
+    );
+    const isMenuOpen = Boolean(entryId && cleanString(ctx.openMenuEntryId) === entryId);
+    const isHighlighted = Boolean(entryId && cleanString(ctx.highlightedEntryKey) === entryId);
     const actionBusy = Boolean(composer.submitting || composer.updatingEntry);
     const headerTags = _extractTagEntries(headerEntry);
     const title = phaseLabel || headerTags[0]?.label || L.tab_timeline;
     const dayLabel = _formatRunDay(headerEntry.run_day, L.day_prefix);
     const entryContext = [title, dayLabel].filter(Boolean).join(", ");
     const headerNote =
-      _trimStr(headerEntry.title) || extractPlainMarkdownSummary(headerEntry.content);
+      cleanString(headerEntry.title) || extractPlainMarkdownSummary(headerEntry.content);
     const headerMediaCount = Array.isArray(headerEntry.media) ? headerEntry.media.length : 0;
     const confirmDelText =
       headerMediaCount > 0 ? L.confirm_delete_entry_with_photos : L.confirm_delete_entry;
@@ -976,20 +964,22 @@ export function renderTimelineItem(
   const { lang, composer, labels: L } = ctx;
   const ts = formatJournalTimestamp(item.timestamp_utc, lang);
   const climate = formatClimateContext(item, lang, L.rh_unit);
-  const entryId = _trimStr(item.entry_id);
+  const entryId = cleanString(item.entry_id);
   const mediaList = Array.isArray(item.media) ? item.media : [];
   const tagEntries = _extractTagEntries(item);
-  const primaryTag = _trimStr(item.primary_tag) || tagEntries[0]?.id || "";
+  const primaryTag = cleanString(item.primary_tag) || tagEntries[0]?.id || "";
   const accent = tagColor(primaryTag, mediaList.length > 0);
   const icon = _resolveItemIcon(item, primaryTag);
   const editingDraft =
-    entryId && composer.editingEntry && _trimStr(composer.editingEntry.entryId) === entryId
+    entryId && composer.editingEntry && cleanString(composer.editingEntry.entryId) === entryId
       ? composer.editingEntry
       : null;
   const isEditing = editingDraft !== null;
-  const isConfirmingDel = Boolean(entryId && _trimStr(composer.confirmDeleteEntryId) === entryId);
-  const isMenuOpen = Boolean(entryId && _trimStr(ctx.openMenuEntryId) === entryId);
-  const isHighlighted = Boolean(entryId && _trimStr(ctx.highlightedEntryKey) === entryId);
+  const isConfirmingDel = Boolean(
+    entryId && cleanString(composer.confirmDeleteEntryId) === entryId,
+  );
+  const isMenuOpen = Boolean(entryId && cleanString(ctx.openMenuEntryId) === entryId);
+  const isHighlighted = Boolean(entryId && cleanString(ctx.highlightedEntryKey) === entryId);
   const aiMeta = item.ai_metadata && typeof item.ai_metadata === "object" ? item.ai_metadata : null;
   const isAiEntry = aiMeta !== null;
   const isContentExpanded = Boolean(entryId && ctx.expandedContentIds.has(entryId));
@@ -998,8 +988,8 @@ export function renderTimelineItem(
   );
   const cameraLabels = ctx.showCameraLabel ? _extractCameraLabels(mediaList) : [];
   const dayLabel = _formatRunDay(item.run_day, L.day_prefix);
-  const phaseLabel = _trimStr(item.phase_label);
-  const explicitTitle = _trimStr(item.title);
+  const phaseLabel = cleanString(item.phase_label);
+  const explicitTitle = cleanString(item.title);
   const primaryTitle =
     explicitTitle || tagEntries[0]?.label || dayLabel || phaseLabel || L.tab_timeline;
   const hasHeadlineOrTag = Boolean(explicitTitle || tagEntries.length > 0);

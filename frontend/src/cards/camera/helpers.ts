@@ -4,6 +4,7 @@
 
 import { resolveCameraPreviewUrl } from "../../shared/camera.ts";
 import { formatClimateContext, formatJournalTimestamp } from "../../shared/format.ts";
+import { lookupOwnState } from "../../shared/guards.ts";
 import type {
   CameraCaptureBlockReason,
   CameraCardCameraItem,
@@ -48,19 +49,18 @@ function _normalizeEntityId(raw: string | null | undefined): string {
   return typeof raw === "string" ? raw.trim().toLowerCase() : "";
 }
 
-function _lookupEntityState(
-  states: HomeAssistant["states"],
+/** Prototype-safe entity state lookup with trimmed lowercase fallback. */
+export function lookupCameraEntityState(
+  states: HomeAssistant["states"] | null | undefined,
   entityId: string,
-  normalizedId: string,
 ): HassEntityState | undefined {
   if (!states || typeof states !== "object") return undefined;
-  // Own-property lookups prevent prototype keys (e.g. "toString", "constructor") from resolving.
-  const direct = Object.hasOwn(states, entityId) ? states[entityId] : undefined;
-  if (direct != null) return direct;
-  if (normalizedId !== entityId && Object.hasOwn(states, normalizedId)) {
-    return states[normalizedId];
+  if (Object.hasOwn(states, entityId)) {
+    const direct = states[entityId];
+    if (direct != null) return direct;
   }
-  return undefined;
+  const normalizedId = _normalizeEntityId(entityId);
+  return normalizedId !== entityId ? lookupOwnState(states, normalizedId) : undefined;
 }
 
 /**
@@ -141,6 +141,6 @@ export function isCameraAvailable(
   if (!cam) return false;
   const normalizedId = _normalizeEntityId(cam.entity_id);
   if (!normalizedId) return false;
-  const stateObj = _lookupEntityState(hass?.states, cam.entity_id, normalizedId);
+  const stateObj = lookupCameraEntityState(hass?.states, cam.entity_id);
   return stateObj != null ? isCameraStateAvailable(stateObj) : cam.is_available === true;
 }

@@ -6,13 +6,14 @@
 import { html, nothing, type TemplateResult } from "lit";
 import { live } from "lit/directives/live.js";
 
+import { optText } from "../../shared/guards.ts";
 import type {
   LightsOnShiftPayload,
   RunPhasePlanItem,
   RunPhasePlanPayload,
   RunPhasePlanStatus,
 } from "../../types.ts";
-import { phaseAccentColor } from "./helpers.ts";
+import { optAttr, phaseAccentColor } from "./helpers.ts";
 import type { RunTranslate } from "./render_energy.ts";
 
 const _MIN_PLAN_DAYS = 1;
@@ -100,16 +101,6 @@ interface RenderPlanEditorOptions {
   confirmBarTpl: TemplateResult | typeof nothing;
 }
 
-function _optText(value: string | null | undefined): string | null {
-  if (typeof value !== "string") return null;
-  const trimmed = value.trim();
-  return trimmed || null;
-}
-
-function _optAttr(value: string | null | undefined): string | typeof nothing {
-  return _optText(value) ?? nothing;
-}
-
 function _nonNegativeFiniteInt(value: number | null | undefined): number | null {
   // Adding 0 normalizes -0 to +0 so downstream text and CSS attributes stay sign-clean.
   return typeof value === "number" && Number.isFinite(value) && value >= 0
@@ -173,7 +164,7 @@ function _formatItemDaysText(
   if (status === "active" && actualDays !== null) {
     const planned = plannedDays ?? "—";
     return (
-      _optText(
+      optText(
         t("phase_plan_day_ratio", {
           day: actualDays,
           planned,
@@ -183,7 +174,7 @@ function _formatItemDaysText(
   }
   const displayDays = isActual ? (actualDays ?? plannedDays) : plannedDays;
   if (displayDays !== null) {
-    return _optText(t("phase_plan_days_short", { days: displayDays })) ?? String(displayDays);
+    return optText(t("phase_plan_days_short", { days: displayDays })) ?? String(displayDays);
   }
   return "—";
 }
@@ -208,8 +199,8 @@ function _normalizePhasePlanItems(
 
   for (const raw of rawItems) {
     if (!raw || typeof raw !== "object") continue;
-    const phase = _optText(raw.phase) ?? "";
-    const label = _optText(raw.label) ?? (phase ? phase.replaceAll("_", " ") : "—");
+    const phase = optText(raw.phase) ?? "";
+    const label = optText(raw.label) ?? (phase ? phase.replaceAll("_", " ") : "—");
     const status = _normalizePlanStatus(raw.status);
     const due = status === "active" && raw.due === true;
     const isCustom = raw.is_custom === true;
@@ -290,9 +281,9 @@ function _buildBarAriaLabel(
 ): string {
   const base =
     totalPlannedDays !== null
-      ? (_optText(t("phase_plan_bar_aria", { days: totalPlannedDays })) ??
-        _optText(t("phase_plan_heading")))
-      : _optText(t("phase_plan_heading"));
+      ? (optText(t("phase_plan_bar_aria", { days: totalPlannedDays })) ??
+        optText(t("phase_plan_heading")))
+      : optText(t("phase_plan_heading"));
   const summary = items.map((item) => `${item.label} ${item.daysText}`).join(", ");
   return base ? `${base}: ${summary}` : summary;
 }
@@ -315,7 +306,7 @@ function _renderPlanEditor(opts: RenderPlanEditorOptions): TemplateResult {
   const invalidErrorItems = editableItems.filter((item) => item.showDraftError);
   const showEditorError = invalidErrorItems.length > 0;
   const rangeText =
-    _optText(t("phase_plan_days_short", { days: `${_MIN_PLAN_DAYS}–${_MAX_PLAN_DAYS}` })) ??
+    optText(t("phase_plan_days_short", { days: `${_MIN_PLAN_DAYS}–${_MAX_PLAN_DAYS}` })) ??
     `${_MIN_PLAN_DAYS}–${_MAX_PLAN_DAYS}`;
   const editorErrorText = showEditorError
     ? `${invalidErrorItems.map((item) => item.label).join(", ")}: ${rangeText}`
@@ -424,8 +415,8 @@ export function renderShiftRow(ctx: RenderShiftRowContext): TemplateResult {
     actionErrorTpl,
   } = ctx;
 
-  const currentTime = _optText(shift.current_time) ?? "—";
-  const targetTime = _optText(shift.target_time) ?? "—";
+  const currentTime = optText(shift.current_time) ?? "—";
+  const targetTime = optText(shift.target_time) ?? "—";
   const doneSteps = _nonNegativeFiniteInt(shift.completed_steps) ?? "—";
   const totalSteps = _nonNegativeFiniteInt(shift.total_steps) ?? "—";
 
@@ -489,13 +480,13 @@ export function renderPhasePlanBlock(ctx: RenderPhasePlanContext): TemplateResul
   const editableItems = items.filter(_isEditableItem);
   const totalPlannedDays = _resolveTotalPlannedDays(plan, items);
   const totalText =
-    totalPlannedDays !== null ? _optText(t("phase_plan_total", { days: totalPlannedDays })) : null;
+    totalPlannedDays !== null ? optText(t("phase_plan_total", { days: totalPlannedDays })) : null;
   const showEditor = editingPlan && editableItems.length > 0;
   const showToggleBtn = hasTargetEntity && (editableItems.length > 0 || editingPlan);
 
-  const headingText = _optText(t("phase_plan_heading"));
+  const headingText = optText(t("phase_plan_heading"));
   const toggleText = t(editingPlan ? "phase_plan_close_btn" : "phase_plan_edit_btn");
-  const cleanToggleText = _optText(toggleText);
+  const cleanToggleText = optText(toggleText);
   // Keep visible "Close" verbatim at the start of the accessible name (WCAG 2.5.3) while disambiguating multiple Close toggles on the Plan tab.
   const toggleAriaLabel =
     editingPlan && cleanToggleText && headingText ? `${cleanToggleText}: ${headingText}` : nothing;
@@ -591,7 +582,7 @@ export function renderPhasePlanBlock(ctx: RenderPhasePlanContext): TemplateResul
                       class=${rowClass}
                       role="listitem"
                       aria-current=${item.status === "active" ? "step" : nothing}
-                      data-plan-phase=${_optAttr(item.phase)}
+                      data-plan-phase=${optAttr(item.phase)}
                       data-plan-status=${item.status}
                       data-plan-actual=${item.isActual ? "true" : nothing}
                     >

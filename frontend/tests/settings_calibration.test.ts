@@ -7,6 +7,7 @@ import assert from "node:assert/strict";
 import { nothing } from "lit";
 import { describe, expect, it, vi } from "vitest";
 
+import { SensorCalibrationController } from "../src/cards/settings/calibration_actions.ts";
 import { renderSensorCalibrationSection } from "../src/cards/settings/render_calibration.ts";
 import { KrautControlSettingsCard } from "../src/cards/settings/settings-card.ts";
 import type { CalibrationSensorInfo, SettingsCatalogPayload } from "../src/types.ts";
@@ -666,5 +667,114 @@ describe("Settings Hub Sensor Calibration section", () => {
     const lrCalRows = root.querySelectorAll("[data-sensor-calibration-section] [data-cal-entity]");
     expect(lrCalRows.length).toBe(1);
     expect(lrCalRows[0].getAttribute("data-cal-entity")).toBe("sensor.shared_lr_temp");
+  });
+
+  it("covers SensorCalibrationController guards, in-flight invalidation, stale-gen races, reset, and subscribed refresh skip", async () => {
+    let actionGen = 1;
+    let subscribed = true;
+    const errors: Array<string | null> = [];
+    const refreshSpy = vi.fn();
+    const requestUpdateSpy = vi.fn();
+    const host = Object.assign(new EventTarget(), {
+      isConnected: true,
+      addController() {},
+      removeController() {},
+      requestUpdate: requestUpdateSpy,
+      updateComplete: Promise.resolve(true),
+    });
+
+    const deferred: {
+      resolve: ((v: unknown) => void) | null;
+      reject: ((e: unknown) => void) | null;
+    } = { resolve: null, reject: null };
+    const callWS = vi.fn(
+      () =>
+        new Promise((res, rej) => {
+          deferred.resolve = res;
+          deferred.reject = rej;
+        }),
+    );
+    let hass: ReturnType<typeof createMockHass>["hass"] | null = createMockHass({
+      language: "en",
+      user: { is_admin: true },
+    }).hass;
+    hass.callWS = callWS as unknown as typeof hass.callWS;
+
+    const ctrl = new SensorCalibrationController(host, {
+      getHass: () => hass,
+      getLang: () => "en",
+      getActionGen: () => actionGen,
+      isSubscribed: () => subscribed,
+      refresh: refreshSpy,
+      t: (k) => k,
+      onError: (msg) => errors.push(msg),
+    });
+
+    const sensor: CalibrationSensorInfo = {
+      ...makeCalSensors()[0],
+      shared_tents: [],
+    };
+
+    // Empty entryId / empty sensors guard in renderSection
+    expect(ctrl.renderSection("", [sensor])).toBe(nothing);
+    expect(ctrl.renderSection("entry_1", [])).toBe(nothing);
+    expect(ctrl.renderForGroup(null, "sensors_placement")).toBe(nothing);
+
+    // Guard when disconnected or non-admin or missing hass
+    host.isConnected = false;
+    await ctrl.saveCalibration("entry_1", sensor, 0.5, false);
+    expect(callWS).not.toHaveBeenCalled();
+    host.isConnected = true;
+
+    const prevHass = hass;
+    hass = null;
+    await ctrl.saveCalibration("entry_1", sensor, 0.5, false);
+    expect(callWS).not.toHaveBeenCalled();
+    hass = prevHass;
+
+    // Duplicate concurrent save is ignored while busy, and invalidateInFlight clears pending timers & busy state
+    const firstPromise = ctrl.saveCalibration("entry_1", sensor, 0.5, false);
+    expect(ctrl.busyIds.has(sensor.entity_id)).toBe(true);
+    await ctrl.saveCalibration("entry_1", sensor, 1.0, false);
+    expect(callWS).toHaveBeenCalledTimes(1);
+
+    // Stale actionGen on resolution suppresses toast/refresh and leaves state untouched
+    actionGen += 1;
+    ctrl.invalidateInFlight();
+    expect(ctrl.busyIds.size).toBe(0);
+    deferred.resolve?.({ ok: true, synced_entries: 2 });
+    await firstPromise;
+    expect(refreshSpy).not.toHaveBeenCalled();
+
+    // Stale actionGen on rejection suppresses onError
+    const errPromise = ctrl.saveCalibration("entry_1", sensor, null, true);
+    actionGen += 1;
+    ctrl.invalidateInFlight();
+    deferred.reject?.(new Error("aborted"));
+    await errPromise;
+    expect(errors.at(-1)).toBeNull();
+
+    // Success when subscribed skips refresh and falls back to String(synced_entries) when shared_tents is empty
+    const okPromise = ctrl.saveCalibration("entry_1", sensor, 0.5, false);
+    deferred.resolve?.({ ok: true, synced_entries: 3 });
+    await okPromise;
+    expect(refreshSpy).not.toHaveBeenCalled();
+
+    // Reset with open salt-test drawer & draft clears both and triggers host update
+    ctrl.saltTestOpen = true;
+    ctrl.drafts.set(sensor.entity_id, "1.5");
+    ctrl.reset();
+    expect(ctrl.saltTestOpen).toBe(false);
+    expect(ctrl.drafts.size).toBe(0);
+
+    // Salt test applied callback skips refresh when subscribed, triggers refresh when unsubscribed
+    const section = ctrl.renderSection("entry_1", [sensor]);
+    expect(section).not.toBe(nothing);
+    subscribed = false;
+    (ctrl as unknown as { _handleSaltTestApplied: () => void })._handleSaltTestApplied();
+    expect(refreshSpy).toHaveBeenCalledTimes(1);
+    subscribed = true;
+    (ctrl as unknown as { _handleSaltTestApplied: () => void })._handleSaltTestApplied();
+    expect(refreshSpy).toHaveBeenCalledTimes(1);
   });
 });

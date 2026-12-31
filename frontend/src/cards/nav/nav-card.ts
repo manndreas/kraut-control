@@ -14,9 +14,10 @@ import { WidgetDataController } from "../../controllers/widget_data.ts";
 import { NAV_CARD_I18N, type NavCardI18nKey } from "../../generated/i18n/nav_card.ts";
 import { defineElementOnce, registerCustomCard } from "../../registry.ts";
 import { akfDisplayPercent } from "../../shared/format.ts";
+import { lookupOwnState, ownAttrString } from "../../shared/guards.ts";
 import { rememberActiveGrowbox } from "../../shared/nav_handoff.ts";
 import { KC_CARD_CHROME_STYLES, KC_CHIP_STYLES, KC_TOKENS } from "../../styles/tokens.ts";
-import type { HassEntityState, HomeAssistant, NavSummaryPayload } from "../../types.ts";
+import type { HomeAssistant, NavSummaryPayload } from "../../types.ts";
 import { cardConfigForm, cardMeta, resolveCardSize, resolveGridOptions } from "../meta.ts";
 import {
   buildStandardWsParams,
@@ -26,6 +27,7 @@ import {
   resolveCardLabels,
   resolveCardLang,
   resolveNavigationPath,
+  sanitizeNavigationPath,
   tCard,
 } from "../shared.ts";
 
@@ -48,7 +50,6 @@ interface CurrentLocationSnapshot {
 // Fallback poll interval for photo/note counts (not HA entity states) when WS push is absent;
 // becomes a no-op whenever `_widget.isSubscribed` holds an active subscription.
 const _BG_REFRESH_MS = 60_000;
-const _URI_SCHEME_RE = /^[a-z][a-z0-9+.-]*:/i;
 
 function _safeNonNegInt(raw: unknown, fallback = 0): number {
   if (typeof raw === "number") {
@@ -69,34 +70,12 @@ function _resolvePreferredLang(lang?: string, fallback?: string): string | undef
   return typeof fallback === "string" && fallback.trim() ? fallback.trim() : undefined;
 }
 
-function _hasUnsafeNavigationChars(value: string): boolean {
-  if (/\s/.test(value)) return true;
-  for (let i = 0; i < value.length; i += 1) {
-    const code = value.charCodeAt(i);
-    // Reject C0/DEL/C1 control chars and backslashes (`/\` protocol-relative open redirect).
-    if (code <= 0x1f || (code >= 0x7f && code <= 0x9f) || code === 0x5c) {
-      return true;
-    }
-  }
-  return false;
-}
-
 /**
  * Validate and trim a Lovelace navigation path, returning `""` for unsafe or blank inputs.
  * Mirrors `navigateToLovelacePath` guards so unsafe paths fail closed before rendering buttons.
  */
 export function sanitizeNavPath(raw: unknown): string {
-  if (typeof raw !== "string") return "";
-  const trimmed = raw.trim();
-  if (
-    !trimmed ||
-    trimmed.startsWith("//") ||
-    _URI_SCHEME_RE.test(trimmed) ||
-    _hasUnsafeNavigationChars(trimmed)
-  ) {
-    return "";
-  }
-  return trimmed;
+  return sanitizeNavigationPath(raw);
 }
 
 function _normalizeRoutePathname(pathname: string): string {
@@ -177,19 +156,6 @@ function _normalizeNavConfig(raw: unknown): NavCardConfig {
   const showDevices = _ownBoolean(rec, "show_devices");
   if (showDevices !== undefined) normalized.show_devices = showDevices;
   return normalized;
-}
-
-function _lookupOwnState(
-  states: Readonly<Record<string, HassEntityState | undefined>> | undefined,
-  entityId: string,
-): HassEntityState | undefined {
-  return entityId && states && Object.hasOwn(states, entityId) ? states[entityId] : undefined;
-}
-
-function _ownAttrString(attrs: Readonly<Record<string, unknown>> | undefined, key: string): string {
-  if (!attrs || !Object.hasOwn(attrs, key)) return "";
-  const val = attrs[key];
-  return val === null || val === undefined ? "" : String(val);
 }
 
 function _resolveRowPath(
@@ -839,16 +805,16 @@ export class KrautControlNavCard extends LitElement {
     const runDayEid = data?.run_day_entity_id || "";
     const phaseEid = data?.phase_entity_id || "";
     const akfEid = data?.carbon_filter_entity_id || "";
-    const statusObj = _lookupOwnState(states, statusEid);
+    const statusObj = lookupOwnState(states, statusEid);
     const statusSig = statusObj
-      ? `${statusObj.state}|${_ownAttrString(statusObj.attributes, "excluded_actuators_count")}|${_ownAttrString(statusObj.attributes, "manual_override_active")}|${statusObj.last_updated ?? ""}`
+      ? `${statusObj.state}|${ownAttrString(statusObj.attributes, "excluded_actuators_count")}|${ownAttrString(statusObj.attributes, "manual_override_active")}|${statusObj.last_updated ?? ""}`
       : "";
-    const runDayState = _lookupOwnState(states, runDayEid)?.state ?? "";
-    const phaseState = _lookupOwnState(states, phaseEid)?.state ?? "";
-    const akfState = _lookupOwnState(states, akfEid)?.state ?? "";
+    const runDayState = lookupOwnState(states, runDayEid)?.state ?? "";
+    const phaseState = lookupOwnState(states, phaseEid)?.state ?? "";
+    const akfState = lookupOwnState(states, akfEid)?.state ?? "";
     const actIds = Array.isArray(data?.actuator_entity_ids) ? data.actuator_entity_ids : [];
     const actSigs = actIds
-      .map((eid) => (typeof eid === "string" ? (_lookupOwnState(states, eid)?.state ?? "") : ""))
+      .map((eid) => (typeof eid === "string" ? (lookupOwnState(states, eid)?.state ?? "") : ""))
       .join(",");
     return `${lang}|${growbox}|${cfgEntity}|${statusSig}|${runDayState}|${phaseState}|${akfState}|${actSigs}`;
   }

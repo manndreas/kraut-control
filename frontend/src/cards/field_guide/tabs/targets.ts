@@ -7,6 +7,7 @@ import { html, nothing, type TemplateResult } from "lit";
 export { TARGETS_TAB_STYLES as TAB_STYLES } from "./styles_targets.ts";
 
 import { formatDuration, formatInteger, isGermanLang } from "../../../shared/format.ts";
+import { cleanString as cleanText, isPlainRecord } from "../../../shared/guards.ts";
 import type {
   ActiveEntrySummary,
   FieldGuideConfig,
@@ -116,16 +117,8 @@ interface TargetsUiLabels {
   readonly checklistItems: readonly string[];
 }
 
-function cleanText(value: unknown): string {
-  return typeof value === "string" ? value.trim() : "";
-}
-
 function uiText(value: unknown, fallback: string): string {
   return cleanText(value) || fallback;
-}
-
-function isPlainRecord(value: unknown): value is Record<string, unknown> {
-  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
 }
 
 function normalizeZero(val: number): number {

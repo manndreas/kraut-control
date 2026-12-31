@@ -113,10 +113,10 @@ export const LIGHT_CYCLE_STYLES = css`
     color: var(--kc-ok-accent);
   }
   .lc-chip.is-genetics.is-auto {
-    background: color-mix(in srgb, #8b5cf6 14%, var(--kc-surface-card, #fff));
+    background: color-mix(in srgb, var(--kc-accent-violet, #8b5cf6) 14%, var(--kc-surface-card, #fff));
   }
   .lc-chip.is-genetics.is-auto ha-icon {
-    color: color-mix(in srgb, #8b5cf6 74%, var(--primary-text-color, #212121));
+    color: color-mix(in srgb, var(--kc-accent-violet, #8b5cf6) 74%, var(--primary-text-color, #212121));
   }
   .lc-chip.is-guard {
     background: color-mix(in srgb, #5c6bc0 14%, var(--kc-surface-card, #fff));
@@ -394,7 +394,7 @@ export const LIGHT_CYCLE_STYLES = css`
     flex-shrink: 0;
   }
   .lc-dot.is-lit {
-    background: color-mix(in srgb, #f59e0b 68%, var(--primary-text-color, #212121));
+    background: color-mix(in srgb, var(--kc-accent-amber, #f59e0b) 68%, var(--primary-text-color, #212121));
   }
   .lc-dot.is-purge {
     background: color-mix(in srgb, #00acc1 72%, var(--primary-text-color, #212121));

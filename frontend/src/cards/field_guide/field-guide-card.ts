@@ -19,6 +19,7 @@ import { extractHaErrorMessage } from "../../errors.ts";
 import { isSafeHttpUrl } from "../../markdown.ts";
 import { defineElementOnce, registerCustomCard } from "../../registry.ts";
 import { isGermanLang } from "../../shared/format.ts";
+import { cleanString as _cleanText, isPlainRecord as _isRecord } from "../../shared/guards.ts";
 import {
   consumeFieldGuideDeepLink,
   readLastActiveGrowbox,
@@ -95,14 +96,6 @@ const SAFE_DOCS_LANG_RE = /^[a-z]{2,8}(?:-[a-z0-9]{1,8})*$/;
 // Relative doc path with alphanumeric-leading segments and optional `#anchor` (blocks `..`, `/`, `?`, `%`, `\`).
 const SAFE_DOC_FILE_RE =
   /^[A-Za-z0-9][A-Za-z0-9._-]*(?:\/[A-Za-z0-9][A-Za-z0-9._-]*)*(?:#[A-Za-z0-9._-]+)?$/;
-
-function _isRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
-}
-
-function _cleanText(value: unknown): string {
-  return typeof value === "string" ? value.trim() : "";
-}
 
 function _isValidTabKey(value: unknown): value is FieldGuideTabKey {
   return typeof value === "string" && VALID_FIELD_GUIDE_TABS.some((k) => k === value);

@@ -12,6 +12,7 @@ import { live } from "lit/directives/live.js";
 import { renderMediaLightbox } from "../../components/media_lightbox.ts";
 import { CAMERA_CARD_I18N } from "../../generated/i18n/camera_card.ts";
 import { JOURNAL_CARD_I18N, type JournalCardLabels } from "../../generated/i18n/journal_card.ts";
+import { cleanString } from "../../shared/guards.ts";
 import { isSafeMediaPath, resolveSafeMediaSrc } from "../../shared/media_url.ts";
 import type {
   JournalPayload,
@@ -55,17 +56,13 @@ function _asString(value: unknown): string {
   return typeof value === "string" ? value : "";
 }
 
-function _trimStr(value: unknown): string {
-  return typeof value === "string" ? value.trim() : "";
-}
-
 function _nonEmptyAttr(value: string | null | undefined): string | typeof nothing {
-  const trimmed = _trimStr(value);
+  const trimmed = cleanString(value);
   return trimmed || nothing;
 }
 
 function _hasValidArchivedRunId(runId: string | null | undefined): boolean {
-  const clean = _trimStr(runId);
+  const clean = cleanString(runId);
   return Boolean(clean && clean.toLowerCase() !== "current");
 }
 
@@ -79,7 +76,7 @@ function _lookupSafeMediaSrc(
   mediaUrls: Readonly<Record<string, string>> | null | undefined,
   rawPath: string | null | undefined,
 ): SafeMediaLookup {
-  const cleanPath = _trimStr(rawPath);
+  const cleanPath = cleanString(rawPath);
   if (!cleanPath) {
     return { safePath: null, safeSrc: undefined, invalid: false };
   }
@@ -127,7 +124,7 @@ function _buildSafeComposerMedia(
 function _countValidSnapshotPaths(paths: readonly string[]): number {
   const seen = new Set<string>();
   for (const raw of paths) {
-    const clean = _trimStr(raw).replace(/^\/+/, "");
+    const clean = cleanString(raw).replace(/^\/+/, "");
     // Mirror composer_controller.ts path validation so invalid paths never enable empty submits.
     if (!clean || clean.includes("\0") || clean.includes("\\") || clean.split("/").includes("..")) {
       continue;
@@ -152,7 +149,7 @@ function _resolveLightboxNav(
   const openableIndices: number[] = [];
   for (let i = 0; i < snapshots.length; i += 1) {
     const snap = snapshots[i];
-    if (snap && _trimStr(snap.image_url)) {
+    if (snap && cleanString(snap.image_url)) {
       openableIndices.push(i);
     }
   }
@@ -178,18 +175,18 @@ export function renderEditRunPanel(
   const saving = Boolean(composer.savingRun);
   const runLabel = runDisplayLabel(run);
   const geneticsType =
-    _trimStr(d.geneticsType).toLowerCase() === "autoflower" ? "autoflower" : "photoperiod";
+    cleanString(d.geneticsType).toLowerCase() === "autoflower" ? "autoflower" : "photoperiod";
   const harvestSlot =
-    _trimStr(d.harvestSlotPreference).toLowerCase() === "end_of_dark_period"
+    cleanString(d.harvestSlotPreference).toLowerCase() === "end_of_dark_period"
       ? "end_of_dark_period"
       : "any_time";
   const runType = d.runType === "mother" ? "mother" : "standard";
   const isMotherRun = runType === "mother";
   const motherBlocked = !isMotherRun && isMotherRunTypeBlocked(run);
   const hasMothers = availableMothers.length > 0;
-  const linkedMotherId = _trimStr(d.sourceMotherEntryId);
+  const linkedMotherId = cleanString(d.sourceMotherEntryId);
   const matchedMother = linkedMotherId
-    ? availableMothers.find((m) => _trimStr(m.entry_id) === linkedMotherId)
+    ? availableMothers.find((m) => cleanString(m.entry_id) === linkedMotherId)
     : undefined;
   const effectiveSourceMode =
     d.sourceMotherMode === "linked" && matchedMother
@@ -197,7 +194,7 @@ export function renderEditRunPanel(
       : d.sourceMotherMode === "custom" ||
           (d.sourceMotherMode === "linked" &&
             !matchedMother &&
-            Boolean(_trimStr(d.sourceMotherLabel)))
+            Boolean(cleanString(d.sourceMotherLabel)))
         ? "custom"
         : "none";
   const selectMotherVal =
@@ -790,7 +787,7 @@ export function renderComposer(props: ComposerProps): TemplateResult | typeof no
     cuttingsCountProvided: cuttingsState.provided && cuttingsState.valid,
     tags: draft.tags,
   });
-  const hasEntityId = Boolean(_trimStr(props.entityId));
+  const hasEntityId = Boolean(cleanString(props.entityId));
   const hasValidRunTarget = !isArchived || _hasValidArchivedRunId(run.run_id);
   const busy = Boolean(composer.submitting || composer.updatingEntry);
   const submitDisabled =
@@ -955,7 +952,7 @@ export function renderExportPanel(props: ExportPanelProps): TemplateResult | typ
   const hasValidZip =
     Boolean(props.zipAvailable) &&
     (props.zipUrl === undefined || normalizeExportZipUrl(props.zipUrl) !== null);
-  const zipTooltipText = _trimStr(props.zipContentsText) || L.export_zip_tooltip;
+  const zipTooltipText = cleanString(props.zipContentsText) || L.export_zip_tooltip;
 
   return html`
     <div
@@ -1285,7 +1282,7 @@ function _renderLightboxCaptionBar(
   onEditFullEntry: (entryId: string) => void,
 ): TemplateResult {
   if (edit.isRichOrMultiline) {
-    const excerpt = extractPlainMarkdownSummary(edit.savedNote) || _trimStr(edit.savedNote);
+    const excerpt = extractPlainMarkdownSummary(edit.savedNote) || cleanString(edit.savedNote);
     return html`
       <div
         class="jr-lightbox-caption-bar is-readonly"
@@ -1381,22 +1378,26 @@ export function renderLightbox(props: LightboxProps): TemplateResult | typeof no
   if (!lb) return nothing;
   const snapshots = lightboxCtrl.activeSnapshots;
   const navState = _resolveLightboxNav(snapshots, lb.snapshotIndex);
-  const fp = _trimStr(lb.filePath) || null;
-  const entryId = _trimStr(lb.entryId) || null;
-  const activeSnap = fp ? snapshots.find((s) => _trimStr(s?.file_path) === fp) : undefined;
-  const owningEntry = entryId ? timeline.find((e) => _trimStr(e.entry_id) === entryId) : undefined;
-  const entryMedia = fp ? owningEntry?.media?.find((m) => _trimStr(m.file_path) === fp) : undefined;
+  const fp = cleanString(lb.filePath) || null;
+  const entryId = cleanString(lb.entryId) || null;
+  const activeSnap = fp ? snapshots.find((s) => cleanString(s?.file_path) === fp) : undefined;
+  const owningEntry = entryId
+    ? timeline.find((e) => cleanString(e.entry_id) === entryId)
+    : undefined;
+  const entryMedia = fp
+    ? owningEntry?.media?.find((m) => cleanString(m.file_path) === fp)
+    : undefined;
   const cameraLabel =
-    _trimStr(entryMedia?.camera_label) ||
-    _trimStr(activeSnap?.camera_label) ||
-    _trimStr(lb.cameraLabel) ||
+    cleanString(entryMedia?.camera_label) ||
+    cleanString(activeSnap?.camera_label) ||
+    cleanString(lb.cameraLabel) ||
     null;
 
   let editCtx: LightboxEditContext | null = null;
   if (entryId && fp) {
     const noteDraft = _asString(lightboxCtrl.noteDraft);
     const savedNote = _asString(owningEntry?.content ?? activeSnap?.note);
-    const titleText = _trimStr(owningEntry?.title);
+    const titleText = cleanString(owningEntry?.title);
     const isRichOrMultiline =
       /[\r\n]/.test(savedNote) ||
       Boolean(owningEntry?.ai_metadata && typeof owningEntry.ai_metadata === "object");
@@ -1417,7 +1418,7 @@ export function renderLightbox(props: LightboxProps): TemplateResult | typeof no
     };
   }
 
-  const actionError = _trimStr(lightboxCtrl.actionError);
+  const actionError = cleanString(lightboxCtrl.actionError);
   const mediaLookup = _lookupSafeMediaSrc(props.mediaUrls, lb.path);
   const mediaFailed = Boolean(props.mediaFailed) || !mediaLookup.safePath || mediaLookup.invalid;
   const mediaSrc = mediaFailed ? undefined : mediaLookup.safeSrc;
@@ -1437,7 +1438,7 @@ export function renderLightbox(props: LightboxProps): TemplateResult | typeof no
     titleBadge: cameraLabel
       ? html`<span class="kc-chip is-compact is-muted jr-cam-pill" data-lightbox-camera="true">${cameraLabel}</span>`
       : nothing,
-    subtitle: _trimStr(lb.subtitle) || null,
+    subtitle: cleanString(lb.subtitle) || null,
     subtitleClass: "jr-lightbox-sub",
     closeLabel: L.close,
     onClose: () => lightboxCtrl.close(),

@@ -201,7 +201,7 @@ export const OVERVIEW_CARD_STYLES = css`
     border-radius: 50%;
     background: color-mix(
       in srgb,
-      var(--ov-phase-color, #10b981) 68%,
+      var(--ov-phase-color, var(--kc-accent-emerald, #10b981)) 68%,
       var(--primary-text-color, #212121)
     );
     flex-shrink: 0;
@@ -660,7 +660,7 @@ export const OVERVIEW_CARD_STYLES = css`
   }
 
   .ov-meta-drying.is-holding ha-icon:not(.ov-drill-icon) {
-    color: color-mix(in srgb, #8b5cf6 82%, var(--primary-text-color, #212121));
+    color: color-mix(in srgb, var(--kc-accent-violet, #8b5cf6) 82%, var(--primary-text-color, #212121));
   }
 
   .ov-meta-curing.is-burp ha-icon:not(.ov-drill-icon) {

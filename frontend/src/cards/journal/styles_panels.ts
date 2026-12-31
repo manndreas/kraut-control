@@ -261,12 +261,12 @@ export const JOURNAL_PANELS_STYLES = css`
 
   .jr-cuttings-badge {
     gap: 3px;
-    background: color-mix(in srgb, #43a047 14%, var(--kc-surface-card));
+    background: var(--kc-tint-ok);
     --mdc-icon-size: 12px;
   }
 
   .jr-cuttings-badge ha-icon {
-    color: color-mix(in srgb, #43a047 66%, var(--primary-text-color, #212121));
+    color: color-mix(in srgb, var(--success-color, #43a047) 66%, var(--primary-text-color, #212121));
   }
 
   .jr-ai-provenance {

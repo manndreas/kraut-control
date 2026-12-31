@@ -13,6 +13,7 @@ import {
   type MediaLightboxHost,
 } from "../../controllers/media_lightbox.ts";
 import type { JournalCardI18nKey } from "../../generated/i18n/journal_card.ts";
+import { cleanString } from "../../shared/guards.ts";
 import type {
   JournalCameraMeta,
   JournalMediaItem,
@@ -59,10 +60,6 @@ const _NAV_BAR_SELECTOR = ".jr-lightbox-nav";
 const _EDIT_CONTROLS_SELECTOR =
   '[data-lightbox-star="true"], [data-lightbox-exclude="true"], [data-lightbox-edit-entry="true"], [data-lightbox-delete="true"], [data-lightbox-caption-form="true"]';
 
-function _trimStr(value: string | null | undefined): string {
-  return typeof value === "string" ? value.trim() : "";
-}
-
 function _formatTimelapseSubtitle(
   count: number | null | undefined,
   template: string | undefined,
@@ -70,11 +67,11 @@ function _formatTimelapseSubtitle(
 ): string {
   if (typeof count !== "number" || !Number.isFinite(count) || count < 0) return "";
   const cleanCount = String(Math.trunc(count));
-  const cleanTemplate = _trimStr(template);
+  const cleanTemplate = cleanString(template);
   if (cleanTemplate) {
     return cleanTemplate.replaceAll("{count}", () => cleanCount);
   }
-  const cleanUnit = _trimStr(unitFallback);
+  const cleanUnit = cleanString(unitFallback);
   return cleanUnit ? `${cleanCount} ${cleanUnit}` : cleanCount;
 }
 
@@ -85,9 +82,9 @@ function _buildEntryTitle(
 ): string {
   const dayPart =
     typeof runDay === "number" && Number.isFinite(runDay)
-      ? `${_trimStr(L.day_prefix)} ${Math.trunc(runDay)}`.trim()
+      ? `${cleanString(L.day_prefix)} ${Math.trunc(runDay)}`.trim()
       : "";
-  const phasePart = _trimStr(phaseLabel);
+  const phasePart = cleanString(phaseLabel);
   return [dayPart, phasePart].filter(Boolean).join(" · ");
 }
 
@@ -119,27 +116,28 @@ function _resolveReconciledFields(
       return {
         metaSource: source.entry,
         capturedAt:
-          _trimStr(entryMedia?.captured_at) || _trimStr(source.entry.timestamp_utc) || null,
-        path: _trimStr(entryMedia?.image_url) || _trimStr(snap.image_url) || lb.path,
+          cleanString(entryMedia?.captured_at) || cleanString(source.entry.timestamp_utc) || null,
+        path: cleanString(entryMedia?.image_url) || cleanString(snap.image_url) || lb.path,
         source: entryMedia?.source ?? snap.source,
-        cameraLabel: _trimStr(entryMedia?.camera_label) || _trimStr(snap.camera_label) || null,
+        cameraLabel:
+          cleanString(entryMedia?.camera_label) || cleanString(snap.camera_label) || null,
       };
     }
     return {
       metaSource: snap,
-      capturedAt: _trimStr(snap.captured_at) || null,
-      path: _trimStr(snap.image_url) || lb.path,
+      capturedAt: cleanString(snap.captured_at) || null,
+      path: cleanString(snap.image_url) || lb.path,
       source: snap.source,
-      cameraLabel: _trimStr(snap.camera_label) || _trimStr(entryMedia?.camera_label) || null,
+      cameraLabel: cleanString(snap.camera_label) || cleanString(entryMedia?.camera_label) || null,
     };
   }
   const entry = source.entry;
   return {
     metaSource: entry,
-    capturedAt: _trimStr(entryMedia?.captured_at) || _trimStr(entry.timestamp_utc) || null,
-    path: _trimStr(entryMedia?.image_url) || lb.path,
+    capturedAt: cleanString(entryMedia?.captured_at) || cleanString(entry.timestamp_utc) || null,
+    path: cleanString(entryMedia?.image_url) || lb.path,
     source: entryMedia?.source ?? lb.source,
-    cameraLabel: _trimStr(entryMedia?.camera_label) || null,
+    cameraLabel: cleanString(entryMedia?.camera_label) || null,
   };
 }
 
@@ -212,7 +210,7 @@ export class JournalLightboxController implements ReactiveController {
   }
 
   setActionError(message: string): void {
-    const next = _trimStr(message);
+    const next = cleanString(message);
     if (!this._dialog.isOpen || next === this._actionError) return;
     const shouldRecoverFocus = !next && this._isActiveElementInside(_ACTION_ERROR_SELECTOR);
     this._actionError = next;
@@ -238,7 +236,7 @@ export class JournalLightboxController implements ReactiveController {
   }
 
   markNoteSaved(entryId: string, value: string): void {
-    const cleanEntryId = _trimStr(entryId);
+    const cleanEntryId = cleanString(entryId);
     if (!cleanEntryId || this._dialog.media?.entryId !== cleanEntryId) return;
     // Do not clobber a newer unsaved edit on the same entry if an older save resolves late.
     if (this._noteDirty && this._noteDraft.trim() !== value.trim()) return;
@@ -297,25 +295,25 @@ export class JournalLightboxController implements ReactiveController {
 
   openPhotoUrl(item: JournalTimelineItem, specificUrl?: string | null): void {
     const mediaList = item.media ?? [];
-    const cleanSpecific = _trimStr(specificUrl);
+    const cleanSpecific = cleanString(specificUrl);
     const matchedMedia = cleanSpecific
-      ? mediaList.find((m) => _trimStr(m.image_url) === cleanSpecific)
-      : mediaList.find((m) => Boolean(_trimStr(m.image_url)));
-    const targetUrl = cleanSpecific || _trimStr(matchedMedia?.image_url);
+      ? mediaList.find((m) => cleanString(m.image_url) === cleanSpecific)
+      : mediaList.find((m) => Boolean(cleanString(m.image_url)));
+    const targetUrl = cleanSpecific || cleanString(matchedMedia?.image_url);
     if (!targetUrl) return;
     const snaps = this._options.getPayload()?.snapshots ?? [];
-    const itemEntryId = _trimStr(item.entry_id) || null;
-    const matchedFilePath = _trimStr(matchedMedia?.file_path) || null;
+    const itemEntryId = cleanString(item.entry_id) || null;
+    const matchedFilePath = cleanString(matchedMedia?.file_path) || null;
     const matchIdx = snaps.findIndex(
       (s) =>
-        Boolean(_trimStr(s.image_url)) &&
-        (_trimStr(s.image_url) === targetUrl ||
-          (matchedFilePath !== null && _trimStr(s.file_path) === matchedFilePath)),
+        Boolean(cleanString(s.image_url)) &&
+        (cleanString(s.image_url) === targetUrl ||
+          (matchedFilePath !== null && cleanString(s.file_path) === matchedFilePath)),
     );
     if (
       matchIdx >= 0 &&
       itemEntryId !== null &&
-      _trimStr(snaps[matchIdx].entry_id) === itemEntryId
+      cleanString(snaps[matchIdx].entry_id) === itemEntryId
     ) {
       this.openSnapshot(matchIdx);
       return;
@@ -324,7 +322,8 @@ export class JournalLightboxController implements ReactiveController {
     this._options.enqueueMediaFetch(targetUrl, { priority: true });
     const L = this._options.getLabels();
     const lang = this._options.getLang();
-    const capturedAt = _trimStr(matchedMedia?.captured_at) || _trimStr(item.timestamp_utc) || null;
+    const capturedAt =
+      cleanString(matchedMedia?.captured_at) || cleanString(item.timestamp_utc) || null;
     this._noteDraft = item.content || "";
     this._noteDirty = false;
     this._openMedia({
@@ -335,7 +334,7 @@ export class JournalLightboxController implements ReactiveController {
       title: _buildEntryTitle(item.run_day, item.phase_label, L),
       subtitle: _buildEntrySubtitle(capturedAt, item, lang, L),
       snapshotIndex: matchIdx >= 0 ? matchIdx : null,
-      cameraLabel: _trimStr(matchedMedia?.camera_label) || null,
+      cameraLabel: cleanString(matchedMedia?.camera_label) || null,
       capturedAt,
     });
   }
@@ -345,7 +344,7 @@ export class JournalLightboxController implements ReactiveController {
   }
 
   openCameraTimelapse(run: JournalRunSummary, camera: JournalCameraMeta): void {
-    this._openTimelapseMedia(camera, _trimStr(camera.label), [runDisplayLabel(run)]);
+    this._openTimelapseMedia(camera, cleanString(camera.label), [runDisplayLabel(run)]);
   }
 
   private _openTimelapseMedia(
@@ -359,8 +358,8 @@ export class JournalLightboxController implements ReactiveController {
   ): void {
     const timelapseEnabled = this._options.getPayload()?.timelapse_enabled !== false;
     const tlUrl =
-      _trimStr(source.timelapse_url) ||
-      (timelapseEnabled ? _trimStr(source.timelapse_generate_url) : "");
+      cleanString(source.timelapse_url) ||
+      (timelapseEnabled ? cleanString(source.timelapse_generate_url) : "");
     if (!tlUrl) return;
     this._snapshotList = null;
     this._options.enqueueMediaFetch(tlUrl, { priority: true, forceRefresh: true });
@@ -376,7 +375,7 @@ export class JournalLightboxController implements ReactiveController {
       path: tlUrl,
       entryId: null,
       filePath: null,
-      title: [_trimStr(L.timelapse_title), titleSubject].filter(Boolean).join(" · "),
+      title: [cleanString(L.timelapse_title), titleSubject].filter(Boolean).join(" · "),
       subtitle: [...subtitlePrefix, countText].filter(Boolean).join(" · "),
       snapshotIndex: null,
       isTimelapse: true,
@@ -434,8 +433,8 @@ export class JournalLightboxController implements ReactiveController {
       const matchedEntry = this._findReconciledEntry(
         timeline,
         lb.entryId,
-        _trimStr(matchedSnap.file_path) || lb.filePath,
-        _trimStr(matchedSnap.entry_id) || null,
+        cleanString(matchedSnap.file_path) || lb.filePath,
+        cleanString(matchedSnap.entry_id) || null,
       );
       this._syncReconciledMedia(
         lb,
@@ -444,12 +443,12 @@ export class JournalLightboxController implements ReactiveController {
         { listChanged, hasNav: activeList.length > 1 },
       );
     } else if (lb.filePath) {
-      const matchedSnap = snapshots.find((snap) => _trimStr(snap.file_path) === lb.filePath);
+      const matchedSnap = snapshots.find((snap) => cleanString(snap.file_path) === lb.filePath);
       const matchedEntry = this._findReconciledEntry(
         timeline,
         lb.entryId,
         lb.filePath,
-        _trimStr(matchedSnap?.entry_id) || null,
+        cleanString(matchedSnap?.entry_id) || null,
       );
       if (matchedSnap) {
         this._syncReconciledMedia(lb, null, { snap: matchedSnap, entry: matchedEntry });
@@ -459,7 +458,7 @@ export class JournalLightboxController implements ReactiveController {
         this.close();
       }
     } else if (lb.entryId) {
-      const matchedEntry = timeline.find((entry) => _trimStr(entry.entry_id) === lb.entryId);
+      const matchedEntry = timeline.find((entry) => cleanString(entry.entry_id) === lb.entryId);
       if (!matchedEntry) {
         this.close();
         return;
@@ -487,7 +486,7 @@ export class JournalLightboxController implements ReactiveController {
   ): { snap: JournalSnapshotItem; imageUrl: string } | null {
     if (!Number.isInteger(index) || index < 0 || index >= snaps.length) return null;
     const snap = snaps[index];
-    const imageUrl = _trimStr(snap.image_url);
+    const imageUrl = cleanString(snap.image_url);
     if (!imageUrl) return null;
     return { snap, imageUrl };
   }
@@ -496,7 +495,7 @@ export class JournalLightboxController implements ReactiveController {
     const snaps = this.activeSnapshots;
     if (snaps.length < 2) return false;
     for (let i = 0; i < snaps.length; i += 1) {
-      if (i !== currentIndex && _trimStr(snaps[i].image_url)) {
+      if (i !== currentIndex && cleanString(snaps[i].image_url)) {
         return true;
       }
     }
@@ -507,10 +506,12 @@ export class JournalLightboxController implements ReactiveController {
     this._options.enqueueMediaFetch(imageUrl, { priority: true });
     const L = this._options.getLabels();
     const lang = this._options.getLang();
-    const entryId = _trimStr(snap.entry_id) || null;
-    const filePath = _trimStr(snap.file_path) || null;
+    const entryId = cleanString(snap.entry_id) || null;
+    const filePath = cleanString(snap.file_path) || null;
     const owningEntry = entryId
-      ? (this._options.getPayload()?.timeline ?? []).find((e) => _trimStr(e.entry_id) === entryId)
+      ? (this._options.getPayload()?.timeline ?? []).find(
+          (e) => cleanString(e.entry_id) === entryId,
+        )
       : undefined;
     this._noteDraft = owningEntry?.content ?? snap.note ?? "";
     this._noteDirty = false;
@@ -522,8 +523,8 @@ export class JournalLightboxController implements ReactiveController {
       title: _buildEntryTitle(snap.run_day, snap.phase_label, L),
       subtitle: _buildEntrySubtitle(snap.captured_at, snap, lang, L),
       snapshotIndex: index,
-      cameraLabel: _trimStr(snap.camera_label) || null,
-      capturedAt: _trimStr(snap.captured_at) || null,
+      cameraLabel: cleanString(snap.camera_label) || null,
+      capturedAt: cleanString(snap.captured_at) || null,
     });
   }
 
@@ -534,16 +535,16 @@ export class JournalLightboxController implements ReactiveController {
     const byFilePath = new Map<string, JournalSnapshotItem>();
     const byUrl = new Map<string, JournalSnapshotItem>();
     for (const snap of snapshots) {
-      const fp = _trimStr(snap.file_path);
+      const fp = cleanString(snap.file_path);
       if (fp && !byFilePath.has(fp)) byFilePath.set(fp, snap);
-      const url = _trimStr(snap.image_url);
+      const url = cleanString(snap.image_url);
       if (url && !byUrl.has(url)) byUrl.set(url, snap);
     }
     const nextList: JournalSnapshotItem[] = [];
     const seen = new Set<JournalSnapshotItem>();
     for (const item of currentList) {
-      const fp = _trimStr(item.file_path);
-      const url = _trimStr(item.image_url);
+      const fp = cleanString(item.file_path);
+      const url = cleanString(item.image_url);
       const matched = (fp ? byFilePath.get(fp) : undefined) ?? (url ? byUrl.get(url) : undefined);
       if (matched && !seen.has(matched)) {
         seen.add(matched);
@@ -558,11 +559,11 @@ export class JournalLightboxController implements ReactiveController {
 
   private _findSnapshotIndex(list: readonly JournalSnapshotItem[], lb: LightboxMedia): number {
     if (lb.filePath) {
-      const byPathIdx = list.findIndex((snap) => _trimStr(snap.file_path) === lb.filePath);
+      const byPathIdx = list.findIndex((snap) => cleanString(snap.file_path) === lb.filePath);
       if (byPathIdx >= 0) return byPathIdx;
     }
     return list.findIndex((snap) => {
-      const url = _trimStr(snap.image_url);
+      const url = cleanString(snap.image_url);
       return Boolean(url && url === lb.path);
     });
   }
@@ -574,13 +575,13 @@ export class JournalLightboxController implements ReactiveController {
     canonicalEntryId?: string | null,
   ): JournalTimelineItem | undefined {
     const ownsFile = (entry: JournalTimelineItem): boolean =>
-      !filePath || Boolean(entry.media?.some((m) => _trimStr(m.file_path) === filePath));
+      !filePath || Boolean(entry.media?.some((m) => cleanString(m.file_path) === filePath));
     if (currentEntryId) {
-      const current = timeline.find((e) => _trimStr(e.entry_id) === currentEntryId);
+      const current = timeline.find((e) => cleanString(e.entry_id) === currentEntryId);
       if (current && ownsFile(current)) return current;
     }
     const canonical = canonicalEntryId
-      ? timeline.find((e) => _trimStr(e.entry_id) === canonicalEntryId)
+      ? timeline.find((e) => cleanString(e.entry_id) === canonicalEntryId)
       : undefined;
     if (canonical && ownsFile(canonical)) return canonical;
     const fileOwner = filePath ? timeline.find((e) => ownsFile(e)) : undefined;
@@ -594,12 +595,12 @@ export class JournalLightboxController implements ReactiveController {
     opts: { listChanged?: boolean; hasNav?: boolean } = {},
   ): void {
     const { snap, entry } = source;
-    const fp = _trimStr(snap?.file_path) || lb.filePath || null;
-    const snapEntryId = _trimStr(snap?.entry_id) || null;
-    const entryId = _trimStr(entry?.entry_id) || null;
+    const fp = cleanString(snap?.file_path) || lb.filePath || null;
+    const snapEntryId = cleanString(snap?.entry_id) || null;
+    const entryId = cleanString(entry?.entry_id) || null;
     const entryMedia = fp
-      ? entry?.media?.find((m) => _trimStr(m.file_path) === fp)
-      : entry?.media?.find((m) => _trimStr(m.image_url) === lb.path);
+      ? entry?.media?.find((m) => cleanString(m.file_path) === fp)
+      : entry?.media?.find((m) => cleanString(m.image_url) === lb.path);
     const nextEntryId = entryId ?? snapEntryId;
     const resolved = _resolveReconciledFields(lb, source, entryMedia, entryId, snapEntryId);
     const L = this._options.getLabels();

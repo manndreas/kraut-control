@@ -10,8 +10,6 @@
 import { html, nothing, type TemplateResult } from "lit";
 
 import "../../components/tooltip.ts";
-import { BULLET_GAUGE_STYLES } from "../../components/bullet_gauge.ts";
-import { X_AXIS_STYLES } from "../../components/x_axis.ts";
 import { IntervalController } from "../../controllers/interval.ts";
 import { extractHaErrorMessage } from "../../errors.ts";
 import {
@@ -20,6 +18,7 @@ import {
 } from "../../generated/i18n/climate_chart.ts";
 import { defineElementOnce, registerCustomCard } from "../../registry.ts";
 import { isGermanLang } from "../../shared/format.ts";
+import { cleanString, isPlainRecord, lookupOwnState, ownAttrString } from "../../shared/guards.ts";
 import {
   KC_ALERT_BANNER_STYLES,
   KC_BULLET_GAUGE_STYLES,
@@ -39,7 +38,6 @@ import type {
   ClimateTargetsEntities,
   ClimateTargetsPayload,
   ClimateTargetsScope,
-  HassEntityState,
   HomeAssistant,
   NumberBand,
 } from "../../types.ts";
@@ -116,14 +114,6 @@ export interface HoverKeyResult {
   readonly nextIdx: number | null;
 }
 
-function trimmedStr(value: unknown): string {
-  return typeof value === "string" ? value.trim() : "";
-}
-
-function isPlainRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
 function ownProp(obj: Record<string, unknown>, key: string): unknown {
   return Object.hasOwn(obj, key) ? obj[key] : undefined;
 }
@@ -146,27 +136,12 @@ function normalizeRange(value: unknown): ClimateChartRange | undefined {
   return value === "6h" || value === "24h" || value === "7d" ? value : undefined;
 }
 
-function readOwnState(
-  states: Readonly<Record<string, HassEntityState | undefined>> | undefined,
-  entityId: string | null | undefined,
-): HassEntityState | undefined {
-  const cleanId = trimmedStr(entityId);
-  if (!cleanId || !states || !Object.hasOwn(states, cleanId)) return undefined;
-  return states[cleanId];
-}
-
-function readOwnAttr(attrs: Readonly<Record<string, unknown>> | undefined, key: string): string {
-  if (!attrs || !Object.hasOwn(attrs, key)) return "";
-  const val = attrs[key];
-  return val === undefined || val === null ? "" : String(val);
-}
-
 function readOwnEntityId(
   entities: ClimateTargetsEntities | undefined,
   key: keyof ClimateTargetsEntities,
 ): string | null {
   if (!entities || !Object.hasOwn(entities, key)) return null;
-  const clean = trimmedStr(entities[key]);
+  const clean = cleanString(entities[key]);
   return clean.length > 0 ? clean : null;
 }
 
@@ -355,11 +330,9 @@ export class KrautControlClimateChartCard extends KrautWidgetCard<
     KC_ALERT_BANNER_STYLES,
     KC_BUTTON_STYLES,
     KC_BULLET_GAUGE_STYLES,
-    BULLET_GAUGE_STYLES,
     KC_CHIP_STYLES,
     KC_SEGMENTED_STYLES,
     KC_X_AXIS_STYLES,
-    X_AXIS_STYLES,
     CLIMATE_CHART_STYLES,
   ];
 
@@ -497,10 +470,10 @@ export class KrautControlClimateChartCard extends KrautWidgetCard<
   }
 
   override setConfig(config: ClimateChartCardConfig): void {
-    const prevGrowbox = trimmedStr(this._config.growbox);
-    const prevEntity = trimmedStr(this._config.entity);
+    const prevGrowbox = cleanString(this._config.growbox);
+    const prevEntity = cleanString(this._config.entity);
     const prevScope = this._normalizedScope();
-    const prevLang = trimmedStr(this._config.language);
+    const prevLang = cleanString(this._config.language);
     const prevMetricCfg = normalizeMetric(this._config.default_metric);
     const prevRangeCfg = normalizeRange(this._config.default_range);
 
@@ -511,11 +484,11 @@ export class KrautControlClimateChartCard extends KrautWidgetCard<
     const nextMetricCfg = normalizeMetric(this._config.default_metric);
     const nextRangeCfg = normalizeRange(this._config.default_range);
     const targetChanged =
-      prevGrowbox !== trimmedStr(this._config.growbox) ||
-      prevEntity !== trimmedStr(this._config.entity);
+      prevGrowbox !== cleanString(this._config.growbox) ||
+      prevEntity !== cleanString(this._config.entity);
     const scopeChanged = prevScope !== nextScope;
     const resetTarget = targetChanged || scopeChanged;
-    const langChanged = prevLang !== trimmedStr(this._config.language);
+    const langChanged = prevLang !== cleanString(this._config.language);
 
     if (nextMetricCfg !== undefined) {
       this._metric = nextMetricCfg;
@@ -645,14 +618,14 @@ export class KrautControlClimateChartCard extends KrautWidgetCard<
     const ents = this._widget.data?.entities;
     const phaseEid = readOwnEntityId(ents, "phase");
     const statusEid = readOwnEntityId(ents, "status") ?? this._config.entity;
-    const stPhase = readOwnState(states, phaseEid)?.state ?? "";
-    const stObj = readOwnState(states, statusEid);
+    const stPhase = lookupOwnState(states, phaseEid)?.state ?? "";
+    const stObj = lookupOwnState(states, statusEid);
     const stState = stObj?.state ?? "";
     const stAttrs = stObj?.attributes;
-    const stLights = readOwnAttr(stAttrs, "is_lights_on");
-    const stMode = readOwnAttr(stAttrs, "operating_mode");
-    const stMaxRoomRh = readOwnAttr(stAttrs, "effective_max_room_rh_pct");
-    const stPreCool = readOwnAttr(stAttrs, "pre_cooling_target_temp_c");
+    const stLights = ownAttrString(stAttrs, "is_lights_on");
+    const stMode = ownAttrString(stAttrs, "operating_mode");
+    const stMaxRoomRh = ownAttrString(stAttrs, "effective_max_room_rh_pct");
+    const stPreCool = ownAttrString(stAttrs, "pre_cooling_target_temp_c");
     return `${stPhase}|${stState}|${stLights}|${stMode}|${stMaxRoomRh}|${stPreCool}`;
   }
 
@@ -661,15 +634,15 @@ export class KrautControlClimateChartCard extends KrautWidgetCard<
     const meta = this._widget.data;
     const ents = meta?.entities;
     if (!states || !ents) return "";
-    const v = readOwnState(states, readOwnEntityId(ents, "vpd"))?.state ?? "";
-    const t = readOwnState(states, readOwnEntityId(ents, "temp"))?.state ?? "";
-    const r = readOwnState(states, readOwnEntityId(ents, "rh"))?.state ?? "";
+    const v = lookupOwnState(states, readOwnEntityId(ents, "vpd"))?.state ?? "";
+    const t = lookupOwnState(states, readOwnEntityId(ents, "temp"))?.state ?? "";
+    const r = lookupOwnState(states, readOwnEntityId(ents, "rh"))?.state ?? "";
     const diag = meta.room_diagnostics;
     if (!diag) return `${v}|${t}|${r}`;
-    const dp = readOwnState(states, diag.dew_point_entity_id)?.state ?? "";
-    const ah = readOwnState(states, diag.abs_humidity_entity_id)?.state ?? "";
+    const dp = lookupOwnState(states, diag.dew_point_entity_id)?.state ?? "";
+    const ah = lookupOwnState(states, diag.abs_humidity_entity_id)?.state ?? "";
     const deltas = Array.isArray(diag.moisture_deltas)
-      ? diag.moisture_deltas.map((d) => readOwnState(states, d?.entity_id)?.state ?? "").join(",")
+      ? diag.moisture_deltas.map((d) => lookupOwnState(states, d?.entity_id)?.state ?? "").join(",")
       : "";
     return `${v}|${t}|${r}|${dp}|${ah}|${deltas}`;
   }
@@ -731,7 +704,7 @@ export class KrautControlClimateChartCard extends KrautWidgetCard<
       this._hoverViaKeyboard = false;
     }
     const targets = payload.targets;
-    const phase = trimmedStr(payload.phase).toLowerCase();
+    const phase = cleanString(payload.phase).toLowerCase();
     const isPostHarvest = !isLungRoom && (phase === "drying" || phase === "curing");
     const hasExplicitMetric = normalizeMetric(this._config.default_metric) !== undefined;
     const hasBand = (m: ClimateChartMetric): boolean => {
@@ -909,7 +882,7 @@ export class KrautControlClimateChartCard extends KrautWidgetCard<
     const raw = this._widget.data?.probes;
     if (!Array.isArray(raw)) return [];
     return raw.filter(
-      (p) => Boolean(p) && p.metric === metric && trimmedStr(p.entity_id).length > 0,
+      (p) => Boolean(p) && p.metric === metric && cleanString(p.entity_id).length > 0,
     );
   }
 
@@ -1066,7 +1039,7 @@ export class KrautControlClimateChartCard extends KrautWidgetCard<
     entityId: string | null | undefined,
     fallback: number | null,
   ): number | null {
-    const stateObj = readOwnState(this._widget.hass?.states, entityId);
+    const stateObj = lookupOwnState(this._widget.hass?.states, entityId);
     if (stateObj !== undefined) {
       const rawState = stateObj.state;
       const normalized = typeof rawState === "string" ? rawState.trim().toLowerCase() : "";
@@ -1096,8 +1069,8 @@ export class KrautControlClimateChartCard extends KrautWidgetCard<
         const val = this._resolveDiagValue(item.entity_id, item.delta_g_m3);
         if (val !== null) {
           deltas.push({
-            growbox: trimmedStr(item.growbox),
-            entityId: trimmedStr(item.entity_id),
+            growbox: cleanString(item.growbox),
+            entityId: cleanString(item.entity_id),
             val,
           });
         }
@@ -1108,9 +1081,9 @@ export class KrautControlClimateChartCard extends KrautWidgetCard<
     }
     return {
       dewPoint,
-      dewPointEntityId: trimmedStr(diag.dew_point_entity_id),
+      dewPointEntityId: cleanString(diag.dew_point_entity_id),
       absHumidity,
-      absHumidityEntityId: trimmedStr(diag.abs_humidity_entity_id),
+      absHumidityEntityId: cleanString(diag.abs_humidity_entity_id),
       deltas,
     };
   }
@@ -1424,7 +1397,7 @@ export class KrautControlClimateChartCard extends KrautWidgetCard<
     meta: ClimateTargetsPayload,
     isLungRoom: boolean,
   ): TemplateResult | typeof nothing {
-    const phaseLabel = trimmedStr(meta.phase_label);
+    const phaseLabel = cleanString(meta.phase_label);
     const phaseEntityId = readOwnEntityId(meta.entities, "phase");
     if (phaseLabel) {
       if (phaseEntityId) {
@@ -1446,7 +1419,7 @@ export class KrautControlClimateChartCard extends KrautWidgetCard<
       }
       return html`<span class="kc-badge cc-phase-badge">${phaseLabel}</span>`;
     }
-    const roomName = trimmedStr(meta.room_name);
+    const roomName = cleanString(meta.room_name);
     if (isLungRoom && roomName) {
       return html`<span class="kc-badge cc-phase-badge">${roomName}</span>`;
     }
@@ -1542,8 +1515,8 @@ export class KrautControlClimateChartCard extends KrautWidgetCard<
     void this._liveTick;
     const showHeader = this._config.show_header !== false;
     const meta = this._widget.data;
-    const explicitLang = trimmedStr(this._config.language);
-    const lang = explicitLang || trimmedStr(meta?.language) || this._resolvedLang();
+    const explicitLang = cleanString(this._config.language);
+    const lang = explicitLang || cleanString(meta?.language) || this._resolvedLang();
     const metaError = this._widget.error;
 
     if (!meta) {
@@ -1555,7 +1528,7 @@ export class KrautControlClimateChartCard extends KrautWidgetCard<
         <ha-card>
           ${renderCardEmptyState({
             icon: "mdi:information-outline",
-            message: trimmedStr(meta.empty_message) || this._lbl("empty_growbox"),
+            message: cleanString(meta.empty_message) || this._lbl("empty_growbox"),
           })}
         </ha-card>
       `;

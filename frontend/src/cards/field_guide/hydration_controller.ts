@@ -6,6 +6,7 @@
 
 import type { ReactiveController, ReactiveControllerHost } from "lit";
 
+import { cleanString as _cleanString, isPlainRecord as _isRecord } from "../../shared/guards.ts";
 import type {
   FieldGuideConfig,
   HassConnection,
@@ -35,14 +36,6 @@ const _SCALAR_ENTITY_KEYS = [
 ] as const;
 
 const _ZONE_ENTITY_KEYS = ["vwc", "ec", "ph", "water_temp"] as const;
-
-function _isRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
-}
-
-function _cleanString(value: unknown): string {
-  return typeof value === "string" ? value.trim() : "";
-}
 
 function _isNonEmptyString(value: unknown): value is string {
   return typeof value === "string" && value.trim().length > 0;

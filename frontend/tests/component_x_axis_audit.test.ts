@@ -1,10 +1,6 @@
 import { render } from "lit";
 import { describe, expect, it } from "vitest";
-import {
-  type HorizontalAxisTick,
-  renderHorizontalAxis,
-  X_AXIS_STYLES,
-} from "../src/components/x_axis.ts";
+import { type HorizontalAxisTick, renderHorizontalAxis } from "../src/components/x_axis.ts";
 import { KC_X_AXIS_STYLES } from "../src/styles/tokens.ts";
 
 function renderAxisToHost(ticks: readonly HorizontalAxisTick[]): HTMLDivElement {
@@ -231,6 +227,5 @@ describe("components/x_axis rendering, positioning, and edge cases", () => {
     expect(cssText).toContain("color: var(--kc-subtle-muted)");
     expect(cssText).toContain("@media (forced-colors: active)");
     expect(cssText).toContain("CanvasText");
-    expect(X_AXIS_STYLES.cssText.trim()).toBe("");
   });
 });

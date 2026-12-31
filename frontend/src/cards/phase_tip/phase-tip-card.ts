@@ -17,6 +17,7 @@ import {
 import { isSafeHttpUrl } from "../../markdown.ts";
 import { defineElementOnce, registerCustomCard } from "../../registry.ts";
 import { formatDashSep, splitTrailingWordForWrap } from "../../shared/format.ts";
+import { cleanString, isPlainRecord, lookupOwnState } from "../../shared/guards.ts";
 import { rememberActiveGrowbox, requestFieldGuideDeepLink } from "../../shared/nav_handoff.ts";
 import {
   KC_BUTTON_STYLES,
@@ -24,12 +25,7 @@ import {
   KC_CHIP_STYLES,
   KC_TOKENS,
 } from "../../styles/tokens.ts";
-import type {
-  HassEntityState,
-  HomeAssistant,
-  PhaseTipPayload,
-  PhaseTipTarget,
-} from "../../types.ts";
+import type { HomeAssistant, PhaseTipPayload, PhaseTipTarget } from "../../types.ts";
 import { type ConfigResetAction, KrautWidgetCard } from "../base_card.ts";
 import { type IconBadgeTone, renderCardHeader } from "../chrome.ts";
 import { cardMeta } from "../meta.ts";
@@ -42,6 +38,7 @@ import {
   resolveCardLabels,
   resolveCardLang,
   resolveFieldGuidePath,
+  sanitizeNavigationPath,
 } from "../shared.ts";
 import {
   getPhaseVisualMeta,
@@ -92,7 +89,6 @@ interface ResolvedFooterMeta {
   readonly showFooter: boolean;
 }
 
-const _URI_SCHEME_RE = /^[a-z][a-z0-9+.-]*:/i;
 const _CHAPTER_SEGMENT_NUM_RE = /^(\d{2})-.+$/;
 const _CHAPTER_LABEL_NUM_RE = /\b(\d{2})\b/;
 const _VALID_TARGET_KEYS: ReadonlySet<string> = new Set<PhaseTipTarget["key"]>([
@@ -102,20 +98,12 @@ const _VALID_TARGET_KEYS: ReadonlySet<string> = new Set<PhaseTipTarget["key"]>([
   "dli",
 ]);
 
-function _isRecord(raw: unknown): raw is Readonly<Record<string, unknown>> {
-  return Boolean(raw) && typeof raw === "object" && !Array.isArray(raw);
-}
-
-function _optTrimmedString(raw: unknown): string {
-  return typeof raw === "string" ? raw.trim() : "";
-}
-
 function _ownTrimmedString(
   rec: Readonly<Record<string, unknown>>,
   key: string,
 ): string | undefined {
   if (!Object.hasOwn(rec, key)) return undefined;
-  const val = _optTrimmedString(rec[key]);
+  const val = cleanString(rec[key]);
   return val || undefined;
 }
 
@@ -124,35 +112,13 @@ function _ownBoolean(rec: Readonly<Record<string, unknown>>, key: string): boole
   return typeof rec[key] === "boolean" ? rec[key] : undefined;
 }
 
-function _hasUnsafeNavigationChars(value: string): boolean {
-  if (/\s/.test(value)) return true;
-  for (let i = 0; i < value.length; i += 1) {
-    const code = value.charCodeAt(i);
-    // Reject C0/DEL/C1 control chars and backslashes (`/\` protocol-relative open redirect).
-    if (code <= 0x1f || (code >= 0x7f && code <= 0x9f) || code === 0x5c) {
-      return true;
-    }
-  }
-  return false;
-}
-
 /**
  * Validate and trim an in-app Lovelace Field Guide path, returning `""` for unsafe or blank inputs.
  * Mirrors `navigateToLovelacePath` guards so unsafe paths fail closed before rendering buttons or
  * queueing `sessionStorage` deep-link handoffs.
  */
 export function sanitizeGuidePath(raw: unknown): string {
-  if (typeof raw !== "string") return "";
-  const trimmed = raw.trim();
-  if (
-    !trimmed ||
-    trimmed.startsWith("//") ||
-    _URI_SCHEME_RE.test(trimmed) ||
-    _hasUnsafeNavigationChars(trimmed)
-  ) {
-    return "";
-  }
-  return trimmed;
+  return sanitizeNavigationPath(raw);
 }
 
 function _sanitizeHttpUrl(raw: unknown): string {
@@ -185,7 +151,7 @@ export function extractChapterNum(
 }
 
 function _normalizePhaseTipConfig(raw: unknown): PhaseTipCardConfig {
-  if (!_isRecord(raw)) {
+  if (!isPlainRecord(raw)) {
     return {};
   }
   const normalized: PhaseTipCardConfig = {};
@@ -207,15 +173,8 @@ function _normalizePhaseTipConfig(raw: unknown): PhaseTipCardConfig {
   return normalized;
 }
 
-function _lookupOwnState(
-  states: Readonly<Record<string, HassEntityState | undefined>> | undefined,
-  entityId: string,
-): HassEntityState | undefined {
-  return entityId && states && Object.hasOwn(states, entityId) ? states[entityId] : undefined;
-}
-
 function _ownAttrString(attrs: Readonly<Record<string, unknown>> | undefined, key: string): string {
-  if (!_isRecord(attrs) || !Object.hasOwn(attrs, key)) return "";
+  if (!isPlainRecord(attrs) || !Object.hasOwn(attrs, key)) return "";
   const val = attrs[key];
   if (typeof val === "string") return val;
   if (typeof val === "number") return Number.isFinite(val) ? String(val) : "";
@@ -227,7 +186,7 @@ function _normalizeTargets(raw: unknown): NormalizedTarget[] {
   if (!Array.isArray(raw)) return [];
   const out: NormalizedTarget[] = [];
   for (const item of raw) {
-    if (!_isRecord(item)) continue;
+    if (!isPlainRecord(item)) continue;
     const label = _ownTrimmedString(item, "label") ?? "";
     const value = _ownTrimmedString(item, "value") ?? "";
     if (!label && !value) continue;
@@ -250,7 +209,7 @@ function _normalizeDeviations(raw: unknown): NormalizedDeviation[] {
   if (!Array.isArray(raw)) return [];
   const out: NormalizedDeviation[] = [];
   for (const item of raw) {
-    if (!_isRecord(item)) continue;
+    if (!isPlainRecord(item)) continue;
     const label = _ownTrimmedString(item, "label") ?? "";
     const configured = _ownTrimmedString(item, "configured") ?? "";
     const recommended = _ownTrimmedString(item, "recommended") ?? "";
@@ -265,7 +224,7 @@ function _normalizeSubstrateTips(raw: unknown): NormalizedSubstrateTip[] {
   if (!Array.isArray(raw)) return [];
   const out: NormalizedSubstrateTip[] = [];
   for (const item of raw) {
-    if (!_isRecord(item)) continue;
+    if (!isPlainRecord(item)) continue;
     const name = _ownTrimmedString(item, "name") ?? "";
     const vwcBand = (_ownTrimmedString(item, "vwc_band") ?? "").replace(/\s*%+$/, "");
     const tip = _ownTrimmedString(item, "tip") ?? "";
@@ -328,7 +287,7 @@ export class KrautControlPhaseTipCard extends KrautWidgetCard<PhaseTipCardConfig
   }
 
   protected override _onPayload(payload: PhaseTipPayload): void {
-    if (_isRecord(payload) && payload.found) {
+    if (isPlainRecord(payload) && payload.found) {
       const entryId = _ownTrimmedString(payload, "entry_id");
       if (entryId) {
         rememberActiveGrowbox(entryId, _ownTrimmedString(payload, "growbox"));
@@ -402,11 +361,11 @@ export class KrautControlPhaseTipCard extends KrautWidgetCard<PhaseTipCardConfig
 
   private _validData(): PhaseTipPayload | null {
     const raw = this._widget.data;
-    return _isRecord(raw) ? raw : null;
+    return isPlainRecord(raw) ? raw : null;
   }
 
   private _resolvedError(): string | null {
-    return _optTrimmedString(this._widget.error) || null;
+    return cleanString(this._widget.error) || null;
   }
 
   override getCardSize(): number {
@@ -449,7 +408,7 @@ export class KrautControlPhaseTipCard extends KrautWidgetCard<PhaseTipCardConfig
 
   private _resolveFooterMeta(d: PhaseTipPayload): ResolvedFooterMeta {
     const guidePath = this._effectiveGuidePath(d);
-    const chapterLabel = _optTrimmedString(d.chapter_label);
+    const chapterLabel = cleanString(d.chapter_label);
     const safeChapterUrl = _sanitizeHttpUrl(d.chapter_url);
     const chapterNum = extractChapterNum(safeChapterUrl, chapterLabel);
     const hasInAppChapter = Boolean(guidePath && chapterLabel && (chapterNum || safeChapterUrl));
@@ -477,11 +436,11 @@ export class KrautControlPhaseTipCard extends KrautWidgetCard<PhaseTipCardConfig
     const cfgEntity = this._config.entity ?? "";
     const states = this._widget.hass?.states;
     const data = this._validData();
-    const phaseEid = _optTrimmedString(data?.phase_entity_id) || cfgEntity;
-    const statusEid = _optTrimmedString(data?.status_entity_id);
-    const phaseObj = _lookupOwnState(states, phaseEid);
+    const phaseEid = cleanString(data?.phase_entity_id) || cfgEntity;
+    const statusEid = cleanString(data?.status_entity_id);
+    const phaseObj = lookupOwnState(states, phaseEid);
     const phaseState = typeof phaseObj?.state === "string" ? phaseObj.state : "";
-    const statusPhase = _ownAttrString(_lookupOwnState(states, statusEid)?.attributes, "phase");
+    const statusPhase = _ownAttrString(lookupOwnState(states, statusEid)?.attributes, "phase");
     return `${lang}\0${growbox}\0${cfgEntity}\0${phaseState}\0${statusPhase}`;
   }
 
@@ -491,8 +450,8 @@ export class KrautControlPhaseTipCard extends KrautWidgetCard<PhaseTipCardConfig
     tab: "targets" | "chapters",
     chapterNum?: string,
   ): void {
-    const entryId = _optTrimmedString(d.entry_id);
-    const growbox = _optTrimmedString(d.growbox);
+    const entryId = cleanString(d.entry_id);
+    const growbox = cleanString(d.growbox);
     if (entryId) {
       rememberActiveGrowbox(entryId, growbox || undefined);
     }
@@ -855,7 +814,7 @@ export class KrautControlPhaseTipCard extends KrautWidgetCard<PhaseTipCardConfig
         <ha-card>
           ${renderCardEmptyState({
             icon: "mdi:sprout-outline",
-            message: _optTrimmedString(data.empty_message) || labels.empty_growbox,
+            message: cleanString(data.empty_message) || labels.empty_growbox,
           })}
         </ha-card>
       `;
@@ -864,17 +823,17 @@ export class KrautControlPhaseTipCard extends KrautWidgetCard<PhaseTipCardConfig
     const d = data;
     const showHeader = this._config.show_header !== false;
     const phaseMeta = getPhaseVisualMeta(d.phase);
-    const recipeName = _optTrimmedString(d.custom_recipe_name);
+    const recipeName = cleanString(d.custom_recipe_name);
     const phaseTitle = stripRecipeFromPhaseTitle(d.phase_title, recipeName);
-    const phaseEid = _optTrimmedString(d.phase_entity_id);
+    const phaseEid = cleanString(d.phase_entity_id);
     const deviations = _normalizeDeviations(d.deviations);
     const targets = _normalizeTargets(d.targets);
     const { guidance, advanceTip } = splitAdvanceTip(d.tips);
     const subTips = _normalizeSubstrateTips(d.substrate_tips);
     const footer = this._resolveFooterMeta(d);
     const displayPhaseTitle = phaseTitle || (phaseEid ? labels.change_phase : "");
-    const headingText = _optTrimmedString(d.heading) || labels.heading_fallback;
-    const growboxName = _optTrimmedString(d.growbox);
+    const headingText = cleanString(d.heading) || labels.heading_fallback;
+    const growboxName = cleanString(d.growbox);
     const badgeTone: IconBadgeTone =
       phaseMeta.tone === "flower" ? "warn" : phaseMeta.tone === "post" ? "info" : "ok";
 
@@ -908,11 +867,11 @@ export class KrautControlPhaseTipCard extends KrautWidgetCard<PhaseTipCardConfig
 
         ${this._renderDeviations(
           deviations,
-          _optTrimmedString(d.deviates_label),
-          _optTrimmedString(d.rec_short),
+          cleanString(d.deviates_label),
+          cleanString(d.rec_short),
         )}
 
-        ${this._renderTargets(targets, _optTrimmedString(d.targets_label))}
+        ${this._renderTargets(targets, cleanString(d.targets_label))}
 
         ${this._renderTipsAndAdvance(guidance, advanceTip, labels)}
 

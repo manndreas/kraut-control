@@ -7,13 +7,7 @@
  * semantics stay uniform.
  */
 
-import { css, html, nothing, type TemplateResult } from "lit";
-
-/**
- * Empty compatibility sheet: Material 3 bullet-gauge rules now live directly
- * inside `KC_BULLET_GAUGE_STYLES` (`styles/layout.ts`).
- */
-export const BULLET_GAUGE_STYLES = css``;
+import { html, nothing, type TemplateResult } from "lit";
 
 export interface BulletGaugeZone {
   /** Left offset in `%` (defaults to `0`). */

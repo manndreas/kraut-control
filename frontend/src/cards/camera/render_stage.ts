@@ -12,13 +12,13 @@ import type {
   CameraCardCameraItem,
   CameraCardSnapshotItem,
   CameraOverviewPayload,
-  HassEntityState,
   HomeAssistant,
 } from "../../types.ts";
 import {
   canLiveViewNow,
   formatSnapshotClimate,
   isCameraAvailable,
+  lookupCameraEntityState,
   resolveCameraPreviewUrl,
 } from "./helpers.ts";
 
@@ -109,21 +109,6 @@ export function isNativeCameraStreamSupported(): boolean {
   const proto: object | null =
     typeof ctor.prototype === "object" && ctor.prototype !== null ? ctor.prototype : null;
   return !_isReadOnlyOnPrototype(proto, "hass") && !_isReadOnlyOnPrototype(proto, "stateObj");
-}
-
-function _lookupEntityState(
-  states: HomeAssistant["states"] | null | undefined,
-  entityId: string,
-  normalizedId: string,
-): HassEntityState | undefined {
-  if (!states || typeof states !== "object") return undefined;
-  // Own-property lookups prevent prototype keys (e.g. "toString", "constructor") from resolving.
-  const direct = Object.hasOwn(states, entityId) ? states[entityId] : undefined;
-  if (direct != null) return direct;
-  if (normalizedId !== entityId && Object.hasOwn(states, normalizedId)) {
-    return states[normalizedId];
-  }
-  return undefined;
 }
 
 function _resolveSnapshotMedia(
@@ -506,7 +491,7 @@ export function renderCameraLiveStage(args: LiveStageRenderArgs): TemplateResult
 
   const trimmedCamId = cam.entity_id.trim();
   const normalizedCamId = trimmedCamId.toLowerCase();
-  const stateObj = _lookupEntityState(hass?.states, cam.entity_id, normalizedCamId);
+  const stateObj = lookupCameraEntityState(hass?.states, cam.entity_id);
 
   if (
     useNativeStream === true &&

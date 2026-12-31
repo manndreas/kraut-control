@@ -377,9 +377,13 @@ describe("curing/styles.ts syntax, shadow-DOM hygiene, motion, and forced-colors
     expect(getPropertyValue(needleBody, "border-color")).toBe("Canvas");
   });
 
-  it("defines zero dead or unreferenced cur-* CSS classes relative to curing-card.ts", () => {
-    const cardPath = path.resolve(import.meta.dirname, "../src/cards/curing/curing-card.ts");
-    const cardSrc = fs.readFileSync(cardPath, "utf8");
+  it("defines zero dead or unreferenced cur-* CSS classes relative to curing card templates", () => {
+    const curingDir = path.resolve(import.meta.dirname, "../src/cards/curing");
+    const cardSrc = fs
+      .readdirSync(curingDir)
+      .filter((name) => name.endsWith(".ts") && name !== "styles.ts")
+      .map((name) => fs.readFileSync(path.join(curingDir, name), "utf8"))
+      .join("\n");
     const definedClasses = new Set<string>();
     for (const m of stripCssComments(CURING_CSS).matchAll(/\.(cur-[a-z0-9-]+)/g)) {
       definedClasses.add(m[1]);

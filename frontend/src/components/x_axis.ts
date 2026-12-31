@@ -6,13 +6,7 @@
  * labels stay uniform without SVG aspect-ratio distortion.
  */
 
-import { css, html, nothing, type TemplateResult } from "lit";
-
-/**
- * Empty compatibility sheet: Material 3 horizontal-axis rules now live directly
- * inside `KC_X_AXIS_STYLES` (`styles/layout.ts`).
- */
-export const X_AXIS_STYLES = css``;
+import { html, nothing, type TemplateResult } from "lit";
 
 export interface HorizontalAxisTick {
   pct: number;

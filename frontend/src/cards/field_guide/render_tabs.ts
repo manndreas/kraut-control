@@ -6,6 +6,7 @@
 import { type CSSResult, html, nothing, type TemplateResult } from "lit";
 import { live as liveValue } from "lit/directives/live.js";
 
+import { cleanString, isPlainRecord } from "../../shared/guards.ts";
 import { requestJournalHandoff, requestSettingsHandoff } from "../../shared/nav_handoff.ts";
 import type {
   ActiveEntrySummary,
@@ -15,13 +16,18 @@ import type {
   TentContext,
 } from "../../types.ts";
 import { renderCardHeader } from "../chrome.ts";
-import { dispatchMoreInfo, escapeAttrValue, navigateToLovelacePath } from "../shared.ts";
+import {
+  dispatchMoreInfo,
+  escapeAttrValue,
+  navigateToLovelacePath,
+  sanitizeNavigationPath,
+} from "../shared.ts";
 import type { FieldGuideAiController } from "./ai_controller.ts";
 import type { FieldGuideCalcController } from "./calc_controller.ts";
 import type { FieldGuideHydrationController } from "./hydration_controller.ts";
 import { readLiveTent } from "./live.ts";
 import { clamp, findMatchingTent, prefersReducedMotion } from "./primitives.ts";
-import type { ScrollStripController } from "./scroll_strip_controller.ts";
+import { isElementRtl, type ScrollStripController } from "./scroll_strip_controller.ts";
 import type {
   FieldGuideLocale,
   FieldGuideUiStrings,
@@ -42,11 +48,8 @@ const TAB_ICONS: Readonly<Record<FieldGuideTabKey, string>> = Object.freeze({
   chapters: "mdi:book-open-page-variant-outline",
 });
 
-// Reject ASCII/C1 control chars, whitespace, backslashes, HTML meta-chars, and URI schemes in view paths.
-// biome-ignore lint/suspicious/noControlCharactersInRegex: explicitly block control characters in navigation paths
-const _CONTROL_CHAR_RE = /[\u0000-\u001f\u007f-\u009f]/;
-const _UNSAFE_PATH_CHAR_RE = /[\s\\<>"'`]/;
-const _URI_SCHEME_RE = /^[a-z][a-z0-9+.-]*:/i;
+// Reject HTML meta-characters (<, >, ", ', `) in addition to standard navigation path guards.
+const _UNSAFE_HTML_META_RE = /[<>\x22\x27\x60]/;
 
 interface LiveSyncField {
   readonly liveKey: keyof LiveTentReading;
@@ -199,14 +202,6 @@ export interface ActiveTabPanelArgs {
   onRetry: () => void;
 }
 
-function _isRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
-}
-
-function _cleanText(value: unknown): string {
-  return typeof value === "string" ? value.trim() : "";
-}
-
 function _readFiniteNumber(record: Record<string, unknown> | null, key: string): number | null {
   if (!record || !Object.hasOwn(record, key)) return null;
   let val: unknown;
@@ -219,18 +214,8 @@ function _readFiniteNumber(record: Record<string, unknown> | null, key: string):
 }
 
 function _resolveSettingsViewPath(config: FieldGuideConfig): string | null {
-  const raw = config.settings_view_path;
-  if (typeof raw !== "string" || _CONTROL_CHAR_RE.test(raw)) return null;
-  const trimmed = raw.trim();
-  if (
-    !trimmed ||
-    trimmed.startsWith("//") ||
-    _UNSAFE_PATH_CHAR_RE.test(trimmed) ||
-    _URI_SCHEME_RE.test(trimmed)
-  ) {
-    return null;
-  }
-  return trimmed;
+  const safe = sanitizeNavigationPath(config.settings_view_path);
+  return safe && !_UNSAFE_HTML_META_RE.test(safe) ? safe : null;
 }
 
 function _activeSymptom(
@@ -239,12 +224,12 @@ function _activeSymptom(
   symptomId: string,
 ): TriageSymptom | null {
   const zones = Array.isArray(loc.triage_zones) ? loc.triage_zones : [];
-  const cleanZoneId = _cleanText(zoneId);
-  const zone = zones.find((z) => _cleanText(z.id) === cleanZoneId) ?? zones[0];
+  const cleanZoneId = cleanString(zoneId);
+  const zone = zones.find((z) => cleanString(z.id) === cleanZoneId) ?? zones[0];
   if (!zone) return null;
   const syms = Array.isArray(zone.symptoms) ? zone.symptoms : [];
-  const cleanSymptomId = _cleanText(symptomId);
-  return syms.find((s) => _cleanText(s.id) === cleanSymptomId) ?? syms[0] ?? null;
+  const cleanSymptomId = cleanString(symptomId);
+  return syms.find((s) => cleanString(s.id) === cleanSymptomId) ?? syms[0] ?? null;
 }
 
 function _allLiveEntries(hydration: FieldGuideHydrationController): LiveEntryChartPoint[] {
@@ -264,8 +249,8 @@ function _syncActiveEntriesWithLivePhases(
   let changed = false;
   const next = entries.map((entry) => {
     const match = findMatchingTent(liveContexts, entry);
-    const livePhase = _cleanText(match?.phase);
-    if (livePhase && livePhase !== _cleanText(entry.phase)) {
+    const livePhase = cleanString(match?.phase);
+    if (livePhase && livePhase !== cleanString(entry.phase)) {
       changed = true;
       return { ...entry, phase: livePhase };
     }
@@ -278,68 +263,14 @@ function _hasReadableLiveValues(
   live: LiveTentReading | null,
   fallbackTelemetry: FieldGuideConfig["live_telemetry"],
 ): boolean {
-  const liveRec = _isRecord(live) ? live : null;
-  const fallbackRec = _isRecord(fallbackTelemetry) ? fallbackTelemetry : null;
+  const liveRec = isPlainRecord(live) ? live : null;
+  const fallbackRec = isPlainRecord(fallbackTelemetry) ? fallbackTelemetry : null;
   if (!liveRec && !fallbackRec) return false;
   for (const { liveKey, fallbackKey, requirePositive } of _LIVE_SYNC_FIELDS) {
     const raw = _readFiniteNumber(liveRec, liveKey) ?? _readFiniteNumber(fallbackRec, fallbackKey);
     if (raw === null) continue;
     if (requirePositive && raw <= 0) continue;
     return true;
-  }
-  return false;
-}
-
-function _readComputedDirection(el: Element): string {
-  try {
-    const view = el.ownerDocument?.defaultView;
-    const style =
-      typeof view?.getComputedStyle === "function"
-        ? view.getComputedStyle(el)
-        : typeof globalThis.getComputedStyle === "function"
-          ? globalThis.getComputedStyle(el)
-          : null;
-    return _cleanText(style?.direction).toLowerCase();
-  } catch {
-    return "";
-  }
-}
-
-function _nextComposedParent(el: Element): Element | null {
-  if (el.parentElement) return el.parentElement;
-  const parent = el.parentNode;
-  if (parent && "host" in parent) {
-    const host = (parent as { readonly host?: unknown }).host;
-    if (host instanceof Element && host !== el) {
-      return host;
-    }
-  }
-  return null;
-}
-
-/**
- * Resolve horizontal writing direction across Shadow DOM boundaries, matching
- * `ScrollStripController` for CSSOM View RTL `scrollLeft` clamping.
- */
-function _isRtl(el: HTMLElement): boolean {
-  if (_readComputedDirection(el) === "rtl") {
-    return true;
-  }
-  let cur: Element | null = el;
-  while (cur) {
-    const inlineDir = _cleanText((cur as Partial<HTMLElement>).style?.direction).toLowerCase();
-    const attrDir = _cleanText(cur.getAttribute("dir")).toLowerCase();
-    const explicitDir =
-      inlineDir === "rtl" || inlineDir === "ltr"
-        ? inlineDir
-        : attrDir === "rtl" || attrDir === "ltr"
-          ? attrDir
-          : "";
-    if (explicitDir === "ltr") return false;
-    if (explicitDir === "rtl") {
-      return cur === el || _readComputedDirection(cur) !== "rtl";
-    }
-    cur = _nextComposedParent(cur);
   }
   return false;
 }
@@ -360,7 +291,7 @@ function _scrollToPendingChapter(
   pendingChapterNum: string,
   onChapterScrolled: (matchedChapterNum: string | null) => void,
 ): void {
-  const targetNum = _cleanText(pendingChapterNum);
+  const targetNum = cleanString(pendingChapterNum);
   if (!targetNum) {
     onChapterScrolled(null);
     return;
@@ -432,7 +363,7 @@ export function renderPreLocaleCard(
   localeError: string | null,
   onRetry: (lang: string) => void,
 ): TemplateResult {
-  const cleanError = _cleanText(localeError);
+  const cleanError = cleanString(localeError);
   if (cleanError) {
     return html`
       <ha-card>
@@ -594,7 +525,7 @@ export function adoptTabStyle(
     const doc = root.ownerDocument ?? document;
     styleEl = doc.createElement("style");
     styleEl.dataset.fgTabStyle = tab;
-    const nonce = _cleanText((globalThis as { readonly litNonce?: unknown }).litNonce);
+    const nonce = cleanString((globalThis as { readonly litNonce?: unknown }).litNonce);
     if (nonce) styleEl.setAttribute("nonce", nonce);
     root.appendChild(styleEl);
   }
@@ -627,7 +558,7 @@ export function centerActivePhaseChart(root: ShadowRoot | null): void {
   const currentScrollLeft = Number.isFinite(scroller.scrollLeft) ? scroller.scrollLeft : 0;
   const deltaX = colRect.left + colRect.width / 2 - (scrollerRect.left + scrollerRect.width / 2);
   const target = currentScrollLeft + deltaX;
-  scroller.scrollLeft = _isRtl(scroller)
+  scroller.scrollLeft = isElementRtl(scroller)
     ? clamp(target, -maxScroll, 0)
     : clamp(target, 0, maxScroll);
 }
@@ -646,7 +577,7 @@ export function syncFieldGuideLayout(args: {
 }): void {
   const { root, changed, tab, ui, tabStrip, symStrip, catStrip } = args;
   const rawPrevUi = changed.get("_ui");
-  const prevUi = _isRecord(rawPrevUi) ? (rawPrevUi as Partial<FieldGuideUiState>) : undefined;
+  const prevUi = isPlainRecord(rawPrevUi) ? (rawPrevUi as Partial<FieldGuideUiState>) : undefined;
   const uiChanged = <K extends keyof FieldGuideUiState>(key: K): boolean =>
     changed.has("_ui") && (!prevUi || prevUi[key] !== ui[key]);
 
@@ -708,7 +639,7 @@ function _renderDiagnosticsPanel(
     live,
     substrates: hydration.substrates(),
     canAskAi: Boolean(
-      _cleanText(activeCtx?.ai_task_entity) && _cleanText(activeCtx?.entities?.status),
+      cleanString(activeCtx?.ai_task_entity) && cleanString(activeCtx?.entities?.status),
     ),
     scrollLabels: { left: pre.scrollSymLeft, right: pre.scrollSymRight },
     callbacks: {
@@ -721,7 +652,7 @@ function _renderDiagnosticsPanel(
       },
       onSelectSearchMatch: (zoneId, symptomId) => {
         patchUi({ zoneId, symptomId, diagSearch: "" }, true);
-        const cleanSymptomId = _cleanText(symptomId);
+        const cleanSymptomId = cleanString(symptomId);
         args.focusSelectors([
           ...(cleanSymptomId
             ? [`.diag-sym-item[data-symptom="${escapeAttrValue(cleanSymptomId)}"]`]
@@ -752,7 +683,7 @@ function _renderAiCheckPanel(
   const { ui, hydration, loc, activeCtx, live } = args;
   const settingsViewPath = _resolveSettingsViewPath(hydration.config);
   const isAdmin = hydration.hass?.user?.is_admin !== false;
-  const entryId = _cleanText(activeCtx?.entry_id);
+  const entryId = cleanString(activeCtx?.entry_id);
   return mod.renderAiCheckTab({
     loc,
     activeCtx,
@@ -764,7 +695,7 @@ function _renderAiCheckPanel(
       onFocusId: args.focusId,
       onFocusSelectors: args.focusSelectors,
       onOpenJournalView: (path, entryKey) => {
-        const cleanEntryKey = _cleanText(entryKey);
+        const cleanEntryKey = cleanString(entryKey);
         requestJournalHandoff({
           ...(entryId ? { entryId } : {}),
           tab: "all",
@@ -828,7 +759,7 @@ function _renderTargetsPanel(
   const config: FieldGuideConfig = syncedEntries
     ? { ...rawConfig, active_entries: syncedEntries }
     : rawConfig;
-  const effectivePhase = _cleanText(activeCtx?.phase) || _cleanText(config.active_phase) || null;
+  const effectivePhase = cleanString(activeCtx?.phase) || cleanString(config.active_phase) || null;
   const defaultChecklistOpen = effectivePhase === "drying" || effectivePhase === "curing";
   return mod.renderTargetsTab({
     loc,
@@ -858,9 +789,9 @@ function _renderSetupPanel(
   const { ui, hydration, loc, lang, activeCtx } = args;
   const contexts = hydration.tentContexts();
   const isMultiTent = contexts.length >= 2;
-  const entryId = _cleanText(activeCtx?.entry_id);
-  const statusEntityId = _cleanText(activeCtx?.entities?.status);
-  const tentName = _cleanText(activeCtx?.name);
+  const entryId = cleanString(activeCtx?.entry_id);
+  const statusEntityId = cleanString(activeCtx?.entities?.status);
+  const tentName = cleanString(activeCtx?.name);
   const settingsViewPath = _resolveSettingsViewPath(hydration.config);
   const canOpenSettingsHub = hydration.hass?.user?.is_admin !== false && settingsViewPath !== null;
   const setupReset = args.setupReset;
@@ -884,7 +815,7 @@ function _renderSetupPanel(
     docsUrl: args.docsUrl,
     callbacks: {
       onScrollToRecommendation: (elementId) => {
-        const cleanId = _cleanText(elementId);
+        const cleanId = cleanString(elementId);
         if (!cleanId) return;
         const target = args.shadowRoot?.getElementById(cleanId) ?? null;
         if (target) {
@@ -959,7 +890,7 @@ function _renderChaptersPanel(
 
 export function renderActiveTabPanel(args: ActiveTabPanelArgs): TemplateResult | typeof nothing {
   const { activeTab, pre } = args;
-  const cleanTabError = _cleanText(args.tabError);
+  const cleanTabError = cleanString(args.tabError);
   if (cleanTabError) {
     return _renderRetryAlert(
       `${pre.tabLoadError}: ${cleanTabError}`,

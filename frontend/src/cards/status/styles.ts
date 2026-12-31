@@ -570,7 +570,7 @@ export const STATUS_CARD_STYLES = css`
   }
 
   .st-metric-chip.is-quiet > ha-icon:not(.kc-drill-icon) {
-    color: color-mix(in srgb, #8b5cf6 74%, var(--primary-text-color, #212121));
+    color: color-mix(in srgb, var(--kc-accent-violet, #8b5cf6) 74%, var(--primary-text-color, #212121));
   }
 
   .st-metric-chip[data-telemetry="co2"] > ha-icon {

@@ -250,10 +250,12 @@ function contrastRatio(a: Rgb, b: Rgb): number {
 }
 
 function extractHostTokens(): Record<string, string> {
-  const hostBody = getRuleBody(KC_TOKENS.cssText, ":host");
   const out: Record<string, string> = {};
-  for (const m of hostBody.matchAll(/(--kc-[a-z0-9-]+)\s*:\s*([^;]+);/g)) {
-    out[m[1]] = m[2].trim().replace(/\s+/g, " ");
+  for (const cssText of [KC_TOKENS.cssText, CAMERA_CARD_STYLES.cssText]) {
+    const hostBody = getRuleBody(cssText, ":host");
+    for (const m of hostBody.matchAll(/(--(?:kc|cam)-[a-z0-9-]+)\s*:\s*([^;]+);/g)) {
+      out[m[1]] = m[2].trim().replace(/\s+/g, " ");
+    }
   }
   return out;
 }
@@ -466,13 +468,15 @@ describe("camera/styles.ts WCAG 2.2 AA contrast across HA themes and dark media 
   it("enforces high-contrast light-on-dark surfaces, borders, hover, and focus rings over dark stages", () => {
     for (const stageSel of [".cam-stage", ".cam-compare-pane"]) {
       const stageBody = getRuleBody(camCss, stageSel);
-      expect(getLastPropertyValue(stageBody, "background")).toBe("#11161c");
+      expect(resolveVarRefs(getLastPropertyValue(stageBody, "background"), hostTokens)).toBe(
+        "#11161c",
+      );
       expect(getLastPropertyValue(stageBody, "color-scheme")).toBe("dark");
     }
 
     const comparePhBody = getRuleBody(camCss, ".cam-compare-pane .cam-thumb-placeholder");
     const comparePhRgb = compositeOver(
-      evalCssColor(getLastPropertyValue(comparePhBody, "color"), {}),
+      evalCssColor(getLastPropertyValue(comparePhBody, "color"), hostTokens),
       DARK_STAGE_RGB,
     );
     expect(contrastRatio(comparePhRgb, DARK_STAGE_RGB)).toBeGreaterThanOrEqual(3.0);
@@ -513,9 +517,9 @@ describe("camera/styles.ts WCAG 2.2 AA contrast across HA themes and dark media 
         ? rawBorder.slice("1px solid ".length)
         : rawBorder;
 
-      const btnBgDark = compositeOver(evalCssColor(bgExpr, {}), DARK_STAGE_RGB);
-      const btnBgBright = compositeOver(evalCssColor(bgExpr, {}), WHITE_FRAME_RGB);
-      const borderOnDark = compositeOver(evalCssColor(borderColorExpr, {}), btnBgDark);
+      const btnBgDark = compositeOver(evalCssColor(bgExpr, hostTokens), DARK_STAGE_RGB);
+      const btnBgBright = compositeOver(evalCssColor(bgExpr, hostTokens), WHITE_FRAME_RGB);
+      const borderOnDark = compositeOver(evalCssColor(borderColorExpr, hostTokens), btnBgDark);
       const fgRgb: Rgb = [255, 255, 255];
 
       expect(
@@ -531,36 +535,43 @@ describe("camera/styles.ts WCAG 2.2 AA contrast across HA themes and dark media 
         `${ctrl.baseSel} text over bright frame`,
       ).toBeGreaterThanOrEqual(4.5);
 
-      expect(getLastPropertyValue(hoverBody, "color")).toBe("#fff");
-      expect(getLastPropertyValue(focusBody, "outline")).toBe("2px solid #fff");
-      expect(getLastPropertyValue(focusBody, "box-shadow")).toContain("rgba(10, 14, 20, 0.9)");
+      expect(resolveVarRefs(getLastPropertyValue(hoverBody, "color"), hostTokens)).toBe("#fff");
+      expect(resolveVarRefs(getLastPropertyValue(focusBody, "outline"), hostTokens)).toBe(
+        "2px solid #fff",
+      );
+      expect(resolveVarRefs(getLastPropertyValue(focusBody, "box-shadow"), hostTokens)).toContain(
+        "rgba(10, 14, 20, 0.9)",
+      );
     }
 
     const climateBody = getRuleBody(camCss, ".cam-compare-climate");
     expect(climateBody).not.toMatch(/\bopacity\s*:/);
     const captionScrimOverWhite = compositeOver(
-      evalCssColor("rgba(10, 14, 20, 0.78)", {}),
+      evalCssColor("var(--kc-scrim-heavy)", hostTokens),
       WHITE_FRAME_RGB,
     );
     const climateText = compositeOver(
-      evalCssColor(getLastPropertyValue(climateBody, "color"), {}),
+      evalCssColor(getLastPropertyValue(climateBody, "color"), hostTokens),
       captionScrimOverWhite,
     );
     expect(contrastRatio(climateText, captionScrimOverWhite)).toBeGreaterThanOrEqual(4.5);
 
     const dayBody = getRuleBody(camCss, ".cam-thumb-day");
     const dayBg = compositeOver(
-      evalCssColor(getLastPropertyValue(dayBody, "background"), {}),
+      evalCssColor(getLastPropertyValue(dayBody, "background"), hostTokens),
       WHITE_FRAME_RGB,
     );
     expect(contrastRatio([255, 255, 255], dayBg)).toBeGreaterThanOrEqual(4.5);
 
     const starBody = getRuleBody(camCss, ".cam-thumb-star");
     const starBg = compositeOver(
-      evalCssColor(getLastPropertyValue(starBody, "background"), {}),
+      evalCssColor(getLastPropertyValue(starBody, "background"), hostTokens),
       WHITE_FRAME_RGB,
     );
-    const starFg = compositeOver(evalCssColor(getLastPropertyValue(starBody, "color"), {}), starBg);
+    const starFg = compositeOver(
+      evalCssColor(getLastPropertyValue(starBody, "color"), hostTokens),
+      starBg,
+    );
     expect(contrastRatio(starFg, starBg)).toBeGreaterThanOrEqual(3.0);
   });
 
