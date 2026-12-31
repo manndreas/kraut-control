@@ -111,9 +111,6 @@ from .export_zip_archive import (
     _zip_info_from_stat as _zip_info_from_stat,
 )
 from .snapshots_view import (
-    _has_symlink_component as _has_symlink_component,
-)
-from .snapshots_view import (
     _is_timelapse_enabled,
     collect_entry_allowed_snapshot_paths,
     media_build_semaphore,

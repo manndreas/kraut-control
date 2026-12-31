@@ -75,7 +75,7 @@ from .const import (
     ATTR_INCLUDE_SECTIONS,
     ATTR_REFRESH_CONTEXT,
 )
-from .targeting import _bounded_text, _resolve_target_coordinators
+from .targeting import bounded_text, parse_bool, resolve_target_coordinators
 
 __all__ = [
     "ANALYZE_GROWBOX_SCHEMA",
@@ -122,13 +122,13 @@ _AI_RATE_LIMIT_KEY: Final[HassKey[dict[str, _RateLimitSlot]]] = HassKey(f"{DOMAI
 _MAX_AI_FOCUS_INPUT_CHARS: Final = 4096
 _MAX_AI_MEDIA_ID_LENGTH: Final = 512
 _MAX_AI_MIME_TYPE_LENGTH: Final = 128
-_AI_FOCUS_VALIDATOR: Final = _bounded_text(_MAX_AI_FOCUS_INPUT_CHARS, allow_newlines=True)
-_AI_FROZEN_CONTEXT_VALIDATOR: Final = _bounded_text(
+_AI_FOCUS_VALIDATOR: Final = bounded_text(_MAX_AI_FOCUS_INPUT_CHARS, allow_newlines=True)
+_AI_FROZEN_CONTEXT_VALIDATOR: Final = bounded_text(
     AI_FROZEN_CONTEXT_MAX_CHARS * 2, allow_newlines=True
 )
-_AI_HISTORY_CONTENT_VALIDATOR: Final = _bounded_text(MAX_JOURNAL_BODY_LENGTH, allow_newlines=True)
-_AI_MEDIA_ID_VALIDATOR: Final = _bounded_text(_MAX_AI_MEDIA_ID_LENGTH)
-_AI_MIME_TYPE_VALIDATOR: Final = _bounded_text(_MAX_AI_MIME_TYPE_LENGTH)
+_AI_HISTORY_CONTENT_VALIDATOR: Final = bounded_text(MAX_JOURNAL_BODY_LENGTH, allow_newlines=True)
+_AI_MEDIA_ID_VALIDATOR: Final = bounded_text(_MAX_AI_MEDIA_ID_LENGTH)
+_AI_MIME_TYPE_VALIDATOR: Final = bounded_text(_MAX_AI_MIME_TYPE_LENGTH)
 
 _AI_ATTACHMENT_SCHEMA: Final = vol.Schema(
     {
@@ -222,14 +222,6 @@ def _release_ai_request_slot(hass: HomeAssistant, entry_id: str) -> None:
     table = hass.data.get(_AI_RATE_LIMIT_KEY)
     if table is not None and (slot := table.get(entry_id)) is not None:
         slot["in_flight"] = False
-
-
-def _parse_bool(data: Mapping[str, object], key: str, *, default: bool) -> bool:
-    """Return a ``cv.boolean``-coerced flag value, or ``default`` when omitted/``None``."""
-    raw = data.get(key)
-    if raw is None:
-        return default
-    return cv.boolean(raw)
 
 
 def _normalize_focus_input(raw_focus: object) -> str:
@@ -771,7 +763,7 @@ async def _handle_analyze_growbox(hass: HomeAssistant, call: ServiceCall) -> Ser
                 translation_key="ai_task_unavailable",
             )
 
-        refresh_context = _parse_bool(call.data, ATTR_REFRESH_CONTEXT, default=False)
+        refresh_context = parse_bool(call.data, ATTR_REFRESH_CONTEXT, default=False)
         camera_scope = _parse_camera_scope(call.data.get(ATTR_CAMERA_SCOPE))
         include_sections = _parse_include_sections(call.data.get(ATTR_INCLUDE_SECTIONS))
         history = validate_and_normalize_ai_history(call.data.get(ATTR_HISTORY))
@@ -790,7 +782,7 @@ async def _handle_analyze_growbox(hass: HomeAssistant, call: ServiceCall) -> Ser
             user_attachments=user_attachments,
         )
 
-        coords = _resolve_target_coordinators(hass, call)
+        coords = resolve_target_coordinators(hass, call)
         results: list[JsonObjectType] = [
             await _async_analyze_single_growbox(
                 hass,

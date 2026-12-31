@@ -29,6 +29,7 @@ from custom_components.kraut_control.adapters import (
     StartupGraceTracker,
     SwitchActuatorAdapter,
 )
+from custom_components.kraut_control.coercion import safe_bool
 from custom_components.kraut_control.const import (
     CONF_MAX_ROOM_RH_PCT,
     CONF_ODOR_NEGATIVE_PRESSURE_ENABLED,
@@ -73,7 +74,6 @@ from custom_components.kraut_control.lung_room import (
     LungRoomDomainCoordinator,
     _climate_adapter_role,
     _extract_hvac_modes,
-    _safe_bool,
     resolve_climate_capabilities,
 )
 
@@ -146,13 +146,13 @@ def test_module_exports_and_pure_helpers() -> None:
         "resolve_climate_capabilities",
     }
 
-    assert _safe_bool(True, False) is True
-    assert _safe_bool(False, True) is False
-    assert _safe_bool("false", False) is False
-    assert _safe_bool("true", False) is False
-    assert _safe_bool(1, False) is False
-    assert _safe_bool(0, True) is True
-    assert _safe_bool(None, True) is True
+    assert safe_bool(True, False) is True
+    assert safe_bool(False, True) is False
+    assert safe_bool("false", False) is False
+    assert safe_bool("true", False) is False
+    assert safe_bool(1, False) is False
+    assert safe_bool(0, True) is True
+    assert safe_bool(None, True) is True
 
     assert _extract_hvac_modes("heat") == frozenset()
     assert _extract_hvac_modes(123) == frozenset()

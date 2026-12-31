@@ -33,7 +33,6 @@ __all__ = (
     "async_dispatch_tent_command",
     "async_dispatch_tick_commands",
     "select_winning_irrigation_commands",
-    "select_winning_tent_commands",
 )
 
 _LOGGER = logging.getLogger(__name__)
@@ -106,20 +105,6 @@ def _owns_all_watched_entities(
         if winner is not cmd:
             return False
     return True
-
-
-def select_winning_tent_commands(
-    coordinator: KrautControlCoordinator,
-    commands: tuple[ActuatorCommand, ...],
-) -> dict[str, ActuatorCommand]:
-    """Deduplicate tent commands competing for the same underlying entity ID."""
-    winning_by_entity: dict[str, ActuatorCommand] = {}
-    _merge_entity_winners(
-        coordinator,
-        _eligible_tent_commands(coordinator, commands),
-        winning_by_entity,
-    )
-    return winning_by_entity
 
 
 def _is_irrigation_command_eligible(

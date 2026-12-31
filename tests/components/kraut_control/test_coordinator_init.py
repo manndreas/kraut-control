@@ -27,6 +27,7 @@ from custom_components.kraut_control.adapters import (
     StartupGraceTracker,
     SwitchActuatorAdapter,
 )
+from custom_components.kraut_control.coercion import iter_entity_ids
 from custom_components.kraut_control.const import (
     CONF_BASE_PHASE,
     CONF_CONTAINER_NAME,
@@ -250,15 +251,15 @@ def test_exports_helpers_and_immutable_dataclasses() -> None:
     ]
     assert coord_mod.IrrigationZoneRuntime is IrrigationZoneRuntime
 
-    # _iter_entity_ids handles bare strings, blanks, non-iterables, mappings, bytes, and dedup.
-    assert coord_mod._iter_entity_ids("  binary_sensor.win_a  ") == ("binary_sensor.win_a",)
-    assert coord_mod._iter_entity_ids("   ") == ()
-    assert coord_mod._iter_entity_ids(None) == ()
-    assert coord_mod._iter_entity_ids(42) == ()
-    assert coord_mod._iter_entity_ids(b"binary_sensor.win") == ()
-    assert coord_mod._iter_entity_ids(bytearray(b"abc")) == ()
-    assert coord_mod._iter_entity_ids({"binary_sensor.win": True}) == ()
-    assert coord_mod._iter_entity_ids(
+    # iter_entity_ids handles bare strings, blanks, non-iterables, mappings, bytes, and dedup.
+    assert iter_entity_ids("  binary_sensor.win_a  ") == ("binary_sensor.win_a",)
+    assert iter_entity_ids("   ") == ()
+    assert iter_entity_ids(None) == ()
+    assert iter_entity_ids(42) == ()
+    assert iter_entity_ids(b"binary_sensor.win") == ()
+    assert iter_entity_ids(bytearray(b"abc")) == ()
+    assert iter_entity_ids({"binary_sensor.win": True}) == ()
+    assert iter_entity_ids(
         [
             "  binary_sensor.Win_A ",
             "binary_sensor.win_a",
@@ -659,8 +660,8 @@ async def test_start_and_stop_listeners_guards_windows_and_unloading(
         ]
     assert coord._unsub_critical is not None
 
-    # Critical sensor state flip fires _async_on_critical_sensor_event -> _request_immediate_refresh.
-    with patch.object(coord, "_request_immediate_refresh") as req_mock:
+    # Critical sensor state flip fires _async_on_critical_sensor_event -> request_immediate_refresh.
+    with patch.object(coord, "request_immediate_refresh") as req_mock:
         hass.states.async_set("binary_sensor.win_1", "on")
         await hass.async_block_till_done()
         req_mock.assert_called_once()
@@ -712,7 +713,7 @@ async def test_immediate_refresh_and_scheduled_snapshot_tasks_and_update_data(
         patch.object(coord, "async_refresh", AsyncMock(side_effect=RuntimeError("boom eager"))),
     ):
         coord._pending_immediate_refresh = True
-        coord._request_immediate_refresh()
+        coord.request_immediate_refresh()
         assert coord._immediate_refresh_task is None
     assert coord._pending_immediate_refresh is False
     assert "Unexpected error during immediate refresh" in caplog.text
@@ -730,11 +731,11 @@ async def test_immediate_refresh_and_scheduled_snapshot_tasks_and_update_data(
         caplog.at_level(logging.ERROR, logger=coord_mod.__name__),
         patch.object(coord, "async_refresh", side_effect=_suspended_fail_refresh),
     ):
-        coord._request_immediate_refresh()
+        coord.request_immediate_refresh()
         fail_task = coord._immediate_refresh_task
         assert fail_task is not None
         await fail_started.wait()
-        coord._request_immediate_refresh()
+        coord.request_immediate_refresh()
         assert coord._pending_immediate_refresh is True
         fail_release.set()
         await fail_task
@@ -755,11 +756,11 @@ async def test_immediate_refresh_and_scheduled_snapshot_tasks_and_update_data(
             await pass1_release.wait()
 
     with patch.object(coord, "async_refresh", side_effect=_coalesced_refresh):
-        coord._request_immediate_refresh()
+        coord.request_immediate_refresh()
         coal_task = coord._immediate_refresh_task
         assert coal_task is not None
         await pass1_started.wait()
-        coord._request_immediate_refresh()
+        coord.request_immediate_refresh()
         assert coord._pending_immediate_refresh is True
         pass1_release.set()
         await coal_task
@@ -775,12 +776,12 @@ async def test_immediate_refresh_and_scheduled_snapshot_tasks_and_update_data(
         await blocker.wait()
 
     with patch.object(coord, "async_refresh", side_effect=_blocking_refresh):
-        coord._request_immediate_refresh()
+        coord.request_immediate_refresh()
         task = coord._immediate_refresh_task
         assert task is not None
         await started.wait()
         # Coalescing while task is active sets _pending_immediate_refresh without spawning a 2nd.
-        coord._request_immediate_refresh()
+        coord.request_immediate_refresh()
         assert coord._pending_immediate_refresh is True
         assert coord._immediate_refresh_task is task
         task.cancel()
@@ -789,12 +790,12 @@ async def test_immediate_refresh_and_scheduled_snapshot_tasks_and_update_data(
     assert coord._immediate_refresh_task is None
     assert coord._pending_immediate_refresh is False
 
-    # Unloading short-circuits _request_immediate_refresh and _async_run_immediate_refresh;
+    # Unloading short-circuits request_immediate_refresh and _async_run_immediate_refresh;
     # replaced task reference is preserved by the task-identity guard.
     sentinel_task = asyncio.create_task(asyncio.sleep(0))
     coord._immediate_refresh_task = sentinel_task
     coord._unloading = True
-    coord._request_immediate_refresh()
+    coord.request_immediate_refresh()
     await coord._async_run_immediate_refresh()
     assert coord._immediate_refresh_task is sentinel_task
     await sentinel_task
@@ -992,7 +993,7 @@ async def test_schedule_pulse_wakeup_utc_floor_cancel_and_fire(
         assert scheduled_points[-1] == datetime(2026, 6, 15, 12, 0, 10, tzinfo=UTC)
 
         # Firing the timer callback clears _unsub_pulse_timer and requests immediate refresh.
-        with patch.object(coord, "_request_immediate_refresh") as req_mock:
+        with patch.object(coord, "request_immediate_refresh") as req_mock:
             captured_cb[-1](datetime(2026, 6, 15, 12, 0, 10, tzinfo=UTC))
             assert coord._unsub_pulse_timer is None
             req_mock.assert_called_once()

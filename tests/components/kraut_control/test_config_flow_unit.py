@@ -17,14 +17,13 @@ from homeassistant.exceptions import HomeAssistantError
 
 from custom_components.kraut_control import config_flow as cf
 from custom_components.kraut_control.binding_uniqueness import ActuatorSlot
+from custom_components.kraut_control.coercion import safe_bool
 from custom_components.kraut_control.config_flow import (
     KrautControlConfigFlow,
     _clamp_phase_day,
     _clean_entity_list,
-    _loaded_runtime,
     _normalize_lights_on_time,
     _preserved_aux_slots,
-    _safe_bool,
 )
 from custom_components.kraut_control.const import (
     CONF_BINDING_CONTROL_ENTITY,
@@ -79,7 +78,7 @@ from custom_components.kraut_control.flows import (
     LungRoomSubentryFlow,
     PhaseRecipeSubentryFlow,
 )
-from custom_components.kraut_control.models import KrautControlRuntimeData
+from custom_components.kraut_control.models import KrautControlRuntimeData, get_loaded_runtime_data
 from custom_components.kraut_control.persistence import KrautControlStore, StoredGrowboxState
 
 from ._helpers import make_growbox_entry
@@ -223,7 +222,7 @@ def test_safe_bool_accepts_only_strict_booleans(
     expected: bool,
 ) -> None:
     """Reject truthy/falsy non-booleans in favor of ``default``."""
-    assert _safe_bool(raw_val, default) is expected
+    assert safe_bool(raw_val, default) is expected
 
 
 @pytest.mark.parametrize(
@@ -266,23 +265,23 @@ def test_loaded_runtime_guards_state_type_and_unloading(hass: HomeAssistant) -> 
 
     # Unloaded entry with attached runtime_data must be ignored.
     entry.runtime_data = runtime
-    assert _loaded_runtime(entry) is None
+    assert get_loaded_runtime_data(entry) is None
 
     # Loaded entry with missing or untyped runtime_data must be ignored.
     entry.mock_state(hass, ConfigEntryState.LOADED)
     entry.runtime_data = None
-    assert _loaded_runtime(entry) is None
+    assert get_loaded_runtime_data(entry) is None
     entry.runtime_data = SimpleNamespace(coordinator=coord)
-    assert _loaded_runtime(entry) is None
+    assert get_loaded_runtime_data(entry) is None
 
     # Loaded entry while coordinator is unloading must be ignored.
     coord.is_unloading = True
     entry.runtime_data = runtime
-    assert _loaded_runtime(entry) is None
+    assert get_loaded_runtime_data(entry) is None
 
     # Loaded active entry returns its typed runtime data.
     coord.is_unloading = False
-    assert _loaded_runtime(entry) is runtime
+    assert get_loaded_runtime_data(entry) is runtime
 
 
 def test_preserved_aux_slots_tracks_only_surviving_roles() -> None:

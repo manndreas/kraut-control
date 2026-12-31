@@ -26,7 +26,7 @@ from .adapters import (
     StartupGraceTracker,
     build_room_adapters,
 )
-from .coercion import ensure_utc
+from .coercion import ensure_utc, safe_bool
 from .coercion import opt_float as _opt_float
 from .coercion import opt_str as _opt_str
 from .coercion import safe_enum as _safe_enum
@@ -164,11 +164,6 @@ def merge_fire_shutdown_latches(
         source_growbox_id=left.source_growbox_id or right.source_growbox_id,
         room_key=room_key or left.room_key or right.room_key,
     )
-
-
-def _safe_bool(raw: object, default: bool) -> bool:
-    """Return ``raw`` when it is strictly a ``bool``, else ``default``."""
-    return raw if isinstance(raw, bool) else default
 
 
 def _extract_hvac_modes(raw_modes: object) -> frozenset[str]:
@@ -495,7 +490,7 @@ class LungRoomDomainCoordinator:
             VentilationRecoveryType.NONE,
         )
 
-        odor_neg_enabled = _safe_bool(
+        odor_neg_enabled = safe_bool(
             data.get(CONF_ODOR_NEGATIVE_PRESSURE_ENABLED),
             DEFAULT_ODOR_NEGATIVE_PRESSURE_ENABLED,
         )
@@ -543,7 +538,7 @@ class LungRoomDomainCoordinator:
             odor_negative_pressure_enabled=odor_neg_active,
             odor_negative_pressure_offset_pct=odor_offset_pct,
             ventilation_recovery_type=recovery_type,
-            ventilation_summer_bypass=_safe_bool(
+            ventilation_summer_bypass=safe_bool(
                 data.get(CONF_VENTILATION_SUMMER_BYPASS),
                 DEFAULT_VENTILATION_SUMMER_BYPASS,
             ),

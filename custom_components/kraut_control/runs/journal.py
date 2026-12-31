@@ -12,7 +12,7 @@ from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
 
-from ..coercion import ensure_utc, opt_float, strict_finite_float
+from ..coercion import ensure_utc, opt_float, safe_ensure_utc, strict_finite_float
 from ..const import DOMAIN
 from ..identifiers import entity_unique_id
 from ..persistence import RunJournalEntry
@@ -140,14 +140,6 @@ def _epoch_to_utc(epoch: float) -> datetime | None:
         return None
 
 
-def _safe_ensure_utc(value: datetime) -> datetime | None:
-    """Normalize ``value`` to UTC, returning ``None`` when conversion overflows bounds."""
-    try:
-        return ensure_utc(value)
-    except OverflowError, ValueError:
-        return None
-
-
 def _clamped_window(target_utc: datetime, half_window: timedelta) -> tuple[datetime, datetime]:
     """Return ``(start, end)`` around ``target_utc`` clamped to Python's UTC datetime bounds."""
     start = _UTC_MIN if (target_utc - _UTC_MIN) <= half_window else target_utc - half_window
@@ -160,7 +152,7 @@ def parse_stat_start_utc(raw_start: object) -> datetime | None:
     if (epoch := strict_finite_float(raw_start)) is not None:
         return _epoch_to_utc(epoch)
     if isinstance(raw_start, datetime):
-        return _safe_ensure_utc(raw_start)
+        return safe_ensure_utc(raw_start)
     return None
 
 
@@ -176,7 +168,7 @@ def _parse_history_timestamp(raw_ts: object) -> datetime | None:
             parsed_str = dt_util.parse_datetime(text)
         except ValueError, OverflowError:
             return None
-        return _safe_ensure_utc(parsed_str) if parsed_str is not None else None
+        return safe_ensure_utc(parsed_str) if parsed_str is not None else None
     return None
 
 
@@ -297,7 +289,7 @@ async def async_backfill_climate_context(
     if not metric_eids:
         return None, None, None
 
-    target = _safe_ensure_utc(target_utc)
+    target = safe_ensure_utc(target_utc)
     if target is None:
         return None, None, None
 

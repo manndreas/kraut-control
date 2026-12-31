@@ -34,6 +34,7 @@ from custom_components.kraut_control.binary_sensor import (
     KrautControlSubentryBinarySensorDescription,
     async_setup_entry,
 )
+from custom_components.kraut_control.coercion import round_finite
 from custom_components.kraut_control.const import (
     CONF_DEVICE_BINDINGS,
     CONF_EC_SENSOR,
@@ -92,6 +93,7 @@ from custom_components.kraut_control.engine.models import (
     TickResult,
     TickSnapshot,
 )
+from custom_components.kraut_control.i18n import resolve_hass_language
 from custom_components.kraut_control.models import KrautControlConfigEntry
 from custom_components.kraut_control.persistence import StoredGrowboxState
 
@@ -662,7 +664,7 @@ def test_cold_boot_none_data_safety_for_all_entities_and_helpers(hass: HomeAssis
 
 def test_language_normalization_and_finite_rounding_helpers(hass: HomeAssistant) -> None:
     """Normalize hass.config.language safely and guard non-finite / negative-zero numbers."""
-    entry = MockConfigEntry(domain=DOMAIN, entry_id="entry_lang", data={})
+    del hass
 
     for raw_lang, expected in (
         ("de", "de"),
@@ -677,24 +679,20 @@ def test_language_normalization_and_finite_rounding_helpers(hass: HomeAssistant)
         (MagicMock(), "en"),
     ):
         fake_hass = cast(HomeAssistant, SimpleNamespace(config=SimpleNamespace(language=raw_lang)))
-        coord = _as_coordinator(_FakeCoordinator(fake_hass, entry))
-        assert binary_sensor_mod._coordinator_language(coord) == expected
+        assert resolve_hass_language(fake_hass) == expected
 
     # Missing language attribute on config falls back to English.
     bare_hass = cast(HomeAssistant, SimpleNamespace(config=SimpleNamespace()))
-    assert (
-        binary_sensor_mod._coordinator_language(_as_coordinator(_FakeCoordinator(bare_hass, entry)))
-        == "en"
-    )
+    assert resolve_hass_language(bare_hass) == "en"
 
-    assert binary_sensor_mod._round_finite(58.46) == 58.5
-    assert binary_sensor_mod._round_finite(12) == 12.0
-    neg_zero = binary_sensor_mod._round_finite(-0.04)
+    assert round_finite(58.46, 1) == 58.5
+    assert round_finite(12, 1) == 12.0
+    neg_zero = round_finite(-0.04, 1)
     assert neg_zero == 0.0
     assert neg_zero is not None and math.copysign(1.0, neg_zero) == 1.0
 
     for invalid in (None, float("nan"), float("inf"), float("-inf"), True, False, "55.0"):
-        assert binary_sensor_mod._round_finite(invalid) is None
+        assert round_finite(invalid, 1) is None
 
 
 def test_growbox_binary_sensors_states_and_attributes(

@@ -24,6 +24,7 @@ from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.kraut_control import sensor as sensor_mod
 from custom_components.kraut_control.bindings import form_draft_to_stored_bindings
+from custom_components.kraut_control.coercion import round_finite, strict_finite_float
 from custom_components.kraut_control.const import (
     CONF_AUTOFLOWER_HOURS_ON,
     CONF_CARBON_FILTER_INSTALLED,
@@ -97,6 +98,7 @@ from custom_components.kraut_control.engine.models import (
     SafetyEvent,
     StabilityBreakdown,
 )
+from custom_components.kraut_control.i18n import resolve_hass_language
 from custom_components.kraut_control.models import KrautControlConfigEntry
 from custom_components.kraut_control.persistence import (
     LastRunSummary,
@@ -501,12 +503,12 @@ def test_pure_coercion_and_validation_helpers(hass: HomeAssistant) -> None:
     assert sensor_mod._strict_bool("false", True) is True
     assert sensor_mod._strict_bool(None, False) is False
 
-    assert sensor_mod._finite_float(-0.0) == 0.0
-    assert str(sensor_mod._finite_float(-0.0)) == "0.0"
-    assert sensor_mod._finite_float(float("nan")) is None
-    assert sensor_mod._finite_float(float("inf")) is None
-    assert sensor_mod._finite_float(True) is None
-    assert sensor_mod._finite_float(10**400) is None
+    assert strict_finite_float(-0.0) == 0.0
+    assert str(strict_finite_float(-0.0)) == "0.0"
+    assert strict_finite_float(float("nan")) is None
+    assert strict_finite_float(float("inf")) is None
+    assert strict_finite_float(True) is None
+    assert strict_finite_float(10**400) is None
 
     assert sensor_mod._optional_non_negative_finite(-0.0) == 0.0
     assert sensor_mod._optional_non_negative_finite(-0.1) is None
@@ -514,9 +516,9 @@ def test_pure_coercion_and_validation_helpers(hass: HomeAssistant) -> None:
     assert sensor_mod._non_negative_finite(-5.0, 2.5) == 2.5
     assert sensor_mod._non_negative_finite(3.5, 2.5) == 3.5
 
-    assert sensor_mod._round_finite(-0.0001, 2) == 0.0
-    assert str(sensor_mod._round_finite(-0.0001, 2)) == "0.0"
-    assert sensor_mod._round_finite(float("inf"), 2) is None
+    assert round_finite(-0.0001, 2) == 0.0
+    assert str(round_finite(-0.0001, 2)) == "0.0"
+    assert round_finite(float("inf"), 2) is None
 
     assert sensor_mod._positive_int(3) == 3
     assert sensor_mod._positive_int(0, default=1) == 1
@@ -540,12 +542,11 @@ def test_pure_coercion_and_validation_helpers(hass: HomeAssistant) -> None:
     assert sensor_mod._valid_enum_value(123, valid) is None
     assert sensor_mod._valid_enum_value(None, valid) is None
 
-    entry = MockConfigEntry(domain=DOMAIN, entry_id="e_lang", title="Tent", data={})
-    assert sensor_mod._coordinator_language(_as_coord(_FakeCoordinator(None, entry))) == "en"
+    assert resolve_hass_language(None) == "en"
     hass.config.language = "  de_AT  "
-    assert sensor_mod._coordinator_language(_as_coord(_FakeCoordinator(hass, entry))) == "de"
+    assert resolve_hass_language(hass) == "de"
     hass.config.language = cast(Any, 42)
-    assert sensor_mod._coordinator_language(_as_coord(_FakeCoordinator(hass, entry))) == "en"
+    assert resolve_hass_language(hass) == "en"
     hass.config.language = "en"
 
     assert sensor_mod._entity_currency(None) is None

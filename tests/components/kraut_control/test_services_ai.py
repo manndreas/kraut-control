@@ -61,6 +61,7 @@ from custom_components.kraut_control.services.const import (
     ATTR_INCLUDE_SECTIONS,
     ATTR_REFRESH_CONTEXT,
 )
+from custom_components.kraut_control.services.targeting import parse_bool
 
 from ._helpers import make_growbox_entry, make_jpeg_bytes, status_entity_id
 
@@ -185,20 +186,12 @@ def test_exports_and_analyze_growbox_schema() -> None:
 
 def test_direct_input_parsers_and_normalizers(monkeypatch: pytest.MonkeyPatch) -> None:
     """Direct-call helpers normalize focus/frozen_context safely and validate strict types."""
-    assert ai_services._parse_bool({}, ATTR_REFRESH_CONTEXT, default=False) is False
-    assert ai_services._parse_bool({ATTR_REFRESH_CONTEXT: None}, ATTR_REFRESH_CONTEXT, default=True)
-    assert (
-        ai_services._parse_bool({ATTR_REFRESH_CONTEXT: "false"}, ATTR_REFRESH_CONTEXT, default=True)
-        is False
-    )
-    assert (
-        ai_services._parse_bool({ATTR_REFRESH_CONTEXT: "yes"}, ATTR_REFRESH_CONTEXT, default=False)
-        is True
-    )
+    assert parse_bool({}, ATTR_REFRESH_CONTEXT, default=False) is False
+    assert parse_bool({ATTR_REFRESH_CONTEXT: None}, ATTR_REFRESH_CONTEXT, default=True)
+    assert parse_bool({ATTR_REFRESH_CONTEXT: "false"}, ATTR_REFRESH_CONTEXT, default=True) is False
+    assert parse_bool({ATTR_REFRESH_CONTEXT: "yes"}, ATTR_REFRESH_CONTEXT, default=False) is True
     with pytest.raises(vol.Invalid):
-        ai_services._parse_bool(
-            {ATTR_REFRESH_CONTEXT: "not-a-bool"}, ATTR_REFRESH_CONTEXT, default=False
-        )
+        parse_bool({ATTR_REFRESH_CONTEXT: "not-a-bool"}, ATTR_REFRESH_CONTEXT, default=False)
 
     # Whitespace is collapsed BEFORE slicing so leading/internal newlines never eat focus budget.
     assert ai_services._normalize_focus_input(None) == ""

@@ -12,6 +12,7 @@ import pytest
 from homeassistant.core import HomeAssistant
 
 from custom_components.kraut_control.cameras import ConfiguredCamera
+from custom_components.kraut_control.coercion import safe_ensure_utc
 from custom_components.kraut_control.const import (
     CONF_CAMERA_TIMELAPSE_GIF,
     CONF_ELECTRICITY_PRICE_PER_KWH,
@@ -55,7 +56,6 @@ from custom_components.kraut_control.runs.export.builder import (
     _projected_media_to_export_snapshot,
     _resolve_run_stats_window,
     _resolve_statistics_resolution,
-    _safe_ensure_utc,
     _safe_iso_to_dt,
     _sanitize_electricity_price,
     async_attach_export_timelapses,
@@ -137,10 +137,10 @@ def test_datetime_numeric_and_option_sanitization_helpers() -> None:
     offset_dt = datetime(2026, 7, 1, 14, 0, tzinfo=offset_tz)
     expected_utc = datetime(2026, 7, 1, 12, 0, tzinfo=UTC)
 
-    assert _safe_ensure_utc(expected_utc) == expected_utc
-    assert _safe_ensure_utc(naive_dt) == expected_utc
-    assert _safe_ensure_utc(offset_dt) == expected_utc
-    assert _safe_ensure_utc(overflow_dt) is None
+    assert safe_ensure_utc(expected_utc) == expected_utc
+    assert safe_ensure_utc(naive_dt) == expected_utc
+    assert safe_ensure_utc(offset_dt) == expected_utc
+    assert safe_ensure_utc(overflow_dt) is None
 
     assert _safe_iso_to_dt("2026-07-01T14:00:00+02:00") == expected_utc
     assert _safe_iso_to_dt("9999-12-31T23:59:59-05:00") is None

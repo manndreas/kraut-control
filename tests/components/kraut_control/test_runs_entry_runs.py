@@ -39,7 +39,7 @@ from custom_components.kraut_control.engine import (
     OperatingMode,
     PersistentCounters,
 )
-from custom_components.kraut_control.models import KrautControlRuntimeData
+from custom_components.kraut_control.models import KrautControlRuntimeData, get_loaded_runtime_data
 from custom_components.kraut_control.persistence import (
     JournalMedia,
     KrautControlStore,
@@ -49,7 +49,6 @@ from custom_components.kraut_control.persistence import (
 )
 from custom_components.kraut_control.persistence.store import MAX_PHASE_CHANGE_ENTRIES_PER_RUN
 from custom_components.kraut_control.runs.entry_runs import (
-    _loaded_runtime,
     async_clear_irrigation_lockout,
     async_load_entry_state,
     async_load_live_entry_state,
@@ -127,23 +126,23 @@ async def test_loaded_runtime_guards_state_type_and_unloading(hass: HomeAssistan
         coordinator=coord,  # type: ignore[arg-type]
     )
     entry.runtime_data = valid_runtime
-    assert _loaded_runtime(entry) is None
+    assert get_loaded_runtime_data(entry) is None
 
     # Loaded but runtime_data is wrong type or missing -> None
     entry.mock_state(hass, ConfigEntryState.LOADED)
     entry.runtime_data = SimpleNamespace(coordinator=coord)
-    assert _loaded_runtime(entry) is None
+    assert get_loaded_runtime_data(entry) is None
     entry.runtime_data = None
-    assert _loaded_runtime(entry) is None
+    assert get_loaded_runtime_data(entry) is None
 
     # Loaded with valid runtime_data while coordinator is unloading -> None
     coord.is_unloading = True
     entry.runtime_data = valid_runtime
-    assert _loaded_runtime(entry) is None
+    assert get_loaded_runtime_data(entry) is None
 
     # Loaded with valid runtime_data and active coordinator -> returned
     coord.is_unloading = False
-    assert _loaded_runtime(entry) is valid_runtime
+    assert get_loaded_runtime_data(entry) is valid_runtime
 
 
 async def test_load_entry_state_defaults_and_store_reuse(hass: HomeAssistant) -> None:

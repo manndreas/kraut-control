@@ -13,12 +13,12 @@ from homeassistant.components.binary_sensor import (
 )
 from homeassistant.config_entries import ConfigSubentry
 from homeassistant.const import MATCH_ALL, EntityCategory
-from homeassistant.core import HomeAssistant, callback
+from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.util import dt as dt_util
 
 from .bindings import has_role_binding
-from .coercion import dt_to_iso, ensure_utc, opt_str, strict_finite_float
+from .coercion import dt_to_iso, ensure_utc, opt_str, round_finite, strict_finite_float
 from .const import (
     CONF_EC_SENSOR,
     CONF_PH_SENSOR,
@@ -47,8 +47,8 @@ from .coordinator.read_models import (
 )
 from .coordinator.run_actions import collect_entry_scope_fire_detectors
 from .engine import ActuatorRole, HarvestReadinessEvaluation, LungRoomStatus
-from .entity import KrautControlEntity
-from .i18n import normalize_language, t_or
+from .entity import KrautControlEntity, always_supported
+from .i18n import resolve_hass_language, t_or
 from .models import KrautControlConfigEntry
 
 __all__ = (
@@ -72,30 +72,11 @@ _AT_CAPACITY_STATE: Final = "at_capacity"
 _LUNG_ROOM_MODEL: Final = "Coupled Lung Room"
 _CURING_CONTAINER_MODEL: Final = "Curing Container Monitor"
 _IRRIGATION_ZONE_MODEL: Final = "Modular Irrigation Zone"
-_UNSET_SIGNATURE: Final = object()
 _RESERVOIR_SENSOR_KEYS: Final[tuple[str, ...]] = (
     CONF_EC_SENSOR,
     CONF_PH_SENSOR,
     CONF_WATER_TEMP_SENSOR,
 )
-
-
-def _always_supported(_coord: KrautControlCoordinator) -> bool:
-    """Default capability gate for unconditionally created growbox binary sensors."""
-    return True
-
-
-def _coordinator_language(coord: KrautControlCoordinator) -> str:
-    """Resolve the normalized Home Assistant UI language for ``coord``."""
-    return normalize_language(opt_str(getattr(coord.hass.config, "language", None)))
-
-
-def _round_finite(value: object, *, decimals: int = 1) -> float | None:
-    """Round a finite numeric value and canonicalize ``-0.0``, or return ``None``."""
-    parsed = strict_finite_float(value)
-    if parsed is None:
-        return None
-    return round(parsed, decimals) + 0.0
 
 
 def _has_dark_period_light_leak_capability(coord: KrautControlCoordinator) -> bool:
@@ -188,11 +169,11 @@ def _mold_risk_attributes(
             dew_point_spread_c=mold.dew_point_spread_c,
             min_dew_point_spread_c=mold.min_dew_point_spread_c,
         ),
-        "relative_humidity_pct": _round_finite(mold.rh_pct),
-        "max_rh_pct": _round_finite(mold.max_rh_pct),
+        "relative_humidity_pct": round_finite(mold.rh_pct, 1),
+        "max_rh_pct": round_finite(mold.max_rh_pct, 1),
     }
     if include_dew_point_spread:
-        attrs["dew_point_spread_c"] = _round_finite(mold.dew_point_spread_c)
+        attrs["dew_point_spread_c"] = round_finite(mold.dew_point_spread_c, 1)
     return attrs
 
 
@@ -208,7 +189,7 @@ def _condensation_risk_attributes(coord: KrautControlCoordinator) -> dict[str, o
         return {}
     return _mold_risk_attributes(
         assess_growbox_mold(data),
-        lang=_coordinator_language(coord),
+        lang=resolve_hass_language(coord.hass),
         include_dew_point_spread=True,
     )
 
@@ -222,7 +203,7 @@ def _device_fault_attributes(coord: KrautControlCoordinator) -> dict[str, object
     """Build localized device/sensor fault diagnostic attributes."""
     if (data := coord.data) is None:
         return None
-    lang = _coordinator_language(coord)
+    lang = resolve_hass_language(coord.hass)
     reasons = list(data.device_fault_reasons)
     summary = ", ".join(t_or(lang, f"logbook.reasons.{reason}", reason) for reason in reasons)
     return {
@@ -268,7 +249,7 @@ def _action_hint_active_attributes(
     """Build localized active action-hint list and code summary attributes."""
     if (data := coord.data) is None:
         return None
-    lang = _coordinator_language(coord)
+    lang = resolve_hass_language(coord.hass)
     heat_wave = getattr(data.result, "heat_wave_advisory", None)
     hints = [
         format_action_hint(hint, lang=lang, heat_wave=heat_wave)
@@ -348,7 +329,7 @@ def _lung_room_mold_risk_attributes(
         return {}
     return _mold_risk_attributes(
         assess_lung_room_mold(data),
-        lang=_coordinator_language(coord),
+        lang=resolve_hass_language(coord.hass),
         include_dew_point_spread=False,
     )
 
@@ -406,7 +387,7 @@ class KrautControlBinarySensorDescription(BinarySensorEntityDescription):
 
     is_on_fn: Callable[[GrowboxCoordinatorData], bool | None] | None = None
     coord_is_on_fn: Callable[[KrautControlCoordinator], bool | None] | None = None
-    capability_fn: Callable[[KrautControlCoordinator], bool] = _always_supported
+    capability_fn: Callable[[KrautControlCoordinator], bool] = always_supported
     extra_attrs_fn: Callable[[KrautControlCoordinator], Mapping[str, object] | None] | None = None
     suppress_off_attr_writes: bool = False
 
@@ -636,7 +617,6 @@ class KrautControlBinarySensor(KrautControlEntity, BinarySensorEntity):
         """Bind a growbox binary sensor to its coordinator."""
         super().__init__(coordinator, description.key)
         self.entity_description = description
-        self._last_write_signature: object = _UNSET_SIGNATURE
 
     def _write_signature(self) -> tuple[object, ...] | None:
         """Return a low-churn write signature when configured, or ``None`` for default writes."""
@@ -647,22 +627,6 @@ class KrautControlBinarySensor(KrautControlEntity, BinarySensorEntity):
             is_on=self.is_on,
             attrs_fn=lambda: self.extra_state_attributes,
         )
-
-    @callback
-    def _async_write_ha_state(self) -> None:
-        """Record the latest write signature whenever Home Assistant writes entity state."""
-        super()._async_write_ha_state()
-        if (sig := self._write_signature()) is not None:
-            self._last_write_signature = sig
-
-    @callback
-    def _handle_coordinator_update(self) -> None:
-        """Skip redundant state writes when only healthy unrecorded attributes drifted."""
-        # HA Recorder inserts a states row for every EVENT_STATE_CHANGED even when only
-        # _unrecorded_attributes changed; gating avoids redundant off rows on RH/spread drift.
-        if (sig := self._write_signature()) is not None and sig == self._last_write_signature:
-            return
-        super()._handle_coordinator_update()
 
     @property
     def available(self) -> bool:
@@ -719,7 +683,6 @@ class KrautControlSubentryBinarySensor(KrautControlEntity, BinarySensorEntity):
         self.entity_description = description
         self._subentry_id = subentry.subentry_id
         self._subentry_type = subentry.subentry_type
-        self._last_write_signature: object = _UNSET_SIGNATURE
 
     def _write_signature(self) -> tuple[object, ...] | None:
         """Return a low-churn write signature when configured, or ``None`` for default writes."""
@@ -730,20 +693,6 @@ class KrautControlSubentryBinarySensor(KrautControlEntity, BinarySensorEntity):
             is_on=self.is_on,
             attrs_fn=lambda: self.extra_state_attributes,
         )
-
-    @callback
-    def _async_write_ha_state(self) -> None:
-        """Record the latest write signature whenever Home Assistant writes entity state."""
-        super()._async_write_ha_state()
-        if (sig := self._write_signature()) is not None:
-            self._last_write_signature = sig
-
-    @callback
-    def _handle_coordinator_update(self) -> None:
-        """Skip redundant state writes when only healthy unrecorded attributes drifted."""
-        if (sig := self._write_signature()) is not None and sig == self._last_write_signature:
-            return
-        super()._handle_coordinator_update()
 
     def _active_subentry(self) -> ConfigSubentry | None:
         """Return the backing subentry if it is still attached with the same type."""

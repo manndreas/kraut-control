@@ -13,6 +13,7 @@ from homeassistant.helpers import selector
 
 from ..bindings import binding_domains
 from ..coercion import opt_str as _opt_str
+from ..coercion import safe_bool
 from ..coercion import safe_enum as _safe_enum
 from ..coercion import safe_int as _safe_int
 from ..const import (
@@ -73,11 +74,6 @@ _ADVANCED_EXHAUST_KEYS: Final[tuple[str, ...]] = (
     CONF_EXHAUST_POWER_SWITCH,
     CONF_EXHAUST_POWER_SENSOR,
 )
-
-
-def _safe_bool(raw: object, default: bool) -> bool:
-    """Return ``raw`` when it is strictly a ``bool``, else ``default``."""
-    return raw if isinstance(raw, bool) else default
 
 
 def _safe_time_str(raw: object, default: str) -> str:
@@ -189,7 +185,7 @@ def build_step_actuators_schema(defaults: Mapping[str, object]) -> vol.Schema:
         (
             vol.Required(
                 CONF_CARBON_FILTER_INSTALLED,
-                default=_safe_bool(
+                default=safe_bool(
                     defaults.get(CONF_CARBON_FILTER_INSTALLED),
                     DEFAULT_CARBON_FILTER_INSTALLED,
                 ),

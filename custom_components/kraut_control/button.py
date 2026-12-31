@@ -19,7 +19,7 @@ from .const import SUBENTRY_TYPE_IRRIGATION_ZONE
 from .coordinator import KrautControlCoordinator
 from .coordinator.run_actions import collect_entry_scope_fire_detectors
 from .engine.models import ActuatorRole
-from .entity import KrautControlEntity
+from .entity import KrautControlEntity, always_supported
 from .models import KrautControlConfigEntry
 
 __all__ = [
@@ -35,11 +35,6 @@ __all__ = [
 
 PARALLEL_UPDATES: Final = 0
 _IRRIGATION_ZONE_MODEL: Final = "Modular Irrigation Zone"
-
-
-def _always_supported(_coordinator: KrautControlCoordinator) -> bool:
-    """Return True for buttons that do not require optional actuator bindings."""
-    return True
 
 
 def _has_grow_light(coordinator: KrautControlCoordinator) -> bool:
@@ -76,7 +71,7 @@ class KrautControlButtonDescription(ButtonEntityDescription):
     """Declarative action button description."""
 
     press_fn: Callable[[KrautControlCoordinator], Awaitable[None]]
-    capability_fn: Callable[[KrautControlCoordinator], bool] = _always_supported
+    capability_fn: Callable[[KrautControlCoordinator], bool] = always_supported
     available_fn: Callable[[KrautControlCoordinator], bool] | None = None
     require_admin: bool = False
 

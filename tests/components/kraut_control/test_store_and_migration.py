@@ -112,12 +112,12 @@ from custom_components.kraut_control.persistence.codec.counters import (
 )
 from custom_components.kraut_control.persistence.codec.primitives import (
     harvest_slot_pref,
+    optional_float,
     optional_harvest_day,
     parse_hhmm,
     parse_str_dt_pairs,
     parse_str_float_pairs,
     parse_str_int_pairs,
-    signed_float,
 )
 from custom_components.kraut_control.persistence.codec.runs import (
     _deterministic_migrated_id,
@@ -2812,16 +2812,16 @@ def test_primitives_codec_parsing_bounds_and_normalization() -> None:
     assert parse_hhmm("06:30") == time(6, 30)
     assert parse_hhmm("06:30:45") == time(6, 30)
 
-    # signed_float preserves sign, normalizes -0.0 to +0.0, and falls back to 0.0 on invalid input
-    assert signed_float(-3.5) == pytest.approx(-3.5)
-    assert signed_float(4.25) == pytest.approx(4.25)
-    neg_zero = signed_float(-0.0)
-    assert neg_zero == 0.0 and math.copysign(1.0, neg_zero) == 1.0
-    assert signed_float(None) == 0.0
-    assert signed_float("bad") == 0.0
-    assert signed_float(True) == 0.0
-    assert signed_float(float("nan")) == 0.0
-    assert signed_float(float("inf")) == 0.0
+    # optional_float preserves sign, normalizes -0.0 to +0.0, and returns None on invalid input
+    assert optional_float(-3.5) == pytest.approx(-3.5)
+    assert optional_float(4.25) == pytest.approx(4.25)
+    neg_zero = optional_float(-0.0)
+    assert neg_zero is not None and neg_zero == 0.0 and math.copysign(1.0, neg_zero) == 1.0
+    assert optional_float(None) is None
+    assert optional_float("bad") is None
+    assert optional_float(True) is None
+    assert optional_float(float("nan")) is None
+    assert optional_float(float("inf")) is None
 
     # optional_harvest_day enforces [MIN_EXPECTED_HARVEST_DAY, MAX_EXPECTED_HARVEST_DAY]
     assert optional_harvest_day(MIN_EXPECTED_HARVEST_DAY) == MIN_EXPECTED_HARVEST_DAY

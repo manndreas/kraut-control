@@ -79,15 +79,9 @@ _MAX_PRE_READY_PCT: Final = 99.9
 _TRICHOME_PCT_TOTAL: Final = 100
 
 
-def _finite_float(value: object) -> float | None:
-    """Return finite non-bool float normalized so ``-0.0`` becomes ``+0.0``, else ``None``."""
-    parsed = strict_finite_float(value)
-    return parsed + 0.0 if parsed is not None else None
-
-
 def _plausible_rh(value: object) -> float | None:
     """Return finite RH within ``[MIN_VALID_RH_PCT, MAX_VALID_RH_PCT]``, else ``None``."""
-    parsed = _finite_float(value)
+    parsed = strict_finite_float(value)
     if parsed is not None and MIN_VALID_RH_PCT <= parsed <= MAX_VALID_RH_PCT:
         return parsed
     return None
@@ -95,7 +89,7 @@ def _plausible_rh(value: object) -> float | None:
 
 def _plausible_temp(value: object) -> float | None:
     """Return finite temperature within ``[MIN_VALID_TEMP_C, MAX_VALID_TEMP_C]``, else ``None``."""
-    parsed = _finite_float(value)
+    parsed = strict_finite_float(value)
     if parsed is not None and MIN_VALID_TEMP_C <= parsed <= MAX_VALID_TEMP_C:
         return parsed
     return None
@@ -162,25 +156,25 @@ def _resolve_lung_room_readings(
     """Resolve finite ``(temp_c, rh_pct)`` without letting previous-tick metrics mask ``lung_env``."""
     if lung_metrics is not None:
         return (
-            _finite_float(lung_metrics.air_temp_c),
-            _finite_float(lung_metrics.relative_humidity_pct),
+            strict_finite_float(lung_metrics.air_temp_c),
+            strict_finite_float(lung_metrics.relative_humidity_pct),
         )
     if lung_env is not None:
         return (
-            _finite_float(lung_env.temperature_c),
-            _finite_float(lung_env.relative_humidity_pct),
+            strict_finite_float(lung_env.temperature_c),
+            strict_finite_float(lung_env.relative_humidity_pct),
         )
     if data is None:
         return None, None
     if data.result.lung_room_metrics is not None:
         return (
-            _finite_float(data.result.lung_room_metrics.air_temp_c),
-            _finite_float(data.result.lung_room_metrics.relative_humidity_pct),
+            strict_finite_float(data.result.lung_room_metrics.air_temp_c),
+            strict_finite_float(data.result.lung_room_metrics.relative_humidity_pct),
         )
     if data.snapshot.lung_room is not None:
         return (
-            _finite_float(data.snapshot.lung_room.temperature_c),
-            _finite_float(data.snapshot.lung_room.relative_humidity_pct),
+            strict_finite_float(data.snapshot.lung_room.temperature_c),
+            strict_finite_float(data.snapshot.lung_room.relative_humidity_pct),
         )
     return None, None
 
@@ -291,7 +285,7 @@ def _build_harvest_eval_context(
     slot_preference = normalize_harvest_slot_preference(opt_str(meta.harvest_slot_preference))
     harvest_ready_marked = bool(stored.harvest_ready_marked)
     run_type = normalize_run_type(getattr(meta, "run_type", None))
-    target_hours_token = _finite_float(resolved_targets.hours_on)
+    target_hours_token = strict_finite_float(resolved_targets.hours_on)
     lock_light_off = bool(resolved_targets.lock_light_off)
     samples = _extract_trichome_samples(stored.current_run_journal)
 
@@ -306,7 +300,7 @@ def _build_harvest_eval_context(
         room_temp,
         room_rh,
         resolved_cfg.lights_on_time,
-        _finite_float(resolved_cfg.pre_dark_purge_minutes),
+        strict_finite_float(resolved_cfg.pre_dark_purge_minutes),
         target_hours_token,
         lock_light_off,
         _optional_utc(resolved_counters.run_started_at),
@@ -386,7 +380,7 @@ def evaluate_coordinator_harvest_readiness(
     projected_next_lights_on_utc = (
         resolved_photo.next_transition_utc if not resolved_photo.window.is_lights_on else None
     )
-    resolved_hours = _finite_float(resolved_photo.effective_hours_on)
+    resolved_hours = strict_finite_float(resolved_photo.effective_hours_on)
     effective_hours_on = (
         resolved_hours if (ctx.target_hours_valid and resolved_hours is not None) else 0.0
     )
@@ -559,9 +553,9 @@ def resolve_drying_equilibrium_display(
     target_hours: float = DEFAULT_DRYING_EQUILIBRIUM_HOURS,
 ) -> DryingEquilibriumDisplay:
     """Compute clamped display progress so 24.0 / 24 h (100%) only shows once ready."""
-    parsed_hours = _finite_float(raw_hours)
+    parsed_hours = strict_finite_float(raw_hours)
     safe_hours = max(0.0, parsed_hours) + 0.0 if parsed_hours is not None else 0.0
-    parsed_target = _finite_float(target_hours)
+    parsed_target = strict_finite_float(target_hours)
     target = (
         parsed_target
         if (parsed_target is not None and parsed_target > 0.0)

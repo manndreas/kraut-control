@@ -22,6 +22,7 @@ from ..coercion import (
     ensure_utc,
     is_finite_number,
     is_strict_int,
+    iter_entity_ids,
     opt_str,
     safe_enum,
 )
@@ -89,7 +90,7 @@ from ..runs.lifecycle import (
 from ..runs.repository import runs_of
 from ..runs.snapshots import async_delete_snapshot_file, unreferenced_state_evicted_paths
 from ..settings_catalog import TUNING_BOUNDS
-from ..telemetry import _iter_entity_ids, read_fire_detectors
+from ..telemetry import read_fire_detectors
 from .config import (
     sanitize_duration_minutes,
     update_entry_in_place,
@@ -534,13 +535,13 @@ def collect_entry_scope_fire_detectors(
     room_key: str | None = None,
 ) -> tuple[str, ...]:
     """Collect deduplicated bound fire detectors across ``entry``, its Lung Room, and siblings."""
-    collected: list[str] = list(_iter_entity_ids(entry.options.get(CONF_FIRE_DETECTORS)))
+    collected: list[str] = list(iter_entity_ids(entry.options.get(CONF_FIRE_DETECTORS)))
     resolved_room_key = room_key if isinstance(room_key, str) and room_key.strip() else None
     raw_subentries = getattr(entry, "subentries", None)
     if isinstance(raw_subentries, Mapping):
         for sub in raw_subentries.values():
             if sub.subentry_type == SUBENTRY_TYPE_LUNG_ROOM:
-                collected.extend(_iter_entity_ids(sub.data.get(CONF_ROOM_FIRE_DETECTORS)))
+                collected.extend(iter_entity_ids(sub.data.get(CONF_ROOM_FIRE_DETECTORS)))
                 if resolved_room_key is None:
                     resolved_room_key = lung_room_key(sub)
                 break
@@ -550,9 +551,9 @@ def collect_entry_scope_fire_detectors(
             for other_entry, other_sub in iter_lung_room_siblings(
                 hass, exclude_entry_id=entry.entry_id, room_keys={resolved_room_key}
             ):
-                collected.extend(_iter_entity_ids(other_entry.options.get(CONF_FIRE_DETECTORS)))
-                collected.extend(_iter_entity_ids(other_sub.data.get(CONF_ROOM_FIRE_DETECTORS)))
-    return _iter_entity_ids(collected)
+                collected.extend(iter_entity_ids(other_entry.options.get(CONF_FIRE_DETECTORS)))
+                collected.extend(iter_entity_ids(other_sub.data.get(CONF_ROOM_FIRE_DETECTORS)))
+    return iter_entity_ids(collected)
 
 
 def _collect_entry_scope_fire_detectors(
@@ -613,7 +614,7 @@ def inspect_entry_fire_shutdown_state(
 
     latch_active = merged_latch is not None and merged_latch.active
     active = latch_active or alarm_on
-    triggered_by = _iter_entity_ids(
+    triggered_by = iter_entity_ids(
         (
             *(merged_latch.triggered_by_entities if merged_latch is not None else ()),
             *active_alarm_ids,
@@ -623,7 +624,7 @@ def inspect_entry_fire_shutdown_state(
     unavailable_triggers = tuple(
         eid for eid in unavailable_ids if not triggered_lower or eid.lower() in triggered_lower
     )
-    entry_own_detectors = _iter_entity_ids(entry.options.get(CONF_FIRE_DETECTORS))
+    entry_own_detectors = iter_entity_ids(entry.options.get(CONF_FIRE_DETECTORS))
     origin_zone = (
         _resolve_origin_zone_for_entry(
             entry.entry_id,
@@ -721,7 +722,7 @@ async def async_collect_sibling_unavailable_fire_triggers(
         )
         if other_inspection.requires_unavailable_confirm:
             unavailable.extend(other_inspection.unavailable_trigger_entities)
-    return _iter_entity_ids(unavailable)
+    return iter_entity_ids(unavailable)
 
 
 async def _async_clear_sibling_fire_latches(
@@ -823,7 +824,7 @@ async def async_acknowledge_fire_shutdown(
                 coord.entry,
                 coord.room_key,
             )
-            blocked_unavail = _iter_entity_ids(
+            blocked_unavail = iter_entity_ids(
                 (*inspection.unavailable_trigger_entities, *sibling_unavail)
             )
             if blocked_unavail:

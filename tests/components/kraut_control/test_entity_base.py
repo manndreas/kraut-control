@@ -554,8 +554,10 @@ def test_always_supported_and_entity_write_signature_gating(
     # Subclass overriding _write_signature skips redundant writes while signature is unchanged.
     class _GatedEntity(KrautControlEntity):
         sig: object = ("v1", 1)
+        sig_calls: int = 0
 
         def _write_signature(self) -> object:
+            self.sig_calls += 1
             return self.sig
 
     writes.clear()
@@ -565,6 +567,8 @@ def test_always_supported_and_entity_write_signature_gating(
     gated._no_platform_reported = True
     gated._handle_coordinator_update()
     assert len(writes) == 1
+    # Changed coordinator update reuses the computed signature instead of evaluating it twice.
+    assert gated.sig_calls == 1
     gated._handle_coordinator_update()
     assert len(writes) == 1
 
@@ -575,8 +579,15 @@ def test_always_supported_and_entity_write_signature_gating(
     gated._handle_coordinator_update()
     assert len(writes) == 2
 
+    # External _async_write_ha_state (e.g. initial add or calendar alarm) syncs the signature.
+    gated.sig = ("v3", 3)
+    gated._async_write_ha_state()
+    assert len(writes) == 3
+    gated._handle_coordinator_update()
+    assert len(writes) == 3
+
     # Returning None dynamically disables gating and writes normally.
     gated.sig = None
     gated._handle_coordinator_update()
     gated._handle_coordinator_update()
-    assert len(writes) == 4
+    assert len(writes) == 5

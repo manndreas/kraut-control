@@ -39,6 +39,7 @@ from .coercion import (
     is_finite_number,
     is_strict_int,
     opt_str,
+    round_finite,
     strict_finite_float,
 )
 from .coercion import safe_float as _safe_float
@@ -98,8 +99,8 @@ from .engine import (
     normalize_run_type,
 )
 from .engine.models import PsychrometricMetrics, VentilationFeasibility
-from .entity import KrautControlEntity
-from .i18n import format_number, normalize_language, t, t_or
+from .entity import KrautControlEntity, always_supported
+from .i18n import format_number, resolve_hass_language, t, t_or
 from .identifiers import friendly_entity_name, strip_actuator_role_prefix
 from .models import KrautControlConfigEntry
 from .persistence import LastRunSummary
@@ -128,7 +129,6 @@ _LUNG_ROOM_SUBENTRY_MODEL: Final = "Coupled Lung Room"
 _CURING_SUBENTRY_MODEL: Final = "Curing Container Monitor"
 _IRRIGATION_SUBENTRY_MODEL: Final = "Modular Irrigation Zone"
 _PRE_COOLING_DISPLAY_DELTA_C: Final = 0.05
-_UNSET_SIGNATURE: Final = object()
 
 _CONTROLLER_STATUS_OPTIONS: Final[tuple[str, ...]] = tuple(s.value for s in ControllerStatus)
 _CONTROLLER_STATUS_SET: Final[frozenset[str]] = frozenset(_CONTROLLER_STATUS_OPTIONS)
@@ -136,11 +136,6 @@ _LUNG_ROOM_STATUS_OPTIONS: Final[tuple[str, ...]] = tuple(s.value for s in LungR
 _LUNG_ROOM_STATUS_SET: Final[frozenset[str]] = frozenset(_LUNG_ROOM_STATUS_OPTIONS)
 _IRRIGATION_STATUS_OPTIONS: Final[tuple[str, ...]] = tuple(s.value for s in IrrigationZoneStatus)
 _IRRIGATION_STATUS_SET: Final[frozenset[str]] = frozenset(_IRRIGATION_STATUS_OPTIONS)
-
-
-def _always_supported(_coordinator: KrautControlCoordinator) -> bool:
-    """Default capability predicate for unconditionally available growbox sensors."""
-    return True
 
 
 def _always_supported_subentry(_subentry_data: Mapping[str, object]) -> bool:
@@ -153,12 +148,6 @@ def _strict_bool(raw: object, default: bool) -> bool:
     return raw if isinstance(raw, bool) else default
 
 
-def _finite_float(raw: object) -> float | None:
-    """Return a finite float with ``-0.0`` normalized to ``0.0``, else ``None``."""
-    val = strict_finite_float(raw)
-    return val + 0.0 if val is not None else None
-
-
 def _optional_non_negative_finite(raw: object) -> float | None:
     """Return a finite float ``>= 0.0`` (normalizing ``-0.0``), else ``None``."""
     val = strict_finite_float(raw)
@@ -169,12 +158,6 @@ def _non_negative_finite(raw: object, default: float = 0.0) -> float:
     """Return a finite float ``>= 0.0`` (normalizing ``-0.0``), else ``default``."""
     val = _optional_non_negative_finite(raw)
     return val if val is not None else default
-
-
-def _round_finite(raw: object, ndigits: int) -> float | None:
-    """Round finite ``raw`` to ``ndigits`` without ``-0.0``, returning ``None`` if non-finite."""
-    val = strict_finite_float(raw)
-    return round(val, ndigits) + 0.0 if val is not None else None
 
 
 def _round_non_negative_finite(raw: object, ndigits: int) -> float | None:
@@ -207,12 +190,6 @@ def _valid_enum_value(raw: object, valid_options: frozenset[str]) -> str | None:
         if token in valid_options:
             return token
     return None
-
-
-def _coordinator_language(coord: KrautControlCoordinator) -> str:
-    """Resolve and normalize the configured Home Assistant UI language."""
-    config = getattr(getattr(coord, "hass", None), "config", None)
-    return normalize_language(opt_str(getattr(config, "language", None)))
 
 
 def _entity_currency(hass: HomeAssistant | None) -> str | None:
@@ -258,7 +235,7 @@ def _growbox_metric(
 
     def _extract(data: GrowboxCoordinatorData) -> float | None:
         metrics = data.result.growbox_metrics
-        return _round_finite(getter(metrics), decimals) if metrics is not None else None
+        return round_finite(getter(metrics), decimals) if metrics is not None else None
 
     return _extract
 
@@ -272,7 +249,7 @@ def _lung_room_env(
 
     def _extract(data: GrowboxCoordinatorData) -> float | None:
         lung = data.snapshot.lung_room
-        return _round_finite(getter(lung), decimals) if lung is not None else None
+        return round_finite(getter(lung), decimals) if lung is not None else None
 
     return _extract
 
@@ -286,7 +263,7 @@ def _lung_room_metric(
 
     def _extract(data: GrowboxCoordinatorData) -> float | None:
         metrics = data.result.lung_room_metrics
-        return _round_finite(getter(metrics), decimals) if metrics is not None else None
+        return round_finite(getter(metrics), decimals) if metrics is not None else None
 
     return _extract
 
@@ -296,7 +273,7 @@ class KrautControlSensorDescription(SensorEntityDescription):
     """Declarative capability-gated sensor description."""
 
     value_fn: Callable[[GrowboxCoordinatorData], float | int | str | datetime | None]
-    capability_fn: Callable[[KrautControlCoordinator], bool] = _always_supported
+    capability_fn: Callable[[KrautControlCoordinator], bool] = always_supported
     extra_attrs_fn: Callable[[GrowboxCoordinatorData], Mapping[str, object] | None] | None = None
     coord_attrs_fn: Callable[[KrautControlCoordinator], Mapping[str, object] | None] | None = None
     last_reset_fn: Callable[[GrowboxCoordinatorData], datetime | None] | None = None
@@ -353,7 +330,7 @@ def _last_run_summary_attrs(summary: LastRunSummary) -> dict[str, object]:
         "last_run_flower_days": summary.flower_days,
         "last_run_drying_days": summary.drying_days,
         "last_run_energy_kwh": _optional_non_negative_finite(summary.total_energy_kwh),
-        "last_run_stability_score": _finite_float(summary.average_stability_score),
+        "last_run_stability_score": strict_finite_float(summary.average_stability_score),
     }
 
 
@@ -389,8 +366,8 @@ def _next_light_transition_attributes(coord: KrautControlCoordinator) -> dict[st
         return {}
     targets = data.snapshot.targets
     shift = data.result.counters.lights_on_shift
-    hours_on = _finite_float(targets.hours_on)
-    hours_off = _finite_float(targets.hours_off)
+    hours_on = strict_finite_float(targets.hours_on)
+    hours_off = strict_finite_float(targets.hours_off)
     if targets.lock_light_off or hours_on is None or hours_on <= 0.0:
         next_state = "continuous_dark"
     elif hours_on >= 24.0:
@@ -451,8 +428,8 @@ def _serialize_limited_actuators(
             "role": item.role.value,
             "role_label": t_or(lang, f"logbook.roles.{item.role.value}", item.role.value),
             "kind": item.kind,
-            "unconstrained_pct": _round_finite(item.unconstrained_pct, 1),
-            "applied_pct": _round_finite(item.applied_pct, 1),
+            "unconstrained_pct": round_finite(item.unconstrained_pct, 1),
+            "applied_pct": round_finite(item.applied_pct, 1),
             "relevant": item.relevant,
             "safety_purge_capped": item.safety_purge_capped,
             "priority": priority_code(item.priority),
@@ -503,7 +480,7 @@ def _status_extra_attributes(coord: KrautControlCoordinator) -> dict[str, object
     overrides = collect_override_summary(data, now_utc)
     held_actuators = list(overrides.held_entity_ids)
     excluded_actuators = list(overrides.excluded_entity_ids)
-    lang = _coordinator_language(coord)
+    lang = resolve_hass_language(coord.hass)
     hass = getattr(coord, "hass", None)
     reason_key = data.result.reason_key
     plan_status = evaluate_phase_plan_status(coord)
@@ -589,17 +566,17 @@ def _lung_room_ventilation_feasibility(
     """Evaluate Lung-Room to growbox ventilation feasibility when finite temperatures exist."""
     if lung_env is None:
         return None
-    grow_temp = _finite_float(grow_env.temperature_c)
-    lung_temp = _finite_float(lung_env.temperature_c)
+    grow_temp = strict_finite_float(grow_env.temperature_c)
+    lung_temp = strict_finite_float(lung_env.temperature_c)
     if grow_temp is None or lung_temp is None:
         return None
     return evaluate_ventilation_feasibility(
         source_zone=ZoneKind.LUNG_ROOM,
         source_temp_c=lung_temp,
-        source_rh_pct=_finite_float(lung_env.relative_humidity_pct),
+        source_rh_pct=strict_finite_float(lung_env.relative_humidity_pct),
         target_zone=ZoneKind.GROWBOX,
         target_temp_c=grow_temp,
-        target_rh_pct=_finite_float(grow_env.relative_humidity_pct),
+        target_rh_pct=strict_finite_float(grow_env.relative_humidity_pct),
     )
 
 
@@ -616,8 +593,8 @@ def _lung_room_pre_cooling_attrs(
             "pre_cooling_target_temp_c": None,
             "pre_cooling_detail": None,
         }
-    pre_cool_target = _finite_float(arb.pre_cooling_target_temp_c)
-    pre_cool_offset = _finite_float(arb.pre_cooling_offset_c)
+    pre_cool_target = strict_finite_float(arb.pre_cooling_target_temp_c)
+    pre_cool_offset = strict_finite_float(arb.pre_cooling_offset_c)
     pre_cool_detail = _format_pre_cooling_detail(
         lang=lang,
         room_temp_c=lung_env.temperature_c if lung_env is not None else None,
@@ -642,8 +619,8 @@ def _lung_room_status_attributes(coord: KrautControlCoordinator) -> dict[str, ob
     arb = data.room_arbitration
     lung_env = data.snapshot.lung_room
     feas = _lung_room_ventilation_feasibility(data.snapshot.growbox, lung_env)
-    lang = _coordinator_language(coord)
-    effective_max_rh = _finite_float(
+    lang = resolve_hass_language(coord.hass)
+    effective_max_rh = strict_finite_float(
         arb.effective_max_room_rh_pct
         if arb is not None
         else data.snapshot.config.lung_room_max_rh_pct
@@ -661,7 +638,7 @@ def _lung_room_status_attributes(coord: KrautControlCoordinator) -> dict[str, ob
         "drying_feasible": (
             feas.can_dehumidify_target if (feas is not None and feas.humidity_axis_known) else None
         ),
-        "room_to_tent_gain": _round_finite(data.result.counters.climate_loop.room_to_tent_gain, 3),
+        "room_to_tent_gain": round_finite(data.result.counters.climate_loop.room_to_tent_gain, 3),
     }
     attrs.update(_lung_room_pre_cooling_attrs(arb, lung_env, lang))
     return attrs
@@ -720,7 +697,7 @@ def _lung_room_moisture_delta(data: GrowboxCoordinatorData) -> float | None:
     lung_ah = strict_finite_float(lung_m.absolute_humidity_g_m3)
     if grow_ah is None or lung_ah is None:
         return None
-    return _round_finite(grow_ah - lung_ah, 1)
+    return round_finite(grow_ah - lung_ah, 1)
 
 
 def _controller_status_value(data: GrowboxCoordinatorData) -> str | None:
@@ -766,7 +743,7 @@ GROWBOX_SENSOR_DESCRIPTIONS: Final[tuple[KrautControlSensorDescription, ...]] = 
         native_unit_of_measurement=UnitOfTemperature.CELSIUS,
         state_class=SensorStateClass.MEASUREMENT,
         suggested_display_precision=1,
-        value_fn=lambda d: _round_finite(d.snapshot.growbox.temperature_c, 1),
+        value_fn=lambda d: round_finite(d.snapshot.growbox.temperature_c, 1),
     ),
     KrautControlSensorDescription(
         key="canopy_humidity",
@@ -775,7 +752,7 @@ GROWBOX_SENSOR_DESCRIPTIONS: Final[tuple[KrautControlSensorDescription, ...]] = 
         native_unit_of_measurement=PERCENTAGE,
         state_class=SensorStateClass.MEASUREMENT,
         suggested_display_precision=1,
-        value_fn=lambda d: _round_finite(d.snapshot.growbox.relative_humidity_pct, 1),
+        value_fn=lambda d: round_finite(d.snapshot.growbox.relative_humidity_pct, 1),
     ),
     KrautControlSensorDescription(
         key="canopy_co2",
@@ -785,7 +762,7 @@ GROWBOX_SENSOR_DESCRIPTIONS: Final[tuple[KrautControlSensorDescription, ...]] = 
         state_class=SensorStateClass.MEASUREMENT,
         suggested_display_precision=0,
         capability_fn=_has_option_entity(CONF_CO2_SENSOR),
-        value_fn=lambda d: _round_finite(d.snapshot.growbox.co2_ppm, 0),
+        value_fn=lambda d: round_finite(d.snapshot.growbox.co2_ppm, 0),
     ),
     # Recorder-clean TIMESTAMP countdowns (zero per-minute DB writes)
     KrautControlSensorDescription(
@@ -1083,7 +1060,6 @@ class KrautControlSensor(KrautControlEntity, SensorEntity):
         self._subentry_ref: tuple[str, str] | None = (
             (subentry.subentry_id, subentry.subentry_type) if subentry is not None else None
         )
-        self._last_write_signature: object = _UNSET_SIGNATURE
 
     def _is_subentry_attached(self) -> bool:
         """Return True for growbox sensors or when the backing subentry is still attached."""
@@ -1099,22 +1075,6 @@ class KrautControlSensor(KrautControlEntity, SensorEntity):
         if not self.available:
             return (False,)
         return (True, sig_fn(self.coordinator, self.native_value))
-
-    @callback
-    def _async_write_ha_state(self) -> None:
-        """Record the latest write signature whenever Home Assistant writes entity state."""
-        super()._async_write_ha_state()
-        if (sig := self._write_signature()) is not None:
-            self._last_write_signature = sig
-
-    @callback
-    def _handle_coordinator_update(self) -> None:
-        """Skip redundant state writes when only volatile unrecorded attributes drifted."""
-        # HA Recorder inserts a states row for every EVENT_STATE_CHANGED even when only
-        # _unrecorded_attributes changed; gating avoids redundant rows on unchanged values.
-        if (sig := self._write_signature()) is not None and sig == self._last_write_signature:
-            return
-        super()._handle_coordinator_update()
 
     @property
     def available(self) -> bool:
@@ -1260,7 +1220,7 @@ class KrautControlLifetimeEnergySensor(KrautControlEntity, RestoreSensor):
             return None
         lifetime_kwh = reading[0] or 0.0
         # Keep 4 decimals (0.1 Wh) so RestoreSensor preserves sub-6 W accumulation across restarts.
-        return _round_finite(max(self._restored_total_kwh, lifetime_kwh), 4)
+        return round_finite(max(self._restored_total_kwh, lifetime_kwh), 4)
 
 
 def _resolve_archived_cost(
@@ -1272,7 +1232,7 @@ def _resolve_archived_cost(
         return est
     if (kwh := _optional_non_negative_finite(summary.total_energy_kwh)) is None:
         return None
-    return _round_finite(kwh * _electricity_price(coord), 2)
+    return round_finite(kwh * _electricity_price(coord), 2)
 
 
 class KrautControlRunCostSensor(KrautControlEntity, SensorEntity):
@@ -1308,7 +1268,7 @@ class KrautControlRunCostSensor(KrautControlEntity, SensorEntity):
         kwh = _optional_non_negative_finite(data.result.counters.energy.energy_kwh_current_run)
         if kwh is None:
             return None
-        return _round_finite(kwh * _electricity_price(self.coordinator), 2)
+        return round_finite(kwh * _electricity_price(self.coordinator), 2)
 
     @property
     def extra_state_attributes(self) -> Mapping[str, object] | None:
@@ -1386,7 +1346,6 @@ class KrautControlProjectedRunCostSensor(KrautControlEntity, SensorEntity):
     def __init__(self, coordinator: KrautControlCoordinator) -> None:
         super().__init__(coordinator, "projected_run_electricity_cost")
         self._fallback_cache = ReadModelCache()
-        self._last_write_signature: object = _UNSET_SIGNATURE
 
     def _write_signature(self) -> tuple[object, ...]:
         """Return low-churn signature so ticking elapsed/role-energy attrs skip redundant writes."""
@@ -1421,19 +1380,6 @@ class KrautControlProjectedRunCostSensor(KrautControlEntity, SensorEntity):
             proj.forecast_method,
             proj.assumed_remaining_days,
         )
-
-    @callback
-    def _async_write_ha_state(self) -> None:
-        """Record the latest write signature whenever Home Assistant writes entity state."""
-        super()._async_write_ha_state()
-        self._last_write_signature = self._write_signature()
-
-    @callback
-    def _handle_coordinator_update(self) -> None:
-        """Skip redundant state writes when only volatile unrecorded forecast attrs drifted."""
-        if self._write_signature() == self._last_write_signature:
-            return
-        super()._handle_coordinator_update()
 
     def _resolve_genetics(self) -> GeneticsType:
         meta = getattr(self.coordinator.stored_state, "current_run_metadata", None)
@@ -1572,7 +1518,7 @@ CURING_SENSOR_DESCRIPTIONS: Final[
         native_unit_of_measurement=PERCENTAGE,
         state_class=SensorStateClass.MEASUREMENT,
         suggested_display_precision=1,
-        value_fn=lambda jar: _round_finite(jar.humidity_pct, 1),
+        value_fn=lambda jar: round_finite(jar.humidity_pct, 1),
         subentry_type=SUBENTRY_TYPE_CURING_CONTAINER,
     ),
     KrautControlSubentrySensorDescription(
@@ -1582,7 +1528,7 @@ CURING_SENSOR_DESCRIPTIONS: Final[
         native_unit_of_measurement=UnitOfTemperature.CELSIUS,
         state_class=SensorStateClass.MEASUREMENT,
         suggested_display_precision=1,
-        value_fn=lambda jar: _round_finite(jar.temperature_c, 1),
+        value_fn=lambda jar: round_finite(jar.temperature_c, 1),
         capability_fn=_has_subentry_entity(CONF_CONTAINER_TEMP_SENSOR),
         subentry_type=SUBENTRY_TYPE_CURING_CONTAINER,
     ),
@@ -1617,7 +1563,7 @@ IRRIGATION_SENSOR_DESCRIPTIONS: Final[
         native_unit_of_measurement=PERCENTAGE,
         state_class=SensorStateClass.MEASUREMENT,
         suggested_display_precision=1,
-        value_fn=lambda rt: _round_finite(rt.telemetry.soil_moisture_vwc_pct, 1),
+        value_fn=lambda rt: round_finite(rt.telemetry.soil_moisture_vwc_pct, 1),
         capability_fn=_has_subentry_entity(CONF_SOIL_MOISTURE_SENSOR),
         subentry_type=SUBENTRY_TYPE_IRRIGATION_ZONE,
     ),
@@ -1628,7 +1574,7 @@ IRRIGATION_SENSOR_DESCRIPTIONS: Final[
         native_unit_of_measurement=UnitOfConductivity.MILLISIEMENS_PER_CM,
         state_class=SensorStateClass.MEASUREMENT,
         suggested_display_precision=2,
-        value_fn=lambda rt: _round_finite(rt.telemetry.ec_ms_cm, 2),
+        value_fn=lambda rt: round_finite(rt.telemetry.ec_ms_cm, 2),
         capability_fn=_has_subentry_entity(CONF_EC_SENSOR),
         subentry_type=SUBENTRY_TYPE_IRRIGATION_ZONE,
     ),
@@ -1638,7 +1584,7 @@ IRRIGATION_SENSOR_DESCRIPTIONS: Final[
         device_class=SensorDeviceClass.PH,
         state_class=SensorStateClass.MEASUREMENT,
         suggested_display_precision=2,
-        value_fn=lambda rt: _round_finite(rt.telemetry.ph, 2),
+        value_fn=lambda rt: round_finite(rt.telemetry.ph, 2),
         capability_fn=_has_subentry_entity(CONF_PH_SENSOR),
         subentry_type=SUBENTRY_TYPE_IRRIGATION_ZONE,
     ),
@@ -1649,7 +1595,7 @@ IRRIGATION_SENSOR_DESCRIPTIONS: Final[
         native_unit_of_measurement=UnitOfTemperature.CELSIUS,
         state_class=SensorStateClass.MEASUREMENT,
         suggested_display_precision=1,
-        value_fn=lambda rt: _round_finite(rt.telemetry.water_temp_c, 1),
+        value_fn=lambda rt: round_finite(rt.telemetry.water_temp_c, 1),
         capability_fn=_has_subentry_entity(CONF_WATER_TEMP_SENSOR),
         subentry_type=SUBENTRY_TYPE_IRRIGATION_ZONE,
     ),

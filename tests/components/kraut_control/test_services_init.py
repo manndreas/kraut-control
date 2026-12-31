@@ -13,6 +13,7 @@ from unittest.mock import patch
 import probatio as vol
 import pytest
 from homeassistant.core import (
+    Context,
     HassJobType,
     HomeAssistant,
     ServiceCall,
@@ -20,6 +21,7 @@ from homeassistant.core import (
     SupportsResponse,
     is_callback,
 )
+from homeassistant.exceptions import Unauthorized
 from homeassistant.util.yaml import load_yaml_dict
 
 from custom_components.kraut_control import const as component_const
@@ -476,6 +478,60 @@ async def test_registered_handlers_bind_hass_and_support_general_awaitables(
         (hass, "synthetic_optional", {"label": "loud"}),
         (hass, "synthetic_only", {"count": 7}),
     ]
+
+
+async def test_registered_service_enforces_require_admin_centrally(
+    hass: HomeAssistant,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """``_register_service`` enforces ``require_admin`` before invoking the handler."""
+    called_with: list[str | None] = []
+
+    async def _bare_admin_handler(_hass: HomeAssistant, call: ServiceCall) -> None:
+        called_with.append(call.context.user_id)
+
+    synthetic = (
+        _ServiceRegistration(
+            service="synthetic_admin_only",
+            handler=_bare_admin_handler,
+            schema=vol.Schema({}),
+            supports_response=SupportsResponse.NONE,
+            require_admin=True,
+        ),
+    )
+    monkeypatch.setattr(services_pkg, "_SERVICE_REGISTRATIONS", synthetic)
+    async_setup_services(hass)
+
+    admin_user = await hass.auth.async_create_user("Admin User", group_ids=["system-admin"])
+    regular_user = await hass.auth.async_create_user("Regular User", group_ids=["system-users"])
+    assert admin_user.is_admin is True
+    assert regular_user.is_admin is False
+
+    with pytest.raises(Unauthorized):
+        await hass.services.async_call(
+            DOMAIN,
+            "synthetic_admin_only",
+            {},
+            blocking=True,
+            context=Context(user_id=regular_user.id),
+        )
+    assert called_with == []
+
+    await hass.services.async_call(
+        DOMAIN,
+        "synthetic_admin_only",
+        {},
+        blocking=True,
+        context=Context(user_id=admin_user.id),
+    )
+    await hass.services.async_call(
+        DOMAIN,
+        "synthetic_admin_only",
+        {},
+        blocking=True,
+        context=Context(),
+    )
+    assert called_with == [admin_user.id, None]
 
 
 async def test_real_service_end_to_end_invocation(hass: HomeAssistant) -> None:

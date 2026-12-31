@@ -12,7 +12,7 @@ from homeassistant.config_entries import ConfigEntry, ConfigSubentry
 from homeassistant.core import HomeAssistant
 
 from ..bindings import collect_referenced_sensor_entities, get_role_control
-from ..coercion import ensure_utc
+from ..coercion import iter_entity_ids, safe_ensure_utc
 from ..coercion import opt_str as _opt_str
 from ..const import (
     CONF_CO2_SENSOR,
@@ -64,7 +64,6 @@ if TYPE_CHECKING:
 __all__ = (
     "DeviceFaultDetail",
     "collect_device_fault_details",
-    "collect_device_faults",
 )
 
 
@@ -123,34 +122,11 @@ def _normalize_entity_id(raw: object) -> str | None:
     return strip_actuator_role_prefix(cleaned).lower()
 
 
-def _iter_entity_ids(raw: object) -> tuple[str, ...]:
+def _canonical_entity_ids(raw: object) -> tuple[str, ...]:
     """Normalize a bare string or iterable of entity IDs into deduplicated canonical IDs."""
-    # Accept a bare string as a single ID (matching telemetry._iter_entity_ids) while rejecting
-    # bytes/mappings/non-iterables so corrupt config values never iterate chars or dict keys.
-    if isinstance(raw, str):
-        normalized = _normalize_entity_id(raw)
-        return (normalized,) if normalized is not None else ()
-    if not isinstance(raw, Iterable) or isinstance(raw, (bytes, bytearray, Mapping)):
-        return ()
-    out: list[str] = []
-    seen: set[str] = set()
-    for item in raw:
-        normalized = _normalize_entity_id(item)
-        if normalized is None or normalized in seen:
-            continue
-        seen.add(normalized)
-        out.append(normalized)
-    return tuple(out)
-
-
-def _safe_ensure_utc(value: datetime | None) -> datetime | None:
-    """Normalize an optional ``datetime`` to UTC, returning ``None`` on timezone overflow."""
-    if value is None:
-        return None
-    try:
-        return ensure_utc(value)
-    except OverflowError:
-        return None
+    return tuple(
+        dict.fromkeys(strip_actuator_role_prefix(item).lower() for item in iter_entity_ids(raw))
+    )
 
 
 class _FaultAccumulator:
@@ -238,10 +214,10 @@ def _collect_fused_channel_faults(
     implausible_entities: list[str] = []
     specific_implausible: list[tuple[str, str]] = []
     for ch in channels:
-        unavail = _iter_entity_ids(ch.unavailable_sensor_ids)
-        stale = _iter_entity_ids(ch.stale_sensor_ids)
-        outliers = _iter_entity_ids(ch.rejected_outlier_ids)
-        implausible = _iter_entity_ids(ch.implausible_sensor_ids)
+        unavail = _canonical_entity_ids(ch.unavailable_sensor_ids)
+        stale = _canonical_entity_ids(ch.stale_sensor_ids)
+        outliers = _canonical_entity_ids(ch.rejected_outlier_ids)
+        implausible = _canonical_entity_ids(ch.implausible_sensor_ids)
         if not (
             ch.degraded or unavail or stale or outliers or implausible or ch.probe_spread_detected
         ):
@@ -267,7 +243,7 @@ def _collect_fused_channel_faults(
             acc.add(reason_key, sid)
     for ch in channels:
         if ch.probe_spread_detected:
-            acc.add_for_reason("sensor_probe_spread", _iter_entity_ids(ch.active_sensor_ids))
+            acc.add_for_reason("sensor_probe_spread", _canonical_entity_ids(ch.active_sensor_ids))
 
 
 def _collect_adapter_faults(
@@ -278,10 +254,10 @@ def _collect_adapter_faults(
 ) -> None:
     """Collect unavailable entities, failed writes, and mode conflicts across tent adapters."""
     for act_id, adapter in adapters.items():
-        watched = _iter_entity_ids(adapter.watched_entity_ids)
+        watched = _canonical_entity_ids(adapter.watched_entity_ids)
         unavail_fn = getattr(adapter, "unavailable_entity_ids", None)
         if callable(unavail_fn):
-            unavail_ids = _iter_entity_ids(unavail_fn())
+            unavail_ids = _canonical_entity_ids(unavail_fn())
         else:
             unavail_ids = tuple(eid for eid in watched if is_missing_or_unavailable(hass, eid))
         for eid in unavail_ids:
@@ -361,7 +337,7 @@ def _collect_lung_room_sensor_faults(
     room_sensor_ids = dict.fromkeys(
         eid
         for list_key in (CONF_ROOM_TEMP_SENSORS, CONF_ROOM_HUMIDITY_SENSORS)
-        for eid in _iter_entity_ids(lung_sub.data.get(list_key))
+        for eid in _canonical_entity_ids(lung_sub.data.get(list_key))
     )
     for eid in room_sensor_ids:
         state = hass.states.get(eid)
@@ -370,12 +346,12 @@ def _collect_lung_room_sensor_faults(
         elif is_state_stale(state, now_utc=now_utc):
             acc.add("lung_room_sensor_stale", eid)
     for ch in lung_channels:
-        for eid in _iter_entity_ids(ch.implausible_sensor_ids):
+        for eid in _canonical_entity_ids(ch.implausible_sensor_ids):
             acc.add("lung_room_sensor_implausible", eid)
-        for eid in _iter_entity_ids(ch.rejected_outlier_ids):
+        for eid in _canonical_entity_ids(ch.rejected_outlier_ids):
             acc.add("lung_room_sensor_implausible", eid)
         if ch.probe_spread_detected:
-            acc.add_for_reason("sensor_probe_spread", _iter_entity_ids(ch.active_sensor_ids))
+            acc.add_for_reason("sensor_probe_spread", _canonical_entity_ids(ch.active_sensor_ids))
 
 
 def _collect_lung_room_faults(
@@ -396,9 +372,9 @@ def _collect_lung_room_faults(
         now_utc=now_utc,
         lung_channels=lung_channels,
     )
-    for eid in _iter_entity_ids(domain_arbiter.unavailable_room_entities(room_key)):
+    for eid in _canonical_entity_ids(domain_arbiter.unavailable_room_entities(room_key)):
         acc.add("lung_room_actuator_unavailable", eid)
-    for eid in _iter_entity_ids(domain_arbiter.failed_room_entities(room_key)):
+    for eid in _canonical_entity_ids(domain_arbiter.failed_room_entities(room_key)):
         acc.add("actuator_command_failed", eid)
     if domain_arbiter.has_config_mismatch(room_key):
         acc.add_reason("lung_room_config_mismatch")
@@ -412,11 +388,11 @@ def _collect_fire_detector_faults[T](
     lung_sub: ConfigSubentry | None,
 ) -> None:
     """Collect unavailable growbox and coupled Lung-Room fire/smoke/heat detector faults."""
-    for eid in _iter_entity_ids(entry.options.get(CONF_FIRE_DETECTORS)):
+    for eid in _canonical_entity_ids(entry.options.get(CONF_FIRE_DETECTORS)):
         if is_missing_or_unavailable(hass, eid):
             acc.add("fire_detector_unavailable", eid)
     if lung_sub is not None:
-        for eid in _iter_entity_ids(lung_sub.data.get(CONF_ROOM_FIRE_DETECTORS)):
+        for eid in _canonical_entity_ids(lung_sub.data.get(CONF_ROOM_FIRE_DETECTORS)):
             if is_missing_or_unavailable(hass, eid):
                 acc.add("lung_room_fire_detector_unavailable", eid)
 
@@ -432,7 +408,7 @@ def _collect_referenced_sensor_faults[T](
     # Skip entities already recorded under specific sensor/lung-room faults, marked monitor_only,
     # or classified as optional auxiliary entities (cameras, outdoor weather, external curing jars).
     referenced_ids = sorted(
-        _iter_entity_ids(
+        _canonical_entity_ids(
             collect_referenced_sensor_entities(entry, include_optional_auxiliary=False)
         )
     )
@@ -513,13 +489,13 @@ def collect_device_fault_details[T](
     if in_startup_grace:
         return (), (), ()
 
-    safe_now_utc = _safe_ensure_utc(now_utc)
+    safe_now_utc = safe_ensure_utc(now_utc)
     acc = _FaultAccumulator()
     _collect_fused_channel_faults(acc, channels=(temp_res, rh_res))
     _collect_adapter_faults(hass, acc, adapters=adapters)
 
     monitor_only_ids = frozenset(
-        _iter_entity_ids((*temp_res.monitor_only_sensor_ids, *rh_res.monitor_only_sensor_ids))
+        _canonical_entity_ids((*temp_res.monitor_only_sensor_ids, *rh_res.monitor_only_sensor_ids))
     )
     lung_channels = tuple(ch for ch in (lung_temp_res, lung_rh_res) if ch is not None)
     _collect_lung_room_faults(
@@ -550,45 +526,8 @@ def collect_device_fault_details[T](
         monitor_only_ids=monitor_only_ids,
         now_utc=safe_now_utc,
     )
-    for eid in _iter_entity_ids(room_power_fault_entities):
+    for eid in _canonical_entity_ids(room_power_fault_entities):
         acc.add("lung_room_actuator_no_power", eid)
 
     _collect_safety_event_faults(acc, entry=entry, result=result)
     return tuple(acc.reasons), tuple(acc.affected), acc.details()
-
-
-def collect_device_faults[T](
-    hass: HomeAssistant,
-    *,
-    entry: ConfigEntry[T],
-    adapters: Mapping[str, _FaultAdapterLike],
-    domain_arbiter: _RoomFaultArbiterLike,
-    room_key: str | None,
-    lung_sub: ConfigSubentry | None,
-    temp_res: FusedChannelResult,
-    rh_res: FusedChannelResult,
-    result: TickResult,
-    in_startup_grace: bool,
-    room_power_fault_entities: Sequence[str] = (),
-    now_utc: datetime | None = None,
-    lung_temp_res: FusedChannelResult | None = None,
-    lung_rh_res: FusedChannelResult | None = None,
-) -> tuple[tuple[str, ...], tuple[str, ...]]:
-    """Collect active device/sensor outage reasons and affected entity IDs."""
-    reasons, entities, _details = collect_device_fault_details(
-        hass,
-        entry=entry,
-        adapters=adapters,
-        domain_arbiter=domain_arbiter,
-        room_key=room_key,
-        lung_sub=lung_sub,
-        temp_res=temp_res,
-        rh_res=rh_res,
-        result=result,
-        in_startup_grace=in_startup_grace,
-        room_power_fault_entities=room_power_fault_entities,
-        now_utc=now_utc,
-        lung_temp_res=lung_temp_res,
-        lung_rh_res=lung_rh_res,
-    )
-    return reasons, entities

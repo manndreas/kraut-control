@@ -37,7 +37,6 @@ __all__ = [
     "parse_str_dt_pairs",
     "parse_str_float_pairs",
     "parse_str_int_pairs",
-    "signed_float",
     "time_to_hhmm",
 ]
 
@@ -117,11 +116,6 @@ def optional_positive_float(value: object) -> float | None:
     if (num := optional_float(value)) is not None and (rounded := round(num, 2)) > 0.0:
         return rounded
     return None
-
-
-def signed_float(value: object) -> float:
-    """Parse a finite numeric value as a signed float, defaulting to ``0.0``."""
-    return num if (num := optional_float(value)) is not None else 0.0
 
 
 def bounded_float(value: object, default: float, low: float, high: float) -> float:

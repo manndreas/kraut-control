@@ -7,7 +7,7 @@ from typing import Final
 
 import probatio as vol
 from homeassistant.components.repairs import ConfirmRepairFlow, RepairsFlow, RepairsFlowResult
-from homeassistant.config_entries import ConfigEntry, ConfigEntryState, ConfigSubentry
+from homeassistant.config_entries import ConfigEntry, ConfigSubentry
 from homeassistant.const import ATTR_ENTITY_ID
 from homeassistant.core import Context, HomeAssistant, valid_entity_id
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
@@ -52,10 +52,15 @@ from ..const import (
     SUBENTRY_TYPE_LUNG_ROOM,
 )
 from ..engine import ActuatorRole
-from ..i18n import normalize_language, t
+from ..i18n import resolve_hass_language, t
 from ..identifiers import entry_display_name, friendly_entity_name
 from ..lung_room_siblings import iter_lung_room_siblings, lung_room_key
-from ..models import KrautControlConfigEntry, KrautControlRuntimeData, async_get_domain_data
+from ..models import (
+    KrautControlConfigEntry,
+    KrautControlRuntimeData,
+    async_get_domain_data,
+    get_loaded_runtime_data,
+)
 from ..runs.entry_runs import (
     async_acknowledge_fire_shutdown_for_entry,
     async_clear_irrigation_lockout,
@@ -123,16 +128,6 @@ def _resolve_entry(
     if entry is None or entry.domain != DOMAIN:
         return None
     return entry
-
-
-def _loaded_runtime[T](entry: ConfigEntry[T]) -> KrautControlRuntimeData | None:
-    """Return ``entry.runtime_data`` only when ``entry`` is loaded and not unloading."""
-    if entry.state is not ConfigEntryState.LOADED:
-        return None
-    runtime: object = getattr(entry, "runtime_data", None)
-    if not isinstance(runtime, KrautControlRuntimeData) or runtime.coordinator.is_unloading:
-        return None
-    return runtime
 
 
 def _str_matches_exact(raw: object, target: str) -> bool:
@@ -816,7 +811,7 @@ class AcInfinityConflictRepairFlow(_KrautRepairsFlow):
         ):
             return "mode_switch_failed"
 
-        runtime_data = _loaded_runtime(entry)
+        runtime_data = get_loaded_runtime_data(entry)
         target_option = _resolve_uis_target_option(
             self.hass,
             entry,
@@ -856,7 +851,7 @@ class AcInfinityConflictRepairFlow(_KrautRepairsFlow):
         except HomeAssistantError, TimeoutError:
             return "mode_switch_failed"
 
-        if (active_runtime := _loaded_runtime(entry)) is not None:
+        if (active_runtime := get_loaded_runtime_data(entry)) is not None:
             await active_runtime.coordinator.async_refresh()
         return None
 
@@ -934,7 +929,7 @@ class FireShutdownRepairFlow(_KrautRepairsFlow):
             inspect_fire_shutdown_state,
         )
 
-        runtime = _loaded_runtime(entry)
+        runtime = get_loaded_runtime_data(entry)
         if runtime is not None:
             inspection = inspect_fire_shutdown_state(runtime.coordinator)
         else:
@@ -953,9 +948,7 @@ class FireShutdownRepairFlow(_KrautRepairsFlow):
                 room_key=room_key,
             )
 
-        lang = normalize_language(
-            opt_str(getattr(getattr(self.hass, "config", None), "language", None))
-        )
+        lang = resolve_hass_language(self.hass)
         detectors = (
             ", ".join(
                 friendly_entity_name(self.hass, eid) for eid in inspection.triggered_by_entities

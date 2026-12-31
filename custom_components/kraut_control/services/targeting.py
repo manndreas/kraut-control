@@ -8,7 +8,6 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from typing import Final
 
 import probatio as vol
-from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant, ServiceCall
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import config_validation as cv
@@ -18,27 +17,28 @@ from homeassistant.helpers.target import TargetSelection, async_extract_referenc
 
 from ..const import DOMAIN
 from ..coordinator import KrautControlCoordinator
-from ..models import KrautControlRuntimeData
+from ..models import get_loaded_runtime_data
 
 __all__ = [
-    "_as_str_list",
-    "_bounded_text",
-    "_loaded_coordinators",
-    "_match_target_entries",
-    "_opt_float",
-    "_opt_int",
-    "_opt_str",
-    "_opt_str_list",
-    "_resolve_target_coordinators",
-    "_strict_float",
-    "_strict_int",
+    "as_str_list",
+    "bounded_text",
+    "loaded_coordinators",
+    "match_target_entries",
+    "opt_float",
+    "opt_int",
+    "opt_str",
+    "opt_str_list",
+    "parse_bool",
+    "resolve_target_coordinators",
+    "strict_float",
+    "strict_int",
 ]
 
 _SINGLE_LINE_CONTROL_RE: Final = re.compile(r"[\x00-\x1f\x7f]")
 _MULTILINE_CONTROL_RE: Final = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
 
 
-def _bounded_text(
+def bounded_text(
     max_length: int,
     *,
     allow_newlines: bool = False,
@@ -72,7 +72,7 @@ _TARGET_FIELDS: Final[tuple[str, ...]] = (
 )
 
 
-def _strict_int(value: object) -> int:
+def strict_int(value: object) -> int:
     """Coerce non-boolean integral values to ``int`` without truncating fractions."""
     if isinstance(value, bool):
         raise vol.Invalid("Boolean value is not a valid integer")
@@ -91,7 +91,7 @@ def _strict_int(value: object) -> int:
     raise vol.Invalid("Expected an integer value")
 
 
-def _strict_float(value: object) -> float:
+def strict_float(value: object) -> float:
     """Coerce non-boolean finite numeric values to ``float``, normalizing ``-0.0``."""
     if isinstance(value, bool):
         raise vol.Invalid("Boolean value is not a valid number")
@@ -107,7 +107,7 @@ def _strict_float(value: object) -> float:
     return 0.0 if result == 0.0 else result
 
 
-def _opt_str(data: Mapping[str, object], key: str, *, strip: bool = False) -> str | None:
+def opt_str(data: Mapping[str, object], key: str, *, strip: bool = False) -> str | None:
     """Return stringified optional field value (optionally stripped) or ``None``."""
     raw = data.get(key)
     if raw is None:
@@ -116,19 +116,19 @@ def _opt_str(data: Mapping[str, object], key: str, *, strip: bool = False) -> st
     return text.strip() if strip else text
 
 
-def _opt_int(data: Mapping[str, object], key: str) -> int | None:
+def opt_int(data: Mapping[str, object], key: str) -> int | None:
     """Return strictly validated ``int`` optional field value or ``None``."""
     raw = data.get(key)
-    return _strict_int(raw) if raw is not None else None
+    return strict_int(raw) if raw is not None else None
 
 
-def _opt_float(data: Mapping[str, object], key: str) -> float | None:
+def opt_float(data: Mapping[str, object], key: str) -> float | None:
     """Return strictly validated finite ``float`` optional field value or ``None``."""
     raw = data.get(key)
-    return _strict_float(raw) if raw is not None else None
+    return strict_float(raw) if raw is not None else None
 
 
-def _opt_str_list(data: Mapping[str, object], key: str) -> list[str] | None:
+def opt_str_list(data: Mapping[str, object], key: str) -> list[str] | None:
     """Return ``list[str]`` when ``key`` holds a non-string sequence, skipping ``None`` items."""
     raw = data.get(key)
     if not isinstance(raw, Sequence) or isinstance(raw, (str, bytes, bytearray, memoryview)):
@@ -136,7 +136,15 @@ def _opt_str_list(data: Mapping[str, object], key: str) -> list[str] | None:
     return [str(item) for item in raw if item is not None]
 
 
-def _as_str_list(raw: object) -> list[str]:
+def parse_bool(data: Mapping[str, object], key: str, *, default: bool) -> bool:
+    """Return a ``cv.boolean``-coerced flag value, or ``default`` when omitted/``None``."""
+    raw = data.get(key)
+    if raw is None:
+        return default
+    return cv.boolean(raw)
+
+
+def as_str_list(raw: object) -> list[str]:
     """Coerce a target scalar or iterable to stripped non-empty strings."""
     if isinstance(raw, str):
         stripped = raw.strip()
@@ -152,16 +160,12 @@ def _as_str_list(raw: object) -> list[str]:
     return result
 
 
-def _loaded_coordinators(hass: HomeAssistant) -> dict[str, KrautControlCoordinator]:
+def loaded_coordinators(hass: HomeAssistant) -> dict[str, KrautControlCoordinator]:
     """Return active, non-unloading coordinators keyed by loaded config entry ID."""
     loaded: dict[str, KrautControlCoordinator] = {}
     for entry in hass.config_entries.async_entries(DOMAIN):
-        if entry.state is not ConfigEntryState.LOADED:
-            continue
-        runtime: object = getattr(entry, "runtime_data", None)
-        if not isinstance(runtime, KrautControlRuntimeData) or runtime.coordinator.is_unloading:
-            continue
-        loaded[entry.entry_id] = runtime.coordinator
+        if (runtime := get_loaded_runtime_data(entry)) is not None:
+            loaded[entry.entry_id] = runtime.coordinator
     return loaded
 
 
@@ -185,7 +189,7 @@ def _add_entity_entry(
         matched.add(ent.config_entry_id)
 
 
-def _match_target_entries(
+def match_target_entries(
     hass: HomeAssistant,
     target_data: Mapping[str, object],
     *,
@@ -199,7 +203,7 @@ def _match_target_entries(
     cleaned_target: dict[str, list[str]] = {}
     for field in _TARGET_FIELDS:
         values: list[str] = []
-        for val in _as_str_list(target_data.get(field)):
+        for val in as_str_list(target_data.get(field)):
             norm = val.lower()
             if norm == "all":
                 return set(loaded)
@@ -225,12 +229,12 @@ def _match_target_entries(
     return matched
 
 
-def _resolve_target_coordinators(
+def resolve_target_coordinators(
     hass: HomeAssistant,
     call: ServiceCall,
 ) -> list[KrautControlCoordinator]:
     """Resolve targeted growbox coordinators from HA service target and exclude fields."""
-    loaded = _loaded_coordinators(hass)
+    loaded = loaded_coordinators(hass)
     if not loaded:
         raise ServiceValidationError(
             translation_domain=DOMAIN,
@@ -240,7 +244,7 @@ def _resolve_target_coordinators(
     dev_reg = dr.async_get(hass)
     ent_reg = er.async_get(hass)
 
-    matched_entry_ids = _match_target_entries(
+    matched_entry_ids = match_target_entries(
         hass,
         call.data,
         dev_reg=dev_reg,
@@ -250,7 +254,7 @@ def _resolve_target_coordinators(
 
     raw_exclude: object = call.data.get("exclude")
     if matched_entry_ids and isinstance(raw_exclude, Mapping):
-        excluded_entry_ids = _match_target_entries(
+        excluded_entry_ids = match_target_entries(
             hass,
             raw_exclude,
             dev_reg=dev_reg,

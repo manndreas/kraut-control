@@ -12,6 +12,7 @@ from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN
 from homeassistant.core import HomeAssistant
 from pytest_homeassistant.common import MockConfigEntry
 
+from custom_components.kraut_control.coercion import safe_ensure_utc
 from custom_components.kraut_control.const import (
     CONF_CO2_SENSOR,
     CONF_CONTAINER_HUMIDITY_SENSOR,
@@ -43,7 +44,7 @@ from custom_components.kraut_control.const import (
     SUBENTRY_TYPE_PHASE_RECIPE,
 )
 from custom_components.kraut_control.coordinator import faults as faults_mod
-from custom_components.kraut_control.coordinator.faults import collect_device_faults
+from custom_components.kraut_control.coordinator.faults import collect_device_fault_details
 from custom_components.kraut_control.engine import (
     ControllerStatus,
     FusedChannelResult,
@@ -164,7 +165,6 @@ def test_public_exports_and_startup_grace_short_circuit(hass: HomeAssistant) -> 
     assert faults_mod.__all__ == (
         "DeviceFaultDetail",
         "collect_device_fault_details",
-        "collect_device_faults",
     )
     assert isinstance(faults_mod._STALE_SUBENTRY_SENSOR_SPECS, MappingProxyType)
 
@@ -181,7 +181,7 @@ def test_public_exports_and_startup_grace_short_circuit(hass: HomeAssistant) -> 
             mode_conflict=True,
         )
     }
-    reasons, entities = collect_device_faults(
+    reasons, entities, _ = collect_device_fault_details(
         hass,
         entry=entry,
         adapters=adapters,
@@ -229,7 +229,7 @@ def test_healthy_tick_and_none_now_utc_produce_no_faults(hass: HomeAssistant) ->
         subentries=(lung_sub, irr_sub),
     )
 
-    reasons, entities = collect_device_faults(
+    reasons, entities, _ = collect_device_fault_details(
         hass,
         entry=entry,
         adapters={"fan.exh": _StubAdapter(watched_entity_ids=("fan.exh",))},
@@ -255,23 +255,23 @@ def test_entity_id_iterable_and_utc_normalization_guards() -> None:
     assert faults_mod._normalize_entity_id("  cooler:Climate.Split  ") == "climate.split"
 
     # Bare string is normalized as a single entity ID rather than iterated char-by-char.
-    assert faults_mod._iter_entity_ids("  Sensor.Room_T  ") == ("sensor.room_t",)
-    assert faults_mod._iter_entity_ids("   ") == ()
-    assert faults_mod._iter_entity_ids(None) == ()
-    assert faults_mod._iter_entity_ids(123) == ()
-    assert faults_mod._iter_entity_ids(b"sensor.room_t") == ()
-    assert faults_mod._iter_entity_ids(bytearray(b"sensor.room_t")) == ()
-    assert faults_mod._iter_entity_ids({"sensor.room_t": 1}) == ()
-    assert faults_mod._iter_entity_ids(
+    assert faults_mod._canonical_entity_ids("  Sensor.Room_T  ") == ("sensor.room_t",)
+    assert faults_mod._canonical_entity_ids("   ") == ()
+    assert faults_mod._canonical_entity_ids(None) == ()
+    assert faults_mod._canonical_entity_ids(123) == ()
+    assert faults_mod._canonical_entity_ids(b"sensor.room_t") == ()
+    assert faults_mod._canonical_entity_ids(bytearray(b"sensor.room_t")) == ()
+    assert faults_mod._canonical_entity_ids({"sensor.room_t": 1}) == ()
+    assert faults_mod._canonical_entity_ids(
         ["", "   ", None, 99, "  Sensor.A  ", "sensor.a", "heater:Climate.B", "climate.b"]
     ) == ("sensor.a", "climate.b")
 
-    assert faults_mod._safe_ensure_utc(None) is None
-    assert faults_mod._safe_ensure_utc(datetime(2026, 6, 15, 12, 0)) == _NOW
+    assert safe_ensure_utc(None) is None
+    assert safe_ensure_utc(datetime(2026, 6, 15, 12, 0)) == _NOW
     plus_two = datetime(2026, 6, 15, 14, 0, tzinfo=timezone(timedelta(hours=2)))
-    assert faults_mod._safe_ensure_utc(plus_two) == _NOW
+    assert safe_ensure_utc(plus_two) == _NOW
     overflow_dt = datetime.max.replace(tzinfo=timezone(timedelta(hours=-5)))
-    assert faults_mod._safe_ensure_utc(overflow_dt) is None
+    assert safe_ensure_utc(overflow_dt) is None
 
 
 def test_fused_channel_faults_degraded_stale_outliers_and_probe_spread(
@@ -282,7 +282,7 @@ def test_fused_channel_faults_degraded_stale_outliers_and_probe_spread(
     arbiter = _StubArbiter()
 
     # 1) Degraded with no probe IDs (e.g. zero probes configured) emits only sensor_degraded.
-    r_empty, e_empty = collect_device_faults(
+    r_empty, e_empty, _ = collect_device_fault_details(
         hass,
         entry=entry,
         adapters={},
@@ -298,7 +298,7 @@ def test_fused_channel_faults_degraded_stale_outliers_and_probe_spread(
     assert e_empty == ()
 
     # 2) Blank-only IDs on a non-degraded channel emit nothing.
-    r_blank, e_blank = collect_device_faults(
+    r_blank, e_blank, _ = collect_device_fault_details(
         hass,
         entry=entry,
         adapters={},
@@ -314,7 +314,7 @@ def test_fused_channel_faults_degraded_stale_outliers_and_probe_spread(
     assert e_blank == ()
 
     # 3) Full mix: unavailable, stale, outlier, and probe spread across both channels.
-    r_mix, e_mix = collect_device_faults(
+    r_mix, e_mix, _ = collect_device_fault_details(
         hass,
         entry=entry,
         adapters={},
@@ -394,7 +394,7 @@ def test_adapter_faults_unavailable_failed_dispatch_and_mode_conflict(
         ),
     }
 
-    reasons, entities = collect_device_faults(
+    reasons, entities, _ = collect_device_fault_details(
         hass,
         entry=_make_entry(),
         adapters=adapters,
@@ -446,7 +446,7 @@ def test_lung_room_sensor_guards_arbiter_and_room_power_faults(hass: HomeAssista
         )
         # Non-UTC timezone offset normalizes via ensure_utc so staleness compares accurately.
         now_cest = _NOW.astimezone(timezone(timedelta(hours=2)))
-        reasons, entities = collect_device_faults(
+        reasons, entities, _ = collect_device_fault_details(
             hass,
             entry=_make_entry(subentries=(lung_bare,)),
             adapters={},
@@ -487,7 +487,7 @@ def test_lung_room_sensor_guards_arbiter_and_room_power_faults(hass: HomeAssista
         failed=("cooler:Climate.Room_AC", "   "),
         mismatch=True,
     )
-    reasons, entities = collect_device_faults(
+    reasons, entities, _ = collect_device_fault_details(
         hass,
         entry=_make_entry(subentries=(lung_multi,)),
         adapters={},
@@ -522,7 +522,7 @@ def test_lung_room_sensor_guards_arbiter_and_room_power_faults(hass: HomeAssista
     )
 
     # 3) Blank-only room_power_fault_entities must not emit a spurious fault reason.
-    r_blank_pf, e_blank_pf = collect_device_faults(
+    r_blank_pf, e_blank_pf, _ = collect_device_fault_details(
         hass,
         entry=_make_entry(),
         adapters={},
@@ -584,7 +584,7 @@ def test_referenced_sensors_dedup_monitor_only_and_auxiliary_isolation(
         subentries=(lung_sub, jar_sub),
     )
 
-    reasons, entities = collect_device_faults(
+    reasons, entities, _ = collect_device_fault_details(
         hass,
         entry=entry,
         adapters={},
@@ -689,7 +689,7 @@ def test_optional_and_subentry_stale_sensor_faults(hass: HomeAssistant) -> None:
 
     # 1) At 65 min age: 1h control/reservoir probes flag sensor_stale; 2h curing jars stay clear.
     #    Also confirm an already-affected sensor (sensor.ppfd) is not duplicated.
-    reasons_1h, entities_1h = collect_device_faults(
+    reasons_1h, entities_1h, _ = collect_device_fault_details(
         hass,
         entry=entry,
         adapters={},
@@ -735,7 +735,7 @@ def test_optional_and_subentry_stale_sensor_faults(hass: HomeAssistant) -> None:
             ),
         ),
     )
-    r_strict, e_strict = collect_device_faults(
+    r_strict, e_strict, _ = collect_device_fault_details(
         hass,
         entry=overlap_entry,
         adapters={},
@@ -766,7 +766,7 @@ def test_optional_and_subentry_stale_sensor_faults(hass: HomeAssistant) -> None:
             ),
         ),
     )
-    r_tight, e_tight = collect_device_faults(
+    r_tight, e_tight, _ = collect_device_fault_details(
         hass,
         entry=jar_then_irr_entry,
         adapters={},
@@ -785,7 +785,7 @@ def test_optional_and_subentry_stale_sensor_faults(hass: HomeAssistant) -> None:
     # 3) Past 2h staleness: live curing jars also flag sensor_stale while unavailable jar stays out.
     _set_state_with_age(hass, "sensor.jar_rh", "62.0", now_utc=_NOW, age_seconds=jar_stale_age)
     _set_state_with_age(hass, "sensor.jar_temp", "19.0", now_utc=_NOW, age_seconds=jar_stale_age)
-    r_2h, e_2h = collect_device_faults(
+    r_2h, e_2h, _ = collect_device_fault_details(
         hass,
         entry=entry,
         adapters={},
@@ -804,7 +804,7 @@ def test_optional_and_subentry_stale_sensor_faults(hass: HomeAssistant) -> None:
     assert "sensor.jar_offline" not in e_2h
 
     # 4) Overflowing now_utc skips staleness safely instead of crashing.
-    r_ovf, e_ovf = collect_device_faults(
+    r_ovf, e_ovf, _ = collect_device_fault_details(
         hass,
         entry=entry,
         adapters={},
@@ -835,7 +835,7 @@ def test_safety_event_faults_and_role_prefix_stripping(hass: HomeAssistant) -> N
     entry_unbound = _make_entry()
 
     # 1) Status-only FAULT_EMPTY_TANK with no safety events still surfaces empty_tank.
-    r_status, e_status = collect_device_faults(
+    r_status, e_status, _ = collect_device_fault_details(
         hass,
         entry=entry_unbound,
         adapters={},
@@ -910,7 +910,7 @@ def test_safety_event_faults_and_role_prefix_stripping(hass: HomeAssistant) -> N
         ),
     )
 
-    r_all, e_all = collect_device_faults(
+    r_all, e_all, _ = collect_device_fault_details(
         hass,
         entry=entry_bound,
         adapters={},
@@ -968,7 +968,7 @@ def test_safety_event_faults_and_role_prefix_stripping(hass: HomeAssistant) -> N
             target_id="   ",
         ),
     )
-    r_ovr, e_ovr = collect_device_faults(
+    r_ovr, e_ovr, _ = collect_device_fault_details(
         hass,
         entry=entry_unbound,
         adapters={},

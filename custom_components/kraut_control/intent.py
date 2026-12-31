@@ -10,7 +10,7 @@ from homeassistant.auth.models import User
 from homeassistant.auth.permissions.const import POLICY_CONTROL, POLICY_READ
 from homeassistant.components.homeassistant.const import DATA_EXPOSED_ENTITIES
 from homeassistant.components.homeassistant.exposed_entities import async_should_expose
-from homeassistant.config_entries import ConfigEntry, ConfigEntryState
+from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import device_registry as dr
@@ -31,7 +31,7 @@ from .identifiers import (
     entry_display_name,
     growbox_device_identifier,
 )
-from .models import KrautControlRuntimeData
+from .models import get_loaded_runtime_data
 from .runs.metrics import FLOWER_PHASES, compute_run_summary_view
 
 __all__ = [
@@ -164,20 +164,10 @@ def _growbox_entity_names(
     return exact_names, substring_names
 
 
-def _growbox_match_candidates(hass: HomeAssistant, entry: ConfigEntry[Any]) -> set[str]:
-    """Return normalized matchable names for a growbox (device, display, and entity names/aliases)."""
-    entity_exact, _ = _growbox_entity_names(hass, entry)
-    return _growbox_primary_names(hass, entry) | entity_exact
-
-
 def _live_coordinator(entry: ConfigEntry[Any]) -> KrautControlCoordinator | None:
     """Return the active coordinator for ``entry`` when loaded and not unloading."""
-    if entry.state is not ConfigEntryState.LOADED:
-        return None
-    runtime: object = getattr(entry, "runtime_data", None)
-    if not isinstance(runtime, KrautControlRuntimeData) or runtime.coordinator.is_unloading:
-        return None
-    return runtime.coordinator
+    runtime = get_loaded_runtime_data(entry)
+    return runtime.coordinator if runtime is not None else None
 
 
 def _sorted_active_entries(hass: HomeAssistant) -> list[ConfigEntry[Any]]:

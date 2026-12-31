@@ -59,6 +59,7 @@ from custom_components.kraut_control.engine import (
     IrrigationZonePersistentState,
     IrrigationZoneStatus,
 )
+from custom_components.kraut_control.models import get_loaded_runtime_data
 from custom_components.kraut_control.persistence import KrautControlStore
 from custom_components.kraut_control.repairs import flows as flows_mod
 from custom_components.kraut_control.repairs.flows import (
@@ -154,30 +155,30 @@ async def test_resolve_entry_and_loaded_runtime_guards(hass: HomeAssistant) -> N
     assert resolved_entry == entry
 
     # Unloaded entry returns None even before setup.
-    assert flows_mod._loaded_runtime(entry) is None
+    assert get_loaded_runtime_data(entry) is None
 
     assert await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()
     assert entry.state is ConfigEntryState.LOADED
-    live_rt = flows_mod._loaded_runtime(entry)
+    live_rt = get_loaded_runtime_data(entry)
     assert live_rt is entry.runtime_data
 
     # Unloading coordinator blocks runtime access.
     assert live_rt is not None
     live_rt.coordinator._unloading = True
     try:
-        assert flows_mod._loaded_runtime(entry) is None
+        assert get_loaded_runtime_data(entry) is None
     finally:
         live_rt.coordinator._unloading = False
 
     # Non-KrautControlRuntimeData runtime_data returns None even when LOADED.
     with patch.object(entry, "runtime_data", None):
-        assert flows_mod._loaded_runtime(entry) is None
+        assert get_loaded_runtime_data(entry) is None
 
     # Non-LOADED state with stale runtime_data still attached returns None.
     entry.mock_state(hass, ConfigEntryState.SETUP_RETRY)
     try:
-        assert flows_mod._loaded_runtime(entry) is None
+        assert get_loaded_runtime_data(entry) is None
     finally:
         entry.mock_state(hass, ConfigEntryState.LOADED)
 

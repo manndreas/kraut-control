@@ -34,7 +34,6 @@ from custom_components.kraut_control.persistence.codec.primitives import (
     parse_str_dt_pairs,
     parse_str_float_pairs,
     parse_str_int_pairs,
-    signed_float,
     time_to_hhmm,
 )
 
@@ -171,10 +170,6 @@ def test_float_parsers_and_harvest_slot_preference() -> None:
     assert optional_positive_float(0.005) == 0.01
     assert optional_positive_float(180.006) == 180.01
 
-    assert signed_float(-3.25) == -3.25
-    assert signed_float(4) == 4.0
-    assert _is_positive_zero(signed_float(-0.0))
-
     assert bounded_float(5.0, 1.0, 0.0, 10.0) == 5.0
     assert bounded_float(-10.0, 1.0, -5.0, 5.0) == -5.0
     assert bounded_float(10.0, 1.0, -5.0, 5.0) == 5.0
@@ -186,7 +181,6 @@ def test_float_parsers_and_harvest_slot_preference() -> None:
         assert non_negative_float(bad) == 0.0
         assert optional_non_negative_float(bad) is None
         assert optional_positive_float(bad) is None
-        assert signed_float(bad) == 0.0
         assert bounded_float(bad, 42.0, 0.0, 100.0) == 42.0
 
     assert harvest_slot_pref("any_time") == HARVEST_SLOT_ANY_TIME

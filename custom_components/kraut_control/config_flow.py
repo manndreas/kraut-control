@@ -8,7 +8,6 @@ from typing import Any, Final
 
 from homeassistant.config_entries import (
     ConfigEntry,
-    ConfigEntryState,
     ConfigFlow,
     ConfigFlowResult,
     ConfigSubentryFlow,
@@ -30,7 +29,7 @@ from .bindings import (
     stored_bindings_to_form_defaults,
 )
 from .calibration import collect_calibratable_sensor_ids, prune_sensor_calibrations
-from .coercion import days_since
+from .coercion import clean_entity_id_list, days_since, safe_bool
 from .coercion import opt_str as _opt_str
 from .coercion import safe_enum as _safe_enum
 from .coercion import safe_int as _safe_int
@@ -84,7 +83,7 @@ from .flows import (
 )
 from .flows.selectors import finish_reconfigure, flatten_sections
 from .identifiers import config_entry_unique_id
-from .models import KrautControlRuntimeData
+from .models import get_loaded_runtime_data
 from .persistence import StoredGrowboxState
 from .runs.entry_runs import async_load_live_entry_state, async_sync_reconfigured_state_for_entry
 from .settings_catalog import SettingValidationError, normalize_time_str
@@ -148,11 +147,6 @@ def _clamp_phase_day(raw: object) -> int:
     return max(_MIN_PHASE_DAY, min(_MAX_PHASE_DAY, _safe_int(raw, DEFAULT_PHASE_DAY)))
 
 
-def _safe_bool(raw: object, default: bool) -> bool:
-    """Return ``raw`` only when it is strictly a ``bool``, else ``default``."""
-    return raw if isinstance(raw, bool) else default
-
-
 def _normalize_lights_on_time(raw: object) -> str:
     """Normalize ``lights_on_time`` to ``HH:MM:SS``, falling back to the default."""
     try:
@@ -163,18 +157,7 @@ def _normalize_lights_on_time(raw: object) -> str:
 
 def _clean_entity_list(raw: object) -> list[str]:
     """Return trimmed, order-preserving, case-insensitively deduplicated entity IDs."""
-    if not isinstance(raw, (list, tuple)):
-        return []
-    cleaned: list[str] = []
-    seen: set[str] = set()
-    for item in raw:
-        if (eid := _opt_str(item)) is None:
-            continue
-        key = eid.lower()
-        if key not in seen:
-            seen.add(key)
-            cleaned.append(eid)
-    return cleaned
+    return clean_entity_id_list(raw) if isinstance(raw, (list, tuple)) else []
 
 
 def _pick_field(
@@ -184,16 +167,6 @@ def _pick_field(
 ) -> object:
     """Return the submitted value when ``key`` is present, else fall back to ``draft``."""
     return user_input[key] if key in user_input else draft.get(key)
-
-
-def _loaded_runtime(entry: ConfigEntry[Any]) -> KrautControlRuntimeData | None:
-    """Return ``entry.runtime_data`` only while ``entry`` is loaded and not unloading."""
-    if entry.state is not ConfigEntryState.LOADED:
-        return None
-    runtime = getattr(entry, "runtime_data", None)
-    if not isinstance(runtime, KrautControlRuntimeData) or runtime.coordinator.is_unloading:
-        return None
-    return runtime
 
 
 def _active_controls_for_role(draft: Mapping[str, object], role: ActuatorRole) -> set[str]:
@@ -360,7 +333,7 @@ class KrautControlConfigFlow(ConfigFlow, domain=DOMAIN):
         self._draft[CONF_LIGHTS_ON_TIME] = _normalize_lights_on_time(
             _pick_field(flat_input, self._draft, CONF_LIGHTS_ON_TIME)
         )
-        self._draft[CONF_CARBON_FILTER_INSTALLED] = _safe_bool(
+        self._draft[CONF_CARBON_FILTER_INSTALLED] = safe_bool(
             _pick_field(flat_input, self._draft, CONF_CARBON_FILTER_INSTALLED),
             DEFAULT_CARBON_FILTER_INSTALLED,
         )
@@ -510,7 +483,7 @@ class KrautControlConfigFlow(ConfigFlow, domain=DOMAIN):
         )
         # HA skips reload when entry fields are unchanged; push store edits live.
         if store_changed and entry_unchanged:
-            runtime = _loaded_runtime(entry)
+            runtime = get_loaded_runtime_data(entry)
             if runtime is not None:
                 await runtime.coordinator.async_refresh()
         return finish_reconfigure(

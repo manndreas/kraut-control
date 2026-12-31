@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Final
 
-from homeassistant.config_entries import ConfigEntry, ConfigEntryState
+from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import config_validation as cv
@@ -27,6 +27,7 @@ from .cameras import normalize_tent_cameras
 from .coercion import (
     clamp_finite_float,
     ensure_utc,
+    iter_entity_ids,
     opt_float,
     opt_str,
     safe_enum,
@@ -63,7 +64,12 @@ from .frontend import (
     async_sync_sidebar_dashboard,
 )
 from .media_source import clear_ephemeral_ai_photos
-from .models import KrautControlConfigEntry, KrautControlRuntimeData, async_get_domain_data
+from .models import (
+    KrautControlConfigEntry,
+    KrautControlRuntimeData,
+    async_get_domain_data,
+    get_loaded_runtime_data,
+)
 from .persistence import (
     KrautControlStore,
     StoredGrowboxState,
@@ -73,7 +79,6 @@ from .persistence import (
 from .repairs import delete_entry_repair_issues
 from .services import async_setup_services
 from .settings_catalog import SETTING_DEFINITIONS_BY_OPTION_KEY, get_numeric_bounds
-from .telemetry import _iter_entity_ids
 
 __all__ = [
     "CONFIG_SCHEMA",
@@ -175,7 +180,7 @@ def _setup_snapshot(entry: ConfigEntry[Any]) -> _SetupSnapshot:
         tent_door_sensor=opt_str(opts.get(CONF_TENT_DOOR_SENSOR)),
         leak_sensor=opt_str(opts.get(CONF_LEAK_SENSOR)),
         fire_detectors=tuple(
-            sorted(eid.lower() for eid in _iter_entity_ids(opts.get(CONF_FIRE_DETECTORS)))
+            sorted(eid.lower() for eid in iter_entity_ids(opts.get(CONF_FIRE_DETECTORS)))
         ),
         co2_sensor=opt_str(opts.get(CONF_CO2_SENSOR)),
         ppfd_sensor=opt_str(opts.get(CONF_PPFD_SENSOR)),
@@ -335,7 +340,7 @@ def _attach_runtime_hooks(
         if coordinator.is_unloading:
             return
         if coordinator.is_fire_shutdown_active():
-            coordinator._request_immediate_refresh()
+            coordinator.request_immediate_refresh()
             return
         _ = entry.async_create_task(
             hass,
@@ -440,13 +445,10 @@ async def _async_cleanup_failed_setup(
 
 def _has_other_active_growbox(hass: HomeAssistant, *, excluding_entry_id: str) -> bool:
     """Return True when another loaded, non-unloading KrautControl growbox remains active."""
-    for other in hass.config_entries.async_entries(DOMAIN):
-        if other.entry_id == excluding_entry_id or other.state is not ConfigEntryState.LOADED:
-            continue
-        other_runtime = _get_runtime_data(other)
-        if other_runtime is not None and not other_runtime.coordinator.is_unloading:
-            return True
-    return False
+    return any(
+        other.entry_id != excluding_entry_id and get_loaded_runtime_data(other) is not None
+        for other in hass.config_entries.async_entries(DOMAIN)
+    )
 
 
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:

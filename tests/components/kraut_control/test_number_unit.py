@@ -41,6 +41,7 @@ from custom_components.kraut_control.const import (
     SUBENTRY_TYPE_LUNG_ROOM,
 )
 from custom_components.kraut_control.coordinator import KrautControlCoordinator
+from custom_components.kraut_control.entity import always_supported
 from custom_components.kraut_control.identifiers import entity_unique_id
 from custom_components.kraut_control.models import KrautControlConfigEntry
 from custom_components.kraut_control.number import (
@@ -50,7 +51,6 @@ from custom_components.kraut_control.number import (
     PARALLEL_UPDATES,
     KrautControlConfigNumber,
     KrautControlNumberDescription,
-    _always_supported,
     _clamp_to_bounds,
     _has_lung_room_ventilation,
     _validate_and_clamp_number,
@@ -244,13 +244,13 @@ def test_descriptions_preserve_catalog_parity_and_capability_identity() -> None:
 def test_always_supported_default_gate() -> None:
     """Default capability gate returns True for unconditional descriptions."""
     coord = _as_coordinator(_make_stub_coordinator())
-    assert _always_supported(coord) is True
+    assert always_supported(coord) is True
     custom = KrautControlNumberDescription(
         key="custom_num",
         option_key="custom_opt",
         default_value=1.0,
     )
-    assert custom.capability_fn is _always_supported
+    assert custom.capability_fn is always_supported
     assert custom.capability_fn(coord) is True
 
 

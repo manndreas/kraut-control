@@ -24,6 +24,7 @@ from ...coercion import (
     dt_to_iso,
     ensure_utc,
     is_strict_int,
+    iter_entity_ids,
     safe_enum,
     safe_float,
     strict_finite_float,
@@ -68,7 +69,6 @@ from ...persistence import sort_dedup_journal, sum_journal_cuttings
 from ...runs.context import format_climate_triplet
 from ...runs.lifecycle import POST_HARVEST_PHASES
 from ...runs.repository import merged_active_run_journal, runs_of
-from ...telemetry import _iter_entity_ids
 from ..capabilities import compute_live_growbox_power_watts, has_energy_data
 from ..setup import evaluate_setup_advisor
 from .history import (
@@ -476,17 +476,17 @@ def _collect_calibration_candidates(
     """Collect deduplicated ``(entity_id, metric)`` climate sensors bound to ``coord``."""
     entry = coord.entry
     raw_pairs: list[tuple[str, SensorCalibrationMetric]] = [
-        *((eid, "temp") for eid in _iter_entity_ids(entry.data.get(CONF_TEMP_SENSORS))),
-        *((eid, "rh") for eid in _iter_entity_ids(entry.data.get(CONF_HUMIDITY_SENSORS))),
+        *((eid, "temp") for eid in iter_entity_ids(entry.data.get(CONF_TEMP_SENSORS))),
+        *((eid, "rh") for eid in iter_entity_ids(entry.data.get(CONF_HUMIDITY_SENSORS))),
     ]
     if (ir_eid := _opt_str(entry.options.get(CONF_IR_LEAF_TEMP_SENSOR))) is not None:
         raw_pairs.append((ir_eid, "temp"))
     if (lung_sub := coord.lung_room_subentry) is not None:
         raw_pairs.extend(
-            (eid, "temp") for eid in _iter_entity_ids(lung_sub.data.get(CONF_ROOM_TEMP_SENSORS))
+            (eid, "temp") for eid in iter_entity_ids(lung_sub.data.get(CONF_ROOM_TEMP_SENSORS))
         )
         raw_pairs.extend(
-            (eid, "rh") for eid in _iter_entity_ids(lung_sub.data.get(CONF_ROOM_HUMIDITY_SENSORS))
+            (eid, "rh") for eid in iter_entity_ids(lung_sub.data.get(CONF_ROOM_HUMIDITY_SENSORS))
         )
     jar_fields: tuple[tuple[str, SensorCalibrationMetric], ...] = (
         (CONF_CONTAINER_TEMP_SENSOR, "temp"),

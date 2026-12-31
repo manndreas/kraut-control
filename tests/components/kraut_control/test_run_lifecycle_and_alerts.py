@@ -1133,10 +1133,10 @@ async def test_device_fault_branches_and_dark_period_light_leak_alert(
     assert any(ev.code == "canopy_temp_sensor_missing" for ev in coord.data.result.safety_events)
 
     # C3) 2-probe spread (> 4 C / > 12 % RH) flags sensor_degraded + sensor_probe_spread
-    from custom_components.kraut_control.coordinator.faults import collect_device_faults
+    from custom_components.kraut_control.coordinator.faults import collect_device_fault_details
     from custom_components.kraut_control.engine import FusedChannelResult
 
-    spread_reasons, spread_entities = collect_device_faults(
+    spread_reasons, spread_entities, _ = collect_device_fault_details(
         hass,
         entry=entry,
         adapters=coord.adapters,
@@ -2056,10 +2056,10 @@ async def test_run_display_name_precedence_and_consumers(
 
 
 async def test_service_targeting_exclude_and_all_none_sentinels(hass: HomeAssistant) -> None:
-    """Verify _resolve_target_coordinators honors HA exclude targets and 'all'/'none' sentinels."""
+    """Verify resolve_target_coordinators honors HA exclude targets and 'all'/'none' sentinels."""
     from homeassistant.helpers import area_registry as ar
 
-    from custom_components.kraut_control.services.targeting import _resolve_target_coordinators
+    from custom_components.kraut_control.services.targeting import resolve_target_coordinators
 
     tent_a = await create_tent(hass, "Target Tent Alpha")
     tent_b = await create_tent(hass, "Target Tent Beta")
@@ -2079,7 +2079,7 @@ async def test_service_targeting_exclude_and_all_none_sentinels(hass: HomeAssist
         return ServiceCall(hass, DOMAIN, "set_phase_day", data)
 
     # 'all' resolves every loaded growbox
-    all_coords = _resolve_target_coordinators(hass, _call({"entity_id": "all"}))
+    all_coords = resolve_target_coordinators(hass, _call({"entity_id": "all"}))
     assert {c.entry.entry_id for c in all_coords} == {
         tent_a.entry_id,
         tent_b.entry_id,
@@ -2088,38 +2088,38 @@ async def test_service_targeting_exclude_and_all_none_sentinels(hass: HomeAssist
 
     # 'none' resolves nothing and raises ServiceValidationError
     with pytest.raises(ServiceValidationError):
-        _resolve_target_coordinators(hass, _call({"entity_id": "none"}))
+        resolve_target_coordinators(hass, _call({"entity_id": "none"}))
 
     # exclude by entity_id
-    excl_ent = _resolve_target_coordinators(
+    excl_ent = resolve_target_coordinators(
         hass,
         _call({"entity_id": "all", "exclude": {"entity_id": status_a}}),
     )
     assert {c.entry.entry_id for c in excl_ent} == {tent_b.entry_id, tent_c.entry_id}
 
     # exclude by device_id
-    excl_dev = _resolve_target_coordinators(
+    excl_dev = resolve_target_coordinators(
         hass,
         _call({"entity_id": "all", "exclude": {"device_id": dev_b.id}}),
     )
     assert {c.entry.entry_id for c in excl_dev} == {tent_a.entry_id, tent_c.entry_id}
 
     # exclude by area_id
-    excl_area = _resolve_target_coordinators(
+    excl_area = resolve_target_coordinators(
         hass,
         _call({"entity_id": "all", "exclude": {"area_id": area_gamma.id}}),
     )
     assert {c.entry.entry_id for c in excl_area} == {tent_a.entry_id, tent_b.entry_id}
 
     # exclude={"entity_id": "none"} excludes nothing; exclude={"entity_id": "all"} excludes all
-    excl_none = _resolve_target_coordinators(
+    excl_none = resolve_target_coordinators(
         hass,
         _call({"entity_id": "all", "exclude": {"entity_id": "none"}}),
     )
     assert len(excl_none) == 3
 
     with pytest.raises(ServiceValidationError):
-        _resolve_target_coordinators(
+        resolve_target_coordinators(
             hass,
             _call({"entity_id": "all", "exclude": {"entity_id": "all"}}),
         )

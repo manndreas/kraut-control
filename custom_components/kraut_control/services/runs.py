@@ -75,10 +75,11 @@ from .const import (
     ATTR_STATISTICS_RESOLUTION,
 )
 from .targeting import (
-    _bounded_text,
-    _resolve_target_coordinators,
-    _strict_float,
-    _strict_int,
+    bounded_text,
+    parse_bool,
+    resolve_target_coordinators,
+    strict_float,
+    strict_int,
 )
 
 if TYPE_CHECKING:
@@ -116,11 +117,11 @@ _MAX_DRY_YIELD_GRAMS: Final = 10000.0
 _MAX_RUN_TEXT_LENGTH: Final = 256
 _MAX_SUBSTRATE_NOTE_LENGTH: Final = 512
 _MAX_LANGUAGE_LENGTH: Final = 32
-_RUN_TEXT_VALIDATOR: Final = _bounded_text(_MAX_RUN_TEXT_LENGTH)
-_LINEAGE_TEXT_VALIDATOR: Final = _bounded_text(MAX_LINEAGE_TEXT_LENGTH)
-_SUBSTRATE_NOTE_VALIDATOR: Final = _bounded_text(_MAX_SUBSTRATE_NOTE_LENGTH)
-_RUN_NOTES_VALIDATOR: Final = _bounded_text(MAX_JOURNAL_BODY_LENGTH, allow_newlines=True)
-_LANGUAGE_VALIDATOR: Final = _bounded_text(_MAX_LANGUAGE_LENGTH, strict_str=True)
+_RUN_TEXT_VALIDATOR: Final = bounded_text(_MAX_RUN_TEXT_LENGTH)
+_LINEAGE_TEXT_VALIDATOR: Final = bounded_text(MAX_LINEAGE_TEXT_LENGTH)
+_SUBSTRATE_NOTE_VALIDATOR: Final = bounded_text(_MAX_SUBSTRATE_NOTE_LENGTH)
+_RUN_NOTES_VALIDATOR: Final = bounded_text(MAX_JOURNAL_BODY_LENGTH, allow_newlines=True)
+_LANGUAGE_VALIDATOR: Final = bounded_text(_MAX_LANGUAGE_LENGTH, strict_str=True)
 _DEFAULT_DASHBOARD_FORMAT: Final = "yaml"
 _DASHBOARD_FORMATS: Final[tuple[str, ...]] = ("yaml", "json")
 _DASHBOARD_FORMAT_SET: Final[frozenset[str]] = frozenset(_DASHBOARD_FORMATS)
@@ -181,16 +182,9 @@ class _ExportRunOptions:
     save_to_file: bool
 
 
-def _strict_str(value: object) -> str:
-    """Validate a plain string value, rejecting ``None``, booleans, numbers, and containers."""
-    if not isinstance(value, str):
-        raise vol.Invalid("Expected a string value")
-    return value
-
-
 def _bounded_int(value: object, *, minimum: int, maximum: int, field: str) -> int:
     """Validate an exact integer within ``[minimum, maximum]``."""
-    parsed = _strict_int(value)
+    parsed = strict_int(value)
     if not minimum <= parsed <= maximum:
         raise vol.Invalid(f"{field} must be between {minimum} and {maximum}")
     return parsed
@@ -223,7 +217,7 @@ def _update_plant_count(value: object) -> int:
 
 def _dry_yield_grams(value: object) -> float:
     """Validate a finite dry yield in grams within ``0.0..10000.0``."""
-    grams = _strict_float(value)
+    grams = strict_float(value)
     if not _MIN_DRY_YIELD_GRAMS <= grams <= _MAX_DRY_YIELD_GRAMS:
         raise vol.Invalid(
             f"{CONF_DRY_YIELD_GRAMS} must be between "
@@ -235,7 +229,7 @@ def _dry_yield_grams(value: object) -> float:
 def _expected_harvest_day(value: object) -> int:
     """Validate ``expected_harvest_day`` as ``0`` (clear) or ``MIN..MAX_EXPECTED_HARVEST_DAY``."""
     # Reject booleans before checking 0 because Python treats False == 0.
-    day = _strict_int(value)
+    day = strict_int(value)
     if day == 0 or MIN_EXPECTED_HARVEST_DAY <= day <= MAX_EXPECTED_HARVEST_DAY:
         return day
     raise vol.Invalid(
@@ -303,7 +297,7 @@ def _parse_statistics_resolution(value: object) -> ExportStatisticsResolution:
 
 def _parse_run_selection(value: object) -> str:
     """Validate ``run_selection`` as a bounded clean string, normalizing blank to ``latest``."""
-    cleaned = _bounded_text(_MAX_RUN_TEXT_LENGTH, strict_str=True)(value).strip()
+    cleaned = bounded_text(_MAX_RUN_TEXT_LENGTH, strict_str=True)(value).strip()
     return cleaned or RUN_SELECTION_LATEST
 
 
@@ -327,11 +321,6 @@ def _parse_with_default[T](
     """Validate field ``key`` when present and non-null, else return ``default``."""
     raw = data.get(key)
     return default if raw is None else validator(raw)
-
-
-def _parse_bool(data: Mapping[str, object], key: str, *, default: bool) -> bool:
-    """Return a ``cv.boolean``-coerced flag value, or ``default`` when omitted/``None``."""
-    return _parse_with_default(data, key, cv.boolean, default=default)
 
 
 def _opt_stripped_str(data: Mapping[str, object], key: str) -> str | None:
@@ -411,15 +400,15 @@ def _parse_export_run_options(data: Mapping[str, object]) -> _ExportRunOptions:
             _parse_export_format,
             default=EXPORT_FORMAT_JSON,
         ),
-        include_statistics=_parse_bool(data, ATTR_INCLUDE_STATISTICS, default=True),
+        include_statistics=parse_bool(data, ATTR_INCLUDE_STATISTICS, default=True),
         statistics_resolution=_parse_with_default(
             data,
             ATTR_STATISTICS_RESOLUTION,
             _parse_statistics_resolution,
             default=STATISTICS_RESOLUTION_DAY,
         ),
-        include_timelapse=_parse_bool(data, ATTR_INCLUDE_TIMELAPSE, default=True),
-        save_to_file=_parse_bool(data, ATTR_SAVE_TO_FILE, default=False),
+        include_timelapse=parse_bool(data, ATTR_INCLUDE_TIMELAPSE, default=True),
+        save_to_file=parse_bool(data, ATTR_SAVE_TO_FILE, default=False),
     )
 
 
@@ -630,8 +619,8 @@ async def _handle_start_new_run(hass: HomeAssistant, call: ServiceCall) -> None:
     )
     source_mother_run_id = _opt_validated(data, CONF_SOURCE_MOTHER_RUN_ID, _LINEAGE_TEXT_VALIDATOR)
     source_mother_label = _opt_validated(data, CONF_SOURCE_MOTHER_LABEL, _LINEAGE_TEXT_VALIDATOR)
-    keep_phase_plan = _parse_bool(data, ATTR_KEEP_PHASE_PLAN, default=False)
-    for coord in _resolve_target_coordinators(hass, call):
+    keep_phase_plan = parse_bool(data, ATTR_KEEP_PHASE_PLAN, default=False)
+    for coord in resolve_target_coordinators(hass, call):
         await coord.async_start_new_run(
             initial_phase=phase,
             run_name=run_name,
@@ -654,7 +643,7 @@ async def _handle_set_phase_day(hass: HomeAssistant, call: ServiceCall) -> None:
     """Adjust the active phase day (1..365) on all targeted growboxes."""
     await async_require_admin_if_user(hass, call.context)
     day = _phase_day(call.data.get(CONF_PHASE_DAY))
-    for coord in _resolve_target_coordinators(hass, call):
+    for coord in resolve_target_coordinators(hass, call):
         await coord.async_set_phase_day(day)
 
 
@@ -668,7 +657,7 @@ async def _handle_finish_run(hass: HomeAssistant, call: ServiceCall) -> None:
     notes = _opt_validated(data, CONF_RUN_NOTES, _RUN_NOTES_VALIDATOR)
     dry_yield_grams = _opt_validated(data, CONF_DRY_YIELD_GRAMS, _dry_yield_grams)
     save_export = _opt_validated(data, CONF_SAVE_EXPORT, cv.boolean)
-    for coord in _resolve_target_coordinators(hass, call):
+    for coord in resolve_target_coordinators(hass, call):
         await coord.async_finish_run(
             next_phase=next_phase,
             notes=notes,
@@ -682,7 +671,7 @@ async def _handle_update_run_metadata(hass: HomeAssistant, call: ServiceCall) ->
     await async_require_admin_if_user(hass, call.context)
     patch = _parse_metadata_patch(call.data)
     updated: list[JsonValueType] = []
-    for coord in _resolve_target_coordinators(hass, call):
+    for coord in resolve_target_coordinators(hass, call):
         target_run_id, meta, g_per_kwh = await coord.async_update_run_metadata(
             run_id=patch.run_id,
             run_name=patch.run_name,
@@ -742,7 +731,7 @@ async def _handle_export_dashboard(hass: HomeAssistant, call: ServiceCall) -> Se
 async def _handle_export_run_data(hass: HomeAssistant, call: ServiceCall) -> ServiceResponse:
     """Build JSON or Markdown grow run exports for all targeted growboxes."""
     options = _parse_export_run_options(call.data)
-    coords = _resolve_target_coordinators(hass, call)
+    coords = resolve_target_coordinators(hass, call)
     growbox_exports: list[ExportPayload] = []
     saved_paths: list[JsonValueType] = []
 
@@ -767,14 +756,14 @@ async def _handle_export_run_data(hass: HomeAssistant, call: ServiceCall) -> Ser
 async def _handle_reset_carbon_filter_wear(hass: HomeAssistant, call: ServiceCall) -> None:
     """Reset carbon filter wear counters on all targeted growboxes."""
     await async_require_admin_if_user(hass, call.context)
-    for coord in _resolve_target_coordinators(hass, call):
+    for coord in resolve_target_coordinators(hass, call):
         await coord.async_reset_carbon_filter_wear()
 
 
 async def _handle_reset_setup_recommendations(hass: HomeAssistant, call: ServiceCall) -> None:
     """Reset Setup Advisor observation counters on all targeted growboxes."""
     await async_require_admin_if_user(hass, call.context)
-    for coord in _resolve_target_coordinators(hass, call):
+    for coord in resolve_target_coordinators(hass, call):
         await coord.async_reset_setup_recommendations()
 
 
@@ -782,10 +771,10 @@ async def _handle_set_phase_plan(hass: HomeAssistant, call: ServiceCall) -> Serv
     """Update or reset planned phase durations (days) on all targeted growboxes."""
     await async_require_admin_if_user(hass, call.context)
     data = call.data
-    reset_to_defaults = _parse_bool(data, ATTR_RESET_TO_DEFAULTS, default=False)
+    reset_to_defaults = parse_bool(data, ATTR_RESET_TO_DEFAULTS, default=False)
     phase_days = _parse_phase_plan_days(data)
     plans: list[JsonValueType] = []
-    for coord in _resolve_target_coordinators(hass, call):
+    for coord in resolve_target_coordinators(hass, call):
         resolved = await coord.async_set_phase_plan(
             phase_days=phase_days,
             reset_to_defaults=reset_to_defaults,
