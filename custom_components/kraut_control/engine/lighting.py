@@ -82,6 +82,7 @@ class LightScheduleParams:
     thermal_shutoff_latched: bool = False
     thermal_shutoff_recovery_hysteresis_c: float = DEFAULT_THERMAL_SHUTOFF_RECOVERY_HYSTERESIS_C
     missing_temp_light_cap_pct: float | None = None
+    suppress_missing_temp_derating: bool = False
     inspection_dim_pct: float | None = None
     dark_period_light_leak_guard: bool = False
 
@@ -343,6 +344,9 @@ def evaluate_light_schedule(
         and thermal_critical_shutoff_c > thermal_dim_start_c
     )
     missing_temp_active = canopy_temp_c is None and missing_temp_light_cap_pct is not None
+    missing_temp_derating_allowed = (
+        missing_temp_active and not params.suppress_missing_temp_derating
+    )
 
     next_ppfd_target: float | None = None
     ppfd_occluded = False
@@ -398,7 +402,7 @@ def evaluate_light_schedule(
 
     # P1 fail-safe derating when canopy temperature is lost during lights-on: cap dimmable
     # output (default 70%) without hard-cutting non-dimmable relays so photoperiod stays intact.
-    if missing_temp_active and missing_temp_light_cap_pct is not None:
+    if missing_temp_derating_allowed and missing_temp_light_cap_pct is not None:
         safe_cap = max(floor, min(hard_ceiling, missing_temp_light_cap_pct))
         if safe_cap < level:
             return LightScheduleDecision(

@@ -181,10 +181,11 @@ def compute_heat_limited_light_cut(
         minimum=0.0,
         maximum=max_cut,
     )
-    # Freeze P3 cut while P1 derating, temporary inspection dim, or non-finite temp owns state.
+    # Freeze P3 cut while P1 derating, pending temp debounce, inspection dim, or non-finite temp.
     if (
         ctx.light_decision.thermal_dimming_active
         or ctx.light_decision.missing_temp_derating_active
+        or needs.missing_temp_pending
         or ctx.light_decision.reason_key == "inspection_light_dim"
         or not is_finite_number(needs.temp_err)
     ):
@@ -775,16 +776,19 @@ def compute_tent_appliance_plan(
         if targets.control_temperature
         else _sanitize_thermal_dim_start_c(snapshot.config.thermal_dim_start_c)
     )
-    dehum_heat_blocked = (
-        not needs.mold_risk
-        and (
-            needs.high_temp_override
-            or (
-                needs.t_tent is not None
-                and would_dehumidifier_breach_temp_ceiling(needs.t_tent, dehum_temp_ceiling)
+    dehum_heat_blocked = not needs.mold_risk and (
+        needs.missing_temp_pending
+        or needs.missing_temp_failsafe
+        or (
+            (
+                needs.high_temp_override
+                or (
+                    needs.t_tent is not None
+                    and would_dehumidifier_breach_temp_ceiling(needs.t_tent, dehum_temp_ceiling)
+                )
             )
+            and not dehum_heat_mitigated
         )
-        and not dehum_heat_mitigated
     )
 
     vpd_headroom_defers_dehum = (

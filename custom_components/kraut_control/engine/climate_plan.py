@@ -256,6 +256,7 @@ def _build_tending_plan(
             lung_cool_no_benefit=prev_loop.lung_cool_no_benefit,
             heat_limited_light_cut_pct=prev_loop.heat_limited_light_cut_pct,
             last_exhaust_pct=tending_exhaust,
+            missing_temp_since_utc=ctx.missing_temp_since_utc,
         ),
         # Freeze limit-binding timers (including room_ventilation) across temporary tending pauses.
         limit_binding_seconds=_preserve_positive_timers(
@@ -338,6 +339,7 @@ def _is_light_ppfd_saturated(ctx: TickContext, effective_light_level_pct: float)
         and not ctx.light_decision.thermal_dimming_active
         and not ctx.light_decision.thermal_shutoff_active
         and not ctx.light_decision.missing_temp_derating_active
+        and not ctx.missing_temp_pending
         and not ctx.light_decision.ppfd_occluded
         and effective_light_level_pct >= 99.5
         and snapshot.growbox.ppfd_umol is not None
@@ -712,6 +714,7 @@ def _assemble_climate_plan_result(
             circ_anti_stagnation_latched=circ_plan.anti_stagnation_latched,
             room_mold_breach_latched=lung_outcome.room_mold_breach_latched,
             last_exhaust_pct=exhaust_plan.last_exhaust_pct,
+            missing_temp_since_utc=ctx.missing_temp_since_utc,
         ),
         effective_light_level_pct=effective_light_level_pct,
         lung_demand=lung_outcome.demand,

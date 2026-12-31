@@ -367,6 +367,16 @@ def _select_exhaust_setpoint(
             "pre_dark_purge",
             raw_purge,
         )
+    if needs.missing_temp_pending:
+        # Hold the previous exhaust level within [min_exhaust, effective_fan_cap] while a brief
+        # temp dropout or startup grace is pending so airflow neither drops to baseline nor jumps.
+        prev_exhaust = strict_finite_float(ctx.snapshot.counters.climate_loop.last_exhaust_pct)
+        held_pct = (
+            min(effective_fan_cap, max(min_exhaust, prev_exhaust))
+            if prev_exhaust is not None
+            else min_exhaust
+        )
+        return held_pct, PriorityTier.P3_AGRONOMIC_TARGET, "odor_baseline", None
     if retain_heat_or_moisture:
         return min_exhaust, PriorityTier.P3_AGRONOMIC_TARGET, "retain_heat_or_moisture", None
     if proportional > 0.0:
@@ -501,6 +511,8 @@ def _advance_exhaust_pi_integral(
     dt_scale = _resolve_pi_dt_scale(ctx)
     if dt_scale <= 0.0:
         return pi_integral, clamped_at_cap
+    if needs.missing_temp_pending:
+        return pi_integral, False
 
     mold_approach = finite_or(needs.mold_approach_excess, 0.0)
     can_integrate_cool = (

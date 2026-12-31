@@ -92,6 +92,7 @@ class ClimateNeeds:
     mold_rh_breach_pct: float | None = None
     mold_approach_excess: float = 0.0
     mold_guard_latched: bool = False
+    missing_temp_pending: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -350,6 +351,8 @@ def evaluate_pre_dark_purge_need(
     if grow_metrics is None or not (
         math.isfinite(grow_metrics.air_temp_c) and math.isfinite(grow_metrics.relative_humidity_pct)
     ):
+        if ctx.missing_temp_pending:
+            return False, False, 0.0
         return True, can_vent_dry, PRE_DARK_PURGE_FULL_RH_EXCESS_PCT
     night_t = targets.night_temp_c.midpoint
     predicted_night_rh = estimate_rh_at_temperature_pct(
@@ -801,4 +804,5 @@ def evaluate_climate_needs(
         mold_rh_breach_pct=mold.mold_rh_breach_pct,
         mold_approach_excess=mold_approach_excess,
         mold_guard_latched=mold.mold_guard_latched,
+        missing_temp_pending=ctx.missing_temp_pending,
     )

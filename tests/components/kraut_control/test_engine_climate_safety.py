@@ -1028,7 +1028,7 @@ def test_safety_hierarchy_status_honesty_and_no_exhaust_actuators() -> None:
     assert mold_no_hw.reason_key == "out_of_range_too_humid"
     assert mold_no_hw.active_priority is PriorityTier.P1_CROP_AND_MOLD_GUARD
 
-    # Total sensor outage must never report OPTIMAL
+    # Total sensor outage must never report OPTIMAL (P2 during initial 60 s debounce, P1 once elapsed)
     no_sensors = evaluate_tick(
         make_tick(
             now,
@@ -1041,7 +1041,23 @@ def test_safety_hierarchy_status_honesty_and_no_exhaust_actuators() -> None:
     )
     assert no_sensors.status is ControllerStatus.OUT_OF_RANGE
     assert no_sensors.reason_key == "sensor_degraded"
-    assert no_sensors.active_priority is PriorityTier.P1_CROP_AND_MOLD_GUARD
+    assert no_sensors.active_priority is PriorityTier.P2_EQUIPMENT_AND_FILTER_GUARD
+    assert no_sensors.counters.climate_loop.missing_temp_since_utc == now
+
+    no_sensors_confirmed = evaluate_tick(
+        make_tick(
+            now + timedelta(seconds=60),
+            local_time=time(12, 1),
+            targets=flower,
+            temp_c=None,
+            rh_pct=None,
+            actuators=(ActuatorStateSnapshot("fan.exh", ActuatorRole.EXHAUST_FAN, True, 30.0),),
+            counters=no_sensors.counters,
+        )
+    )
+    assert no_sensors_confirmed.status is ControllerStatus.OUT_OF_RANGE
+    assert no_sensors_confirmed.reason_key == "sensor_degraded"
+    assert no_sensors_confirmed.active_priority is PriorityTier.P1_CROP_AND_MOLD_GUARD
 
     # Cold+humid tent holding exhaust to retain heat (cooler lung room + room heater
     # configured, no tent heater/dehum) must not falsely report passive DEHUMIDIFYING.
@@ -1296,8 +1312,12 @@ def test_canopy_temp_loss_failsafe_during_lights_on() -> None:
     flower = resolve_effective_targets(GrowthPhase.EARLY_FLOWER)
     veg = resolve_effective_targets(GrowthPhase.EARLY_VEG)
 
-    # 1) Full lights-on + quiet hours active: P1 caps light to 70%, holds exhaust >= 60%,
-    # overrides quiet-hours cap, and emits canopy_temp_sensor_missing P1 safety event.
+    confirmed_outage = PersistentCounters(
+        climate_loop=ClimateLoopState(missing_temp_since_utc=now - timedelta(seconds=60))
+    )
+
+    # 1) Full lights-on + quiet hours active after 60 s debounce: P1 caps light to 70%, holds
+    # exhaust >= 60%, overrides quiet-hours cap, and emits canopy_temp_sensor_missing P1 event.
     res = evaluate_tick(
         make_tick(
             now,
@@ -1308,6 +1328,7 @@ def test_canopy_temp_loss_failsafe_during_lights_on() -> None:
                 ActuatorStateSnapshot("light.led", ActuatorRole.GROW_LIGHT, True, 100.0),
                 ActuatorStateSnapshot("fan.exh", ActuatorRole.EXHAUST_FAN, True, 25.0),
             ),
+            counters=confirmed_outage,
             config=ControllerConfig(
                 quiet_hours_enabled=True,
                 quiet_hours_start=time(0, 0),
@@ -1348,6 +1369,7 @@ def test_canopy_temp_loss_failsafe_during_lights_on() -> None:
                 ActuatorStateSnapshot("light.led", ActuatorRole.GROW_LIGHT, True, 55.0),
                 ActuatorStateSnapshot("fan.exh", ActuatorRole.EXHAUST_FAN, True, 25.0),
             ),
+            counters=confirmed_outage,
             config=ControllerConfig(light_intensity_mode=LightIntensityMode.PHASE_PRESET),
         )
     )
@@ -1367,7 +1389,10 @@ def test_canopy_temp_loss_failsafe_during_lights_on() -> None:
             rh_pct=50.0,
             ppfd_umol=250.0,
             actuators=(ActuatorStateSnapshot("light.led", ActuatorRole.GROW_LIGHT, True, 80.0),),
-            counters=PersistentCounters(ppfd_target_dim_pct=80.0),
+            counters=PersistentCounters(
+                ppfd_target_dim_pct=80.0,
+                climate_loop=confirmed_outage.climate_loop,
+            ),
             config=ControllerConfig(light_intensity_mode=LightIntensityMode.PPFD_TARGET),
         )
     )
@@ -2799,3 +2824,567 @@ def test_high_temp_override_hysteresis_smooth_cooldown_and_standby_fire_resets()
     assert fire_loop.mold_guard_latched is False
     assert fire_loop.room_mold_breach_latched is False
     assert fire_loop.last_exhaust_pct is None
+
+
+def test_missing_temp_startup_grace_and_runtime_debounce_behavior() -> None:
+    """Startup grace & 60 s runtime debounce suppress transient glitches while keeping P0/P1 intact."""
+    t0 = datetime(2026, 12, 10, 12, 0, tzinfo=UTC)
+    flower = resolve_effective_targets(GrowthPhase.EARLY_FLOWER)
+    late_flower = resolve_effective_targets(GrowthPhase.LATE_FLOWER)
+    acts = (
+        ActuatorStateSnapshot("light.led", ActuatorRole.GROW_LIGHT, True, 100.0),
+        ActuatorStateSnapshot("fan.exh", ActuatorRole.EXHAUST_FAN, True, 45.0),
+        ActuatorStateSnapshot("valve.irr", ActuatorRole.IRRIGATION_VALVE, False),
+    )
+
+    # 1) Runtime 1-tick (0 s) and 45 s unavailable glitch: suppressed, PI frozen, exhaust held at
+    # last_exhaust_pct (45%), PPFD & heat-limited dim frozen, sub-tick wakeup scheduled at t0 + 60s.
+    seeded_counters = PersistentCounters(
+        last_tick_utc=t0 - timedelta(seconds=30),
+        ppfd_target_dim_pct=82.0,
+        climate_loop=ClimateLoopState(
+            pi_integral_error=6.5,
+            last_exhaust_pct=45.0,
+            heat_limited_light_cut_pct=8.0,
+        ),
+    )
+    cfg_ppfd = ControllerConfig(
+        light_intensity_mode=LightIntensityMode.PPFD_TARGET,
+        heat_limited_light_max_cut_pct=15.0,
+        min_exhaust_pct=25.0,
+        max_exhaust_pct=90.0,
+    )
+    tick0 = evaluate_tick(
+        make_tick(
+            t0,
+            targets=flower,
+            temp_c=None,
+            rh_pct=50.0,
+            ppfd_umol=200.0,
+            actuators=acts,
+            counters=seeded_counters,
+            config=cfg_ppfd,
+        )
+    )
+    assert not any(ev.code == "canopy_temp_sensor_missing" for ev in tick0.safety_events)
+    assert _require_cmd(tick0.commands, ActuatorRole.EXHAUST_FAN).level_pct == pytest.approx(45.0)
+    assert _require_cmd(tick0.commands, ActuatorRole.EXHAUST_FAN).reason_key == "odor_baseline"
+    assert _require_cmd(tick0.commands, ActuatorRole.GROW_LIGHT).reason_key != (
+        "missing_temp_light_derating"
+    )
+    assert tick0.counters.climate_loop.pi_integral_error == pytest.approx(6.5)
+    assert tick0.counters.climate_loop.heat_limited_light_cut_pct == pytest.approx(8.0)
+    assert tick0.counters.ppfd_target_dim_pct == pytest.approx(82.0)
+    assert tick0.counters.climate_loop.missing_temp_since_utc == t0
+    assert tick0.active_priority is PriorityTier.P2_EQUIPMENT_AND_FILTER_GUARD
+
+    # At t0 + 45 s: still pending (< 60 s), wakeup tightened to t0 + 60 s instead of t0 + 75 s.
+    tick45 = evaluate_tick(
+        make_tick(
+            t0 + timedelta(seconds=45),
+            local_time=time(12, 0, 45),
+            targets=flower,
+            temp_c=None,
+            rh_pct=50.0,
+            ppfd_umol=200.0,
+            actuators=acts,
+            counters=tick0.counters,
+            config=cfg_ppfd,
+        )
+    )
+    assert not any(ev.code == "canopy_temp_sensor_missing" for ev in tick45.safety_events)
+    assert tick45.next_wakeup_utc == t0 + timedelta(seconds=60)
+    assert tick45.counters.climate_loop.pi_integral_error == pytest.approx(6.5)
+    assert _require_cmd(tick45.commands, ActuatorRole.EXHAUST_FAN).level_pct == pytest.approx(45.0)
+
+    # Recovery before 60 s clears missing_temp_since_utc cleanly.
+    recovered = evaluate_tick(
+        make_tick(
+            t0 + timedelta(seconds=50),
+            local_time=time(12, 0, 50),
+            targets=flower,
+            temp_c=24.5,
+            rh_pct=50.0,
+            actuators=acts,
+            counters=tick45.counters,
+            config=cfg_ppfd,
+        )
+    )
+    assert recovered.counters.climate_loop.missing_temp_since_utc is None
+
+    # At t0 + 60 s without recovery: P1 failsafe fires immediately.
+    tick60 = evaluate_tick(
+        make_tick(
+            t0 + timedelta(seconds=60),
+            local_time=time(12, 1),
+            targets=flower,
+            temp_c=None,
+            rh_pct=50.0,
+            actuators=acts,
+            counters=tick45.counters,
+            config=cfg_ppfd,
+        )
+    )
+    assert any(ev.code == "canopy_temp_sensor_missing" for ev in tick60.safety_events)
+    assert _require_cmd(tick60.commands, ActuatorRole.GROW_LIGHT).level_pct == pytest.approx(70.0)
+    assert _require_cmd(tick60.commands, ActuatorRole.EXHAUST_FAN).level_pct == pytest.approx(60.0)
+    assert tick60.active_priority is PriorityTier.P1_CROP_AND_MOLD_GUARD
+
+    # 2) Clock rollback (prev_since > now) clamps to now and stays pending instead of false-firing.
+    rollback = evaluate_tick(
+        make_tick(
+            t0,
+            targets=flower,
+            temp_c=None,
+            rh_pct=50.0,
+            actuators=acts,
+            counters=PersistentCounters(
+                climate_loop=ClimateLoopState(missing_temp_since_utc=t0 + timedelta(minutes=5))
+            ),
+        )
+    )
+    assert rollback.counters.climate_loop.missing_temp_since_utc == t0
+    assert not any(ev.code == "canopy_temp_sensor_missing" for ev in rollback.safety_events)
+    # Without prior last_exhaust_pct, pending exhaust falls back cleanly to min_exhaust.
+    assert _require_cmd(rollback.commands, ActuatorRole.EXHAUST_FAN).level_pct == pytest.approx(
+        25.0
+    )
+
+    # 3) Startup grace suppresses missing-temp P1 even after >= 60 s, then fires immediately on exit.
+    grace_start = evaluate_tick(
+        replace(
+            make_tick(t0, targets=flower, temp_c=None, rh_pct=50.0, actuators=acts),
+            in_startup_grace=True,
+        )
+    )
+    assert grace_start.counters.climate_loop.missing_temp_since_utc == t0
+    assert not any(ev.code == "canopy_temp_sensor_missing" for ev in grace_start.safety_events)
+
+    grace_late = evaluate_tick(
+        replace(
+            make_tick(
+                t0 + timedelta(seconds=80),
+                local_time=time(12, 1, 20),
+                targets=flower,
+                temp_c=None,
+                rh_pct=50.0,
+                actuators=acts,
+                counters=grace_start.counters,
+            ),
+            in_startup_grace=True,
+        )
+    )
+    assert not any(ev.code == "canopy_temp_sensor_missing" for ev in grace_late.safety_events)
+    assert grace_late.counters.climate_loop.missing_temp_since_utc == t0
+
+    post_grace = evaluate_tick(
+        replace(
+            make_tick(
+                t0 + timedelta(seconds=95),
+                local_time=time(12, 1, 35),
+                targets=flower,
+                temp_c=None,
+                rh_pct=50.0,
+                actuators=acts,
+                counters=grace_late.counters,
+            ),
+            in_startup_grace=False,
+        )
+    )
+    assert any(ev.code == "canopy_temp_sensor_missing" for ev in post_grace.safety_events)
+    assert _require_cmd(post_grace.commands, ActuatorRole.GROW_LIGHT).level_pct == pytest.approx(
+        70.0
+    )
+    assert _require_cmd(post_grace.commands, ActuatorRole.EXHAUST_FAN).level_pct == pytest.approx(
+        60.0
+    )
+
+    # 4) Confirmed stale/implausible temp fires immediately outside grace, never during grace.
+    confirmed_now = evaluate_tick(
+        make_tick(t0, targets=flower, temp_c=None, rh_pct=50.0, actuators=acts),
+        temp_sensor_fault_confirmed=True,
+    )
+    assert any(ev.code == "canopy_temp_sensor_missing" for ev in confirmed_now.safety_events)
+    confirmed_in_grace = evaluate_tick(
+        replace(
+            make_tick(t0, targets=flower, temp_c=None, rh_pct=50.0, actuators=acts),
+            in_startup_grace=True,
+        ),
+        temp_sensor_fault_confirmed=True,
+    )
+    assert not any(
+        ev.code == "canopy_temp_sensor_missing" for ev in confirmed_in_grace.safety_events
+    )
+
+    # 5) Advisor mode tracks missing_temp_since_utc across ticks without mutating other loop state.
+    adv0 = evaluate_tick(
+        make_tick(
+            t0,
+            operating_mode=OperatingMode.ADVISOR,
+            targets=flower,
+            temp_c=None,
+            rh_pct=50.0,
+            actuators=acts,
+            counters=seeded_counters,
+        )
+    )
+    assert adv0.counters.climate_loop.missing_temp_since_utc == t0
+    assert adv0.counters.climate_loop.pi_integral_error == pytest.approx(6.5)
+    assert not any(ev.code == "canopy_temp_sensor_missing" for ev in adv0.safety_events)
+    adv60 = evaluate_tick(
+        make_tick(
+            t0 + timedelta(seconds=60),
+            local_time=time(12, 1),
+            operating_mode=OperatingMode.ADVISOR,
+            targets=flower,
+            temp_c=None,
+            rh_pct=50.0,
+            actuators=acts,
+            counters=adv0.counters,
+        )
+    )
+    assert any(ev.code == "canopy_temp_sensor_missing" for ev in adv60.safety_events)
+
+    # 6) Tending pause carries missing_temp_since_utc instead of resetting the outage timer.
+    tending_tick = evaluate_tick(
+        make_tick(
+            t0 + timedelta(seconds=30),
+            local_time=time(12, 0, 30),
+            targets=flower,
+            temp_c=None,
+            rh_pct=50.0,
+            actuators=acts,
+            counters=tick0.counters,
+            maintenance_pause_until=t0 + timedelta(minutes=10),
+        )
+    )
+    assert tending_tick.counters.climate_loop.missing_temp_since_utc == t0
+
+    # 7) P0 safety invariants & P1 RH mold guard NEVER suppressed during grace or temp pending.
+    p0_thermal = evaluate_tick(
+        replace(
+            make_tick(
+                t0,
+                targets=flower,
+                temp_c=None,
+                rh_pct=50.0,
+                actuators=acts,
+                counters=PersistentCounters(thermal_shutoff_latched=True),
+            ),
+            in_startup_grace=True,
+        )
+    )
+    assert p0_thermal.status is ControllerStatus.EMERGENCY_THERMAL_CUTOFF
+    assert _require_cmd(p0_thermal.commands, ActuatorRole.GROW_LIGHT).turn_on is False
+    assert _require_cmd(p0_thermal.commands, ActuatorRole.EXHAUST_FAN).level_pct == pytest.approx(
+        100.0
+    )
+
+    p0_fire = evaluate_tick(
+        replace(
+            make_tick(
+                t0,
+                targets=flower,
+                growbox=ZoneEnvironment(
+                    ZoneKind.GROWBOX,
+                    temperature_c=None,
+                    relative_humidity_pct=50.0,
+                    fire_alarm_active=True,
+                    fire_alarm_entity_ids=("binary_sensor.smoke",),
+                    fire_detectors_configured=True,
+                ),
+                actuators=acts,
+            ),
+            in_startup_grace=True,
+        )
+    )
+    assert p0_fire.status is ControllerStatus.EMERGENCY_FIRE_SHUTDOWN
+    assert any(ev.code == "emergency_fire_shutdown" for ev in p0_fire.safety_events)
+
+    p0_leak = evaluate_tick(
+        replace(
+            make_tick(
+                t0,
+                targets=flower,
+                growbox=ZoneEnvironment(
+                    ZoneKind.GROWBOX,
+                    temperature_c=None,
+                    relative_humidity_pct=50.0,
+                    leak_detected=True,
+                ),
+                actuators=acts,
+            ),
+            in_startup_grace=True,
+        )
+    )
+    assert p0_leak.status is ControllerStatus.EMERGENCY_LEAK_LOCKOUT
+    assert any(ev.code == "water_leak_detected" for ev in p0_leak.safety_events)
+    assert _require_cmd(p0_leak.commands, ActuatorRole.IRRIGATION_VALVE).turn_on is False
+
+    p1_mold = evaluate_tick(
+        replace(
+            make_tick(
+                t0,
+                targets=late_flower,
+                temp_c=None,
+                rh_pct=72.0,
+                actuators=acts,
+            ),
+            in_startup_grace=True,
+        )
+    )
+    assert any(ev.code == "botrytis_mold_ceiling" for ev in p1_mold.safety_events)
+    assert _require_cmd(p1_mold.commands, ActuatorRole.EXHAUST_FAN).reason_key == "mold_guard_purge"
+    assert (
+        _require_cmd(p1_mold.commands, ActuatorRole.EXHAUST_FAN).priority
+        is PriorityTier.P1_CROP_AND_MOLD_GUARD
+    )
+
+    # 8) Non-mold dehumidifier waste heat is blocked while canopy temp is blind during lights-on,
+    #    whereas P1 mold_risk dehumidification still fires immediately.
+    acts_with_dehum = (
+        *acts,
+        ActuatorStateSnapshot("switch.dehum", ActuatorRole.DEHUMIDIFIER, True),
+    )
+    non_mold_dehum = evaluate_tick(
+        make_tick(
+            t0,
+            targets=flower,
+            temp_c=None,
+            rh_pct=56.0,
+            actuators=acts_with_dehum,
+            counters=PersistentCounters(
+                climate_loop=ClimateLoopState(dehumidifier_latched=True, last_exhaust_pct=45.0)
+            ),
+        )
+    )
+    assert _require_cmd(non_mold_dehum.commands, ActuatorRole.DEHUMIDIFIER).turn_on is False
+    mold_dehum = evaluate_tick(
+        make_tick(
+            t0,
+            targets=late_flower,
+            temp_c=None,
+            rh_pct=72.0,
+            actuators=acts_with_dehum,
+        )
+    )
+    assert _require_cmd(mold_dehum.commands, ActuatorRole.DEHUMIDIFIER).turn_on is True
+
+    # 9) Pre-dark window (10 min before lights-off) holds exhaust smoothly during missing_temp_pending
+    #    instead of spiking into fail-closed pre-dark purge.
+    pre_dark_now = datetime(2026, 6, 15, 17, 50, tzinfo=UTC)
+    pre_dark_pending = evaluate_tick(
+        replace(
+            make_tick(
+                pre_dark_now,
+                local_time=time(17, 50),
+                targets=flower,
+                temp_c=None,
+                rh_pct=50.0,
+                actuators=acts,
+                counters=seeded_counters,
+            ),
+            in_startup_grace=True,
+        )
+    )
+    pre_dark_exh = _require_cmd(pre_dark_pending.commands, ActuatorRole.EXHAUST_FAN)
+    assert pre_dark_exh.reason_key == "odor_baseline"
+    assert pre_dark_exh.level_pct == pytest.approx(45.0)
+    # When temperature is valid and only RH is missing during pre-dark, fail-closed purge still runs.
+    pre_dark_rh_missing = evaluate_tick(
+        make_tick(
+            pre_dark_now,
+            local_time=time(17, 50),
+            targets=flower,
+            temp_c=24.0,
+            rh_pct=None,
+            actuators=acts,
+        )
+    )
+    assert _require_cmd(pre_dark_rh_missing.commands, ActuatorRole.EXHAUST_FAN).reason_key == (
+        "pre_dark_purge"
+    )
+
+    # 10) Corrupt/boundary missing_temp_debounce_seconds (0, -10, NaN, +Inf) fail closed to 0.0
+    #     outside startup grace while still respecting in_startup_grace=True.
+    for bad_debounce in (0.0, -10.0, float("nan"), float("inf")):
+        bad_cfg = ControllerConfig(missing_temp_debounce_seconds=bad_debounce)
+        outside = evaluate_tick(
+            make_tick(t0, targets=flower, temp_c=None, rh_pct=50.0, actuators=acts, config=bad_cfg)
+        )
+        assert any(ev.code == "canopy_temp_sensor_missing" for ev in outside.safety_events)
+        inside = evaluate_tick(
+            replace(
+                make_tick(
+                    t0, targets=flower, temp_c=None, rh_pct=50.0, actuators=acts, config=bad_cfg
+                ),
+                in_startup_grace=True,
+            )
+        )
+        assert not any(ev.code == "canopy_temp_sensor_missing" for ev in inside.safety_events)
+
+    # 11) Exiting startup grace early (elapsed < 60 s) remains pending, schedules wakeup at t0+60 s,
+    #     and triggers P1 cleanly at t0+60 s.
+    grace_start = evaluate_tick(
+        replace(
+            make_tick(t0, targets=flower, temp_c=None, rh_pct=50.0, actuators=acts),
+            in_startup_grace=True,
+        )
+    )
+    early_exit = evaluate_tick(
+        replace(
+            make_tick(
+                t0 + timedelta(seconds=20),
+                local_time=time(12, 0, 20),
+                targets=flower,
+                temp_c=None,
+                rh_pct=50.0,
+                actuators=acts,
+                counters=grace_start.counters,
+            ),
+            in_startup_grace=False,
+        )
+    )
+    assert not any(ev.code == "canopy_temp_sensor_missing" for ev in early_exit.safety_events)
+    assert early_exit.next_wakeup_utc == t0 + timedelta(seconds=50)
+    confirm_60 = evaluate_tick(
+        make_tick(
+            t0 + timedelta(seconds=60),
+            local_time=time(12, 1),
+            targets=flower,
+            temp_c=None,
+            rh_pct=50.0,
+            actuators=acts,
+            counters=early_exit.counters,
+        )
+    )
+    assert any(ev.code == "canopy_temp_sensor_missing" for ev in confirm_60.safety_events)
+
+    # 12) Exhaust hold clamps last_exhaust_pct to quiet-hours cap and min_exhaust floor.
+    quiet_hold = evaluate_tick(
+        make_tick(
+            t0,
+            targets=flower,
+            temp_c=None,
+            rh_pct=50.0,
+            actuators=acts,
+            counters=PersistentCounters(climate_loop=ClimateLoopState(last_exhaust_pct=80.0)),
+            config=ControllerConfig(
+                quiet_hours_enabled=True,
+                quiet_hours_start=time(0, 0),
+                quiet_hours_end=time(0, 0),
+                quiet_max_fan_pct=35.0,
+                min_exhaust_pct=25.0,
+            ),
+        )
+    )
+    assert _require_cmd(quiet_hold.commands, ActuatorRole.EXHAUST_FAN).level_pct == pytest.approx(
+        35.0
+    )
+    floor_hold = evaluate_tick(
+        make_tick(
+            t0,
+            targets=flower,
+            temp_c=None,
+            rh_pct=50.0,
+            actuators=acts,
+            counters=PersistentCounters(climate_loop=ClimateLoopState(last_exhaust_pct=10.0)),
+            config=ControllerConfig(min_exhaust_pct=25.0),
+        )
+    )
+    assert _require_cmd(floor_hold.commands, ActuatorRole.EXHAUST_FAN).level_pct == pytest.approx(
+        25.0
+    )
+
+    # 13) Measured P0 critical_over_temperature, P1 high_temperature_dimming, and P1 dark light leak
+    #     still fire immediately during in_startup_grace=True.
+    thermal_cfg = ControllerConfig(thermal_dim_start_c=30.0, thermal_critical_shutoff_c=35.0)
+    p0_over = evaluate_tick(
+        replace(
+            make_tick(
+                t0, targets=flower, temp_c=36.0, rh_pct=50.0, actuators=acts, config=thermal_cfg
+            ),
+            in_startup_grace=True,
+        )
+    )
+    assert any(ev.code == "critical_over_temperature" for ev in p0_over.safety_events)
+    p1_dim = evaluate_tick(
+        replace(
+            make_tick(
+                t0, targets=flower, temp_c=31.5, rh_pct=50.0, actuators=acts, config=thermal_cfg
+            ),
+            in_startup_grace=True,
+        )
+    )
+    assert any(ev.code == "high_temperature_dimming" for ev in p1_dim.safety_events)
+    p1_leak = evaluate_tick(
+        replace(
+            make_tick(
+                datetime(2026, 6, 15, 22, 0, tzinfo=UTC),
+                local_time=time(22, 0),
+                targets=flower,
+                growbox=ZoneEnvironment(
+                    ZoneKind.GROWBOX,
+                    temperature_c=22.0,
+                    relative_humidity_pct=50.0,
+                    ppfd_umol=120.0,
+                ),
+                actuators=(
+                    ActuatorStateSnapshot("light.led", ActuatorRole.GROW_LIGHT, True, 100.0),
+                ),
+            ),
+            in_startup_grace=True,
+        )
+    )
+    assert any(ev.code == "flowering_dark_period_light_on" for ev in p1_leak.safety_events)
+
+    # 14) Dark period, DRYING, STANDBY reset missing_temp_since_utc; dt_seconds==0 preserves timer.
+    dark_reset = evaluate_tick(
+        make_tick(
+            datetime(2026, 6, 15, 22, 0, tzinfo=UTC),
+            local_time=time(22, 0),
+            targets=flower,
+            temp_c=None,
+            rh_pct=50.0,
+            actuators=acts,
+            counters=tick0.counters,
+        )
+    )
+    assert dark_reset.counters.climate_loop.missing_temp_since_utc is None
+    drying_reset = evaluate_tick(
+        make_tick(
+            t0 + timedelta(seconds=30),
+            local_time=time(12, 0, 30),
+            targets=resolve_effective_targets(GrowthPhase.DRYING),
+            temp_c=None,
+            rh_pct=55.0,
+            actuators=acts,
+            counters=tick0.counters,
+        )
+    )
+    assert drying_reset.counters.climate_loop.missing_temp_since_utc is None
+    standby_reset = evaluate_tick(
+        make_tick(
+            t0 + timedelta(seconds=30),
+            local_time=time(12, 0, 30),
+            operating_mode=OperatingMode.STANDBY,
+            targets=flower,
+            temp_c=None,
+            rh_pct=50.0,
+            actuators=acts,
+            counters=tick0.counters,
+        )
+    )
+    assert standby_reset.counters.climate_loop.missing_temp_since_utc is None
+    zero_dt = evaluate_tick(
+        make_tick(
+            t0,
+            targets=flower,
+            temp_c=None,
+            rh_pct=50.0,
+            actuators=acts,
+            counters=tick0.counters,
+        )
+    )
+    assert zero_dt.counters.climate_loop.missing_temp_since_utc == t0
+    assert zero_dt.counters.climate_loop.pi_integral_error == pytest.approx(6.5)

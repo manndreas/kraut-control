@@ -1471,12 +1471,13 @@ def test_publish_tick_wakeups_grace_immutability_and_unload(hass: HomeAssistant)
     coord_grace_unload = _FakeCoordinator(
         hass, arbiter=arbiter, room_key="room_a", in_grace=True, is_unloading=True
     )
+    inp_grace = replace(inp, snapshot=replace(inp.snapshot, in_startup_grace=True))
     prior_calls = arbiter.power_fault_calls
     with (
         patch.object(tick_mod, "sync_coordinator_repairs") as spy_repairs,
         patch.object(tick_mod, "async_notify_frontend_update") as spy_notify,
     ):
-        data_ul = publish_tick(coord_grace_unload.as_coord(), inp, sync_both, None)
+        data_ul = publish_tick(coord_grace_unload.as_coord(), inp_grace, sync_both, None)
     assert coord_grace_unload.scheduled_wakeups[-1] is None
     assert data_ul.in_startup_grace is True
     assert data_ul.room_power_fault_entities == ()
