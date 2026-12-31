@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.16.0] - 2026-12-31
+
 ### Added
 
 - **Unified Control Activity History & Climate-Chart Event Markers:** Replaced
@@ -16,9 +18,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Control**, **Lung Room**, and multi-tent **Overview** — complete with `6h /
   24h / 7d` windows, **Safety · Climate · Irrigation · Manual & Phases**
   filters, zone switching, live updates without extra Recorder writes, and
-  optional curated event markers directly on the **Climate History** chart
-  (showing `P0`/`P1` protections, pre-dark purges, maintenance/door/window
-  pauses, manual holds, and phase changes in the chart tooltip).
+  curated event markers directly on the **Climate History** chart (showing
+  `P0`/`P1` protections, pre-dark purges, maintenance/door/window pauses,
+  manual holds, and phase changes in the chart tooltip with a one-click
+  **Events** toggle).
+
+### Fixed
+
+- **No False Temperature-Sensor Fault Alerts on Restart or Brief Reconnects:**
+  Suppresses false *canopy temperature sensor unavailable* alarms, `70%` light
+  derating, and `60%` exhaust fail-safe spikes while Home Assistant is still
+  loading third-party sensor integrations after a restart (startup grace) and
+  across short single-tick sensor reconnects (`< 60 s`). Lamp and exhaust
+  output hold steady during brief dropouts, while `P0` fire/leak/over-temperature
+  shutoffs, `P1` humidity mold protection, and confirmed stale (`> 60 min`) or
+  implausible sensor faults still trigger immediately.
 
 ## [0.15.0] - 2026-12-31
 
@@ -1380,7 +1394,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `set_phase_day`, `finish_run`), energy and cost tracking, automation
   triggers/conditions, interactive Repair wizards, and 10 UI languages.
 
-[Unreleased]: https://github.com/manndreas/kraut-control/compare/v0.15.0...HEAD
+[Unreleased]: https://github.com/manndreas/kraut-control/compare/v0.16.0...HEAD
+[0.16.0]: https://github.com/manndreas/kraut-control/compare/v0.15.0...v0.16.0
 [0.15.0]: https://github.com/manndreas/kraut-control/compare/v0.14.0...v0.15.0
 [0.14.0]: https://github.com/manndreas/kraut-control/compare/v0.13.0...v0.14.0
 [0.13.0]: https://github.com/manndreas/kraut-control/compare/v0.12.0...v0.13.0

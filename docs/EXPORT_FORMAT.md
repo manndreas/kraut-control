@@ -240,7 +240,7 @@ containing per growbox:
 
 ```json
 {
-  "$schema": "https://raw.githubusercontent.com/manndreas/kraut-control/v0.15.0/docs/schemas/grow-report.v1.schema.json",
+  "$schema": "https://raw.githubusercontent.com/manndreas/kraut-control/v0.16.0/docs/schemas/grow-report.v1.schema.json",
   "schema_version": 1,
   "exported_at": "2026-06-01T10:00:00+00:00",
   "growbox": {
