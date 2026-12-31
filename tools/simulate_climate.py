@@ -36,6 +36,7 @@ from custom_components.kraut_control.engine import (
     ManualTargetMode,
     OperatingMode,
     PersistentCounters,
+    PlausibilityInputs,
     PriorityTier,
     RoleLoadCounters,
     SensorPlacement,
@@ -45,6 +46,7 @@ from custom_components.kraut_control.engine import (
     TickResult,
     TickSnapshot,
     ZoneEnvironment,
+    ZoneFusionInputs,
     ZoneKind,
     absolute_humidity_g_m3,
     arbitrate_lung_room,
@@ -1684,17 +1686,19 @@ def run_simulation_config(config: SimulationConfig) -> SimulationSummary:
                 dehum_active, climate_active = _sim_climate_activity(act_state)
                 plaus_eval = evaluate_sensor_plausibility(
                     plausibility_state,
-                    temperature_samples=temp_samples,
-                    humidity_samples=rh_samples,
-                    now_utc=now,
-                    zone=ZoneKind.GROWBOX,
-                    phase=targets.phase,
-                    propagation_dome_used=config.propagation_dome_used,
-                    operating_mode=config.operating_mode,
-                    is_lights_on=act_state["light.led"].is_on,
-                    contact_open=door_open,
-                    dehumidification_active=dehum_active,
-                    climate_activity_active=climate_active,
+                    PlausibilityInputs(
+                        temperature_samples=temp_samples,
+                        humidity_samples=rh_samples,
+                        now_utc=now,
+                        zone=ZoneKind.GROWBOX,
+                        phase=targets.phase,
+                        propagation_dome_used=config.propagation_dome_used,
+                        operating_mode=config.operating_mode,
+                        is_lights_on=act_state["light.led"].is_on,
+                        contact_open=door_open,
+                        dehumidification_active=dehum_active,
+                        climate_activity_active=climate_active,
+                    ),
                 )
                 plausibility_state = plaus_eval.state
                 for pf in plaus_eval.faults:
@@ -1705,11 +1709,13 @@ def run_simulation_config(config: SimulationConfig) -> SimulationSummary:
                 if rh_sensor_implausible:
                     metrics.rh_implausible_ticks += 1
                 growbox_env, _, _ = fuse_zone_environment(
-                    ZoneKind.GROWBOX,
-                    temperature_samples=plaus_eval.temperature_samples,
-                    humidity_samples=plaus_eval.humidity_samples,
-                    contact_open=door_open,
-                    contact_configured=bool(config.door_open_windows),
+                    ZoneFusionInputs(
+                        zone=ZoneKind.GROWBOX,
+                        temperature_samples=plaus_eval.temperature_samples,
+                        humidity_samples=plaus_eval.humidity_samples,
+                        contact_open=door_open,
+                        contact_configured=bool(config.door_open_windows),
+                    )
                 )
                 observed_tent_temp = growbox_env.temperature_c
             else:

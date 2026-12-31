@@ -12,6 +12,7 @@ import { live } from "lit/directives/live.js";
 import { renderMediaLightbox } from "../../components/media_lightbox.ts";
 import { CAMERA_CARD_I18N } from "../../generated/i18n/camera_card.ts";
 import { JOURNAL_CARD_I18N, type JournalCardLabels } from "../../generated/i18n/journal_card.ts";
+import { isSafeMediaPath, resolveSafeMediaSrc } from "../../shared/media_url.ts";
 import type {
   JournalPayload,
   JournalRunSummary,
@@ -46,18 +47,6 @@ import {
   renderTrichomeFields,
 } from "./render_form_parts.ts";
 
-// Forbid whitespace, backslashes, HTML-breaking chars, and ASCII control chars so
-// malformed URLs cannot forge external origins, active schemes, or break attributes.
-// biome-ignore lint/suspicious/noControlCharactersInRegex: explicitly reject ASCII control chars including NUL and CRLF
-const _UNSAFE_URL_CHARS_RE = /[\s\\<>"'`\u0000-\u001f\u007f]/;
-// biome-ignore lint/suspicious/noControlCharactersInRegex: reject raw or percent-encoded ASCII control chars
-const _CONTROL_CHARS_RE = /[\u0000-\u001f\u007f]/;
-// Require http(s):// with a non-empty, userinfo-free authority to block credential URLs.
-const _ABSOLUTE_HTTP_URL_RE = /^https?:\/\/[^/?#@]+(?:[/?#]|$)/i;
-// Allow raster data URLs only; exclude image/svg+xml and text/html active content.
-const _SAFE_RASTER_DATA_URL_RE =
-  /^data:image\/(?:png|jpeg|jpg|gif|webp|avif);base64,[A-Za-z0-9+/=]+$/i;
-
 const _EMPTY_MEDIA_URLS: Readonly<Record<string, string>> = Object.freeze(
   Object.create(null) as Record<string, string>,
 );
@@ -80,45 +69,6 @@ function _hasValidArchivedRunId(runId: string | null | undefined): boolean {
   return Boolean(clean && clean.toLowerCase() !== "current");
 }
 
-function _isSafeMediaPath(raw: string): boolean {
-  if (!raw.startsWith("/") || raw.startsWith("//") || _UNSAFE_URL_CHARS_RE.test(raw)) {
-    return false;
-  }
-  const queryOrHashIdx = raw.search(/[?#]/);
-  const rawPath = queryOrHashIdx === -1 ? raw : raw.slice(0, queryOrHashIdx);
-  if (rawPath.length < 2) {
-    return false;
-  }
-  for (const segment of rawPath.split("/")) {
-    let decoded: string;
-    try {
-      decoded = decodeURIComponent(segment);
-    } catch {
-      return false;
-    }
-    if (
-      _CONTROL_CHARS_RE.test(decoded) ||
-      decoded.split(/[/\\]/).some((part) => part === "." || part === "..")
-    ) {
-      return false;
-    }
-  }
-  return true;
-}
-
-function _resolveSafeMediaSrc(raw: unknown): string | null {
-  if (typeof raw !== "string" || _CONTROL_CHARS_RE.test(raw)) return null;
-  const trimmed = raw.trim();
-  if (!trimmed || _UNSAFE_URL_CHARS_RE.test(trimmed)) return null;
-  if (trimmed.startsWith("/")) {
-    return _isSafeMediaPath(trimmed) ? trimmed : null;
-  }
-  if (/^blob:/i.test(trimmed) && trimmed.length > 5) return trimmed;
-  if (_ABSOLUTE_HTTP_URL_RE.test(trimmed)) return trimmed;
-  if (_SAFE_RASTER_DATA_URL_RE.test(trimmed)) return trimmed;
-  return null;
-}
-
 interface SafeMediaLookup {
   readonly safePath: string | null;
   readonly safeSrc: string | undefined;
@@ -133,14 +83,14 @@ function _lookupSafeMediaSrc(
   if (!cleanPath) {
     return { safePath: null, safeSrc: undefined, invalid: false };
   }
-  if (!_isSafeMediaPath(cleanPath)) {
+  if (!isSafeMediaPath(cleanPath)) {
     return { safePath: null, safeSrc: undefined, invalid: true };
   }
   // Use Object.hasOwn so prototype keys never resolve as media URLs.
   if (!mediaUrls || !Object.hasOwn(mediaUrls, cleanPath)) {
     return { safePath: cleanPath, safeSrc: undefined, invalid: false };
   }
-  const safeSrc = _resolveSafeMediaSrc(mediaUrls[cleanPath]);
+  const safeSrc = resolveSafeMediaSrc(mediaUrls[cleanPath], { trim: true });
   if (safeSrc === null) {
     return { safePath: cleanPath, safeSrc: undefined, invalid: true };
   }

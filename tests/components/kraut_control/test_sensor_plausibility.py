@@ -54,6 +54,8 @@ from custom_components.kraut_control.engine import (
     GrowthPhase,
     OperatingMode,
     PersistentCounters,
+    PlausibilityConfig,
+    PlausibilityInputs,
     PriorityTier,
     SensorPlacement,
     SensorPlausibilityFault,
@@ -142,10 +144,12 @@ def test_saturated_rh_hold_hysteresis_calibration_latch_and_clear() -> None:
     # Calibration offset (-3%) shifts calibrated value to 97%, but raw is 100% -> must still catch.
     res1 = evaluate_sensor_plausibility(
         state,
-        temperature_samples=(),
-        humidity_samples=(_sample("sensor.rh", 97.0, raw_value=100.0),),
-        now_utc=_T0,
-        dehumidification_active=True,
+        PlausibilityInputs(
+            temperature_samples=(),
+            humidity_samples=(_sample("sensor.rh", 97.0, raw_value=100.0),),
+            now_utc=_T0,
+            dehumidification_active=True,
+        ),
     )
     assert not res1.faults
     assert not res1.all_control_rh_implausible
@@ -153,10 +157,12 @@ def test_saturated_rh_hold_hysteresis_calibration_latch_and_clear() -> None:
     # Jitter into hysteresis band [98%, 99%) preserves saturation timer without resetting.
     res2 = evaluate_sensor_plausibility(
         res1.state,
-        temperature_samples=(),
-        humidity_samples=(_sample("sensor.rh", 95.5, raw_value=98.5),),
-        now_utc=_T0 + timedelta(seconds=900),
-        dehumidification_active=True,
+        PlausibilityInputs(
+            temperature_samples=(),
+            humidity_samples=(_sample("sensor.rh", 95.5, raw_value=98.5),),
+            now_utc=_T0 + timedelta(seconds=900),
+            dehumidification_active=True,
+        ),
     )
     assert not res2.faults
     assert res2.state.probes["rh:sensor.rh"].saturated_since_utc == _T0
@@ -164,10 +170,12 @@ def test_saturated_rh_hold_hysteresis_calibration_latch_and_clear() -> None:
     # Reaching full 30-minute hold inside hysteresis band triggers saturated_rh.
     res3 = evaluate_sensor_plausibility(
         res2.state,
-        temperature_samples=(),
-        humidity_samples=(_sample("sensor.rh", 95.2, raw_value=98.2),),
-        now_utc=_T0 + timedelta(seconds=DEFAULT_SATURATED_RH_HOLD_SECONDS),
-        dehumidification_active=True,
+        PlausibilityInputs(
+            temperature_samples=(),
+            humidity_samples=(_sample("sensor.rh", 95.2, raw_value=98.2),),
+            now_utc=_T0 + timedelta(seconds=DEFAULT_SATURATED_RH_HOLD_SECONDS),
+            dehumidification_active=True,
+        ),
     )
     assert len(res3.faults) == 1
     assert res3.faults[0].kind == "saturated_rh"
@@ -180,10 +188,12 @@ def test_saturated_rh_hold_hysteresis_calibration_latch_and_clear() -> None:
     # Once latched, pausing the dehumidifier (dehumidification_active=False) must NOT clear fault.
     res4 = evaluate_sensor_plausibility(
         res3.state,
-        temperature_samples=(),
-        humidity_samples=(_sample("sensor.rh", 97.0, raw_value=100.0),),
-        now_utc=_T0 + timedelta(seconds=DEFAULT_SATURATED_RH_HOLD_SECONDS + 60),
-        dehumidification_active=False,
+        PlausibilityInputs(
+            temperature_samples=(),
+            humidity_samples=(_sample("sensor.rh", 97.0, raw_value=100.0),),
+            now_utc=_T0 + timedelta(seconds=DEFAULT_SATURATED_RH_HOLD_SECONDS + 60),
+            dehumidification_active=False,
+        ),
     )
     assert len(res4.faults) == 1
     assert res4.faults[0].kind == "saturated_rh"
@@ -192,12 +202,14 @@ def test_saturated_rh_hold_hysteresis_calibration_latch_and_clear() -> None:
     # Dropping below 98.0% clear threshold clears the saturation latch cleanly.
     res5 = evaluate_sensor_plausibility(
         res4.state,
-        temperature_samples=(),
-        humidity_samples=(
-            _sample("sensor.rh", 94.0, raw_value=DEFAULT_SATURATED_RH_CLEAR_PCT - 0.1),
+        PlausibilityInputs(
+            temperature_samples=(),
+            humidity_samples=(
+                _sample("sensor.rh", 94.0, raw_value=DEFAULT_SATURATED_RH_CLEAR_PCT - 0.1),
+            ),
+            now_utc=_T0 + timedelta(seconds=DEFAULT_SATURATED_RH_HOLD_SECONDS + 120),
+            dehumidification_active=False,
         ),
-        now_utc=_T0 + timedelta(seconds=DEFAULT_SATURATED_RH_HOLD_SECONDS + 120),
-        dehumidification_active=False,
     )
     assert not res5.faults
     assert res5.all_control_rh_implausible is False
@@ -211,17 +223,21 @@ def test_saturated_rh_threshold_trigger_and_non_drying_suppression() -> None:
     # Without active dehumidification, even 100% RH for 1 hour does not trigger saturated_rh.
     res1 = evaluate_sensor_plausibility(
         state,
-        temperature_samples=(),
-        humidity_samples=(_sample("sensor.rh", 100.0),),
-        now_utc=_T0,
-        dehumidification_active=False,
+        PlausibilityInputs(
+            temperature_samples=(),
+            humidity_samples=(_sample("sensor.rh", 100.0),),
+            now_utc=_T0,
+            dehumidification_active=False,
+        ),
     )
     res2 = evaluate_sensor_plausibility(
         res1.state,
-        temperature_samples=(),
-        humidity_samples=(_sample("sensor.rh", 100.0),),
-        now_utc=_T0 + timedelta(seconds=3600),
-        dehumidification_active=False,
+        PlausibilityInputs(
+            temperature_samples=(),
+            humidity_samples=(_sample("sensor.rh", 100.0),),
+            now_utc=_T0 + timedelta(seconds=3600),
+            dehumidification_active=False,
+        ),
     )
     assert not res2.faults
     assert res2.state.probes["rh:sensor.rh"].saturated_since_utc is None
@@ -229,27 +245,33 @@ def test_saturated_rh_threshold_trigger_and_non_drying_suppression() -> None:
     # First tick inside [98, 99) without prior saturation does not start timer.
     res_band = evaluate_sensor_plausibility(
         SensorPlausibilityState(),
-        temperature_samples=(),
-        humidity_samples=(_sample("sensor.rh", 98.5),),
-        now_utc=_T0,
-        dehumidification_active=True,
+        PlausibilityInputs(
+            temperature_samples=(),
+            humidity_samples=(_sample("sensor.rh", 98.5),),
+            now_utc=_T0,
+            dehumidification_active=True,
+        ),
     )
     assert res_band.state.probes["rh:sensor.rh"].saturated_since_utc is None
 
     # Direct >= 99% with drying starts timer and fires at >= 1800s.
     res_a = evaluate_sensor_plausibility(
         SensorPlausibilityState(),
-        temperature_samples=(),
-        humidity_samples=(_sample("sensor.rh", DEFAULT_SATURATED_RH_THRESHOLD_PCT),),
-        now_utc=_T0,
-        dehumidification_active=True,
+        PlausibilityInputs(
+            temperature_samples=(),
+            humidity_samples=(_sample("sensor.rh", DEFAULT_SATURATED_RH_THRESHOLD_PCT),),
+            now_utc=_T0,
+            dehumidification_active=True,
+        ),
     )
     res_b = evaluate_sensor_plausibility(
         res_a.state,
-        temperature_samples=(),
-        humidity_samples=(_sample("sensor.rh", 99.5),),
-        now_utc=_T0 + timedelta(seconds=DEFAULT_SATURATED_RH_HOLD_SECONDS),
-        dehumidification_active=True,
+        PlausibilityInputs(
+            temperature_samples=(),
+            humidity_samples=(_sample("sensor.rh", 99.5),),
+            now_utc=_T0 + timedelta(seconds=DEFAULT_SATURATED_RH_HOLD_SECONDS),
+            dehumidification_active=True,
+        ),
     )
     assert len(res_b.faults) == 1
     assert res_b.faults[0].kind == "saturated_rh"
@@ -259,46 +281,54 @@ def test_saturated_rh_propagation_dome_suppression_scoped_to_growbox_seedling() 
     """Propagation dome suppresses saturated_rh only in Growbox Seedling phase."""
     s1 = evaluate_sensor_plausibility(
         SensorPlausibilityState(),
-        temperature_samples=(),
-        humidity_samples=(_sample("sensor.rh", 99.5),),
-        now_utc=_T0,
-        zone=ZoneKind.GROWBOX,
-        phase=GrowthPhase.SEEDLING,
-        propagation_dome_used=True,
-        dehumidification_active=True,
+        PlausibilityInputs(
+            temperature_samples=(),
+            humidity_samples=(_sample("sensor.rh", 99.5),),
+            now_utc=_T0,
+            zone=ZoneKind.GROWBOX,
+            phase=GrowthPhase.SEEDLING,
+            propagation_dome_used=True,
+            dehumidification_active=True,
+        ),
     )
     s2 = evaluate_sensor_plausibility(
         s1.state,
-        temperature_samples=(),
-        humidity_samples=(_sample("sensor.rh", 99.5),),
-        now_utc=_T0 + timedelta(seconds=3600),
-        zone=ZoneKind.GROWBOX,
-        phase=GrowthPhase.SEEDLING,
-        propagation_dome_used=True,
-        dehumidification_active=True,
+        PlausibilityInputs(
+            temperature_samples=(),
+            humidity_samples=(_sample("sensor.rh", 99.5),),
+            now_utc=_T0 + timedelta(seconds=3600),
+            zone=ZoneKind.GROWBOX,
+            phase=GrowthPhase.SEEDLING,
+            propagation_dome_used=True,
+            dehumidification_active=True,
+        ),
     )
     assert not s2.faults
 
     # In Late Flower (or Lung Room), propagation_dome_used=True does NOT suppress saturated_rh.
     f1 = evaluate_sensor_plausibility(
         SensorPlausibilityState(),
-        temperature_samples=(),
-        humidity_samples=(_sample("sensor.rh", 99.5),),
-        now_utc=_T0,
-        zone=ZoneKind.GROWBOX,
-        phase=GrowthPhase.LATE_FLOWER,
-        propagation_dome_used=True,
-        dehumidification_active=True,
+        PlausibilityInputs(
+            temperature_samples=(),
+            humidity_samples=(_sample("sensor.rh", 99.5),),
+            now_utc=_T0,
+            zone=ZoneKind.GROWBOX,
+            phase=GrowthPhase.LATE_FLOWER,
+            propagation_dome_used=True,
+            dehumidification_active=True,
+        ),
     )
     f2 = evaluate_sensor_plausibility(
         f1.state,
-        temperature_samples=(),
-        humidity_samples=(_sample("sensor.rh", 99.5),),
-        now_utc=_T0 + timedelta(seconds=DEFAULT_SATURATED_RH_HOLD_SECONDS),
-        zone=ZoneKind.GROWBOX,
-        phase=GrowthPhase.LATE_FLOWER,
-        propagation_dome_used=True,
-        dehumidification_active=True,
+        PlausibilityInputs(
+            temperature_samples=(),
+            humidity_samples=(_sample("sensor.rh", 99.5),),
+            now_utc=_T0 + timedelta(seconds=DEFAULT_SATURATED_RH_HOLD_SECONDS),
+            zone=ZoneKind.GROWBOX,
+            phase=GrowthPhase.LATE_FLOWER,
+            propagation_dome_used=True,
+            dehumidification_active=True,
+        ),
     )
     assert [f.kind for f in f2.faults] == ["saturated_rh"]
 
@@ -308,60 +338,72 @@ def test_flatline_detection_activity_standby_light_flip_and_recovery() -> None:
     # Standby mode: no flatline even after 4 hours of constant readings and actuator activity.
     st1 = evaluate_sensor_plausibility(
         SensorPlausibilityState(),
-        temperature_samples=(_sample("sensor.t", 22.0),),
-        humidity_samples=(),
-        now_utc=_T0,
-        operating_mode=OperatingMode.STANDBY,
-        climate_activity_active=True,
+        PlausibilityInputs(
+            temperature_samples=(_sample("sensor.t", 22.0),),
+            humidity_samples=(),
+            now_utc=_T0,
+            operating_mode=OperatingMode.STANDBY,
+            climate_activity_active=True,
+        ),
     )
     st2 = evaluate_sensor_plausibility(
         st1.state,
-        temperature_samples=(_sample("sensor.t", 22.0),),
-        humidity_samples=(),
-        now_utc=_T0 + timedelta(seconds=DEFAULT_FLATLINE_HOLD_SECONDS + 600),
-        operating_mode=OperatingMode.STANDBY,
-        climate_activity_active=True,
+        PlausibilityInputs(
+            temperature_samples=(_sample("sensor.t", 22.0),),
+            humidity_samples=(),
+            now_utc=_T0 + timedelta(seconds=DEFAULT_FLATLINE_HOLD_SECONDS + 600),
+            operating_mode=OperatingMode.STANDBY,
+            climate_activity_active=True,
+        ),
     )
     assert not st2.faults
 
     # Active mode with NO climate activity and NO light transition: no flatline.
     idle1 = evaluate_sensor_plausibility(
         SensorPlausibilityState(),
-        temperature_samples=(_sample("sensor.t", 22.0),),
-        humidity_samples=(),
-        now_utc=_T0,
-        is_lights_on=True,
-        climate_activity_active=False,
+        PlausibilityInputs(
+            temperature_samples=(_sample("sensor.t", 22.0),),
+            humidity_samples=(),
+            now_utc=_T0,
+            is_lights_on=True,
+            climate_activity_active=False,
+        ),
     )
     idle2 = evaluate_sensor_plausibility(
         idle1.state,
-        temperature_samples=(_sample("sensor.t", 22.0),),
-        humidity_samples=(),
-        now_utc=_T0 + timedelta(seconds=DEFAULT_FLATLINE_HOLD_SECONDS + 600),
-        is_lights_on=True,
-        climate_activity_active=False,
+        PlausibilityInputs(
+            temperature_samples=(_sample("sensor.t", 22.0),),
+            humidity_samples=(),
+            now_utc=_T0 + timedelta(seconds=DEFAULT_FLATLINE_HOLD_SECONDS + 600),
+            is_lights_on=True,
+            climate_activity_active=False,
+        ),
     )
     assert not idle2.faults
 
     # Light transition (True -> False) counts as climate activity and triggers flatline at 3h.
     flip = evaluate_sensor_plausibility(
         idle1.state,
-        temperature_samples=(_sample("sensor.t", 22.0),),
-        humidity_samples=(),
-        now_utc=_T0 + timedelta(seconds=3600),
-        is_lights_on=False,
-        climate_activity_active=False,
+        PlausibilityInputs(
+            temperature_samples=(_sample("sensor.t", 22.0),),
+            humidity_samples=(),
+            now_utc=_T0 + timedelta(seconds=3600),
+            is_lights_on=False,
+            climate_activity_active=False,
+        ),
     )
     assert not flip.faults
     assert flip.state.probes["temp:sensor.t"].flatline_had_climate_activity is True
 
     fired = evaluate_sensor_plausibility(
         flip.state,
-        temperature_samples=(_sample("sensor.t", 22.0),),
-        humidity_samples=(),
-        now_utc=_T0 + timedelta(seconds=DEFAULT_FLATLINE_HOLD_SECONDS),
-        is_lights_on=False,
-        climate_activity_active=False,
+        PlausibilityInputs(
+            temperature_samples=(_sample("sensor.t", 22.0),),
+            humidity_samples=(),
+            now_utc=_T0 + timedelta(seconds=DEFAULT_FLATLINE_HOLD_SECONDS),
+            is_lights_on=False,
+            climate_activity_active=False,
+        ),
     )
     assert len(fired.faults) == 1
     assert fired.faults[0].kind == "flatline"
@@ -371,11 +413,13 @@ def test_flatline_detection_activity_standby_light_flip_and_recovery() -> None:
     # Reading changing by > epsilon clears flatline immediately.
     recovered = evaluate_sensor_plausibility(
         fired.state,
-        temperature_samples=(_sample("sensor.t", 22.2),),
-        humidity_samples=(),
-        now_utc=_T0 + timedelta(seconds=DEFAULT_FLATLINE_HOLD_SECONDS + 30),
-        is_lights_on=False,
-        climate_activity_active=True,
+        PlausibilityInputs(
+            temperature_samples=(_sample("sensor.t", 22.2),),
+            humidity_samples=(),
+            now_utc=_T0 + timedelta(seconds=DEFAULT_FLATLINE_HOLD_SECONDS + 30),
+            is_lights_on=False,
+            climate_activity_active=True,
+        ),
     )
     assert not recovered.faults
     assert recovered.implausible_temp_ids == ()
@@ -385,19 +429,23 @@ def test_saturated_rh_takes_precedence_over_flatline_on_stuck_100_pct() -> None:
     """A 100% stuck RH probe held > 3h emits saturated_rh rather than double-faulting flatline."""
     r1 = evaluate_sensor_plausibility(
         SensorPlausibilityState(),
-        temperature_samples=(),
-        humidity_samples=(_sample("sensor.rh", 100.0),),
-        now_utc=_T0,
-        dehumidification_active=True,
-        climate_activity_active=True,
+        PlausibilityInputs(
+            temperature_samples=(),
+            humidity_samples=(_sample("sensor.rh", 100.0),),
+            now_utc=_T0,
+            dehumidification_active=True,
+            climate_activity_active=True,
+        ),
     )
     r2 = evaluate_sensor_plausibility(
         r1.state,
-        temperature_samples=(),
-        humidity_samples=(_sample("sensor.rh", 100.0),),
-        now_utc=_T0 + timedelta(seconds=DEFAULT_FLATLINE_HOLD_SECONDS + 60),
-        dehumidification_active=True,
-        climate_activity_active=True,
+        PlausibilityInputs(
+            temperature_samples=(),
+            humidity_samples=(_sample("sensor.rh", 100.0),),
+            now_utc=_T0 + timedelta(seconds=DEFAULT_FLATLINE_HOLD_SECONDS + 60),
+            dehumidification_active=True,
+            climate_activity_active=True,
+        ),
     )
     assert [f.kind for f in r2.faults] == ["saturated_rh"]
 
@@ -406,18 +454,22 @@ def test_implausible_jump_single_tick_absorption_tick2_confirm_dt_zero_and_recov
     """Single-tick spike is absorbed cleanly; Tick 2 confirms jump; dt=0 preserves state."""
     base = evaluate_sensor_plausibility(
         SensorPlausibilityState(),
-        temperature_samples=(_sample("sensor.t", 24.0),),
-        humidity_samples=(_sample("sensor.rh", 50.0),),
-        now_utc=_T0,
+        PlausibilityInputs(
+            temperature_samples=(_sample("sensor.t", 24.0),),
+            humidity_samples=(_sample("sensor.rh", 50.0),),
+            now_utc=_T0,
+        ),
     )
 
     # Tick 1 spike (+7 °C > 5 °C, +30% > 25%): transient_spike=True, zero fault.
     t1 = _T0 + timedelta(seconds=30)
     spike1 = evaluate_sensor_plausibility(
         base.state,
-        temperature_samples=(_sample("sensor.t", 24.0 + DEFAULT_MAX_TEMP_JUMP_C + 2.0),),
-        humidity_samples=(_sample("sensor.rh", 50.0 + DEFAULT_MAX_RH_JUMP_PCT + 5.0),),
-        now_utc=t1,
+        PlausibilityInputs(
+            temperature_samples=(_sample("sensor.t", 24.0 + DEFAULT_MAX_TEMP_JUMP_C + 2.0),),
+            humidity_samples=(_sample("sensor.rh", 50.0 + DEFAULT_MAX_RH_JUMP_PCT + 5.0),),
+            now_utc=t1,
+        ),
     )
     assert not spike1.faults
     assert spike1.temperature_samples[0].transient_spike is True
@@ -434,9 +486,9 @@ def test_implausible_jump_single_tick_absorption_tick2_confirm_dt_zero_and_recov
     # must NOT escalate Tick 1 -> Tick 2.
     dup_pending = evaluate_sensor_plausibility(
         spike1.state,
-        temperature_samples=(_sample("sensor.t", 31.0),),
-        humidity_samples=(),
-        now_utc=t1,
+        PlausibilityInputs(
+            temperature_samples=(_sample("sensor.t", 31.0),), humidity_samples=(), now_utc=t1
+        ),
     )
     assert not dup_pending.faults
     assert dup_pending.temperature_samples[0].is_implausible is False
@@ -444,9 +496,11 @@ def test_implausible_jump_single_tick_absorption_tick2_confirm_dt_zero_and_recov
     # Recovering on Tick 2 leaves zero faults ever raised.
     recovered_glitch = evaluate_sensor_plausibility(
         spike1.state,
-        temperature_samples=(_sample("sensor.t", 24.2),),
-        humidity_samples=(_sample("sensor.rh", 51.0),),
-        now_utc=_T0 + timedelta(seconds=60),
+        PlausibilityInputs(
+            temperature_samples=(_sample("sensor.t", 24.2),),
+            humidity_samples=(_sample("sensor.rh", 51.0),),
+            now_utc=_T0 + timedelta(seconds=60),
+        ),
     )
     assert not recovered_glitch.faults
     assert recovered_glitch.state.probes["temp:sensor.t"].pending_jump_value is None
@@ -455,9 +509,11 @@ def test_implausible_jump_single_tick_absorption_tick2_confirm_dt_zero_and_recov
     t2 = _T0 + timedelta(seconds=60)
     confirmed = evaluate_sensor_plausibility(
         spike1.state,
-        temperature_samples=(_sample("sensor.t", 31.5),),
-        humidity_samples=(_sample("sensor.rh", 82.0),),
-        now_utc=t2,
+        PlausibilityInputs(
+            temperature_samples=(_sample("sensor.t", 31.5),),
+            humidity_samples=(_sample("sensor.rh", 82.0),),
+            now_utc=t2,
+        ),
     )
     assert len(confirmed.faults) == 2
     assert confirmed.faults[0].kind == "implausible_jump"
@@ -469,9 +525,9 @@ def test_implausible_jump_single_tick_absorption_tick2_confirm_dt_zero_and_recov
     # Duplicate timestamp (dt == 0.0) while jump_fault_active preserves active fault.
     dup_active = evaluate_sensor_plausibility(
         confirmed.state,
-        temperature_samples=(_sample("sensor.t", 31.5),),
-        humidity_samples=(),
-        now_utc=t2,
+        PlausibilityInputs(
+            temperature_samples=(_sample("sensor.t", 31.5),), humidity_samples=(), now_utc=t2
+        ),
     )
     assert len(dup_active.faults) == 1
     assert dup_active.faults[0].kind == "implausible_jump"
@@ -479,9 +535,11 @@ def test_implausible_jump_single_tick_absorption_tick2_confirm_dt_zero_and_recov
     # Gap longer than jump_max_window_seconds re-baselines cleanly.
     rebaselined = evaluate_sensor_plausibility(
         confirmed.state,
-        temperature_samples=(_sample("sensor.t", 31.5),),
-        humidity_samples=(),
-        now_utc=t2 + timedelta(seconds=DEFAULT_JUMP_MAX_WINDOW_SECONDS + 10),
+        PlausibilityInputs(
+            temperature_samples=(_sample("sensor.t", 31.5),),
+            humidity_samples=(),
+            now_utc=t2 + timedelta(seconds=DEFAULT_JUMP_MAX_WINDOW_SECONDS + 10),
+        ),
     )
     assert not rebaselined.faults
     assert rebaselined.state.probes["temp:sensor.t"].last_raw_value == 31.5
@@ -491,25 +549,29 @@ def test_door_open_cooldown_calibration_change_clock_rollback_and_skips() -> Non
     """Door cooldown suppresses jumps; calibration changes, clock rollback, and monitor-only stay safe."""
     base = evaluate_sensor_plausibility(
         SensorPlausibilityState(),
-        temperature_samples=(
-            _sample("sensor.t", 25.0, raw_value=25.0),
-            _sample("sensor.mon", 25.0, placement=SensorPlacement.MONITOR_ONLY),
-            _sample("sensor.stale", None, is_available=False, is_stale=True),
-            _sample("sensor.unavail", None, is_available=False),
-            _sample("sensor.oob", 99.0, raw_value=99.0),
-            _sample("sensor.nan", float("nan")),
+        PlausibilityInputs(
+            temperature_samples=(
+                _sample("sensor.t", 25.0, raw_value=25.0),
+                _sample("sensor.mon", 25.0, placement=SensorPlacement.MONITOR_ONLY),
+                _sample("sensor.stale", None, is_available=False, is_stale=True),
+                _sample("sensor.unavail", None, is_available=False),
+                _sample("sensor.oob", 99.0, raw_value=99.0),
+                _sample("sensor.nan", float("nan")),
+            ),
+            humidity_samples=(),
+            now_utc=_T0,
         ),
-        humidity_samples=(),
-        now_utc=_T0,
     )
     assert set(base.state.probes) == {"temp:sensor.t"}
 
     # Changing calibration offset by +4 °C while raw_value stays 25.0 °C never triggers a jump.
     cal_change = evaluate_sensor_plausibility(
         base.state,
-        temperature_samples=(_sample("sensor.t", 29.0, raw_value=25.0),),
-        humidity_samples=(),
-        now_utc=_T0 + timedelta(seconds=30),
+        PlausibilityInputs(
+            temperature_samples=(_sample("sensor.t", 29.0, raw_value=25.0),),
+            humidity_samples=(),
+            now_utc=_T0 + timedelta(seconds=30),
+        ),
     )
     assert not cal_change.faults
 
@@ -517,10 +579,12 @@ def test_door_open_cooldown_calibration_change_clock_rollback_and_skips() -> Non
     door_open_t = _T0 + timedelta(seconds=60)
     during_door = evaluate_sensor_plausibility(
         cal_change.state,
-        temperature_samples=(_sample("sensor.t", 18.0, raw_value=18.0),),
-        humidity_samples=(),
-        now_utc=door_open_t,
-        contact_open=True,
+        PlausibilityInputs(
+            temperature_samples=(_sample("sensor.t", 18.0, raw_value=18.0),),
+            humidity_samples=(),
+            now_utc=door_open_t,
+            contact_open=True,
+        ),
     )
     assert not during_door.faults
     assert during_door.state.last_door_open_utc == door_open_t
@@ -528,10 +592,12 @@ def test_door_open_cooldown_calibration_change_clock_rollback_and_skips() -> Non
     # Within 5-minute cooldown after door closes, jump back to 25 °C is still suppressed.
     in_cooldown = evaluate_sensor_plausibility(
         during_door.state,
-        temperature_samples=(_sample("sensor.t", 25.0, raw_value=25.0),),
-        humidity_samples=(),
-        now_utc=door_open_t + timedelta(seconds=DEFAULT_DOOR_JUMP_COOLDOWN_SECONDS),
-        contact_open=False,
+        PlausibilityInputs(
+            temperature_samples=(_sample("sensor.t", 25.0, raw_value=25.0),),
+            humidity_samples=(),
+            now_utc=door_open_t + timedelta(seconds=DEFAULT_DOOR_JUMP_COOLDOWN_SECONDS),
+            contact_open=False,
+        ),
     )
     assert not in_cooldown.faults
     assert in_cooldown.state.last_door_open_utc == door_open_t
@@ -539,19 +605,23 @@ def test_door_open_cooldown_calibration_change_clock_rollback_and_skips() -> Non
     # After cooldown expires, last_door_open_utc clears and jump detection resumes.
     after_cooldown = evaluate_sensor_plausibility(
         in_cooldown.state,
-        temperature_samples=(_sample("sensor.t", 25.0, raw_value=25.0),),
-        humidity_samples=(),
-        now_utc=door_open_t + timedelta(seconds=DEFAULT_DOOR_JUMP_COOLDOWN_SECONDS + 30),
-        contact_open=False,
+        PlausibilityInputs(
+            temperature_samples=(_sample("sensor.t", 25.0, raw_value=25.0),),
+            humidity_samples=(),
+            now_utc=door_open_t + timedelta(seconds=DEFAULT_DOOR_JUMP_COOLDOWN_SECONDS + 30),
+            contact_open=False,
+        ),
     )
     assert after_cooldown.state.last_door_open_utc is None
 
     # Backward clock step (NTP jump) re-baselines without error or false fault.
     rolled_back = evaluate_sensor_plausibility(
         after_cooldown.state,
-        temperature_samples=(_sample("sensor.t", 35.0, raw_value=35.0),),
-        humidity_samples=(),
-        now_utc=door_open_t,
+        PlausibilityInputs(
+            temperature_samples=(_sample("sensor.t", 35.0, raw_value=35.0),),
+            humidity_samples=(),
+            now_utc=door_open_t,
+        ),
     )
     assert not rolled_back.faults
     assert rolled_back.state.probes["temp:sensor.t"].last_raw_value == 35.0
@@ -559,10 +629,12 @@ def test_door_open_cooldown_calibration_change_clock_rollback_and_skips() -> Non
     # Startup-grace jump suppression re-baselines without touching door cooldown timestamp.
     grace_jump = evaluate_sensor_plausibility(
         rolled_back.state,
-        temperature_samples=(_sample("sensor.t", 22.0, raw_value=22.0),),
-        humidity_samples=(),
-        now_utc=door_open_t + timedelta(seconds=10),
-        suppress_jumps=True,
+        PlausibilityInputs(
+            temperature_samples=(_sample("sensor.t", 22.0, raw_value=22.0),),
+            humidity_samples=(),
+            now_utc=door_open_t + timedelta(seconds=10),
+            suppress_jumps=True,
+        ),
     )
     assert not grace_jump.faults
     assert grace_jump.state.last_door_open_utc is None
@@ -1122,17 +1194,21 @@ def test_jump_detector_uses_reported_at_utc_and_rebaselines_sustained_plateaus(
     #    reports a real +6.5 °C shift on a new transmission -> accepted cleanly with zero fault.
     state = evaluate_sensor_plausibility(
         SensorPlausibilityState(),
-        temperature_samples=(_sample("sensor.zb", 20.0, reported_at_utc=_T0),),
-        humidity_samples=(),
-        now_utc=_T0,
+        PlausibilityInputs(
+            temperature_samples=(_sample("sensor.zb", 20.0, reported_at_utc=_T0),),
+            humidity_samples=(),
+            now_utc=_T0,
+        ),
     ).state
     for step in range(1, 50):
         poll_t = _T0 + timedelta(seconds=30 * step)
         res = evaluate_sensor_plausibility(
             state,
-            temperature_samples=(_sample("sensor.zb", 20.0, reported_at_utc=_T0),),
-            humidity_samples=(),
-            now_utc=poll_t,
+            PlausibilityInputs(
+                temperature_samples=(_sample("sensor.zb", 20.0, reported_at_utc=_T0),),
+                humidity_samples=(),
+                now_utc=poll_t,
+            ),
         )
         assert not res.faults
         state = res.state
@@ -1141,9 +1217,11 @@ def test_jump_detector_uses_reported_at_utc_and_rebaselines_sustained_plateaus(
     report_25m = _T0 + timedelta(minutes=25)
     res_new = evaluate_sensor_plausibility(
         state,
-        temperature_samples=(_sample("sensor.zb", 26.5, reported_at_utc=report_25m),),
-        humidity_samples=(),
-        now_utc=report_25m,
+        PlausibilityInputs(
+            temperature_samples=(_sample("sensor.zb", 26.5, reported_at_utc=report_25m),),
+            humidity_samples=(),
+            now_utc=report_25m,
+        ),
     )
     assert not res_new.faults
     assert res_new.temperature_samples[0].is_implausible is False
@@ -1155,18 +1233,22 @@ def test_jump_detector_uses_reported_at_utc_and_rebaselines_sustained_plateaus(
     t_jump1 = report_25m + timedelta(seconds=30)
     spike = evaluate_sensor_plausibility(
         res_new.state,
-        temperature_samples=(_sample("sensor.zb", 33.0, reported_at_utc=t_jump1),),
-        humidity_samples=(),
-        now_utc=t_jump1,
+        PlausibilityInputs(
+            temperature_samples=(_sample("sensor.zb", 33.0, reported_at_utc=t_jump1),),
+            humidity_samples=(),
+            now_utc=t_jump1,
+        ),
     )
     assert not spike.faults
     assert spike.temperature_samples[0].transient_spike is True
 
     cached_poll = evaluate_sensor_plausibility(
         spike.state,
-        temperature_samples=(_sample("sensor.zb", 33.0, reported_at_utc=t_jump1),),
-        humidity_samples=(),
-        now_utc=t_jump1 + timedelta(seconds=30),
+        PlausibilityInputs(
+            temperature_samples=(_sample("sensor.zb", 33.0, reported_at_utc=t_jump1),),
+            humidity_samples=(),
+            now_utc=t_jump1 + timedelta(seconds=30),
+        ),
     )
     assert not cached_poll.faults
     assert cached_poll.temperature_samples[0].transient_spike is True
@@ -1176,9 +1258,11 @@ def test_jump_detector_uses_reported_at_utc_and_rebaselines_sustained_plateaus(
     t_jump2 = t_jump1 + timedelta(seconds=60)
     confirmed = evaluate_sensor_plausibility(
         cached_poll.state,
-        temperature_samples=(_sample("sensor.zb", 33.2, reported_at_utc=t_jump2),),
-        humidity_samples=(),
-        now_utc=t_jump2,
+        PlausibilityInputs(
+            temperature_samples=(_sample("sensor.zb", 33.2, reported_at_utc=t_jump2),),
+            humidity_samples=(),
+            now_utc=t_jump2,
+        ),
     )
     assert len(confirmed.faults) == 1
     assert confirmed.faults[0].kind == "implausible_jump"
@@ -1191,9 +1275,11 @@ def test_jump_detector_uses_reported_at_utc_and_rebaselines_sustained_plateaus(
         t_tick = t_jump1 + timedelta(seconds=elapsed_s)
         held = evaluate_sensor_plausibility(
             st_hold,
-            temperature_samples=(_sample("sensor.zb", 33.3, reported_at_utc=t_tick),),
-            humidity_samples=(),
-            now_utc=t_tick,
+            PlausibilityInputs(
+                temperature_samples=(_sample("sensor.zb", 33.3, reported_at_utc=t_tick),),
+                humidity_samples=(),
+                now_utc=t_tick,
+            ),
         )
         assert len(held.faults) == 1
         assert held.faults[0].kind == "implausible_jump"
@@ -1203,9 +1289,11 @@ def test_jump_detector_uses_reported_at_utc_and_rebaselines_sustained_plateaus(
     t_rebaseline = t_jump1 + timedelta(seconds=DEFAULT_JUMP_REBASELINE_SECONDS)
     rebaselined = evaluate_sensor_plausibility(
         st_hold,
-        temperature_samples=(_sample("sensor.zb", 33.3, reported_at_utc=t_rebaseline),),
-        humidity_samples=(),
-        now_utc=t_rebaseline,
+        PlausibilityInputs(
+            temperature_samples=(_sample("sensor.zb", 33.3, reported_at_utc=t_rebaseline),),
+            humidity_samples=(),
+            now_utc=t_rebaseline,
+        ),
     )
     assert not rebaselined.faults
     assert rebaselined.temperature_samples[0].is_implausible is False
@@ -1216,16 +1304,20 @@ def test_jump_detector_uses_reported_at_utc_and_rebaselines_sustained_plateaus(
     t_b0 = t_rebaseline + timedelta(seconds=30)
     b1 = evaluate_sensor_plausibility(
         rebaselined.state,
-        temperature_samples=(_sample("sensor.zb", 40.0, reported_at_utc=t_b0),),
-        humidity_samples=(),
-        now_utc=t_b0,
+        PlausibilityInputs(
+            temperature_samples=(_sample("sensor.zb", 40.0, reported_at_utc=t_b0),),
+            humidity_samples=(),
+            now_utc=t_b0,
+        ),
     )
     t_b1 = t_b0 + timedelta(seconds=30)
     b2 = evaluate_sensor_plausibility(
         b1.state,
-        temperature_samples=(_sample("sensor.zb", 48.0, reported_at_utc=t_b1),),
-        humidity_samples=(),
-        now_utc=t_b1,
+        PlausibilityInputs(
+            temperature_samples=(_sample("sensor.zb", 48.0, reported_at_utc=t_b1),),
+            humidity_samples=(),
+            now_utc=t_b1,
+        ),
     )
     assert len(b2.faults) == 1
     assert b2.state.probes["temp:sensor.zb"].pending_jump_utc == t_b1
@@ -1234,9 +1326,11 @@ def test_jump_detector_uses_reported_at_utc_and_rebaselines_sustained_plateaus(
     # 6) Backward reported_at_utc re-baselines cleanly without raising a fault.
     backward = evaluate_sensor_plausibility(
         b2.state,
-        temperature_samples=(_sample("sensor.zb", 25.0, reported_at_utc=t_b0),),
-        humidity_samples=(),
-        now_utc=t_b1 + timedelta(seconds=30),
+        PlausibilityInputs(
+            temperature_samples=(_sample("sensor.zb", 25.0, reported_at_utc=t_b0),),
+            humidity_samples=(),
+            now_utc=t_b1 + timedelta(seconds=30),
+        ),
     )
     assert not backward.faults
     assert backward.state.probes["temp:sensor.zb"].last_raw_value == 25.0
@@ -1244,9 +1338,11 @@ def test_jump_detector_uses_reported_at_utc_and_rebaselines_sustained_plateaus(
     # 7) Same-timestamp value jump without prior pending spike sits outside (0, window] and accepts.
     same_ts_jump = evaluate_sensor_plausibility(
         backward.state,
-        temperature_samples=(_sample("sensor.zb", 32.0, reported_at_utc=t_b0),),
-        humidity_samples=(),
-        now_utc=t_b1 + timedelta(seconds=60),
+        PlausibilityInputs(
+            temperature_samples=(_sample("sensor.zb", 32.0, reported_at_utc=t_b0),),
+            humidity_samples=(),
+            now_utc=t_b1 + timedelta(seconds=60),
+        ),
     )
     assert not same_ts_jump.faults
     assert same_ts_jump.state.probes["temp:sensor.zb"].last_raw_value == 32.0
@@ -1259,33 +1355,39 @@ def test_flatline_suppressed_and_reset_in_standby_and_passive_curing_but_active_
     # Latch flatline_had_climate_activity=True during active LATE_FLOWER.
     s0 = evaluate_sensor_plausibility(
         SensorPlausibilityState(),
-        temperature_samples=(_sample("sensor.t", 22.0),),
-        humidity_samples=(),
-        now_utc=_T0,
-        phase=GrowthPhase.LATE_FLOWER,
-        operating_mode=OperatingMode.AUTOPILOT,
-        climate_activity_active=True,
+        PlausibilityInputs(
+            temperature_samples=(_sample("sensor.t", 22.0),),
+            humidity_samples=(),
+            now_utc=_T0,
+            phase=GrowthPhase.LATE_FLOWER,
+            operating_mode=OperatingMode.AUTOPILOT,
+            climate_activity_active=True,
+        ),
     )
     s1 = evaluate_sensor_plausibility(
         s0.state,
-        temperature_samples=(_sample("sensor.t", 22.0),),
-        humidity_samples=(),
-        now_utc=_T0 + timedelta(seconds=60),
-        phase=GrowthPhase.LATE_FLOWER,
-        operating_mode=OperatingMode.AUTOPILOT,
-        climate_activity_active=True,
+        PlausibilityInputs(
+            temperature_samples=(_sample("sensor.t", 22.0),),
+            humidity_samples=(),
+            now_utc=_T0 + timedelta(seconds=60),
+            phase=GrowthPhase.LATE_FLOWER,
+            operating_mode=OperatingMode.AUTOPILOT,
+            climate_activity_active=True,
+        ),
     )
     assert s1.state.probes["temp:sensor.t"].flatline_had_climate_activity is True
 
     # Switching into STANDBY resets flatline_had_climate_activity=False and suppresses flatline.
     in_standby = evaluate_sensor_plausibility(
         s1.state,
-        temperature_samples=(_sample("sensor.t", 22.0),),
-        humidity_samples=(),
-        now_utc=_T0 + timedelta(seconds=DEFAULT_FLATLINE_HOLD_SECONDS + 300),
-        phase=GrowthPhase.LATE_FLOWER,
-        operating_mode=OperatingMode.STANDBY,
-        climate_activity_active=True,
+        PlausibilityInputs(
+            temperature_samples=(_sample("sensor.t", 22.0),),
+            humidity_samples=(),
+            now_utc=_T0 + timedelta(seconds=DEFAULT_FLATLINE_HOLD_SECONDS + 300),
+            phase=GrowthPhase.LATE_FLOWER,
+            operating_mode=OperatingMode.STANDBY,
+            climate_activity_active=True,
+        ),
     )
     assert not in_standby.faults
     assert in_standby.state.probes["temp:sensor.t"].flatline_had_climate_activity is False
@@ -1294,12 +1396,14 @@ def test_flatline_suppressed_and_reset_in_standby_and_passive_curing_but_active_
     for passive_mode in (OperatingMode.AUTOPILOT, OperatingMode.ADVISOR):
         in_curing = evaluate_sensor_plausibility(
             s1.state,
-            temperature_samples=(_sample("sensor.t", 22.0),),
-            humidity_samples=(),
-            now_utc=_T0 + timedelta(seconds=DEFAULT_FLATLINE_HOLD_SECONDS + 300),
-            phase=GrowthPhase.CURING,
-            operating_mode=passive_mode,
-            climate_activity_active=True,
+            PlausibilityInputs(
+                temperature_samples=(_sample("sensor.t", 22.0),),
+                humidity_samples=(),
+                now_utc=_T0 + timedelta(seconds=DEFAULT_FLATLINE_HOLD_SECONDS + 300),
+                phase=GrowthPhase.CURING,
+                operating_mode=passive_mode,
+                climate_activity_active=True,
+            ),
         )
         assert not in_curing.faults
         assert in_curing.state.probes["temp:sensor.t"].flatline_had_climate_activity is False
@@ -1307,12 +1411,14 @@ def test_flatline_suppressed_and_reset_in_standby_and_passive_curing_but_active_
     # Explicit MANUAL mode in CURING runs active climate conditioning -> flatline still detects!
     manual_curing = evaluate_sensor_plausibility(
         s1.state,
-        temperature_samples=(_sample("sensor.t", 22.0),),
-        humidity_samples=(),
-        now_utc=_T0 + timedelta(seconds=DEFAULT_FLATLINE_HOLD_SECONDS + 300),
-        phase=GrowthPhase.CURING,
-        operating_mode=OperatingMode.MANUAL,
-        climate_activity_active=True,
+        PlausibilityInputs(
+            temperature_samples=(_sample("sensor.t", 22.0),),
+            humidity_samples=(),
+            now_utc=_T0 + timedelta(seconds=DEFAULT_FLATLINE_HOLD_SECONDS + 300),
+            phase=GrowthPhase.CURING,
+            operating_mode=OperatingMode.MANUAL,
+            climate_activity_active=True,
+        ),
     )
     assert [f.kind for f in manual_curing.faults] == ["flatline"]
 
@@ -1322,23 +1428,27 @@ def test_propagation_phase_exempts_saturated_rh_but_keeps_jump_and_flatline_guar
     # Domed propagation: high RH under the dome is physically expected (no saturated_rh fault).
     d0 = evaluate_sensor_plausibility(
         SensorPlausibilityState(),
-        temperature_samples=(_sample("sensor.t", 25.0),),
-        humidity_samples=(_sample("sensor.rh", 99.8),),
-        now_utc=_T0,
-        zone=ZoneKind.GROWBOX,
-        phase=GrowthPhase.PROPAGATION,
-        propagation_dome_used=True,
-        dehumidification_active=True,
+        PlausibilityInputs(
+            temperature_samples=(_sample("sensor.t", 25.0),),
+            humidity_samples=(_sample("sensor.rh", 99.8),),
+            now_utc=_T0,
+            zone=ZoneKind.GROWBOX,
+            phase=GrowthPhase.PROPAGATION,
+            propagation_dome_used=True,
+            dehumidification_active=True,
+        ),
     )
     d1 = evaluate_sensor_plausibility(
         d0.state,
-        temperature_samples=(_sample("sensor.t", 25.1),),
-        humidity_samples=(_sample("sensor.rh", 99.9),),
-        now_utc=_T0 + timedelta(seconds=DEFAULT_SATURATED_RH_HOLD_SECONDS + 60),
-        zone=ZoneKind.GROWBOX,
-        phase=GrowthPhase.PROPAGATION,
-        propagation_dome_used=True,
-        dehumidification_active=True,
+        PlausibilityInputs(
+            temperature_samples=(_sample("sensor.t", 25.1),),
+            humidity_samples=(_sample("sensor.rh", 99.9),),
+            now_utc=_T0 + timedelta(seconds=DEFAULT_SATURATED_RH_HOLD_SECONDS + 60),
+            zone=ZoneKind.GROWBOX,
+            phase=GrowthPhase.PROPAGATION,
+            propagation_dome_used=True,
+            dehumidification_active=True,
+        ),
     )
     assert not d1.faults
     assert d1.all_control_rh_implausible is False
@@ -1346,23 +1456,27 @@ def test_propagation_phase_exempts_saturated_rh_but_keeps_jump_and_flatline_guar
     # Undomed carbon-filter-capped clone tent: wet/saturated 99.6% RH probe IS caught.
     u0 = evaluate_sensor_plausibility(
         SensorPlausibilityState(),
-        temperature_samples=(_sample("sensor.t", 25.0),),
-        humidity_samples=(_sample("sensor.rh", 99.6),),
-        now_utc=_T0,
-        zone=ZoneKind.GROWBOX,
-        phase=GrowthPhase.PROPAGATION,
-        propagation_dome_used=False,
-        dehumidification_active=True,
+        PlausibilityInputs(
+            temperature_samples=(_sample("sensor.t", 25.0),),
+            humidity_samples=(_sample("sensor.rh", 99.6),),
+            now_utc=_T0,
+            zone=ZoneKind.GROWBOX,
+            phase=GrowthPhase.PROPAGATION,
+            propagation_dome_used=False,
+            dehumidification_active=True,
+        ),
     )
     u1 = evaluate_sensor_plausibility(
         u0.state,
-        temperature_samples=(_sample("sensor.t", 25.1),),
-        humidity_samples=(_sample("sensor.rh", 99.6),),
-        now_utc=_T0 + timedelta(seconds=DEFAULT_SATURATED_RH_HOLD_SECONDS + 60),
-        zone=ZoneKind.GROWBOX,
-        phase=GrowthPhase.PROPAGATION,
-        propagation_dome_used=False,
-        dehumidification_active=True,
+        PlausibilityInputs(
+            temperature_samples=(_sample("sensor.t", 25.1),),
+            humidity_samples=(_sample("sensor.rh", 99.6),),
+            now_utc=_T0 + timedelta(seconds=DEFAULT_SATURATED_RH_HOLD_SECONDS + 60),
+            zone=ZoneKind.GROWBOX,
+            phase=GrowthPhase.PROPAGATION,
+            propagation_dome_used=False,
+            dehumidification_active=True,
+        ),
     )
     assert [f.kind for f in u1.faults] == ["saturated_rh"]
     assert u1.all_control_rh_implausible is True
@@ -1370,43 +1484,77 @@ def test_propagation_phase_exempts_saturated_rh_but_keeps_jump_and_flatline_guar
     # Lung-Room probes are NOT exempt during Growbox propagation.
     lr0 = evaluate_sensor_plausibility(
         SensorPlausibilityState(),
-        temperature_samples=(),
-        humidity_samples=(_sample("sensor.lr_rh", 99.5),),
-        now_utc=_T0,
-        zone=ZoneKind.LUNG_ROOM,
-        phase=GrowthPhase.PROPAGATION,
-        propagation_dome_used=True,
-        dehumidification_active=True,
+        PlausibilityInputs(
+            temperature_samples=(),
+            humidity_samples=(_sample("sensor.lr_rh", 99.5),),
+            now_utc=_T0,
+            zone=ZoneKind.LUNG_ROOM,
+            phase=GrowthPhase.PROPAGATION,
+            propagation_dome_used=True,
+            dehumidification_active=True,
+        ),
     )
     lr1 = evaluate_sensor_plausibility(
         lr0.state,
-        temperature_samples=(),
-        humidity_samples=(_sample("sensor.lr_rh", 99.5),),
-        now_utc=_T0 + timedelta(seconds=DEFAULT_SATURATED_RH_HOLD_SECONDS + 60),
-        zone=ZoneKind.LUNG_ROOM,
-        phase=GrowthPhase.PROPAGATION,
-        propagation_dome_used=True,
-        dehumidification_active=True,
+        PlausibilityInputs(
+            temperature_samples=(),
+            humidity_samples=(_sample("sensor.lr_rh", 99.5),),
+            now_utc=_T0 + timedelta(seconds=DEFAULT_SATURATED_RH_HOLD_SECONDS + 60),
+            zone=ZoneKind.LUNG_ROOM,
+            phase=GrowthPhase.PROPAGATION,
+            propagation_dome_used=True,
+            dehumidification_active=True,
+        ),
     )
     assert [f.kind for f in lr1.faults] == ["saturated_rh"]
 
     # Flatline and implausible_jump remain fully active in PROPAGATION.
     f0 = evaluate_sensor_plausibility(
         SensorPlausibilityState(),
-        temperature_samples=(_sample("sensor.t", 25.0),),
-        humidity_samples=(),
-        now_utc=_T0,
-        zone=ZoneKind.GROWBOX,
-        phase=GrowthPhase.PROPAGATION,
-        climate_activity_active=True,
+        PlausibilityInputs(
+            temperature_samples=(_sample("sensor.t", 25.0),),
+            humidity_samples=(),
+            now_utc=_T0,
+            zone=ZoneKind.GROWBOX,
+            phase=GrowthPhase.PROPAGATION,
+            climate_activity_active=True,
+        ),
     )
     f1 = evaluate_sensor_plausibility(
         f0.state,
-        temperature_samples=(_sample("sensor.t", 25.0),),
-        humidity_samples=(),
-        now_utc=_T0 + timedelta(seconds=DEFAULT_FLATLINE_HOLD_SECONDS + 60),
-        zone=ZoneKind.GROWBOX,
-        phase=GrowthPhase.PROPAGATION,
-        climate_activity_active=True,
+        PlausibilityInputs(
+            temperature_samples=(_sample("sensor.t", 25.0),),
+            humidity_samples=(),
+            now_utc=_T0 + timedelta(seconds=DEFAULT_FLATLINE_HOLD_SECONDS + 60),
+            zone=ZoneKind.GROWBOX,
+            phase=GrowthPhase.PROPAGATION,
+            climate_activity_active=True,
+        ),
     )
     assert [f.kind for f in f1.faults] == ["flatline"]
+
+
+def test_plausibility_custom_config_thresholds_override_defaults() -> None:
+    """Explicit ``PlausibilityConfig`` overrides default flatline and jump thresholds."""
+    cfg = PlausibilityConfig(flatline_hold_seconds=120.0, max_temp_jump_c=2.0)
+    r0 = evaluate_sensor_plausibility(
+        SensorPlausibilityState(),
+        PlausibilityInputs(
+            temperature_samples=(_sample("sensor.t", 24.0),),
+            humidity_samples=(),
+            now_utc=_T0,
+            climate_activity_active=True,
+        ),
+        config=cfg,
+    )
+    r1 = evaluate_sensor_plausibility(
+        r0.state,
+        PlausibilityInputs(
+            temperature_samples=(_sample("sensor.t", 24.0),),
+            humidity_samples=(),
+            now_utc=_T0 + timedelta(seconds=120),
+            climate_activity_active=True,
+        ),
+        config=cfg,
+    )
+    assert [f.kind for f in r1.faults] == ["flatline"]

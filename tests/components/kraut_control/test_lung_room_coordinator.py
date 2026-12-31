@@ -462,7 +462,7 @@ def test_register_growbox_room_does_not_pollute_rooms_on_adapter_build_error(
     sub = _make_lung_sub(data={CONF_ROOM_NAME: "Broken Room", CONF_ROOM_DEHUMIDIFIER: "switch.x"})
     with (
         patch(
-            "custom_components.kraut_control.lung_room.build_room_adapters",
+            "custom_components.kraut_control.lung_room.coordinator.build_room_adapters",
             side_effect=RuntimeError("adapter init boom"),
         ),
         pytest.raises(RuntimeError, match="adapter init boom"),

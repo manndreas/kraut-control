@@ -272,7 +272,6 @@ describe("field_guide/tabs/setup.ts exports, semantic landmarks, headings, table
     const locNoHint: FieldGuideLocale = {
       ...EN_LOCALE,
       ui: { ...EN_LOCALE.ui, setup_devices_hint_body: "   " },
-      settings_map: [],
     };
     const { host: emptyHost } = renderTab({ loc: locNoHint, reports: [] });
     const emptyState = emptyHost.querySelector(".kc-empty-state");

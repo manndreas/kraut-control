@@ -11,31 +11,14 @@
 import { css, html, nothing, type TemplateResult } from "lit";
 import { ref } from "lit/directives/ref.js";
 
+import { resolveSafeMediaSrc } from "../shared/media_url.ts";
+
 const _FORM_CONTROL_TAGS = new Set(["BUTTON", "INPUT", "SELECT", "TEXTAREA"]);
 const _FOCUSABLE_SELECTOR =
   'a[href], area[href], button, input, select, textarea, details > summary:first-of-type, [contenteditable]:not([contenteditable="false"]), [tabindex]';
 
-// Forbid whitespace, backslashes, HTML-breaking chars, and ASCII control chars so
-// malformed URLs cannot forge javascript:/data: schemes or break out of attributes.
-// biome-ignore lint/suspicious/noControlCharactersInRegex: explicitly reject ASCII control chars including NUL and CRLF
-const _UNSAFE_MEDIA_SRC_RE = /[\s\\<>"'`\u0000-\u001f\u007f]/;
-// Require http(s):// with a non-empty, userinfo-free authority to block credential URLs.
-const _ABSOLUTE_HTTP_URL_RE = /^https?:\/\/[^/?#@]+(?:[/?#]|$)/i;
-// Allow raster data URLs only; exclude image/svg+xml and text/html active content.
-const _SAFE_RASTER_DATA_URL_RE =
-  /^data:image\/(?:png|jpeg|jpg|gif|webp|avif);base64,[A-Za-z0-9+/=]+$/i;
-
 // Track per-dialog pointer press origin so text selection drags ending on ::backdrop never dismiss.
 const _dialogPressOrigin = new WeakMap<HTMLDialogElement, "backdrop" | "inside">();
-
-function _resolveSafeMediaSrc(src: string): string | null {
-  if (_UNSAFE_MEDIA_SRC_RE.test(src)) return null;
-  if (src.startsWith("/") && !src.startsWith("//")) return src;
-  if (/^blob:/i.test(src) && src.length > 5) return src;
-  if (_ABSOLUTE_HTTP_URL_RE.test(src)) return src;
-  if (_SAFE_RASTER_DATA_URL_RE.test(src)) return src;
-  return null;
-}
 
 function _recordDialogPressStart(ev: Event): void {
   const dialog = ev.currentTarget as HTMLDialogElement;
@@ -555,7 +538,7 @@ export function renderMediaLightbox(props: MediaLightboxProps): TemplateResult {
     : 0;
   const onRetryMedia = props.onRetryMedia;
   const rawMediaSrc = props.mediaSrc?.trim() ?? "";
-  const safeMediaSrc = rawMediaSrc ? _resolveSafeMediaSrc(rawMediaSrc) : null;
+  const safeMediaSrc = rawMediaSrc ? resolveSafeMediaSrc(rawMediaSrc) : null;
   const showMediaError = props.mediaFailed || (Boolean(rawMediaSrc) && !safeMediaSrc);
   const titleText = props.title.trim();
   const hasTitleId = Boolean(props.titleId.trim());

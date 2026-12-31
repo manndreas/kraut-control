@@ -9,29 +9,10 @@
 import { css, html, nothing, type TemplateResult } from "lit";
 
 /**
- * Material 3 horizontal-axis polish layered over `KC_X_AXIS_STYLES`:
- * crisp `--kc-border-strong` tick marks, `--kc-subtle-muted` labels, and
- * Forced Colors visibility in High Contrast mode.
+ * Empty compatibility sheet: Material 3 horizontal-axis rules now live directly
+ * inside `KC_X_AXIS_STYLES` (`styles/layout.ts`).
  */
-export const X_AXIS_STYLES = css`
-  .kc-x-tick {
-    background: var(--kc-border-strong);
-  }
-
-  .kc-x-axis {
-    color: var(--kc-subtle-muted);
-  }
-
-  @media (forced-colors: active) {
-    .kc-x-tick {
-      background: CanvasText;
-    }
-
-    .kc-x-axis {
-      color: CanvasText;
-    }
-  }
-`;
+export const X_AXIS_STYLES = css``;
 
 export interface HorizontalAxisTick {
   pct: number;

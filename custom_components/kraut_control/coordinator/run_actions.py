@@ -8,9 +8,9 @@ from contextlib import asynccontextmanager
 from dataclasses import dataclass, fields, replace
 from datetime import UTC, datetime, time, timedelta
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Any, Final, Literal, Required, TypedDict
+from typing import TYPE_CHECKING, Final
 
-from homeassistant.config_entries import ConfigEntry, ConfigEntryState
+from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.util import dt as dt_util
@@ -18,57 +18,43 @@ from homeassistant.util import dt as dt_util
 from ..cameras import primary_camera_entity_id
 from ..coercion import (
     clamp_finite_float,
-    dt_to_iso,
     ensure_utc,
     is_finite_number,
     is_strict_int,
-    iter_entity_ids,
     opt_str,
     safe_enum,
 )
 from ..const import (
     CONF_BASE_PHASE,
-    CONF_FIRE_DETECTORS,
     CONF_GENETICS_TYPE,
-    CONF_ROOM_FIRE_DETECTORS,
     DEFAULT_ACTION_HINT_SNOOZE_MINUTES,
     DEFAULT_LIGHTS_ON_SHIFT_STEP_MINUTES,
     DEFAULT_MAINTENANCE_PAUSE_MINUTES,
     DOMAIN,
-    MAX_LIGHTS_ON_SHIFT_STEP_MINUTES,
     MAX_LINEAGE_TEXT_LENGTH,
-    MIN_LIGHTS_ON_SHIFT_STEP_MINUTES,
     OPT_MANUAL_TARGET_MODE,
     OPT_MANUAL_TARGET_RH_PCT,
     OPT_MANUAL_TARGET_TEMP_C,
     OPT_MANUAL_TARGET_VPD_KPA,
-    SUBENTRY_TYPE_LUNG_ROOM,
 )
 from ..engine import (
     MOTHER_ALLOWED_PHASES,
     PLAN_PHASES,
     ClimateLoopState,
     ControllerStatus,
-    FireShutdownLatch,
-    FireShutdownOriginZone,
     GrowthPhase,
-    LightsOnShiftState,
     ManualTargetMode,
     OperatingMode,
     RunType,
     apply_action_hint_snooze,
-    create_lights_on_shift,
     normalize_run_type,
     resolve_phase_plan_days,
 )
 from ..engine.psychrometrics import air_vpd_kpa
 from ..frontend import async_notify_frontend_update, async_sync_sidebar_dashboard
-from ..identifiers import custom_recipe_label, entry_display_name, friendly_entity_name
-from ..lung_room import merge_fire_shutdown_latches
-from ..lung_room_siblings import iter_lung_room_siblings, lung_room_key
+from ..identifiers import custom_recipe_label, entry_display_name
 from ..models import KrautControlRuntimeData
 from ..persistence import (
-    KrautControlStore,
     LastRunSummary,
     RunJournalEntry,
     RunMetadata,
@@ -90,12 +76,38 @@ from ..runs.lifecycle import (
 from ..runs.repository import runs_of
 from ..runs.snapshots import async_delete_snapshot_file, unreferenced_state_evicted_paths
 from ..settings_catalog import TUNING_BOUNDS
-from ..telemetry import read_fire_detectors
 from .config import (
     sanitize_duration_minutes,
     update_entry_in_place,
 )
 from .exclusions import async_sync_room_exclusions_to_siblings
+from .fire_shutdown import (
+    FireShutdownInspection as FireShutdownInspection,
+)
+from .fire_shutdown import (
+    _async_clear_sibling_fire_latches as _async_clear_sibling_fire_latches,
+)
+from .fire_shutdown import (
+    async_acknowledge_fire_shutdown as async_acknowledge_fire_shutdown,
+)
+from .fire_shutdown import (
+    async_collect_sibling_unavailable_fire_triggers as async_collect_sibling_unavailable_fire_triggers,
+)
+from .fire_shutdown import (
+    collect_entry_scope_fire_detectors as collect_entry_scope_fire_detectors,
+)
+from .fire_shutdown import (
+    inspect_entry_fire_shutdown_state as inspect_entry_fire_shutdown_state,
+)
+from .fire_shutdown import (
+    inspect_fire_shutdown_state as inspect_fire_shutdown_state,
+)
+from .lights_shift import (
+    LightsOnShiftResult as LightsOnShiftResult,
+)
+from .lights_shift import (
+    async_shift_lights_on_time as _async_shift_lights_on_time_impl,
+)
 from .read_models import entry_genetics
 
 if TYPE_CHECKING:
@@ -144,43 +156,23 @@ def _bounded_lineage(raw: object) -> str | None:
     return text[:MAX_LINEAGE_TEXT_LENGTH].rstrip() or None
 
 
-@dataclass(frozen=True, slots=True)
-class FireShutdownInspection:
-    """Single-source-of-truth P0 fire shutdown state for entities, repairs, actions, and UI."""
-
-    active: bool
-    latch: FireShutdownLatch | None
-    origin_zone: FireShutdownOriginZone | None
-    triggered_at_utc: datetime | None
-    triggered_by_entities: tuple[str, ...]
-    bound_detector_entities: tuple[str, ...]
-    active_alarm_entities: tuple[str, ...]
-    unavailable_detector_entities: tuple[str, ...]
-    unavailable_trigger_entities: tuple[str, ...]
-    can_acknowledge: bool
-    requires_unavailable_confirm: bool
-
-
-class LightsOnShiftResult(TypedDict, total=False):
-    """Structured response payload returned by ``async_shift_lights_on_time``."""
-
-    active: Required[bool]
-    current_time: Required[str]
-    cancelled: bool
-    start_time: str
-    target_time: str
-    max_minutes_per_day: int
-    direction: Literal["later", "earlier"]
-    completed_steps: int
-    total_steps: int
-    next_step_at_utc: str | None
-
-
 @dataclass(slots=True)
 class _StateTransaction:
     """Control handle allowing ``_async_state_transaction`` callers to skip no-op saves."""
 
     should_save: bool = True
+
+
+@dataclass(frozen=True, slots=True)
+class _ResolvedNewRunStart:
+    """Validated and enriched parameters for starting a new cultivation run."""
+
+    run_type: RunType
+    initial_phase: GrowthPhase
+    phase_day: int
+    source_mother_entry_id: str | None
+    source_mother_run_id: str | None
+    source_mother_label: str | None
 
 
 def _safe_add_minutes(base: datetime, minutes: float) -> datetime:
@@ -528,343 +520,6 @@ async def async_resume_autopilot(
             await sibling_coord.async_refresh()
 
 
-def collect_entry_scope_fire_detectors(
-    hass: HomeAssistant,
-    entry: ConfigEntry[Any],
-    *,
-    room_key: str | None = None,
-) -> tuple[str, ...]:
-    """Collect deduplicated bound fire detectors across ``entry``, its Lung Room, and siblings."""
-    collected: list[str] = list(iter_entity_ids(entry.options.get(CONF_FIRE_DETECTORS)))
-    resolved_room_key = room_key if isinstance(room_key, str) and room_key.strip() else None
-    raw_subentries = getattr(entry, "subentries", None)
-    if isinstance(raw_subentries, Mapping):
-        for sub in raw_subentries.values():
-            if sub.subentry_type == SUBENTRY_TYPE_LUNG_ROOM:
-                collected.extend(iter_entity_ids(sub.data.get(CONF_ROOM_FIRE_DETECTORS)))
-                if resolved_room_key is None:
-                    resolved_room_key = lung_room_key(sub)
-                break
-    if resolved_room_key is not None:
-        config_entries = getattr(hass, "config_entries", None)
-        if config_entries is not None and callable(getattr(config_entries, "async_entries", None)):
-            for other_entry, other_sub in iter_lung_room_siblings(
-                hass, exclude_entry_id=entry.entry_id, room_keys={resolved_room_key}
-            ):
-                collected.extend(iter_entity_ids(other_entry.options.get(CONF_FIRE_DETECTORS)))
-                collected.extend(iter_entity_ids(other_sub.data.get(CONF_ROOM_FIRE_DETECTORS)))
-    return iter_entity_ids(collected)
-
-
-def _collect_entry_scope_fire_detectors(
-    hass: HomeAssistant,
-    entry: ConfigEntry[Any],
-    *,
-    room_key: str | None,
-) -> tuple[str, ...]:
-    """Backward-compatible internal alias for ``collect_entry_scope_fire_detectors``."""
-    return collect_entry_scope_fire_detectors(hass, entry, room_key=room_key)
-
-
-def _resolve_origin_zone_for_entry(
-    entry_id: str,
-    local_latch: FireShutdownLatch | None,
-    effective_latch: FireShutdownLatch | None,
-    *,
-    entry_fire_ids: Sequence[str],
-    active_alarm_ids: Sequence[str],
-) -> FireShutdownOriginZone | None:
-    """Resolve user-facing origin scope (growbox, lung_room, or sibling_growbox)."""
-    if effective_latch is not None and effective_latch.active:
-        if local_latch is not None and local_latch.active and local_latch.origin_zone is not None:
-            return local_latch.origin_zone
-        if (
-            effective_latch.origin_zone == "growbox"
-            and effective_latch.source_growbox_id is not None
-            and effective_latch.source_growbox_id != entry_id
-        ):
-            return "sibling_growbox"
-        if effective_latch.origin_zone is not None:
-            return effective_latch.origin_zone
-    if active_alarm_ids:
-        entry_lower = {eid.lower() for eid in entry_fire_ids}
-        if any(eid.lower() in entry_lower for eid in active_alarm_ids):
-            return "growbox"
-        return "lung_room"
-    return None
-
-
-def inspect_entry_fire_shutdown_state(
-    hass: HomeAssistant,
-    entry: ConfigEntry[Any],
-    *,
-    stored_latch: FireShutdownLatch | None,
-    result_latch: FireShutdownLatch | None = None,
-    room_latch: FireShutdownLatch | None = None,
-    room_key: str | None = None,
-) -> FireShutdownInspection:
-    """Inspect effective P0 fire shutdown state and live detectors for ``entry``."""
-    merged_latch = merge_fire_shutdown_latches(
-        merge_fire_shutdown_latches(stored_latch, result_latch, room_key=room_key),
-        room_latch,
-        room_key=room_key,
-    )
-    bound_ids = _collect_entry_scope_fire_detectors(hass, entry, room_key=room_key)
-    alarm_on, active_alarm_ids, unavailable_ids = read_fire_detectors(hass, bound_ids)
-
-    latch_active = merged_latch is not None and merged_latch.active
-    active = latch_active or alarm_on
-    triggered_by = iter_entity_ids(
-        (
-            *(merged_latch.triggered_by_entities if merged_latch is not None else ()),
-            *active_alarm_ids,
-        )
-    )
-    triggered_lower = {eid.lower() for eid in triggered_by}
-    unavailable_triggers = tuple(
-        eid for eid in unavailable_ids if not triggered_lower or eid.lower() in triggered_lower
-    )
-    entry_own_detectors = iter_entity_ids(entry.options.get(CONF_FIRE_DETECTORS))
-    origin_zone = (
-        _resolve_origin_zone_for_entry(
-            entry.entry_id,
-            stored_latch,
-            merged_latch,
-            entry_fire_ids=entry_own_detectors,
-            active_alarm_ids=active_alarm_ids,
-        )
-        if active
-        else None
-    )
-    can_acknowledge = active and not active_alarm_ids
-    requires_unavail_confirm = can_acknowledge and bool(unavailable_triggers)
-    return FireShutdownInspection(
-        active=active,
-        latch=merged_latch if latch_active else None,
-        origin_zone=origin_zone,
-        triggered_at_utc=(
-            ensure_utc(merged_latch.triggered_at_utc)
-            if (merged_latch is not None and merged_latch.triggered_at_utc is not None)
-            else None
-        ),
-        triggered_by_entities=triggered_by,
-        bound_detector_entities=bound_ids,
-        active_alarm_entities=active_alarm_ids,
-        unavailable_detector_entities=unavailable_ids,
-        unavailable_trigger_entities=unavailable_triggers,
-        can_acknowledge=can_acknowledge,
-        requires_unavailable_confirm=requires_unavail_confirm,
-    )
-
-
-def inspect_fire_shutdown_state(coord: KrautControlCoordinator) -> FireShutdownInspection:
-    """Return single-source-of-truth P0 fire shutdown state for a loaded coordinator."""
-    result_latch = coord.data.result.fire_shutdown_latch if coord.data is not None else None
-    room_latch = coord.domain_arbiter.room_fire_latch(coord.room_key)
-    return inspect_entry_fire_shutdown_state(
-        coord.hass,
-        coord.entry,
-        stored_latch=coord.stored_state.fire_shutdown,
-        result_latch=result_latch,
-        room_latch=room_latch,
-        room_key=coord.room_key,
-    )
-
-
-def _format_detector_list(hass: HomeAssistant, entity_ids: Sequence[str]) -> str:
-    """Format human-readable detector labels for validation errors."""
-    return ", ".join(friendly_entity_name(hass, eid) for eid in entity_ids)
-
-
-async def async_collect_sibling_unavailable_fire_triggers(
-    hass: HomeAssistant,
-    entry: ConfigEntry[Any],
-    room_key: str | None,
-) -> tuple[str, ...]:
-    """Return unavailable trigger detectors across sharing siblings' own persisted latches."""
-    if not isinstance(room_key, str) or not room_key.strip():
-        return ()
-    unavailable: list[str] = []
-    seen_ids: set[str] = set()
-    for other_entry, _other_sub in iter_lung_room_siblings(
-        hass, exclude_entry_id=entry.entry_id, room_keys={room_key}
-    ):
-        if other_entry.entry_id in seen_ids:
-            continue
-        seen_ids.add(other_entry.entry_id)
-        runtime: object = (
-            getattr(other_entry, "runtime_data", None)
-            if other_entry.state is ConfigEntryState.LOADED
-            else None
-        )
-        if isinstance(runtime, KrautControlRuntimeData) and not runtime.coordinator.is_unloading:
-            other_coord = runtime.coordinator
-            other_latch = other_coord.stored_state.fire_shutdown
-            other_result_latch = (
-                other_coord.data.result.fire_shutdown_latch
-                if other_coord.data is not None
-                else None
-            )
-        else:
-            other_store = KrautControlStore(hass, other_entry.entry_id)
-            other_state = await other_store.async_load(persist_migration=False)
-            other_latch = other_state.fire_shutdown
-            other_result_latch = None
-        if other_latch is None and other_result_latch is None:
-            continue
-        other_inspection = inspect_entry_fire_shutdown_state(
-            hass,
-            other_entry,
-            stored_latch=other_latch,
-            result_latch=other_result_latch,
-            room_latch=None,
-            room_key=room_key,
-        )
-        if other_inspection.requires_unavailable_confirm:
-            unavailable.extend(other_inspection.unavailable_trigger_entities)
-    return iter_entity_ids(unavailable)
-
-
-async def _async_clear_sibling_fire_latches(
-    coord: KrautControlCoordinator,
-    room_key: str,
-    *,
-    allow_unavailable: bool = False,
-) -> list[KrautControlCoordinator]:
-    """Clear persisted fire latches on sharing siblings whose own detectors allow ack."""
-    loaded_to_refresh: list[KrautControlCoordinator] = []
-    seen_ids: set[str] = set()
-    for other_entry, _other_sub in iter_lung_room_siblings(
-        coord.hass, exclude_entry_id=coord.entry.entry_id, room_keys={room_key}
-    ):
-        if other_entry.entry_id in seen_ids:
-            continue
-        seen_ids.add(other_entry.entry_id)
-        runtime: object = (
-            getattr(other_entry, "runtime_data", None)
-            if other_entry.state is ConfigEntryState.LOADED
-            else None
-        )
-        if isinstance(runtime, KrautControlRuntimeData) and not runtime.coordinator.is_unloading:
-            other_coord = runtime.coordinator
-            async with other_coord.tick_lock:
-                other_inspection = inspect_entry_fire_shutdown_state(
-                    coord.hass,
-                    other_entry,
-                    stored_latch=other_coord.stored_state.fire_shutdown,
-                    result_latch=(
-                        other_coord.data.result.fire_shutdown_latch
-                        if other_coord.data is not None
-                        else None
-                    ),
-                    room_latch=None,
-                    room_key=room_key,
-                )
-                if other_inspection.active_alarm_entities or (
-                    not allow_unavailable and other_inspection.requires_unavailable_confirm
-                ):
-                    continue
-                if other_coord.stored_state.fire_shutdown is not None:
-                    async with _async_state_transaction(other_coord):
-                        other_coord.stored_state.fire_shutdown = None
-                other_coord.activity.logged_safety_codes.discard("emergency_fire_shutdown")
-                other_coord.emit_lifecycle_activity(
-                    kind="fire_shutdown_acknowledged",
-                    reason_key="fire_shutdown_acknowledged",
-                )
-            loaded_to_refresh.append(other_coord)
-        else:
-            # Also clear unloaded/disabled siblings' persisted store so re-enabling them later
-            # does not re-introduce a stale acknowledged shared-room latch.
-            other_store = KrautControlStore(coord.hass, other_entry.entry_id)
-            other_state = await other_store.async_load(persist_migration=False)
-            other_inspection = inspect_entry_fire_shutdown_state(
-                coord.hass,
-                other_entry,
-                stored_latch=other_state.fire_shutdown,
-                room_latch=None,
-                room_key=room_key,
-            )
-            if other_inspection.active_alarm_entities or (
-                not allow_unavailable and other_inspection.requires_unavailable_confirm
-            ):
-                continue
-            if other_state.fire_shutdown is not None:
-                other_state.fire_shutdown = None
-                await other_store.async_save(other_state)
-    return loaded_to_refresh
-
-
-async def async_acknowledge_fire_shutdown(
-    coord: KrautControlCoordinator,
-    *,
-    allow_unavailable: bool = False,
-) -> None:
-    """Manually acknowledge and clear a latched P0 fire shutdown after physical inspection."""
-    growbox_name = coord.growbox_display_name()
-    cleared_room_key: str | None = None
-    async with coord.tick_lock:
-        inspection = inspect_fire_shutdown_state(coord)
-        if inspection.active_alarm_entities:
-            raise ServiceValidationError(
-                translation_domain=DOMAIN,
-                translation_key="fire_detector_still_active",
-                translation_placeholders={
-                    "growbox": growbox_name,
-                    "detectors": _format_detector_list(
-                        coord.hass, inspection.active_alarm_entities
-                    ),
-                },
-            )
-        if not inspection.active:
-            return
-        if not allow_unavailable:
-            sibling_unavail = await async_collect_sibling_unavailable_fire_triggers(
-                coord.hass,
-                coord.entry,
-                coord.room_key,
-            )
-            blocked_unavail = iter_entity_ids(
-                (*inspection.unavailable_trigger_entities, *sibling_unavail)
-            )
-            if blocked_unavail:
-                raise ServiceValidationError(
-                    translation_domain=DOMAIN,
-                    translation_key="fire_detector_unavailable_ack_blocked",
-                    translation_placeholders={
-                        "growbox": growbox_name,
-                        "detectors": _format_detector_list(coord.hass, blocked_unavail),
-                    },
-                )
-        async with _async_state_transaction(coord):
-            coord.stored_state.fire_shutdown = None
-        coord.domain_arbiter.clear_room_fire_latch(coord.room_key)
-        coord.activity.logged_safety_codes.discard("emergency_fire_shutdown")
-        coord.emit_lifecycle_activity(
-            kind="fire_shutdown_acknowledged",
-            reason_key="fire_shutdown_acknowledged",
-        )
-        cleared_room_key = coord.room_key
-
-    # Clear sharing siblings outside coord.tick_lock so lock ordering can never deadlock.
-    siblings_to_refresh: list[KrautControlCoordinator] = []
-    if cleared_room_key is not None:
-        siblings_to_refresh = await _async_clear_sibling_fire_latches(
-            coord,
-            cleared_room_key,
-            allow_unavailable=allow_unavailable,
-        )
-
-    await coord.async_refresh()
-    async_notify_frontend_update(coord.hass, entry_id=coord.entry.entry_id, topic="tick")
-    for sibling_coord in siblings_to_refresh:
-        if not sibling_coord.is_unloading:
-            await sibling_coord.async_refresh()
-            async_notify_frontend_update(
-                coord.hass, entry_id=sibling_coord.entry.entry_id, topic="tick"
-            )
-
-
 async def async_snooze_action_hint(
     coord: KrautControlCoordinator,
     code: str,
@@ -927,106 +582,6 @@ async def async_trigger_inspection_light(
     await coord.async_refresh()
 
 
-def _build_active_shift_payload(shift: LightsOnShiftState) -> LightsOnShiftResult:
-    """Build the response payload describing an active gradual lights-on shift."""
-    return {
-        "active": True,
-        "start_time": shift.start_time.strftime("%H:%M"),
-        "current_time": shift.current_time.strftime("%H:%M"),
-        "target_time": shift.target_time.strftime("%H:%M"),
-        "max_minutes_per_day": shift.max_minutes_per_day,
-        "direction": "later" if shift.step_direction >= 0 else "earlier",
-        "completed_steps": shift.completed_steps,
-        "total_steps": shift.total_steps,
-        "next_step_at_utc": dt_to_iso(shift.next_step_at_utc),
-    }
-
-
-async def _async_cancel_lights_on_shift(
-    coord: KrautControlCoordinator,
-    *,
-    prev_shift: LightsOnShiftState | None,
-    effective_current: time,
-) -> LightsOnShiftResult:
-    """Cancel an active gradual shift under ``tick_lock`` while preserving reached time."""
-    if prev_shift is not None:
-        async with _async_state_transaction(coord):
-            coord.stored_state.counters = replace(
-                coord.stored_state.counters,
-                lights_on_shift=None,
-            )
-        # Persist reached lights_on_time after store save so cancelling never jumps backwards.
-        coord._sync_active_entry_lights_on_time(prev_shift.current_time)
-        coord.emit_lifecycle_activity(
-            kind="lights_on_shift_cancelled",
-            reason_key="lights_on_shift_cancelled",
-            from_state=prev_shift.target_time.strftime("%H:%M"),
-            to_state=prev_shift.current_time.strftime("%H:%M"),
-        )
-    return {
-        "active": False,
-        "cancelled": prev_shift is not None,
-        "current_time": effective_current.strftime("%H:%M"),
-    }
-
-
-async def _async_start_lights_on_shift(
-    coord: KrautControlCoordinator,
-    *,
-    effective_current: time,
-    target_time: time | None,
-    max_minutes_per_day: int,
-    now_utc: datetime,
-    local_dt: datetime,
-    pre_dark_purge_minutes: float,
-) -> LightsOnShiftResult:
-    """Start or update a gradual shift under ``tick_lock``."""
-    if target_time is None:
-        raise ServiceValidationError(
-            translation_domain=DOMAIN,
-            translation_key="shift_target_time_required",
-        )
-    targets = coord.build_effective_targets()
-    step_cap = _sanitize_clamped_int(
-        max_minutes_per_day,
-        minimum=MIN_LIGHTS_ON_SHIFT_STEP_MINUTES,
-        maximum=MAX_LIGHTS_ON_SHIFT_STEP_MINUTES,
-        default=DEFAULT_LIGHTS_ON_SHIFT_STEP_MINUTES,
-    )
-    new_shift = create_lights_on_shift(
-        current_time=effective_current,
-        target_time=target_time,
-        max_minutes_per_day=step_cap,
-        hours_on=targets.hours_on,
-        lock_light_off=targets.lock_light_off,
-        now_utc=now_utc,
-        local_dt=local_dt,
-        pre_dark_purge_minutes=pre_dark_purge_minutes,
-    )
-    async with _async_state_transaction(coord):
-        coord.stored_state.counters = replace(
-            coord.stored_state.counters,
-            lights_on_shift=new_shift,
-        )
-    if new_shift is None:
-        target_hhmm = time(target_time.hour, target_time.minute)
-        coord._sync_active_entry_lights_on_time(target_hhmm)
-        formatted = target_hhmm.strftime("%H:%M")
-        return {
-            "active": False,
-            "current_time": formatted,
-            "target_time": formatted,
-        }
-    coord.emit_lifecycle_activity(
-        kind="lights_on_shift_started",
-        reason_key="lights_on_shift_started",
-        from_state=new_shift.current_time.strftime("%H:%M"),
-        to_state=new_shift.target_time.strftime("%H:%M"),
-        detail=f"{new_shift.max_minutes_per_day} min/d",
-    )
-    return _build_active_shift_payload(new_shift)
-
-
 async def async_shift_lights_on_time(
     coord: KrautControlCoordinator,
     *,
@@ -1035,33 +590,13 @@ async def async_shift_lights_on_time(
     cancel: bool = False,
 ) -> LightsOnShiftResult:
     """Start, update, or cancel a gradual daily shift of ``lights_on_time``."""
-    async with coord.tick_lock:
-        now_utc = ensure_utc(dt_util.utcnow())
-        local_dt = dt_util.as_local(now_utc)
-        prev_shift = coord.stored_state.counters.lights_on_shift
-        cfg = coord.build_controller_config()
-        effective_current = (
-            prev_shift.current_time if prev_shift is not None else cfg.lights_on_time
-        )
-        if cancel:
-            result_payload = await _async_cancel_lights_on_shift(
-                coord,
-                prev_shift=prev_shift,
-                effective_current=effective_current,
-            )
-        else:
-            result_payload = await _async_start_lights_on_shift(
-                coord,
-                effective_current=effective_current,
-                target_time=target_time,
-                max_minutes_per_day=max_minutes_per_day,
-                now_utc=now_utc,
-                local_dt=local_dt,
-                pre_dark_purge_minutes=cfg.pre_dark_purge_minutes,
-            )
-    await coord.async_refresh()
-    async_notify_frontend_update(coord.hass, entry_id=coord.entry.entry_id, topic="config")
-    return result_payload
+    return await _async_shift_lights_on_time_impl(
+        coord,
+        target_time=target_time,
+        max_minutes_per_day=max_minutes_per_day,
+        cancel=cancel,
+        notify_frontend=async_notify_frontend_update,
+    )
 
 
 def _merge_phase_plan_overrides(
@@ -1166,6 +701,74 @@ def _enrich_mother_lineage(
     return clean_entry_id, clean_run_id, clean_label
 
 
+def _resolve_new_run_start(
+    hass: HomeAssistant,
+    *,
+    entry_id: str,
+    initial_phase: GrowthPhase | None,
+    phase_day: int,
+    run_type: str | RunType,
+    source_mother_entry_id: str | None,
+    source_mother_run_id: str | None,
+    source_mother_label: str | None,
+) -> _ResolvedNewRunStart:
+    """Validate mother initial phase, clamp ``phase_day``, and enrich mother lineage."""
+    resolved_run_type = normalize_run_type(run_type)
+    resolved_phase = (
+        initial_phase
+        if initial_phase is not None
+        else (
+            GrowthPhase.EARLY_VEG if resolved_run_type is RunType.MOTHER else GrowthPhase.SEEDLING
+        )
+    )
+    if resolved_run_type is RunType.MOTHER and resolved_phase not in MOTHER_ALLOWED_PHASES:
+        raise ServiceValidationError(
+            translation_domain=DOMAIN,
+            translation_key="invalid_mother_initial_phase",
+            translation_placeholders={"phase": resolved_phase.value},
+        )
+    enriched_entry_id, enriched_run_id, enriched_label = _enrich_mother_lineage(
+        hass,
+        self_entry_id=entry_id,
+        source_mother_entry_id=source_mother_entry_id,
+        source_mother_run_id=source_mother_run_id,
+        source_mother_label=source_mother_label,
+    )
+    safe_day = _sanitize_clamped_int(
+        phase_day,
+        minimum=_MIN_PHASE_DAY,
+        maximum=_MAX_PHASE_DAY,
+        default=1,
+    )
+    return _ResolvedNewRunStart(
+        run_type=resolved_run_type,
+        initial_phase=resolved_phase,
+        phase_day=safe_day,
+        source_mother_entry_id=enriched_entry_id,
+        source_mother_run_id=enriched_run_id,
+        source_mother_label=enriched_label,
+    )
+
+
+def _sync_post_run_start_side_effects(
+    coord: KrautControlCoordinator,
+    *,
+    initial_phase: GrowthPhase,
+) -> None:
+    """Sync active entry genetics, manual targets, and lifecycle activity after a new run."""
+    # Sync genetics after export + save (so archived exports see prior genetics and failed saves
+    # roll back cleanly) and before seeding manual targets (so new genetics govern midpoints).
+    if next_genetics := coord.stored_state.current_run_metadata.genetics_type:
+        coord._sync_active_entry_genetics(next_genetics)
+    if coord.stored_state.operating_mode is OperatingMode.MANUAL:
+        seed_missing_manual_targets(coord)
+    coord.emit_lifecycle_activity(
+        kind="run_started",
+        reason_key="run_started",
+        to_state=initial_phase.value,
+    )
+
+
 async def async_start_new_run(
     coord: KrautControlCoordinator,
     *,
@@ -1185,35 +788,18 @@ async def async_start_new_run(
     source_mother_label: str | None = None,
 ) -> None:
     """Archive any active run (without clobbering post-harvest archives) and start a fresh run."""
-    resolved_run_type = normalize_run_type(run_type)
-    resolved_phase = (
-        initial_phase
-        if initial_phase is not None
-        else (
-            GrowthPhase.EARLY_VEG if resolved_run_type is RunType.MOTHER else GrowthPhase.SEEDLING
-        )
-    )
-    if resolved_run_type is RunType.MOTHER and resolved_phase not in MOTHER_ALLOWED_PHASES:
-        raise ServiceValidationError(
-            translation_domain=DOMAIN,
-            translation_key="invalid_mother_initial_phase",
-            translation_placeholders={"phase": resolved_phase.value},
-        )
-    enriched_entry_id, enriched_run_id, enriched_label = _enrich_mother_lineage(
+    start = _resolve_new_run_start(
         coord.hass,
-        self_entry_id=coord.entry.entry_id,
+        entry_id=coord.entry.entry_id,
+        initial_phase=initial_phase,
+        phase_day=phase_day,
+        run_type=run_type,
         source_mother_entry_id=source_mother_entry_id,
         source_mother_run_id=source_mother_run_id,
         source_mother_label=source_mother_label,
     )
     evicted_entries: list[RunJournalEntry] = []
     evicted_paths: list[str] = []
-    safe_day = _sanitize_clamped_int(
-        phase_day,
-        minimum=_MIN_PHASE_DAY,
-        maximum=_MAX_PHASE_DAY,
-        default=1,
-    )
     async with coord.tick_lock:
         now = ensure_utc(dt_util.utcnow())
         primary_cam = primary_camera_entity_id(coord.entry.options)
@@ -1226,9 +812,9 @@ async def async_start_new_run(
                 coord.entry,
                 coord.stored_state,
                 now=now,
-                initial_phase=resolved_phase,
+                initial_phase=start.initial_phase,
                 run_name=run_name,
-                phase_day=safe_day,
+                phase_day=start.phase_day,
                 operating_mode=operating_mode,
                 genetics_type=genetics_type,
                 cultivar=cultivar,
@@ -1236,10 +822,10 @@ async def async_start_new_run(
                 plant_count=plant_count,
                 substrate_note=substrate_note,
                 keep_phase_plan=keep_phase_plan,
-                run_type=resolved_run_type,
-                source_mother_entry_id=enriched_entry_id,
-                source_mother_run_id=enriched_run_id,
-                source_mother_label=enriched_label,
+                run_type=start.run_type,
+                source_mother_entry_id=start.source_mother_entry_id,
+                source_mother_run_id=start.source_mother_run_id,
+                source_mother_label=start.source_mother_label,
                 primary_camera_id=primary_cam,
                 evicted_journal_entries=evicted_entries,
             )
@@ -1254,17 +840,7 @@ async def async_start_new_run(
                     advisor_counters_override=prev_counters,
                     advisor_phase_override=prev_phase,
                 )
-        # Sync genetics after export + save (so archived exports see prior genetics and failed saves
-        # roll back cleanly) and before seeding manual targets (so new genetics govern midpoints).
-        if next_genetics := coord.stored_state.current_run_metadata.genetics_type:
-            coord._sync_active_entry_genetics(next_genetics)
-        if coord.stored_state.operating_mode is OperatingMode.MANUAL:
-            seed_missing_manual_targets(coord)
-        coord.emit_lifecycle_activity(
-            kind="run_started",
-            reason_key="run_started",
-            to_state=resolved_phase.value,
-        )
+        _sync_post_run_start_side_effects(coord, initial_phase=start.initial_phase)
         evicted_paths = unreferenced_state_evicted_paths(evicted_entries, coord.stored_state)
     await _async_finalize_run_mutation(coord, evicted_paths)
 
@@ -1473,6 +1049,87 @@ def _resolve_mother_lineage_patch(
     return enriched_entry, resolved_run, resolved_label
 
 
+def _prepare_run_metadata_update(
+    coord: KrautControlCoordinator,
+    *,
+    run_id: str | None,
+    run_type: object,
+    source_mother_entry_id: object,
+    source_mother_run_id: object,
+    source_mother_label: object,
+) -> tuple[object, object, object]:
+    """Validate mother run-type eligibility and resolve lineage patch values under ``tick_lock``."""
+    repo = runs_of(coord.stored_state)
+    target = repo.resolve_selector(run_id, prefer_archived_on_id=True)
+    if (
+        target is not None
+        and target.archived is None
+        and run_type is not UNSET
+        and normalize_run_type(run_type) is RunType.MOTHER
+        and (
+            coord.stored_state.active_phase not in MOTHER_ALLOWED_PHASES
+            or repo.current_already_archived
+        )
+    ):
+        raise ServiceValidationError(
+            translation_domain=DOMAIN,
+            translation_key="invalid_mother_initial_phase",
+            translation_placeholders={"phase": coord.stored_state.active_phase.value},
+        )
+    existing_entry_id = (
+        opt_str(
+            target.archived.metadata.source_mother_entry_id
+            if target.archived is not None
+            else coord.stored_state.current_run_metadata.source_mother_entry_id
+        )
+        if target is not None
+        else None
+    )
+    return _resolve_mother_lineage_patch(
+        coord.hass,
+        self_entry_id=coord.entry.entry_id,
+        existing_entry_id=existing_entry_id,
+        source_mother_entry_id=source_mother_entry_id,
+        source_mother_run_id=source_mother_run_id,
+        source_mother_label=source_mother_label,
+    )
+
+
+def _compute_run_yield_per_kwh(
+    coord: KrautControlCoordinator,
+    target_run_id: str,
+    dry_yield_grams: float | None,
+) -> float | None:
+    """Compute g/kWh yield efficiency against the persisted run energy counter."""
+    matched_archived = coord.find_archived_run(target_run_id)
+    total_kwh = (
+        matched_archived.total_energy_kwh
+        if matched_archived is not None
+        else coord.stored_state.counters.energy.energy_kwh_current_run
+    )
+    return compute_yield_grams_per_kwh(dry_yield_grams, total_kwh)
+
+
+async def _async_notify_run_metadata_updated(
+    coord: KrautControlCoordinator,
+    *,
+    is_active: bool,
+    sync_genetics: str | None,
+    harvest_control_changed: bool,
+    run_type_changed: bool,
+) -> None:
+    """Refresh coordinator, journal, frontend, and sidebar after a metadata update."""
+    # Genetics changes alter photoperiod rules and harvest/run-type edits may latch or clear state.
+    if sync_genetics is not None or (is_active and harvest_control_changed):
+        await coord.async_refresh()
+    else:
+        coord.async_update_listeners()
+    coord.async_notify_journal_updated()
+    if sync_genetics is not None or (is_active and run_type_changed):
+        async_notify_frontend_update(coord.hass, entry_id=coord.entry.entry_id, topic="config")
+        await async_sync_sidebar_dashboard(coord.hass)
+
+
 async def async_update_run_metadata(
     coord: KrautControlCoordinator,
     *,
@@ -1499,46 +1156,18 @@ async def async_update_run_metadata(
         or run_type is not UNSET
     )
     async with coord.tick_lock:
-        repo = runs_of(coord.stored_state)
-        target = repo.resolve_selector(run_id, prefer_archived_on_id=True)
-        if (
-            target is not None
-            and target.archived is None
-            and run_type is not UNSET
-            and normalize_run_type(run_type) is RunType.MOTHER
-            and (
-                coord.stored_state.active_phase not in MOTHER_ALLOWED_PHASES
-                or repo.current_already_archived
-            )
-        ):
-            raise ServiceValidationError(
-                translation_domain=DOMAIN,
-                translation_key="invalid_mother_initial_phase",
-                translation_placeholders={"phase": coord.stored_state.active_phase.value},
-            )
-
-        existing_entry_id = (
-            opt_str(
-                target.archived.metadata.source_mother_entry_id
-                if target.archived is not None
-                else coord.stored_state.current_run_metadata.source_mother_entry_id
-            )
-            if target is not None
-            else None
-        )
         (
             resolved_mother_entry_id,
             resolved_mother_run_id,
             resolved_mother_label,
-        ) = _resolve_mother_lineage_patch(
-            coord.hass,
-            self_entry_id=coord.entry.entry_id,
-            existing_entry_id=existing_entry_id,
+        ) = _prepare_run_metadata_update(
+            coord,
+            run_id=run_id,
+            run_type=run_type,
             source_mother_entry_id=source_mother_entry_id,
             source_mother_run_id=source_mother_run_id,
             source_mother_label=source_mother_label,
         )
-
         async with _async_state_transaction(coord):
             try:
                 is_active, target_run_id, updated_meta, new_entry_genetics = (
@@ -1572,22 +1201,13 @@ async def async_update_run_metadata(
         if sync_genetics is not None:
             coord._sync_active_entry_genetics(sync_genetics)
         # Compute g/kWh under tick_lock against the persisted run snapshot.
-        matched_archived = coord.find_archived_run(target_run_id)
-        total_kwh = (
-            matched_archived.total_energy_kwh
-            if matched_archived is not None
-            else coord.stored_state.counters.energy.energy_kwh_current_run
-        )
-        g_per_kwh = compute_yield_grams_per_kwh(updated_meta.dry_yield_grams, total_kwh)
+        g_per_kwh = _compute_run_yield_per_kwh(coord, target_run_id, updated_meta.dry_yield_grams)
 
-    # Genetics changes alter photoperiod rules and harvest/run-type edits may latch or clear state.
-    if sync_genetics is not None or (is_active and harvest_control_changed):
-        await coord.async_refresh()
-    else:
-        coord.async_update_listeners()
-    coord.async_notify_journal_updated()
-    if sync_genetics is not None or (is_active and run_type is not UNSET):
-        async_notify_frontend_update(coord.hass, entry_id=coord.entry.entry_id, topic="config")
-        await async_sync_sidebar_dashboard(coord.hass)
-
+    await _async_notify_run_metadata_updated(
+        coord,
+        is_active=is_active,
+        sync_genetics=sync_genetics,
+        harvest_control_changed=harvest_control_changed,
+        run_type_changed=run_type is not UNSET,
+    )
     return target_run_id, updated_meta, g_per_kwh

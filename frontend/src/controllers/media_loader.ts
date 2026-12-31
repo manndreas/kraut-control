@@ -9,6 +9,7 @@
 
 import type { ReactiveController, ReactiveControllerHost } from "lit";
 
+import { isSafeMediaPath } from "../shared/media_url.ts";
 import type { HomeAssistant } from "../types.ts";
 
 export const MAX_CONCURRENT_MEDIA_FETCHES = 4;
@@ -18,41 +19,6 @@ export const MAX_MEDIA_BLOB_BYTES = 64 * 1024 * 1024;
 const _SIGNED_URL_TTL_SECONDS = 300;
 // Refresh signed URLs 20 s early so <img> loads do not race against HA's 300 s token expiry.
 const _SIGNED_URL_REFRESH_BUFFER_MS = 20_000;
-
-// Forbid whitespace, backslashes, HTML-breaking chars, and ASCII control chars so
-// WHATWG URL stripping (\t/\n/\r) or slash normalization (\) cannot forge an external host.
-// biome-ignore lint/suspicious/noControlCharactersInRegex: explicitly reject ASCII control chars including NUL and CRLF
-const _UNSAFE_MEDIA_URL_CHARS_RE = /[\s\\<>"'`\u0000-\u001f\u007f]/;
-// biome-ignore lint/suspicious/noControlCharactersInRegex: reject percent-encoded ASCII control chars after path decoding
-const _CONTROL_CHARS_RE = /[\u0000-\u001f\u007f]/;
-
-function _isSafeMediaPath(raw: string): boolean {
-  // Require a root-relative same-origin path so fetchWithAuth never leaks HA Bearer tokens
-  // to external origins and <img src> never receives javascript:/data:/scheme-relative URLs.
-  if (!raw.startsWith("/") || raw.startsWith("//") || _UNSAFE_MEDIA_URL_CHARS_RE.test(raw)) {
-    return false;
-  }
-  const queryOrHashIdx = raw.search(/[?#]/);
-  const rawPath = queryOrHashIdx === -1 ? raw : raw.slice(0, queryOrHashIdx);
-  if (rawPath.length < 2) {
-    return false;
-  }
-  for (const segment of rawPath.split("/")) {
-    let decoded: string;
-    try {
-      decoded = decodeURIComponent(segment);
-    } catch {
-      return false;
-    }
-    if (
-      _CONTROL_CHARS_RE.test(decoded) ||
-      decoded.split(/[/\\]/).some((part) => part === "." || part === "..")
-    ) {
-      return false;
-    }
-  }
-  return true;
-}
 
 function _isSafeMediaContentType(raw: string | null | undefined): boolean {
   const trimmed = raw?.trim();
@@ -174,7 +140,7 @@ export class MediaLoaderController implements ReactiveController {
     const presentElements = new Map<Element, string>();
     for (const el of nodes) {
       const path = el.getAttribute("data-media-path");
-      if (!path || !_isSafeMediaPath(path)) {
+      if (!path || !isSafeMediaPath(path)) {
         if (this._observedElementPaths.has(el)) {
           observer.unobserve(el);
           this._observedElementPaths.delete(el);
@@ -222,7 +188,7 @@ export class MediaLoaderController implements ReactiveController {
 
   enqueue(path: string, opts?: { priority?: boolean; forceRefresh?: boolean }): void {
     if (!this._options.getHass() || !this._host.isConnected || !path) return;
-    if (!_isSafeMediaPath(path)) {
+    if (!isSafeMediaPath(path)) {
       this._markFailed(path, this._mediaGeneration);
       return;
     }
@@ -451,7 +417,7 @@ export class MediaLoaderController implements ReactiveController {
           if (this._isStale(observerGen)) return;
           for (const entry of entries) {
             const path = entry.target.getAttribute("data-media-path");
-            if (!path || !_isSafeMediaPath(path)) continue;
+            if (!path || !isSafeMediaPath(path)) continue;
             if (entry.isIntersecting) {
               let els = this._visibleElements.get(path);
               if (!els) {
@@ -563,7 +529,7 @@ export class MediaLoaderController implements ReactiveController {
         if (this._isStale(gen)) {
           return null;
         }
-        if (signed && typeof signed.path === "string" && _isSafeMediaPath(signed.path)) {
+        if (signed && typeof signed.path === "string" && isSafeMediaPath(signed.path)) {
           this._storeSignedUrl(path, signed.path);
           return signed.path;
         }

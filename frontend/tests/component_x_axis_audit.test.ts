@@ -219,7 +219,7 @@ describe("components/x_axis rendering, positioning, and edge cases", () => {
     expect(lblEls.map((el) => el.textContent)).toEqual(["00:00", "12:00", "24:00"]);
   });
 
-  it("pairs with KC_X_AXIS_STYLES edge-alignment and exports Material 3 X_AXIS_STYLES with Forced Colors", () => {
+  it("pairs with KC_X_AXIS_STYLES edge-alignment, Material 3 tokens, and Forced Colors", () => {
     const cssText = KC_X_AXIS_STYLES.cssText;
     expect(cssText).toContain(".kc-x-ticks");
     expect(cssText).toContain(".kc-x-tick.is-end");
@@ -227,11 +227,10 @@ describe("components/x_axis rendering, positioning, and edge cases", () => {
     expect(cssText).toContain(".kc-x-lbl.is-start");
     expect(cssText).toContain(".kc-x-lbl.is-mid");
     expect(cssText).toContain(".kc-x-lbl.is-end");
-
-    const m3Css = X_AXIS_STYLES.cssText;
-    expect(m3Css).toContain("background: var(--kc-border-strong)");
-    expect(m3Css).toContain("color: var(--kc-subtle-muted)");
-    expect(m3Css).toContain("@media (forced-colors: active)");
-    expect(m3Css).toContain("CanvasText");
+    expect(cssText).toContain("background: var(--kc-border-strong)");
+    expect(cssText).toContain("color: var(--kc-subtle-muted)");
+    expect(cssText).toContain("@media (forced-colors: active)");
+    expect(cssText).toContain("CanvasText");
+    expect(X_AXIS_STYLES.cssText.trim()).toBe("");
   });
 });

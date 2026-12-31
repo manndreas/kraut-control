@@ -29,9 +29,11 @@ from homeassistant.util.yaml import dump as yaml_dump
 from PIL import Image
 
 from custom_components.kraut_control.engine import (
+    FusionConfig,
     FusionStrategy,
     SensorPlacement,
     SensorSample,
+    ZoneFusionInputs,
     ZoneKind,
     compute_psychrometrics,
     fuse_zone_environment,
@@ -312,39 +314,44 @@ def test_demo_psychrometrics_sync_with_recorder_curves_and_ai_fixture() -> None:
     vals = _input_number_initials(cfg)
 
     tent1_env, _, _ = fuse_zone_environment(
-        ZoneKind.GROWBOX,
-        temperature_samples=(
-            SensorSample(
-                "sensor.tent_1_temperature", vals["tent_1_temp_sim"], SensorPlacement.CANOPY, True
+        ZoneFusionInputs(
+            zone=ZoneKind.GROWBOX,
+            temperature_samples=(
+                SensorSample(
+                    "sensor.tent_1_temperature",
+                    vals["tent_1_temp_sim"],
+                    SensorPlacement.CANOPY,
+                    True,
+                ),
+                SensorSample(
+                    "sensor.tent_1_lower_temperature",
+                    vals["tent_1_lower_temp_sim"],
+                    SensorPlacement.LOWER,
+                    True,
+                ),
             ),
-            SensorSample(
-                "sensor.tent_1_lower_temperature",
-                vals["tent_1_lower_temp_sim"],
-                SensorPlacement.LOWER,
-                True,
+            humidity_samples=(
+                SensorSample(
+                    "sensor.tent_1_humidity", vals["tent_1_rh_sim"], SensorPlacement.CANOPY, True
+                ),
+                SensorSample(
+                    "sensor.tent_1_lower_humidity",
+                    vals["tent_1_lower_rh_sim"],
+                    SensorPlacement.LOWER,
+                    True,
+                ),
+            ),
+            is_lights_on=True,
+            ir_leaf_samples=(
+                SensorSample(
+                    "sensor.tent_1_leaf_temperature",
+                    vals["tent_1_leaf_temp_sim"],
+                    SensorPlacement.CANOPY,
+                    True,
+                ),
             ),
         ),
-        humidity_samples=(
-            SensorSample(
-                "sensor.tent_1_humidity", vals["tent_1_rh_sim"], SensorPlacement.CANOPY, True
-            ),
-            SensorSample(
-                "sensor.tent_1_lower_humidity",
-                vals["tent_1_lower_rh_sim"],
-                SensorPlacement.LOWER,
-                True,
-            ),
-        ),
-        strategy=FusionStrategy.AVERAGE,
-        is_lights_on=True,
-        ir_leaf_samples=(
-            SensorSample(
-                "sensor.tent_1_leaf_temperature",
-                vals["tent_1_leaf_temp_sim"],
-                SensorPlacement.CANOPY,
-                True,
-            ),
-        ),
+        config=FusionConfig(strategy=FusionStrategy.AVERAGE),
     )
     assert tent1_env.temperature_c is not None
     assert tent1_env.relative_humidity_pct is not None

@@ -714,27 +714,31 @@ def _project_mother_rolling_cost(
     )
 
 
-def project_run_electricity_cost(
-    *,
-    current_energy_kwh: float,
-    elapsed_hours: float,
-    price_per_kwh: float,
-    phase: GrowthPhase,
-    genetics: GeneticsType,
-    phase_day: int = 1,
-    phase_plan: Mapping[str, int] | None = None,
-    min_warmup_hours: float = 24.0,
-    autoflower_hours_on: float = DEFAULT_AUTOFLOWER_HOURS_ON,
-    active_hours_on: float | None = None,
-    active_light_intensity_pct: float | None = None,
-    phase_energy_kwh: float | None = None,
-    phase_energy_hours: float | None = None,
-    role_energy_kwh: Mapping[str, float] | Sequence[tuple[str, float]] | None = None,
-    completed_phase_rates: Mapping[str, float] | None = None,
-    prior_phase_rates: Mapping[str, float] | None = None,
-    light_dim_curve: Mapping[int, float] | Sequence[tuple[int, float]] | None = None,
-    run_type: RunType = RunType.STANDARD,
-) -> ProjectedRunCost | None:
+@dataclass(frozen=True, slots=True, kw_only=True)
+class EnergyForecastInputs:
+    """All pure inputs required to project run electricity consumption and cost."""
+
+    current_energy_kwh: float
+    elapsed_hours: float
+    price_per_kwh: float
+    phase: GrowthPhase
+    genetics: GeneticsType
+    phase_day: int = 1
+    phase_plan: Mapping[str, int] | None = None
+    min_warmup_hours: float = 24.0
+    autoflower_hours_on: float = DEFAULT_AUTOFLOWER_HOURS_ON
+    active_hours_on: float | None = None
+    active_light_intensity_pct: float | None = None
+    phase_energy_kwh: float | None = None
+    phase_energy_hours: float | None = None
+    role_energy_kwh: Mapping[str, float] | Sequence[tuple[str, float]] | None = None
+    completed_phase_rates: Mapping[str, float] | None = None
+    prior_phase_rates: Mapping[str, float] | None = None
+    light_dim_curve: Mapping[int, float] | Sequence[tuple[int, float]] | None = None
+    run_type: RunType = RunType.STANDARD
+
+
+def project_run_electricity_cost(inputs: EnergyForecastInputs) -> ProjectedRunCost | None:
     """Project total run electricity cost using phase-aware light-index scaling and history.
 
     Returns ``None`` before ``min_warmup_hours`` of runtime have elapsed (except in
@@ -742,39 +746,42 @@ def project_run_electricity_cost(
     For ``RunType.MOTHER`` runs, projects an ongoing 30-day rolling electricity budget instead.
     """
     if not (
-        math.isfinite(current_energy_kwh)
-        and math.isfinite(elapsed_hours)
-        and math.isfinite(price_per_kwh)
-        and math.isfinite(min_warmup_hours)
+        math.isfinite(inputs.current_energy_kwh)
+        and math.isfinite(inputs.elapsed_hours)
+        and math.isfinite(inputs.price_per_kwh)
+        and math.isfinite(inputs.min_warmup_hours)
     ):
         return None
-    safe_kwh = max(0.0, float(current_energy_kwh))
-    safe_price = max(0.0, float(price_per_kwh))
-    safe_elapsed_hours = max(0.0, float(elapsed_hours))
+    safe_kwh = max(0.0, float(inputs.current_energy_kwh))
+    safe_price = max(0.0, float(inputs.price_per_kwh))
+    safe_elapsed_hours = max(0.0, float(inputs.elapsed_hours))
     elapsed_days = safe_elapsed_hours / 24.0
-    if phase is GrowthPhase.CURING:
+    if inputs.phase is GrowthPhase.CURING:
         return _build_actual_final_projection(
             safe_kwh=safe_kwh,
             safe_price=safe_price,
             elapsed_days=elapsed_days,
         )
-    if run_type is RunType.MOTHER:
+    if inputs.run_type is RunType.MOTHER:
         return _project_mother_rolling_cost(
             safe_kwh=safe_kwh,
             safe_price=safe_price,
             safe_elapsed_hours=safe_elapsed_hours,
             elapsed_days=elapsed_days,
-            min_warmup_hours=min_warmup_hours,
-            phase_energy_kwh=phase_energy_kwh,
-            phase_energy_hours=phase_energy_hours,
+            min_warmup_hours=inputs.min_warmup_hours,
+            phase_energy_kwh=inputs.phase_energy_kwh,
+            phase_energy_hours=inputs.phase_energy_hours,
         )
     remaining_segments = _remaining_days_by_phase(
-        phase, genetics, phase_day=phase_day, phase_plan=phase_plan
+        inputs.phase,
+        inputs.genetics,
+        phase_day=inputs.phase_day,
+        phase_plan=inputs.phase_plan,
     )
     remaining_days = sum(days for _, days in remaining_segments)
 
     if (
-        safe_elapsed_hours < max(_MIN_WARMUP_FLOOR_HOURS, float(min_warmup_hours))
+        safe_elapsed_hours < max(_MIN_WARMUP_FLOOR_HOURS, float(inputs.min_warmup_hours))
         or safe_kwh <= 0.0
     ):
         return None
@@ -785,25 +792,25 @@ def project_run_electricity_cost(
         return None
     model = _build_phase_energy_model(
         run_avg_daily_kwh=run_avg_daily_kwh,
-        phase=phase,
-        genetics=genetics,
-        autoflower_hours_on=autoflower_hours_on,
-        active_hours_on=active_hours_on,
-        active_light_intensity_pct=active_light_intensity_pct,
-        phase_energy_kwh=phase_energy_kwh,
-        phase_energy_hours=phase_energy_hours,
-        role_energy_kwh=role_energy_kwh,
-        completed_phase_rates=completed_phase_rates,
-        prior_phase_rates=prior_phase_rates,
-        light_dim_curve=light_dim_curve,
+        phase=inputs.phase,
+        genetics=inputs.genetics,
+        autoflower_hours_on=inputs.autoflower_hours_on,
+        active_hours_on=inputs.active_hours_on,
+        active_light_intensity_pct=inputs.active_light_intensity_pct,
+        phase_energy_kwh=inputs.phase_energy_kwh,
+        phase_energy_hours=inputs.phase_energy_hours,
+        role_energy_kwh=inputs.role_energy_kwh,
+        completed_phase_rates=inputs.completed_phase_rates,
+        prior_phase_rates=inputs.prior_phase_rates,
+        light_dim_curve=inputs.light_dim_curve,
     )
     breakdown = tuple(
         _project_phase_segment(
             seg_phase,
             seg_days,
-            active_phase=phase,
-            genetics=genetics,
-            autoflower_hours_on=autoflower_hours_on,
+            active_phase=inputs.phase,
+            genetics=inputs.genetics,
+            autoflower_hours_on=inputs.autoflower_hours_on,
             safe_price=safe_price,
             model=model,
         )

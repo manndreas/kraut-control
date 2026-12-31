@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
 from datetime import datetime
 from statistics import median
 from types import MappingProxyType
@@ -366,35 +367,52 @@ def fuse_sensor_samples(
     )
 
 
+@dataclass(frozen=True, slots=True)
+class FusionConfig:
+    """Immutable fusion strategy and leaf-temperature estimation parameters."""
+
+    strategy: FusionStrategy = FusionStrategy.AVERAGE
+    day_leaf_offset_c: float = DEFAULT_DAY_LEAF_TEMP_OFFSET_C
+    night_leaf_offset_c: float = DEFAULT_NIGHT_LEAF_TEMP_OFFSET_C
+    stomatal_ramp_minutes: float = DEFAULT_STOMATAL_RAMP_MINUTES
+    ir_clamp_delta_c: float = DEFAULT_IR_LEAF_CLAMP_DELTA_C
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class ZoneFusionInputs:
+    """Per-tick probe samples and zone flags for ``fuse_zone_environment``."""
+
+    zone: ZoneKind
+    temperature_samples: Sequence[SensorSample]
+    humidity_samples: Sequence[SensorSample]
+    is_lights_on: bool = True
+    ir_leaf_samples: Sequence[SensorSample] = ()
+    minutes_since_light_transition: float | None = None
+    co2_ppm: float | None = None
+    ppfd_umol: float | None = None
+    contact_open: bool = False
+    contact_open_since_utc: datetime | None = None
+    contact_configured: bool = False
+    leak_detected: bool = False
+    fire_alarm_active: bool = False
+    fire_alarm_entity_ids: tuple[str, ...] = ()
+    fire_detectors_configured: bool = False
+
+
+_DEFAULT_FUSION_CONFIG: Final = FusionConfig()
+
+
 def fuse_zone_environment(
-    zone: ZoneKind,
+    inputs: ZoneFusionInputs,
     *,
-    temperature_samples: Sequence[SensorSample],
-    humidity_samples: Sequence[SensorSample],
-    strategy: FusionStrategy = FusionStrategy.AVERAGE,
-    is_lights_on: bool = True,
-    ir_leaf_samples: Sequence[SensorSample] = (),
-    day_leaf_offset_c: float = DEFAULT_DAY_LEAF_TEMP_OFFSET_C,
-    night_leaf_offset_c: float = DEFAULT_NIGHT_LEAF_TEMP_OFFSET_C,
-    minutes_since_light_transition: float | None = None,
-    stomatal_ramp_minutes: float = DEFAULT_STOMATAL_RAMP_MINUTES,
-    ir_clamp_delta_c: float = DEFAULT_IR_LEAF_CLAMP_DELTA_C,
-    co2_ppm: float | None = None,
-    ppfd_umol: float | None = None,
-    contact_open: bool = False,
-    contact_open_since_utc: datetime | None = None,
-    contact_configured: bool = False,
-    leak_detected: bool = False,
-    fire_alarm_active: bool = False,
-    fire_alarm_entity_ids: tuple[str, ...] = (),
-    fire_detectors_configured: bool = False,
+    config: FusionConfig = _DEFAULT_FUSION_CONFIG,
 ) -> tuple[ZoneEnvironment, FusedChannelResult, FusedChannelResult]:
     """Fuse raw temperature, humidity, and optional IR leaf probes into a ``ZoneEnvironment``."""
     # WORST_CASE takes upper extremes because high temp (heat stress) and high RH (mold) dominate;
     # mold_value on temperature takes the coldest canopy/lower spot for condensation margins.
     temp_result = fuse_sensor_samples(
-        temperature_samples,
-        strategy=strategy,
+        inputs.temperature_samples,
+        strategy=config.strategy,
         min_valid=MIN_VALID_TEMP_C,
         max_valid=MAX_VALID_TEMP_C,
         max_outlier_deviation=DEFAULT_OUTLIER_MAX_DEV_TEMP_C,
@@ -403,8 +421,8 @@ def fuse_zone_environment(
         mold_worst_case_high=False,
     )
     rh_result = fuse_sensor_samples(
-        humidity_samples,
-        strategy=strategy,
+        inputs.humidity_samples,
+        strategy=config.strategy,
         min_valid=MIN_VALID_RH_PCT,
         max_valid=MAX_VALID_RH_PCT,
         max_outlier_deviation=DEFAULT_OUTLIER_MAX_DEV_RH_PCT,
@@ -414,11 +432,11 @@ def fuse_zone_environment(
     )
 
     leaf_temp_c: float | None = None
-    if temp_result.value is not None and zone is ZoneKind.GROWBOX:
+    if temp_result.value is not None and inputs.zone is ZoneKind.GROWBOX:
         ir_fused: float | None = None
-        if ir_leaf_samples:
+        if inputs.ir_leaf_samples:
             ir_result = fuse_sensor_samples(
-                ir_leaf_samples,
+                inputs.ir_leaf_samples,
                 strategy=FusionStrategy.CANOPY_PRIORITY,
                 min_valid=MIN_VALID_TEMP_C,
                 max_valid=MAX_VALID_TEMP_C,
@@ -430,31 +448,31 @@ def fuse_zone_environment(
         leaf_temp_c = round_clean(
             effective_leaf_temperature_c(
                 temp_result.value,
-                is_lights_on=is_lights_on,
+                is_lights_on=inputs.is_lights_on,
                 ir_leaf_temp_c=ir_fused,
-                day_offset_c=day_leaf_offset_c,
-                night_offset_c=night_leaf_offset_c,
-                minutes_since_light_transition=minutes_since_light_transition,
-                stomatal_ramp_minutes=stomatal_ramp_minutes,
-                ir_clamp_delta_c=ir_clamp_delta_c,
+                day_offset_c=config.day_leaf_offset_c,
+                night_offset_c=config.night_leaf_offset_c,
+                minutes_since_light_transition=inputs.minutes_since_light_transition,
+                stomatal_ramp_minutes=config.stomatal_ramp_minutes,
+                ir_clamp_delta_c=config.ir_clamp_delta_c,
             ),
             3,
         )
 
     env = ZoneEnvironment(
-        zone=zone,
+        zone=inputs.zone,
         temperature_c=temp_result.value,
         relative_humidity_pct=rh_result.value,
         leaf_temperature_c=leaf_temp_c,
-        co2_ppm=_sanitize_non_negative(co2_ppm),
-        ppfd_umol=_sanitize_non_negative(ppfd_umol),
-        contact_open=contact_open,
-        contact_open_since_utc=contact_open_since_utc if contact_open else None,
-        contact_configured=contact_configured,
-        leak_detected=leak_detected,
-        fire_alarm_active=fire_alarm_active,
-        fire_alarm_entity_ids=fire_alarm_entity_ids,
-        fire_detectors_configured=fire_detectors_configured,
+        co2_ppm=_sanitize_non_negative(inputs.co2_ppm),
+        ppfd_umol=_sanitize_non_negative(inputs.ppfd_umol),
+        contact_open=inputs.contact_open,
+        contact_open_since_utc=inputs.contact_open_since_utc if inputs.contact_open else None,
+        contact_configured=inputs.contact_configured,
+        leak_detected=inputs.leak_detected,
+        fire_alarm_active=inputs.fire_alarm_active,
+        fire_alarm_entity_ids=inputs.fire_alarm_entity_ids,
+        fire_detectors_configured=inputs.fire_detectors_configured,
         thermal_temperature_c=temp_result.thermal_value,
         mold_relative_humidity_pct=rh_result.mold_value,
         mold_temperature_c=temp_result.mold_value,

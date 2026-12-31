@@ -5,6 +5,7 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, time, timedelta
+from unittest.mock import patch
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -35,6 +36,7 @@ from custom_components.kraut_control.engine import (
     ActuatorRole,
     ActuatorStateSnapshot,
     ControllerConfig,
+    EnergyForecastInputs,
     GeneticsType,
     GrowthPhase,
     IrrigationMode,
@@ -524,19 +526,23 @@ def test_phase_plan_defaults_custom_overrides_due_logic_and_forecast() -> None:
     )
     assert rem_custom == rem_default + 10
     proj_def = project_run_electricity_cost(
-        current_energy_kwh=20.0,
-        elapsed_hours=48.0,
-        price_per_kwh=0.30,
-        phase=GrowthPhase.EARLY_VEG,
-        genetics=GeneticsType.PHOTOPERIOD,
+        EnergyForecastInputs(
+            current_energy_kwh=20.0,
+            elapsed_hours=48.0,
+            price_per_kwh=0.30,
+            phase=GrowthPhase.EARLY_VEG,
+            genetics=GeneticsType.PHOTOPERIOD,
+        )
     )
     proj_custom = project_run_electricity_cost(
-        current_energy_kwh=20.0,
-        elapsed_hours=48.0,
-        price_per_kwh=0.30,
-        phase=GrowthPhase.EARLY_VEG,
-        genetics=GeneticsType.PHOTOPERIOD,
-        phase_plan={"early_veg": 25},
+        EnergyForecastInputs(
+            current_energy_kwh=20.0,
+            elapsed_hours=48.0,
+            price_per_kwh=0.30,
+            phase=GrowthPhase.EARLY_VEG,
+            genetics=GeneticsType.PHOTOPERIOD,
+            phase_plan={"early_veg": 25},
+        )
     )
     assert proj_def is not None and proj_custom is not None
     assert proj_custom.assumed_remaining_days == proj_def.assumed_remaining_days + 10
@@ -1508,3 +1514,31 @@ def test_gradual_shift_dst_fall_back_advance_and_flowering_dark_preservation() -
     assert sim_fb.final_shift is None
     assert sim_fb.dark_durations_h == (13.0, 12.0, 12.0, 12.0)
     assert sim_fb.light_durations_h == (11.5, 12.0, 12.0)
+
+
+async def test_lights_shift_step_clamping_and_save_error_rollback(
+    hass: HomeAssistant,
+) -> None:
+    """Clamp float/invalid step minutes safely and roll back counters on save failure."""
+    from custom_components.kraut_control.coordinator.lights_shift import (
+        _clamp_shift_step_minutes,
+    )
+
+    assert _clamp_shift_step_minutes(45) == 45
+    assert _clamp_shift_step_minutes(22.9) == 22
+    assert _clamp_shift_step_minutes(True) == 30
+    assert _clamp_shift_step_minutes(math.nan) == 30
+
+    entry = make_growbox_entry(name="Shift Rollback Tent")
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+    coord = entry.runtime_data.coordinator
+    assert coord.stored_state.counters.lights_on_shift is None
+    with (
+        patch.object(coord.store, "async_save", side_effect=OSError("disk full")),
+        pytest.raises(OSError, match="disk full"),
+    ):
+        await coord.async_shift_lights_on_time(target_time=time(8, 0), max_minutes_per_day=30)
+    assert coord.stored_state.counters.lights_on_shift is None

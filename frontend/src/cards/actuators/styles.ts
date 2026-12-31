@@ -984,14 +984,6 @@ export const ACTUATORS_CARD_STYLES = css`
     color: var(--kc-subtle-muted);
   }
 
-  .ac-cal-wrap,
-  .ac-implausible-wrap {
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-    min-width: 0;
-  }
-
   .ac-cal-chip,
   .ac-cal-due-chip,
   .ac-implausible-chip {

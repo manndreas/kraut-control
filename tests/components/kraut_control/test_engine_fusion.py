@@ -8,10 +8,12 @@ from datetime import UTC, datetime
 import pytest
 
 from custom_components.kraut_control.engine import (
+    FusionConfig,
     FusionStrategy,
     SensorPlacement,
     SensorSample,
     ZoneEnvironment,
+    ZoneFusionInputs,
     ZoneKind,
     fuse_sensor_samples,
     fuse_zone_environment,
@@ -536,19 +538,21 @@ def test_placement_aware_outlier_rejection_preserves_vertical_stratification() -
     """Tight thresholds apply within co-located placements; cross-stratum uses coarse bounds."""
     # 1) 3-probe vertical RH/temp setup: genuine humid lower hotspot survives and populates channels.
     env_rh, temp_res, rh_res = fuse_zone_environment(
-        ZoneKind.GROWBOX,
-        temperature_samples=[
-            SensorSample("upper_t", 30.5, placement=SensorPlacement.UPPER),
-            SensorSample("canopy_t", 25.5, placement=SensorPlacement.CANOPY),
-            SensorSample("lower_t", 22.0, placement=SensorPlacement.LOWER),
-        ],
-        humidity_samples=[
-            SensorSample("upper_rh", 44.0, placement=SensorPlacement.UPPER),
-            SensorSample("canopy_rh", 48.0, placement=SensorPlacement.CANOPY),
-            SensorSample("lower_rh", 65.0, placement=SensorPlacement.LOWER),
-        ],
-        strategy=FusionStrategy.AVERAGE,
-        is_lights_on=True,
+        ZoneFusionInputs(
+            zone=ZoneKind.GROWBOX,
+            temperature_samples=[
+                SensorSample("upper_t", 30.5, placement=SensorPlacement.UPPER),
+                SensorSample("canopy_t", 25.5, placement=SensorPlacement.CANOPY),
+                SensorSample("lower_t", 22.0, placement=SensorPlacement.LOWER),
+            ],
+            humidity_samples=[
+                SensorSample("upper_rh", 44.0, placement=SensorPlacement.UPPER),
+                SensorSample("canopy_rh", 48.0, placement=SensorPlacement.CANOPY),
+                SensorSample("lower_rh", 65.0, placement=SensorPlacement.LOWER),
+            ],
+            is_lights_on=True,
+        ),
+        config=FusionConfig(strategy=FusionStrategy.AVERAGE),
     )
     assert temp_res.rejected_outlier_ids == ()
     assert temp_res.degraded is False
@@ -835,20 +839,22 @@ def test_fuse_zone_environment_leaf_temp_aux_sanitization_and_flags() -> None:
 
     # Growbox with multi-probe IR uses CANOPY_PRIORITY fusion and preserves contact/leak metadata.
     tent_env, temp_res, rh_res = fuse_zone_environment(
-        ZoneKind.GROWBOX,
-        temperature_samples=[SensorSample("t1", 25.0, SensorPlacement.CANOPY)],
-        humidity_samples=[SensorSample("h1", 58.0, SensorPlacement.CANOPY)],
-        ir_leaf_samples=[
-            SensorSample("ir_canopy", 23.0, SensorPlacement.CANOPY),
-            SensorSample("ir_lower", 25.0, SensorPlacement.LOWER),
-        ],
-        is_lights_on=True,
-        co2_ppm=620.0,
-        ppfd_umol=780.0,
-        contact_open=True,
-        contact_open_since_utc=opened_at,
-        contact_configured=True,
-        leak_detected=True,
+        ZoneFusionInputs(
+            zone=ZoneKind.GROWBOX,
+            temperature_samples=[SensorSample("t1", 25.0, SensorPlacement.CANOPY)],
+            humidity_samples=[SensorSample("h1", 58.0, SensorPlacement.CANOPY)],
+            ir_leaf_samples=[
+                SensorSample("ir_canopy", 23.0, SensorPlacement.CANOPY),
+                SensorSample("ir_lower", 25.0, SensorPlacement.LOWER),
+            ],
+            is_lights_on=True,
+            co2_ppm=620.0,
+            ppfd_umol=780.0,
+            contact_open=True,
+            contact_open_since_utc=opened_at,
+            contact_configured=True,
+            leak_detected=True,
+        )
     )
     assert temp_res.degraded is False
     assert rh_res.degraded is False
@@ -865,60 +871,72 @@ def test_fuse_zone_environment_leaf_temp_aux_sanitization_and_flags() -> None:
 
     # Mis-aimed IR probe is clamped around air temperature; offline IR falls back to stomatal model.
     clamped_ir, _, _ = fuse_zone_environment(
-        ZoneKind.GROWBOX,
-        temperature_samples=[SensorSample("t1", 25.0, SensorPlacement.CANOPY)],
-        humidity_samples=[SensorSample("h1", 58.0, SensorPlacement.CANOPY)],
-        ir_leaf_samples=[SensorSample("ir_led", 40.0, SensorPlacement.CANOPY)],
-        ir_clamp_delta_c=5.0,
-        is_lights_on=True,
+        ZoneFusionInputs(
+            zone=ZoneKind.GROWBOX,
+            temperature_samples=[SensorSample("t1", 25.0, SensorPlacement.CANOPY)],
+            humidity_samples=[SensorSample("h1", 58.0, SensorPlacement.CANOPY)],
+            ir_leaf_samples=[SensorSample("ir_led", 40.0, SensorPlacement.CANOPY)],
+            is_lights_on=True,
+        ),
+        config=FusionConfig(ir_clamp_delta_c=5.0),
     )
     assert clamped_ir.leaf_temperature_c == pytest.approx(30.0)
 
     offline_ir, _, _ = fuse_zone_environment(
-        ZoneKind.GROWBOX,
-        temperature_samples=[SensorSample("t1", 25.0, SensorPlacement.CANOPY)],
-        humidity_samples=[SensorSample("h1", 58.0, SensorPlacement.CANOPY)],
-        ir_leaf_samples=[SensorSample("ir_dead", None, is_available=False)],
-        is_lights_on=True,
+        ZoneFusionInputs(
+            zone=ZoneKind.GROWBOX,
+            temperature_samples=[SensorSample("t1", 25.0, SensorPlacement.CANOPY)],
+            humidity_samples=[SensorSample("h1", 58.0, SensorPlacement.CANOPY)],
+            ir_leaf_samples=[SensorSample("ir_dead", None, is_available=False)],
+            is_lights_on=True,
+        )
     )
     assert offline_ir.leaf_temperature_c == pytest.approx(23.5)
 
     # Stomatal model: day steady (-1.5 C), night steady (0.0 C), and mid-ramp transition (-0.75 C).
     day_tent, _, _ = fuse_zone_environment(
-        ZoneKind.GROWBOX,
-        temperature_samples=[SensorSample("t1", 25.0, SensorPlacement.CANOPY)],
-        humidity_samples=[SensorSample("h1", 58.0, SensorPlacement.CANOPY)],
-        is_lights_on=True,
+        ZoneFusionInputs(
+            zone=ZoneKind.GROWBOX,
+            temperature_samples=[SensorSample("t1", 25.0, SensorPlacement.CANOPY)],
+            humidity_samples=[SensorSample("h1", 58.0, SensorPlacement.CANOPY)],
+            is_lights_on=True,
+        )
     )
     assert day_tent.leaf_temperature_c == pytest.approx(23.5)
 
     night_tent, _, _ = fuse_zone_environment(
-        ZoneKind.GROWBOX,
-        temperature_samples=[SensorSample("t1", 21.0, SensorPlacement.CANOPY)],
-        humidity_samples=[SensorSample("h1", 58.0, SensorPlacement.CANOPY)],
-        is_lights_on=False,
+        ZoneFusionInputs(
+            zone=ZoneKind.GROWBOX,
+            temperature_samples=[SensorSample("t1", 21.0, SensorPlacement.CANOPY)],
+            humidity_samples=[SensorSample("h1", 58.0, SensorPlacement.CANOPY)],
+            is_lights_on=False,
+        )
     )
     assert night_tent.leaf_temperature_c == pytest.approx(21.0)
 
     mid_ramp_tent, _, _ = fuse_zone_environment(
-        ZoneKind.GROWBOX,
-        temperature_samples=[SensorSample("t1", 21.0, SensorPlacement.CANOPY)],
-        humidity_samples=[SensorSample("h1", 58.0, SensorPlacement.CANOPY)],
-        is_lights_on=False,
-        minutes_since_light_transition=7.5,
-        stomatal_ramp_minutes=15.0,
+        ZoneFusionInputs(
+            zone=ZoneKind.GROWBOX,
+            temperature_samples=[SensorSample("t1", 21.0, SensorPlacement.CANOPY)],
+            humidity_samples=[SensorSample("h1", 58.0, SensorPlacement.CANOPY)],
+            is_lights_on=False,
+            minutes_since_light_transition=7.5,
+        ),
+        config=FusionConfig(stomatal_ramp_minutes=15.0),
     )
     assert mid_ramp_tent.leaf_temperature_c == pytest.approx(20.25)
 
     # Non-growbox zones leave leaf_temperature_c unset; closed contact clears contact_open_since_utc.
     for non_growbox_zone in (ZoneKind.LUNG_ROOM, ZoneKind.OUTDOOR):
         zone_env, _, _ = fuse_zone_environment(
-            non_growbox_zone,
-            temperature_samples=[SensorSample("rt1", 21.0)],
-            humidity_samples=[SensorSample("rh1", 49.0)],
-            ir_leaf_samples=[SensorSample("ir1", 20.0)],
-            contact_open=False,
-            contact_open_since_utc=opened_at,
+            ZoneFusionInputs(
+                zone=non_growbox_zone,
+                temperature_samples=[SensorSample("rt1", 21.0)],
+                humidity_samples=[SensorSample("rh1", 49.0)],
+                ir_leaf_samples=[SensorSample("ir1", 20.0)],
+                contact_open=False,
+                contact_open_since_utc=opened_at,
+            )
         )
         assert zone_env.zone is non_growbox_zone
         assert zone_env.leaf_temperature_c is None
@@ -927,9 +945,11 @@ def test_fuse_zone_environment_leaf_temp_aux_sanitization_and_flags() -> None:
 
     # Offline temperature sensor yields leaf_temperature_c = None safely.
     dead_tent, _, _ = fuse_zone_environment(
-        ZoneKind.GROWBOX,
-        temperature_samples=[SensorSample("t1", None, is_available=False)],
-        humidity_samples=[SensorSample("h1", 55.0)],
+        ZoneFusionInputs(
+            zone=ZoneKind.GROWBOX,
+            temperature_samples=[SensorSample("t1", None, is_available=False)],
+            humidity_samples=[SensorSample("h1", 55.0)],
+        )
     )
     assert dead_tent.temperature_c is None
     assert dead_tent.leaf_temperature_c is None
@@ -937,37 +957,43 @@ def test_fuse_zone_environment_leaf_temp_aux_sanitization_and_flags() -> None:
     # Non-finite or negative CO2 / PPFD are sanitized to None, while 0.0 is preserved.
     for bad_co2, bad_ppfd in ((-10.0, math.nan), (math.inf, -math.inf)):
         bad_aux, _, _ = fuse_zone_environment(
-            ZoneKind.GROWBOX,
-            temperature_samples=[SensorSample("t1", 25.0)],
-            humidity_samples=[SensorSample("h1", 55.0)],
-            co2_ppm=bad_co2,
-            ppfd_umol=bad_ppfd,
+            ZoneFusionInputs(
+                zone=ZoneKind.GROWBOX,
+                temperature_samples=[SensorSample("t1", 25.0)],
+                humidity_samples=[SensorSample("h1", 55.0)],
+                co2_ppm=bad_co2,
+                ppfd_umol=bad_ppfd,
+            )
         )
         assert bad_aux.co2_ppm is None
         assert bad_aux.ppfd_umol is None
 
     zero_aux, _, _ = fuse_zone_environment(
-        ZoneKind.GROWBOX,
-        temperature_samples=[SensorSample("t1", 25.0)],
-        humidity_samples=[SensorSample("h1", 55.0)],
-        co2_ppm=0.0,
-        ppfd_umol=0.0,
+        ZoneFusionInputs(
+            zone=ZoneKind.GROWBOX,
+            temperature_samples=[SensorSample("t1", 25.0)],
+            humidity_samples=[SensorSample("h1", 55.0)],
+            co2_ppm=0.0,
+            ppfd_umol=0.0,
+        )
     )
     assert zero_aux.co2_ppm == 0.0
     assert zero_aux.ppfd_umol == 0.0
 
     # WORST_CASE takes upper temp/RH extremes while mold_temperature_c still tracks coldest spot.
     worst_env, _, _ = fuse_zone_environment(
-        ZoneKind.GROWBOX,
-        temperature_samples=[
-            SensorSample("canopy_t", 26.5, placement=SensorPlacement.CANOPY),
-            SensorSample("lower_t", 22.0, placement=SensorPlacement.LOWER),
-        ],
-        humidity_samples=[
-            SensorSample("canopy_rh", 48.0, placement=SensorPlacement.CANOPY),
-            SensorSample("lower_rh", 62.0, placement=SensorPlacement.LOWER),
-        ],
-        strategy=FusionStrategy.WORST_CASE,
+        ZoneFusionInputs(
+            zone=ZoneKind.GROWBOX,
+            temperature_samples=[
+                SensorSample("canopy_t", 26.5, placement=SensorPlacement.CANOPY),
+                SensorSample("lower_t", 22.0, placement=SensorPlacement.LOWER),
+            ],
+            humidity_samples=[
+                SensorSample("canopy_rh", 48.0, placement=SensorPlacement.CANOPY),
+                SensorSample("lower_rh", 62.0, placement=SensorPlacement.LOWER),
+            ],
+        ),
+        config=FusionConfig(strategy=FusionStrategy.WORST_CASE),
     )
     assert worst_env.temperature_c == pytest.approx(26.5)
     assert worst_env.relative_humidity_pct == pytest.approx(62.0)

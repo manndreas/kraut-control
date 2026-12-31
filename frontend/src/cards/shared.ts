@@ -180,6 +180,19 @@ function _isUnsafeNavigationTarget(cleanTarget: string): boolean {
   return _hasUnsafeNavigationChars(cleanTarget) || _URI_SCHEME_RE.test(cleanTarget);
 }
 
+/**
+ * Validate a Lovelace navigation path so unsafe schemes, protocol-relative URLs,
+ * whitespace, backslashes, or control characters fail closed to `""`.
+ */
+export function sanitizeNavigationPath(raw: unknown): string {
+  if (typeof raw !== "string") return "";
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.startsWith("//") || _isUnsafeNavigationTarget(trimmed)) {
+    return "";
+  }
+  return trimmed;
+}
+
 function _safeFallbackPathname(currentPathname: string): string {
   const raw = typeof currentPathname === "string" ? currentPathname.trim() : "";
   if (!raw || _isUnsafeNavigationTarget(raw)) {
@@ -216,8 +229,8 @@ export function resolveNavigationPath(currentPathname: string, targetPath: strin
 
 /** Trigger Home Assistant's client-side SPA router without a full page reload. */
 export function navigateToLovelacePath(targetPath: string | null | undefined): void {
-  const cleanTarget = typeof targetPath === "string" ? targetPath.trim() : "";
-  if (!cleanTarget || cleanTarget.startsWith("//") || _isUnsafeNavigationTarget(cleanTarget)) {
+  const cleanTarget = sanitizeNavigationPath(targetPath);
+  if (!cleanTarget) {
     return;
   }
   if (typeof window === "undefined") return;
@@ -404,39 +417,6 @@ export function handleRovingTabKeydown<TKey>(
   ev.preventDefault();
   onSelect(keys[nextIdx], nextIdx);
   return true;
-}
-
-export interface CardHeaderOptions {
-  icon: string;
-  title: string;
-  /** Optional single growbox name badge (shorthand when no custom `badges` slot is needed). */
-  growboxBadge?: string | null;
-  /** Optional custom badges template rendered inside `.kc-card-header-badges`. */
-  badges?: TemplateResult | typeof nothing;
-}
-
-/** Render the standard `.kc-card-header` bar with icon, title, and optional badges. */
-export function renderCardHeader(opts: CardHeaderOptions): TemplateResult {
-  const hasCustomBadges = opts.badges !== undefined && opts.badges !== nothing;
-  const growboxBadge = opts.growboxBadge?.trim() || "";
-  const hasBadges = hasCustomBadges || Boolean(growboxBadge);
-  return html`
-    <div class="kc-card-header">
-      <div class="kc-card-title">
-        <ha-icon icon=${opts.icon} aria-hidden="true"></ha-icon>
-        <span>${opts.title}</span>
-      </div>
-      ${
-        hasBadges
-          ? html`
-            <div class="kc-card-header-badges">
-              ${hasCustomBadges ? opts.badges : html`<span class="kc-badge">${growboxBadge}</span>`}
-            </div>
-          `
-          : nothing
-      }
-    </div>
-  `;
 }
 
 export interface DismissibleAlertOptions {

@@ -28,8 +28,6 @@ import type {
   LiveTentReading,
   LiveZoneReading,
   PhaseChartMetric,
-  SettingsFinderItem,
-  SettingsFinderSource,
   TentAiState,
   TriageSymptom,
   TriageZone,
@@ -58,9 +56,6 @@ describe("Field Guide type contracts", () => {
 
     expectTypeOf<CalculatorKey>().toEqualTypeOf<keyof FieldGuideUiStrings["calc_tabs"]>();
     expectTypeOf<CalculatorKey>().toEqualTypeOf<"dli" | "vpd" | "night" | "ec" | "calibration">();
-    expectTypeOf<SettingsFinderSource>().toEqualTypeOf<
-      keyof FieldGuideUiStrings["setup_where_sources"]
-    >();
 
     expectTypeOf<GeneticsMode>().toEqualTypeOf<"photoperiod" | "autoflower">();
     expectTypeOf<DliCalcMode>().toEqualTypeOf<"ppfd_to_dli" | "dli_to_ppfd">();
@@ -137,7 +132,6 @@ describe("Field Guide type contracts", () => {
   test("EN and DE Field Guide locale JSON files structurally conform to FieldGuideLocale", () => {
     for (const lang of ["en", "de"] as const) {
       const loc: FieldGuideLocale = loadFieldGuideLocale(lang);
-      const validSources = new Set(Object.keys(loc.ui.setup_where_sources));
 
       assert.ok(loc.triage_zones.length > 0, `${lang} has triage zones`);
       for (const zone of loc.triage_zones) {
@@ -169,14 +163,6 @@ describe("Field Guide type contracts", () => {
         assert.equal(typeof item.def, "string");
         assert.equal(typeof item.file, "string");
       }
-
-      assert.ok(loc.settings_map && loc.settings_map.length > 0, `${lang} has settings_map`);
-      for (const entry of loc.settings_map) {
-        assert.ok(
-          validSources.has(entry.source),
-          `${lang} settings_map[${entry.id}] source ${entry.source} exists in ui.setup_where_sources`,
-        );
-      }
     }
   });
 
@@ -187,7 +173,6 @@ describe("Field Guide type contracts", () => {
       symptom: TriageSymptom,
       chapter: HandbookChapter,
       glossaryItem: GlossaryItem,
-      finderItem: SettingsFinderItem,
       liveZone: LiveZoneReading,
       liveJar: LiveJarReading,
       liveTent: LiveTentReading,
@@ -209,8 +194,6 @@ describe("Field Guide type contracts", () => {
       chapter.points?.push("extra");
       // @ts-expect-error Glossary items are readonly
       glossaryItem.term = "mutated";
-      // @ts-expect-error Settings finder items are readonly
-      finderItem.topic = "mutated";
 
       // @ts-expect-error Live zone telemetry snapshots are readonly
       liveZone.vwc = 50;

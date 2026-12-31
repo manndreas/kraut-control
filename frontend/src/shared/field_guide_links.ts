@@ -7,9 +7,14 @@
  */
 
 import type { FieldGuideTabKey } from "../types.ts";
+import {
+  DEFAULT_HANDOFF_TTL_MS,
+  getSessionStorage,
+  isHandoffExpired,
+  nonEmptyString,
+} from "./session_handoff.ts";
 
 export const FIELD_GUIDE_DEEPLINK_STORAGE_KEY = "kraut_control_field_guide_deeplink_v1";
-const _DEEPLINK_TTL_MS = 30_000;
 // Strictly two ASCII digits: interpolated into a [data-chapter-num="..."] selector.
 const _CHAPTER_NUM_RE = /^\d{2}$/;
 // Strict GitHub/Markdown heading anchor slug (no whitespace, control chars, schemes, or `..`).
@@ -37,32 +42,12 @@ export interface FieldGuideDeepLink {
   calcKind?: string;
 }
 
-function _sessionStorage(): Storage | null {
-  try {
-    return typeof window !== "undefined" ? (window.sessionStorage ?? null) : null;
-  } catch {
-    return null;
-  }
-}
-
-function _nonEmptyStr(raw: unknown): string | undefined {
-  if (typeof raw !== "string") return undefined;
-  const trimmed = raw.trim();
-  return trimmed || undefined;
-}
-
 function _sanitizeSectionAnchor(raw: unknown): string | undefined {
-  const cleaned = _nonEmptyStr(raw)?.replace(/^#/, "");
+  const cleaned = nonEmptyString(raw)?.replace(/^#/, "");
   if (!cleaned || cleaned.includes("..") || !_SECTION_ANCHOR_RE.test(cleaned)) {
     return undefined;
   }
   return cleaned;
-}
-
-function _isExpired(ts: unknown): boolean {
-  if (typeof ts !== "number" || !Number.isFinite(ts)) return true;
-  // Reject both expired and far-future timestamps so clock jumps or crafted storage never bypass TTL.
-  return Math.abs(Date.now() - ts) > _DEEPLINK_TTL_MS;
 }
 
 function _normalizeDeepLink(raw: unknown): FieldGuideDeepLink | null {
@@ -78,7 +63,7 @@ function _normalizeDeepLink(raw: unknown): FieldGuideDeepLink | null {
   if (obj.handbookMode === "chapters" || obj.handbookMode === "glossary") {
     normalized.handbookMode = obj.handbookMode;
   }
-  const chapterNum = _nonEmptyStr(obj.chapterNum);
+  const chapterNum = nonEmptyString(obj.chapterNum);
   if (chapterNum && _CHAPTER_NUM_RE.test(chapterNum)) {
     normalized.chapterNum = chapterNum;
   }
@@ -86,13 +71,13 @@ function _normalizeDeepLink(raw: unknown): FieldGuideDeepLink | null {
   if (sectionAnchor) {
     normalized.sectionAnchor = sectionAnchor;
   }
-  const entryId = _nonEmptyStr(obj.entryId);
+  const entryId = nonEmptyString(obj.entryId);
   if (entryId) normalized.entryId = entryId;
-  const growbox = _nonEmptyStr(obj.growbox);
+  const growbox = nonEmptyString(obj.growbox);
   if (growbox) normalized.growbox = growbox;
-  const symptomId = _nonEmptyStr(obj.symptomId);
+  const symptomId = nonEmptyString(obj.symptomId);
   if (symptomId) normalized.symptomId = symptomId;
-  const calcKind = _nonEmptyStr(obj.calcKind);
+  const calcKind = nonEmptyString(obj.calcKind);
   if (calcKind) normalized.calcKind = calcKind;
   return normalized;
 }
@@ -102,7 +87,7 @@ export function requestFieldGuideDeepLink(link: FieldGuideDeepLink): void {
   const normalized = _normalizeDeepLink(link);
   if (!normalized) return;
   try {
-    const storage = _sessionStorage();
+    const storage = getSessionStorage();
     if (typeof storage?.setItem !== "function") return;
     storage.setItem(
       FIELD_GUIDE_DEEPLINK_STORAGE_KEY,
@@ -116,7 +101,7 @@ export function requestFieldGuideDeepLink(link: FieldGuideDeepLink): void {
 /** Consume a pending `field-guide-card` deep-link handoff (valid within the 30 s TTL). */
 export function consumeFieldGuideDeepLink(): FieldGuideDeepLink | null {
   try {
-    const storage = _sessionStorage();
+    const storage = getSessionStorage();
     if (typeof storage?.getItem !== "function") return null;
     const raw = storage.getItem(FIELD_GUIDE_DEEPLINK_STORAGE_KEY);
     if (!raw) return null;
@@ -124,7 +109,12 @@ export function consumeFieldGuideDeepLink(): FieldGuideDeepLink | null {
     storage.removeItem?.(FIELD_GUIDE_DEEPLINK_STORAGE_KEY);
     const parsed: unknown = JSON.parse(raw);
     const link = _normalizeDeepLink(parsed);
-    if (!link || _isExpired((parsed as Record<string, unknown>)._ts)) return null;
+    if (
+      !link ||
+      isHandoffExpired((parsed as Record<string, unknown>)._ts, DEFAULT_HANDOFF_TTL_MS)
+    ) {
+      return null;
+    }
     return link;
   } catch {
     return null;

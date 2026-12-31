@@ -69,10 +69,12 @@ from .const import (
 from .engine import (
     CuringContainerSnapshot,
     FusedChannelResult,
+    FusionConfig,
     FusionStrategy,
     SensorPlacement,
     SensorSample,
     ZoneEnvironment,
+    ZoneFusionInputs,
     ZoneKind,
     fuse_zone_environment,
 )
@@ -592,26 +594,30 @@ def fuse_growbox_raw_inputs(
 ) -> tuple[ZoneEnvironment, FusedChannelResult, FusedChannelResult]:
     """Fuse growbox probe samples (optionally plausibility-filtered) into a ``ZoneEnvironment``."""
     return fuse_zone_environment(
-        ZoneKind.GROWBOX,
-        temperature_samples=(
-            raw.temp_samples if temperature_samples is None else temperature_samples
+        ZoneFusionInputs(
+            zone=ZoneKind.GROWBOX,
+            temperature_samples=(
+                raw.temp_samples if temperature_samples is None else temperature_samples
+            ),
+            humidity_samples=raw.rh_samples if humidity_samples is None else humidity_samples,
+            is_lights_on=is_lights_on,
+            ir_leaf_samples=raw.ir_samples,
+            minutes_since_light_transition=minutes_into_period,
+            co2_ppm=raw.co2_ppm,
+            ppfd_umol=raw.ppfd_umol,
+            contact_open=raw.door_open,
+            contact_open_since_utc=raw.door_since,
+            contact_configured=raw.door_configured,
+            leak_detected=raw.leak_detected,
+            fire_alarm_active=raw.fire_alarm_active,
+            fire_alarm_entity_ids=raw.fire_alarm_entity_ids,
+            fire_detectors_configured=raw.fire_detectors_configured,
         ),
-        humidity_samples=raw.rh_samples if humidity_samples is None else humidity_samples,
-        strategy=raw.strategy,
-        is_lights_on=is_lights_on,
-        ir_leaf_samples=raw.ir_samples,
-        day_leaf_offset_c=raw.day_leaf_offset_c,
-        night_leaf_offset_c=raw.night_leaf_offset_c,
-        minutes_since_light_transition=minutes_into_period,
-        co2_ppm=raw.co2_ppm,
-        ppfd_umol=raw.ppfd_umol,
-        contact_open=raw.door_open,
-        contact_open_since_utc=raw.door_since,
-        contact_configured=raw.door_configured,
-        leak_detected=raw.leak_detected,
-        fire_alarm_active=raw.fire_alarm_active,
-        fire_alarm_entity_ids=raw.fire_alarm_entity_ids,
-        fire_detectors_configured=raw.fire_detectors_configured,
+        config=FusionConfig(
+            strategy=raw.strategy,
+            day_leaf_offset_c=raw.day_leaf_offset_c,
+            night_leaf_offset_c=raw.night_leaf_offset_c,
+        ),
     )
 
 
@@ -672,17 +678,19 @@ def fuse_lung_room_raw_inputs(
 ) -> tuple[ZoneEnvironment, FusedChannelResult, FusedChannelResult]:
     """Fuse lung-room probe samples (optionally plausibility-filtered) into a ``ZoneEnvironment``."""
     return fuse_zone_environment(
-        ZoneKind.LUNG_ROOM,
-        temperature_samples=(
-            raw.temp_samples if temperature_samples is None else temperature_samples
-        ),
-        humidity_samples=raw.rh_samples if humidity_samples is None else humidity_samples,
-        contact_open=raw.win_open,
-        contact_open_since_utc=raw.win_since,
-        contact_configured=raw.win_configured,
-        fire_alarm_active=raw.fire_alarm_active,
-        fire_alarm_entity_ids=raw.fire_alarm_entity_ids,
-        fire_detectors_configured=raw.fire_detectors_configured,
+        ZoneFusionInputs(
+            zone=ZoneKind.LUNG_ROOM,
+            temperature_samples=(
+                raw.temp_samples if temperature_samples is None else temperature_samples
+            ),
+            humidity_samples=raw.rh_samples if humidity_samples is None else humidity_samples,
+            contact_open=raw.win_open,
+            contact_open_since_utc=raw.win_since,
+            contact_configured=raw.win_configured,
+            fire_alarm_active=raw.fire_alarm_active,
+            fire_alarm_entity_ids=raw.fire_alarm_entity_ids,
+            fire_detectors_configured=raw.fire_detectors_configured,
+        )
     )
 
 

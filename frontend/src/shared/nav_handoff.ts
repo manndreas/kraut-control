@@ -7,6 +7,14 @@
  * stale clicks or clock skew can never hijack later tab visits.
  */
 
+import { isPlainRecord } from "./guards.ts";
+import {
+  DEFAULT_HANDOFF_TTL_MS,
+  getSessionStorage,
+  isHandoffExpired,
+  nonEmptyString,
+} from "./session_handoff.ts";
+
 export {
   consumeFieldGuideDeepLink,
   FIELD_GUIDE_DEEPLINK_STORAGE_KEY,
@@ -16,7 +24,7 @@ export {
   VALID_FIELD_GUIDE_TABS,
 } from "./field_guide_links.ts";
 
-export const HANDOFF_TTL_MS = 30_000;
+export const HANDOFF_TTL_MS = DEFAULT_HANDOFF_TTL_MS;
 
 export const ACTIVE_GROWBOX_STORAGE_KEY = "kraut_control_active_growbox_v1";
 export const RUN_HANDOFF_STORAGE_KEY = "kraut_control_run_handoff_v1";
@@ -84,37 +92,13 @@ export interface ScrollToRunDetail {
   entryId?: string;
 }
 
-function _sessionStorage(): Storage | null {
-  try {
-    return typeof window !== "undefined" ? (window.sessionStorage ?? null) : null;
-  } catch {
-    return null;
-  }
-}
-
-function _nonEmptyStr(raw: unknown): string | undefined {
-  if (typeof raw !== "string") return undefined;
-  const trimmed = raw.trim();
-  return trimmed || undefined;
-}
-
-function _isExpired(ts: unknown): boolean {
-  if (typeof ts !== "number" || !Number.isFinite(ts)) return true;
-  // Reject both expired and far-future timestamps so clock jumps or crafted storage never bypass TTL.
-  return Math.abs(Date.now() - ts) > HANDOFF_TTL_MS;
-}
-
-function _isRecord(raw: unknown): raw is Record<string, unknown> {
-  return Boolean(raw) && typeof raw === "object" && !Array.isArray(raw);
-}
-
 function _inList<T extends string>(value: unknown, list: readonly T[]): value is T {
   return typeof value === "string" && list.includes(value as T);
 }
 
 function _writeStorageJson(key: string, payload: object): void {
   try {
-    const storage = _sessionStorage();
+    const storage = getSessionStorage();
     if (typeof storage?.setItem !== "function") return;
     storage.setItem(key, JSON.stringify(payload));
   } catch {
@@ -130,7 +114,7 @@ function _removeStorageKey(storage: Storage, key: string): void {
 
 function _readPersistent<T>(key: string, normalize: (raw: unknown) => T | null): T | null {
   try {
-    const storage = _sessionStorage();
+    const storage = getSessionStorage();
     if (typeof storage?.getItem !== "function") return null;
     const raw = storage.getItem(key);
     if (!raw) return null;
@@ -168,7 +152,7 @@ function _consumeHandoff<T>(
   scoped?: { callerEntryId: string | null | undefined },
 ): T | null {
   try {
-    const storage = _sessionStorage();
+    const storage = getSessionStorage();
     if (typeof storage?.getItem !== "function") return null;
     const raw = storage.getItem(key);
     if (!raw) return null;
@@ -183,15 +167,16 @@ function _consumeHandoff<T>(
       if (scoped) _removeStorageKey(storage, key);
       return null;
     }
-    const record = _isRecord(parsed) ? parsed : null;
-    const normalized = record && !_isExpired(record._ts) ? normalize(record) : null;
+    const record = isPlainRecord(parsed) ? parsed : null;
+    const normalized =
+      record && !isHandoffExpired(record._ts, HANDOFF_TTL_MS) ? normalize(record) : null;
     if (!record || !normalized) {
       if (scoped) _removeStorageKey(storage, key);
       return null;
     }
     if (scoped) {
-      const targetEntryId = _nonEmptyStr(record.entryId);
-      const callerEntryId = _nonEmptyStr(scoped.callerEntryId);
+      const targetEntryId = nonEmptyString(record.entryId);
+      const callerEntryId = nonEmptyString(scoped.callerEntryId);
       if (targetEntryId && targetEntryId !== callerEntryId) {
         // Leave intact for the matching growbox card; TTL expires stale entries automatically.
         return null;
@@ -205,17 +190,17 @@ function _consumeHandoff<T>(
 }
 
 function _normalizeActiveGrowbox(raw: unknown): ActiveGrowboxMemory | null {
-  if (!_isRecord(raw)) return null;
-  const entryId = _nonEmptyStr(raw.entryId);
+  if (!isPlainRecord(raw)) return null;
+  const entryId = nonEmptyString(raw.entryId);
   if (!entryId) return null;
-  const growbox = _nonEmptyStr(raw.growbox);
+  const growbox = nonEmptyString(raw.growbox);
   return growbox ? { entryId, growbox } : { entryId };
 }
 
 function _normalizeRunHandoff(raw: unknown): RunHandoff | null {
-  if (!_isRecord(raw)) return null;
+  if (!isPlainRecord(raw)) return null;
   const result: RunHandoff = {};
-  const entryId = _nonEmptyStr(raw.entryId);
+  const entryId = nonEmptyString(raw.entryId);
   if (entryId) result.entryId = entryId;
   if (_inList(raw.tab, VALID_RUN_TABS)) {
     result.tab = raw.tab;
@@ -227,32 +212,32 @@ function _normalizeRunHandoff(raw: unknown): RunHandoff | null {
 }
 
 function _normalizeJournalHandoff(raw: unknown): JournalHandoff | null {
-  if (!_isRecord(raw)) return null;
+  if (!isPlainRecord(raw)) return null;
   const result: JournalHandoff = {};
-  const entryId = _nonEmptyStr(raw.entryId);
+  const entryId = nonEmptyString(raw.entryId);
   if (entryId) result.entryId = entryId;
   if (_inList(raw.tab, VALID_JOURNAL_TABS)) {
     result.tab = raw.tab;
   }
-  const cameraId = _nonEmptyStr(raw.cameraId);
+  const cameraId = nonEmptyString(raw.cameraId);
   if (cameraId) result.cameraId = cameraId;
-  const tag = _nonEmptyStr(raw.tag);
+  const tag = nonEmptyString(raw.tag);
   if (tag) result.tag = tag;
-  const entryKey = _nonEmptyStr(raw.entryKey);
+  const entryKey = nonEmptyString(raw.entryKey);
   if (entryKey) result.entryKey = entryKey;
   return result.tab || result.cameraId || result.tag || result.entryKey ? result : null;
 }
 
 function _normalizeSettingsHandoff(raw: unknown): SettingsHandoff | null {
-  if (!_isRecord(raw)) return null;
+  if (!isPlainRecord(raw)) return null;
   const result: SettingsHandoff = {};
-  const scopeId = _nonEmptyStr(raw.scopeId);
+  const scopeId = nonEmptyString(raw.scopeId);
   if (scopeId) result.scopeId = scopeId;
-  const groupKey = _nonEmptyStr(raw.groupKey);
+  const groupKey = nonEmptyString(raw.groupKey);
   if (groupKey) result.groupKey = groupKey;
-  const rowKey = _nonEmptyStr(raw.rowKey);
+  const rowKey = nonEmptyString(raw.rowKey);
   if (rowKey) result.rowKey = rowKey;
-  const query = _nonEmptyStr(raw.query);
+  const query = nonEmptyString(raw.query);
   if (query) result.query = query;
   if (raw.openLimits === true) {
     result.openLimits = true;
@@ -263,15 +248,15 @@ function _normalizeSettingsHandoff(raw: unknown): SettingsHandoff | null {
 }
 
 function _normalizeSettingsViewState(raw: unknown): SettingsViewState | null {
-  if (!_isRecord(raw)) return null;
+  if (!isPlainRecord(raw)) return null;
   const result: SettingsViewState = {};
   let hasField = false;
-  const scopeId = raw.scopeId === null ? null : _nonEmptyStr(raw.scopeId);
+  const scopeId = raw.scopeId === null ? null : nonEmptyString(raw.scopeId);
   if (scopeId !== undefined) {
     result.scopeId = scopeId;
     hasField = true;
   }
-  const navKey = raw.navKey === null ? null : _nonEmptyStr(raw.navKey);
+  const navKey = raw.navKey === null ? null : nonEmptyString(raw.navKey);
   if (navKey !== undefined) {
     result.navKey = navKey;
     hasField = true;
@@ -288,9 +273,9 @@ export function rememberActiveGrowbox(
   entryId: string | null | undefined,
   growboxName?: string | null,
 ): void {
-  const cleanId = _nonEmptyStr(entryId);
+  const cleanId = nonEmptyString(entryId);
   if (!cleanId) return;
-  const cleanName = _nonEmptyStr(growboxName);
+  const cleanName = nonEmptyString(growboxName);
   const payload: ActiveGrowboxMemory = cleanName
     ? { entryId: cleanId, growbox: cleanName }
     : { entryId: cleanId };
@@ -336,10 +321,10 @@ export function consumeSettingsHandoff(): SettingsHandoff | null {
 
 /** Persist the active `settings-card` scope, category nav key, and expert toggle in session storage. */
 export function saveSettingsViewState(state: SettingsViewState): void {
-  if (!_isRecord(state)) return;
+  if (!isPlainRecord(state)) return;
   _writeStorageJson(SETTINGS_VIEW_STATE_STORAGE_KEY, {
-    scopeId: _nonEmptyStr(state.scopeId) ?? null,
-    navKey: _nonEmptyStr(state.navKey) ?? null,
+    scopeId: nonEmptyString(state.scopeId) ?? null,
+    navKey: nonEmptyString(state.navKey) ?? null,
     showExpert: Boolean(state.showExpert),
   });
 }
@@ -368,7 +353,7 @@ function _dispatchWindowEvent<T>(type: string, detail?: T): void {
 
 /** Dispatch a cross-Shadow-DOM jump event asking the matching `run-card` to scroll into view. */
 export function dispatchScrollToRun(entryId?: string | null): void {
-  const cleanId = _nonEmptyStr(entryId);
+  const cleanId = nonEmptyString(entryId);
   _dispatchWindowEvent<ScrollToRunDetail>(
     KC_SCROLL_TO_RUN_EVENT,
     cleanId ? { entryId: cleanId } : {},
@@ -386,7 +371,7 @@ function _notifyRunCardRegistryChanged(): void {
  * Returns an idempotent unregister callback; reference-counted across multiple instances.
  */
 export function registerFullRunCard(entryId: string | null | undefined): () => void {
-  const key = _nonEmptyStr(entryId) ?? "";
+  const key = nonEmptyString(entryId) ?? "";
   const token = Symbol();
   let tokens = _fullRunCards.get(key);
   if (!tokens) {
@@ -411,6 +396,6 @@ export function registerFullRunCard(entryId: string | null | undefined): () => v
  * for `entryId` — or any non-compact `run-card` when `entryId` is omitted.
  */
 export function hasFullRunCard(entryId?: string | null): boolean {
-  const cleanId = _nonEmptyStr(entryId);
+  const cleanId = nonEmptyString(entryId);
   return cleanId ? _fullRunCards.has(cleanId) : _fullRunCards.size > 0;
 }

@@ -547,7 +547,8 @@ describe("status_chips component rendering and edge cases", () => {
   it("exposes borderless Material 3 tonal fills, symmetric padding, text-box trim, Forced Colors, and reduced-motion styles", () => {
     const cssText = KC_STATUS_CHIPS_STYLES.cssText;
     expect(cssText).toContain("min-width: 0");
-    expect(cssText).toContain(".kc-ctx-chip-wrap > .kc-ctx-chip");
+    expect(cssText).toContain(".kc-ctx-chip > kc-tooltip");
+    expect(cssText).not.toContain(".kc-ctx-chip-wrap");
     expect(cssText).toContain(".kc-ctx-timer-rem");
     expect(cssText).toContain("background: var(--kc-tint-warn)");
     expect(cssText).toContain("background: var(--kc-tint-info)");

@@ -10,6 +10,7 @@ import { html, nothing, type TemplateResult } from "lit";
 
 import type { JournalCardI18nKey } from "../../generated/i18n/journal_card.ts";
 import { isGermanLang } from "../../shared/format.ts";
+import { isSafeMediaPath, resolveSafeMediaSrc } from "../../shared/media_url.ts";
 import type { JournalCameraMeta, JournalRunSummary, JournalSnapshotItem } from "../../types.ts";
 import { handleRovingTabKeydown } from "../shared.ts";
 import { formatClimateContext, formatRangeStat } from "./formatters.ts";
@@ -27,18 +28,6 @@ const _HEX_COLOR_RE = /^#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i;
 const _FUNC_COLOR_RE = /^(?:rgba?|hsla?)\(\s*[0-9.%\s,/-]+\)$/i;
 const _CSS_VAR_COLOR_RE =
   /^var\(\s*--[a-z0-9_-]+(?:\s*,\s*#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8}))?\s*\)$/i;
-
-// Forbid whitespace, backslashes, HTML-breaking chars, and ASCII control chars so
-// malformed URLs cannot forge external origins or break out of attributes.
-// biome-ignore lint/suspicious/noControlCharactersInRegex: explicitly reject ASCII control chars including NUL and CRLF
-const _UNSAFE_URL_CHARS_RE = /[\s\\<>"'`\u0000-\u001f\u007f]/;
-// biome-ignore lint/suspicious/noControlCharactersInRegex: reject percent-encoded ASCII control chars after path decoding
-const _CONTROL_CHARS_RE = /[\u0000-\u001f\u007f]/;
-// Require http(s):// with a non-empty, userinfo-free authority to block credential URLs.
-const _ABSOLUTE_HTTP_URL_RE = /^https?:\/\/[^/?#@]+(?:[/?#]|$)/i;
-// Allow raster data URLs only; exclude image/svg+xml and text/html active content.
-const _SAFE_RASTER_DATA_URL_RE =
-  /^data:image\/(?:png|jpeg|jpg|gif|webp|avif);base64,[A-Za-z0-9+/=]+$/i;
 
 // Span all 7 columns inside `.jr-cal-grid` so semantic `role="row"` wrappers match its visual track geometry.
 const _CALENDAR_ROW_STYLE =
@@ -60,53 +49,16 @@ function _sanitizeCssColor(raw: string | null | undefined): string {
   return _DEFAULT_PHASE_COLOR;
 }
 
-function _isSafeMediaPath(raw: string): boolean {
-  if (!raw.startsWith("/") || raw.startsWith("//") || _UNSAFE_URL_CHARS_RE.test(raw)) {
-    return false;
-  }
-  const queryOrHashIdx = raw.search(/[?#]/);
-  const rawPath = queryOrHashIdx === -1 ? raw : raw.slice(0, queryOrHashIdx);
-  if (rawPath.length < 2) {
-    return false;
-  }
-  for (const segment of rawPath.split("/")) {
-    let decoded: string;
-    try {
-      decoded = decodeURIComponent(segment);
-    } catch {
-      return false;
-    }
-    if (
-      _CONTROL_CHARS_RE.test(decoded) ||
-      decoded.split(/[/\\]/).some((part) => part === "." || part === "..")
-    ) {
-      return false;
-    }
-  }
-  return true;
-}
-
-function _resolveSafeMediaSrc(raw: string): string | null {
-  if (_UNSAFE_URL_CHARS_RE.test(raw)) return null;
-  if (raw.startsWith("/")) {
-    return _isSafeMediaPath(raw) ? raw : null;
-  }
-  if (/^blob:/i.test(raw) && raw.length > 5) return raw;
-  if (_ABSOLUTE_HTTP_URL_RE.test(raw)) return raw;
-  if (_SAFE_RASTER_DATA_URL_RE.test(raw)) return raw;
-  return null;
-}
-
 function _resolveSafeTimelapseUrl(
   primary: string | null | undefined,
   fallback: string | null | undefined,
   allowFallback: boolean,
 ): string | null {
   const first = typeof primary === "string" ? primary.trim() : "";
-  if (first && _isSafeMediaPath(first)) return first;
+  if (first && isSafeMediaPath(first)) return first;
   if (!allowFallback) return null;
   const second = typeof fallback === "string" ? fallback.trim() : "";
-  return second && _isSafeMediaPath(second) ? second : null;
+  return second && isSafeMediaPath(second) ? second : null;
 }
 
 function _isRtlElement(el: Element): boolean {
@@ -770,13 +722,13 @@ function _renderPhotoCard(
   // data-media-path lets MediaLoaderController lazy-hydrate mediaUrls for safe same-origin paths.
   const rawImagePath = typeof snap.image_url === "string" ? snap.image_url.trim() : "";
   const hasImagePath = rawImagePath.length > 0;
-  const safeImagePath = hasImagePath && _isSafeMediaPath(rawImagePath) ? rawImagePath : null;
+  const safeImagePath = hasImagePath && isSafeMediaPath(rawImagePath) ? rawImagePath : null;
   const rawSrc =
     safeImagePath && Object.hasOwn(props.mediaUrls, safeImagePath)
       ? props.mediaUrls[safeImagePath]
       : null;
   const trimmedSrc = typeof rawSrc === "string" ? rawSrc.trim() : "";
-  const safeSrc = trimmedSrc ? _resolveSafeMediaSrc(trimmedSrc) : null;
+  const safeSrc = trimmedSrc ? resolveSafeMediaSrc(trimmedSrc) : null;
   const invalidPath = hasImagePath && !safeImagePath;
   const invalidSrc = trimmedSrc.length > 0 && !safeSrc;
   const failed = Boolean(props.isMediaFailed?.(snap.image_url)) || invalidPath || invalidSrc;

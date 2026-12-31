@@ -12,6 +12,7 @@ import { unsafeHTML } from "lit/directives/unsafe-html.js";
 import type { JournalCardLabels } from "../../generated/i18n/journal_card.ts";
 import { renderSafeMarkdownHtml } from "../../markdown.ts";
 import { formatDashSep } from "../../shared/format.ts";
+import { isSafeMediaPath, resolveSafeMediaSrc } from "../../shared/media_url.ts";
 import { renderTrichomeBar } from "../../shared/trichome.ts";
 import type {
   JournalAiMetadata,
@@ -74,14 +75,6 @@ const _CSS_VAR_COLOR_RE =
   /^var\(\s*--[a-z0-9_-]+(?:\s*,\s*#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8}))?\s*\)$/i;
 const _SAFE_HA_ICON_RE = /^(?:mdi|hass|phu|si|fa[srb]?):[a-z0-9][a-z0-9_-]*$/i;
 
-// Forbid whitespace, backslashes, HTML-breaking chars, and ASCII control chars so
-// malformed URLs cannot forge external origins, inject schemes, or break attributes.
-// biome-ignore lint/suspicious/noControlCharactersInRegex: explicitly reject ASCII control chars including NUL and CRLF
-const _UNSAFE_URL_CHARS_RE = /[\s\\<>"'`\u0000-\u001f\u007f]/;
-// biome-ignore lint/suspicious/noControlCharactersInRegex: reject percent-encoded ASCII control chars after path decoding
-const _CONTROL_CHARS_RE = /[\u0000-\u001f\u007f]/;
-// Accept browser Object URLs (e.g. `blob:https://ha.local/uuid`) while rejecting `blob://` and nested active schemes.
-const _SAFE_BLOB_URL_RE = /^blob:(?!\/\/)(?!(?:javascript|data|vbscript):).+$/i;
 // Encode `%`, whitespace, and control chars so IDs remain valid single tokens in `aria-controls` / `for`.
 // biome-ignore lint/suspicious/noControlCharactersInRegex: explicitly encode ASCII control chars in DOM id tokens
 const _UNSAFE_DOM_ID_CHAR_RE = /[%\s\u0000-\u001f\u007f]/g;
@@ -144,45 +137,6 @@ function _resolveItemIcon(item: JournalTimelineItem, primaryTag: string): string
   return tagIcon(primaryTag);
 }
 
-function _isSafeMediaPath(raw: string): boolean {
-  if (!raw.startsWith("/") || raw.startsWith("//") || _UNSAFE_URL_CHARS_RE.test(raw)) {
-    return false;
-  }
-  const queryOrHashIdx = raw.search(/[?#]/);
-  const rawPath = queryOrHashIdx === -1 ? raw : raw.slice(0, queryOrHashIdx);
-  if (rawPath.length < 2) {
-    return false;
-  }
-  for (const segment of rawPath.split("/")) {
-    let decoded: string;
-    try {
-      decoded = decodeURIComponent(segment);
-    } catch {
-      return false;
-    }
-    if (
-      _CONTROL_CHARS_RE.test(decoded) ||
-      decoded.split(/[/\\]/).some((part) => part === "." || part === "..")
-    ) {
-      return false;
-    }
-  }
-  return true;
-}
-
-function _resolveSafeMediaSrc(raw: unknown): string | null {
-  if (typeof raw !== "string" || !raw || _UNSAFE_URL_CHARS_RE.test(raw)) {
-    return null;
-  }
-  if (raw.startsWith("/")) {
-    return _isSafeMediaPath(raw) ? raw : null;
-  }
-  if (_SAFE_BLOB_URL_RE.test(raw)) {
-    return raw;
-  }
-  return null;
-}
-
 function _getOwnMediaSrc(
   mediaUrls: Readonly<Record<string, string>> | null | undefined,
   path: string,
@@ -200,10 +154,12 @@ function _resolveInlineMedia(
   mediaUrls: Readonly<Record<string, string>> | null | undefined,
   isMediaFailed?: (path: string | null | undefined) => boolean,
 ): ResolvedInlineMedia {
-  const safeMediaPath = _isSafeMediaPath(rawUrl) ? rawUrl : null;
+  const safeMediaPath = isSafeMediaPath(rawUrl) ? rawUrl : null;
   const rawSrc = safeMediaPath ? _getOwnMediaSrc(mediaUrls, safeMediaPath) : null;
   const hasNonBlankSrc = rawSrc !== null && rawSrc.trim().length > 0;
-  const safeSrc = hasNonBlankSrc ? _resolveSafeMediaSrc(rawSrc) : null;
+  const safeSrc = hasNonBlankSrc
+    ? resolveSafeMediaSrc(rawSrc, { allowExternalHttp: false, allowRasterData: false })
+    : null;
   const invalidPath = safeMediaPath === null;
   const invalidSrc = hasNonBlankSrc && safeSrc === null;
   const failed = invalidPath || invalidSrc || Boolean(isMediaFailed?.(safeMediaPath));
@@ -223,12 +179,15 @@ function _buildSafeEditMediaProps(ctx: TimelineRowContext): {
   const rawMap = ctx.mediaUrls;
   if (rawMap && typeof rawMap === "object") {
     for (const key of Object.keys(rawMap)) {
-      if (!_isSafeMediaPath(key)) continue;
+      if (!isSafeMediaPath(key)) continue;
       // Omit failed paths from the hydrated map so stale cached URLs never mask broken-media icons.
       if (ctx.isMediaFailed?.(key)) continue;
       const val = rawMap[key];
       if (typeof val !== "string" || !val.trim()) continue;
-      const safeSrc = _resolveSafeMediaSrc(val);
+      const safeSrc = resolveSafeMediaSrc(val, {
+        allowExternalHttp: false,
+        allowRasterData: false,
+      });
       if (safeSrc) {
         safeUrls[key] = safeSrc;
       } else {

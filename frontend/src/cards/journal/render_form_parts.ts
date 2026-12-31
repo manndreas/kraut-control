@@ -7,6 +7,7 @@ import { html, nothing, type TemplateResult } from "lit";
 import { live } from "lit/directives/live.js";
 
 import type { JournalCardLabels } from "../../generated/i18n/journal_card.ts";
+import { isSafeMediaPath, resolveSafeMediaSrc } from "../../shared/media_url.ts";
 import type { JournalSnapshotItem, JournalTagMeta } from "../../types.ts";
 import {
   type JournalEntryDraft,
@@ -88,15 +89,6 @@ export interface PhotoPickerOptions {
   onLoadMore: () => void;
 }
 
-// Forbid whitespace, backslashes, HTML-breaking chars, and ASCII control chars so
-// malformed URLs cannot forge javascript:/data: schemes or break out of attributes.
-// biome-ignore lint/suspicious/noControlCharactersInRegex: explicitly reject ASCII control chars including NUL and CRLF
-const _UNSAFE_MEDIA_SRC_RE = /[\s\\<>"'`\u0000-\u001f\u007f]/;
-// Require http(s):// with a non-empty, userinfo-free authority to block credential URLs.
-const _ABSOLUTE_HTTP_URL_RE = /^https?:\/\/[^/?#@]+(?:[/?#]|$)/i;
-// Allow raster data URLs only; exclude image/svg+xml and text/html active content.
-const _SAFE_RASTER_DATA_URL_RE =
-  /^data:image\/(?:png|jpeg|jpg|gif|webp|avif);base64,[A-Za-z0-9+/=]+$/i;
 // Encode `%`, whitespace, and control chars so IDs remain valid single tokens in `aria-describedby`.
 // biome-ignore lint/suspicious/noControlCharactersInRegex: explicitly encode ASCII control chars in DOM id tokens
 const _UNSAFE_DOM_ID_CHAR_RE = /[%\s\u0000-\u001f\u007f]/g;
@@ -132,24 +124,6 @@ function _getOwnBoolean(map: Readonly<Record<string, boolean>> | undefined, key:
   return Boolean(map && Object.hasOwn(map, key) && map[key]);
 }
 
-function _resolveSafeMediaPath(raw: string | null): string | null {
-  if (!raw?.startsWith("/") || raw.startsWith("//") || _UNSAFE_MEDIA_SRC_RE.test(raw)) {
-    return null;
-  }
-  return raw;
-}
-
-function _resolveSafeMediaSrc(raw: unknown): string | null {
-  if (typeof raw !== "string" || !raw || _UNSAFE_MEDIA_SRC_RE.test(raw)) {
-    return null;
-  }
-  if (raw.startsWith("/") && !raw.startsWith("//")) return raw;
-  if (/^blob:/i.test(raw) && raw.length > 5) return raw;
-  if (_ABSOLUTE_HTTP_URL_RE.test(raw)) return raw;
-  if (_SAFE_RASTER_DATA_URL_RE.test(raw)) return raw;
-  return null;
-}
-
 interface ResolvedThumbState {
   safeMediaPath: string | null;
   thumbUrl: string | null;
@@ -162,12 +136,12 @@ function _resolveThumbState(
   isMediaFailed?: (path: string | null | undefined) => boolean,
 ): ResolvedThumbState {
   const imageUrl = _nonBlankString(rawImageUrl);
-  const safeMediaPath = _resolveSafeMediaPath(imageUrl);
+  const safeMediaPath = isSafeMediaPath(imageUrl) ? imageUrl : null;
   let thumbUrl: string | null = null;
   let rejected = false;
   // Use Object.hasOwn so prototype keys never resolve as image URLs.
   if (imageUrl && Object.hasOwn(mediaUrls, imageUrl)) {
-    thumbUrl = _resolveSafeMediaSrc(mediaUrls[imageUrl]);
+    thumbUrl = resolveSafeMediaSrc(mediaUrls[imageUrl]);
     rejected = thumbUrl === null;
   }
   const failed =

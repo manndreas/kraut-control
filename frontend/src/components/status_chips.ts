@@ -138,29 +138,8 @@ export const KC_STATUS_CHIPS_STYLES = css`
     color: var(--kc-primary-accent);
   }
 
-  .kc-ctx-chip-wrap {
-    display: inline-flex;
-    align-items: center;
-    gap: 8px;
-    min-width: 0;
-    max-width: 100%;
-  }
-
-  .kc-ctx-chip-wrap > .kc-ctx-chip {
-    min-width: 0;
-    flex: 0 1 auto;
-  }
-
-  .kc-ctx-chip > kc-tooltip,
-  .kc-ctx-chip-wrap > kc-tooltip {
+  .kc-ctx-chip > kc-tooltip {
     flex-shrink: 0;
-  }
-
-  .kc-ctx-chip-wrap > kc-tooltip {
-    --kc-tip-size: 15px;
-    --kc-tip-font-size: 10px;
-    --kc-tip-gap: 0px;
-    --kc-tip-offset-y: 0px;
   }
 
   .kc-ctx-hint-link {

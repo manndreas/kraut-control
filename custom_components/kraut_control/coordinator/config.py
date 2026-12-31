@@ -385,17 +385,62 @@ def profile_from_recipe_subentry(subentry: ConfigSubentry) -> PhaseProfile:
     )
 
 
-def build_controller_config[T](
-    entry: ConfigEntry[T],
-    lung_sub: ConfigSubentry | None,
-    *,
-    room_has_heater: bool,
-) -> ControllerConfig:
-    """Assemble immutable ``ControllerConfig`` from config entry data, options, and lung room."""
-    data: Mapping[str, object] = entry.data
-    opts: Mapping[str, object] = entry.options
-    lung: Mapping[str, object] = lung_sub.data if lung_sub is not None else _EMPTY_MAPPING
+@dataclass(frozen=True, slots=True)
+class _LightingConfigSection:
+    """Resolved lighting and photoperiod ramp settings for ``ControllerConfig``."""
 
+    lights_on_time: time
+    sunrise_ramp_minutes: float
+    sunset_ramp_minutes: float
+    min_dim_percent: float
+    heat_limited_light_max_cut_pct: float
+    max_light_intensity_pct: float
+    light_intensity_mode: LightIntensityMode
+    nominal_ppfd_umol: float | None
+
+
+@dataclass(frozen=True, slots=True)
+class _TentAirAndQuietConfigSection:
+    """Resolved tent airflow, filter, and quiet-hours settings for ``ControllerConfig``."""
+
+    min_exhaust_pct: float
+    max_exhaust_pct: float
+    carbon_filter_installed: bool
+    min_circulation_pct: float
+    max_circulation_pct: float
+    circulation_breeze_variation: bool
+    quiet_hours_enabled: bool
+    quiet_hours_start: time
+    quiet_hours_end: time
+    quiet_max_fan_pct: float
+    quiet_max_circulation_pct: float
+
+
+@dataclass(frozen=True, slots=True)
+class _LungRoomConfigSection:
+    """Resolved Lung-Room climate, ventilation, quiet-hours, and window-delay settings."""
+
+    max_rh_pct: float
+    min_temp_c: float
+    max_temp_c: float
+    min_ventilation_pct: float
+    max_ventilation_pct: float
+    ventilation_recovery_type: VentilationRecoveryType
+    ventilation_summer_bypass: bool
+    has_heater: bool
+    quiet_hours_enabled: bool
+    quiet_hours_start: time
+    quiet_hours_end: time
+    quiet_max_ventilation_pct: float
+    quiet_pause_appliances: bool
+    window_open_delay_seconds: float
+
+
+def _build_lighting_config(
+    data: Mapping[str, object],
+    opts: Mapping[str, object],
+) -> _LightingConfigSection:
+    """Parse lighting schedule, ramp, dim, and PPFD settings."""
     raw_nominal = _opt_float(opts.get(CONF_NOMINAL_PPFD_UMOL))
     nominal_ppfd = raw_nominal if raw_nominal is not None and raw_nominal > 0.0 else None
     ramp_minutes = clamp_float(
@@ -403,40 +448,7 @@ def build_controller_config[T](
         0.0,
         _MAX_RAMP_MINUTES,
     )
-    min_exhaust_pct, max_exhaust_pct = _ordered_pair(
-        opts.get(OPT_MIN_EXHAUST_PCT),
-        DEFAULT_MIN_ODOR_EXHAUST_PCT,
-        opts.get(OPT_MAX_EXHAUST_PCT),
-        DEFAULT_MAX_EXHAUST_PCT,
-        minimum=0.0,
-        maximum=100.0,
-    )
-    min_circulation_pct, max_circulation_pct = _ordered_pair(
-        opts.get(OPT_MIN_CIRCULATION_PCT),
-        DEFAULT_MIN_CIRCULATION_PCT,
-        opts.get(OPT_MAX_CIRCULATION_PCT),
-        DEFAULT_MAX_CIRCULATION_PCT,
-        minimum=0.0,
-        maximum=100.0,
-    )
-    lung_min_temp_c, lung_max_temp_c = _ordered_pair(
-        lung.get(CONF_MIN_ROOM_TEMP_C),
-        DEFAULT_LUNG_ROOM_MIN_TEMP_C,
-        lung.get(CONF_MAX_ROOM_TEMP_C),
-        DEFAULT_LUNG_ROOM_MAX_TEMP_C,
-        minimum=MIN_VALID_TEMP_C,
-        maximum=MAX_VALID_TEMP_C,
-    )
-    min_room_vent_pct, max_room_vent_pct = _ordered_pair(
-        lung.get(CONF_MIN_ROOM_VENTILATION_PCT),
-        DEFAULT_MIN_ROOM_VENTILATION_PCT,
-        lung.get(CONF_MAX_ROOM_VENTILATION_PCT),
-        DEFAULT_MAX_ROOM_VENTILATION_PCT,
-        minimum=0.0,
-        maximum=100.0,
-    )
-
-    return ControllerConfig(
+    return _LightingConfigSection(
         lights_on_time=parse_time_value(
             data.get(CONF_LIGHTS_ON_TIME),
             default_str=DEFAULT_LIGHTS_ON_TIME,
@@ -468,6 +480,31 @@ def build_controller_config[T](
             LightIntensityMode.MANUAL_PERCENT,
         ),
         nominal_ppfd_umol=nominal_ppfd,
+    )
+
+
+def _build_tent_air_and_quiet_config(
+    data: Mapping[str, object],
+    opts: Mapping[str, object],
+) -> _TentAirAndQuietConfigSection:
+    """Parse tent exhaust, circulation, carbon-filter, and quiet-hours settings."""
+    min_exhaust_pct, max_exhaust_pct = _ordered_pair(
+        opts.get(OPT_MIN_EXHAUST_PCT),
+        DEFAULT_MIN_ODOR_EXHAUST_PCT,
+        opts.get(OPT_MAX_EXHAUST_PCT),
+        DEFAULT_MAX_EXHAUST_PCT,
+        minimum=0.0,
+        maximum=100.0,
+    )
+    min_circulation_pct, max_circulation_pct = _ordered_pair(
+        opts.get(OPT_MIN_CIRCULATION_PCT),
+        DEFAULT_MIN_CIRCULATION_PCT,
+        opts.get(OPT_MAX_CIRCULATION_PCT),
+        DEFAULT_MAX_CIRCULATION_PCT,
+        minimum=0.0,
+        maximum=100.0,
+    )
+    return _TentAirAndQuietConfigSection(
         min_exhaust_pct=min_exhaust_pct,
         max_exhaust_pct=max_exhaust_pct,
         carbon_filter_installed=safe_bool(
@@ -502,37 +539,61 @@ def build_controller_config[T](
             0.0,
             100.0,
         ),
-        lung_room_max_rh_pct=clamp_float(
+    )
+
+
+def _build_lung_room_config(
+    lung: Mapping[str, object],
+    *,
+    room_has_heater: bool,
+) -> _LungRoomConfigSection:
+    """Parse Lung-Room climate bands, ventilation limits, quiet hours, and window delay."""
+    lung_min_temp_c, lung_max_temp_c = _ordered_pair(
+        lung.get(CONF_MIN_ROOM_TEMP_C),
+        DEFAULT_LUNG_ROOM_MIN_TEMP_C,
+        lung.get(CONF_MAX_ROOM_TEMP_C),
+        DEFAULT_LUNG_ROOM_MAX_TEMP_C,
+        minimum=MIN_VALID_TEMP_C,
+        maximum=MAX_VALID_TEMP_C,
+    )
+    min_room_vent_pct, max_room_vent_pct = _ordered_pair(
+        lung.get(CONF_MIN_ROOM_VENTILATION_PCT),
+        DEFAULT_MIN_ROOM_VENTILATION_PCT,
+        lung.get(CONF_MAX_ROOM_VENTILATION_PCT),
+        DEFAULT_MAX_ROOM_VENTILATION_PCT,
+        minimum=0.0,
+        maximum=100.0,
+    )
+    return _LungRoomConfigSection(
+        max_rh_pct=clamp_float(
             _safe_float(lung.get(CONF_MAX_ROOM_RH_PCT), DEFAULT_LUNG_ROOM_MAX_RH_PCT),
             MIN_VALID_RH_PCT,
             MAX_VALID_RH_PCT,
         ),
-        lung_room_min_temp_c=lung_min_temp_c,
-        lung_room_max_temp_c=lung_max_temp_c,
-        min_room_ventilation_pct=min_room_vent_pct,
-        max_room_ventilation_pct=max_room_vent_pct,
-        lung_room_ventilation_recovery_type=_safe_enum(
+        min_temp_c=lung_min_temp_c,
+        max_temp_c=lung_max_temp_c,
+        min_ventilation_pct=min_room_vent_pct,
+        max_ventilation_pct=max_room_vent_pct,
+        ventilation_recovery_type=_safe_enum(
             VentilationRecoveryType,
             lung.get(CONF_VENTILATION_RECOVERY_TYPE),
             VentilationRecoveryType.NONE,
         ),
-        lung_room_ventilation_summer_bypass=safe_bool(
+        ventilation_summer_bypass=safe_bool(
             lung.get(CONF_VENTILATION_SUMMER_BYPASS),
             DEFAULT_VENTILATION_SUMMER_BYPASS,
         ),
-        lung_room_has_heater=room_has_heater,
-        lung_room_quiet_hours_enabled=safe_bool(
-            lung.get(CONF_LUNG_ROOM_QUIET_HOURS_ENABLED), False
-        ),
-        lung_room_quiet_hours_start=parse_time_value(
+        has_heater=room_has_heater,
+        quiet_hours_enabled=safe_bool(lung.get(CONF_LUNG_ROOM_QUIET_HOURS_ENABLED), False),
+        quiet_hours_start=parse_time_value(
             lung.get(CONF_LUNG_ROOM_QUIET_HOURS_START),
             default_str=DEFAULT_QUIET_HOURS_START,
         ),
-        lung_room_quiet_hours_end=parse_time_value(
+        quiet_hours_end=parse_time_value(
             lung.get(CONF_LUNG_ROOM_QUIET_HOURS_END),
             default_str=DEFAULT_QUIET_HOURS_END,
         ),
-        lung_room_quiet_max_ventilation_pct=clamp_float(
+        quiet_max_ventilation_pct=clamp_float(
             _safe_float(
                 lung.get(CONF_LUNG_ROOM_QUIET_MAX_VENTILATION_PCT),
                 DEFAULT_LUNG_ROOM_QUIET_MAX_VENTILATION_PCT,
@@ -540,9 +601,7 @@ def build_controller_config[T](
             0.0,
             100.0,
         ),
-        lung_room_quiet_pause_appliances=safe_bool(
-            lung.get(CONF_LUNG_ROOM_QUIET_PAUSE_APPLIANCES), False
-        ),
+        quiet_pause_appliances=safe_bool(lung.get(CONF_LUNG_ROOM_QUIET_PAUSE_APPLIANCES), False),
         window_open_delay_seconds=clamp_float(
             _safe_float(
                 lung.get(CONF_WINDOW_OPEN_DELAY_SECONDS),
@@ -551,6 +610,58 @@ def build_controller_config[T](
             0.0,
             _MAX_CONTACT_DELAY_SECONDS,
         ),
+    )
+
+
+def build_controller_config[T](
+    entry: ConfigEntry[T],
+    lung_sub: ConfigSubentry | None,
+    *,
+    room_has_heater: bool,
+) -> ControllerConfig:
+    """Assemble immutable ``ControllerConfig`` from config entry data, options, and lung room."""
+    data: Mapping[str, object] = entry.data
+    opts: Mapping[str, object] = entry.options
+    lung: Mapping[str, object] = lung_sub.data if lung_sub is not None else _EMPTY_MAPPING
+
+    lighting = _build_lighting_config(data, opts)
+    tent_air = _build_tent_air_and_quiet_config(data, opts)
+    lung_cfg = _build_lung_room_config(lung, room_has_heater=room_has_heater)
+
+    return ControllerConfig(
+        lights_on_time=lighting.lights_on_time,
+        sunrise_ramp_minutes=lighting.sunrise_ramp_minutes,
+        sunset_ramp_minutes=lighting.sunset_ramp_minutes,
+        min_dim_percent=lighting.min_dim_percent,
+        heat_limited_light_max_cut_pct=lighting.heat_limited_light_max_cut_pct,
+        max_light_intensity_pct=lighting.max_light_intensity_pct,
+        light_intensity_mode=lighting.light_intensity_mode,
+        nominal_ppfd_umol=lighting.nominal_ppfd_umol,
+        min_exhaust_pct=tent_air.min_exhaust_pct,
+        max_exhaust_pct=tent_air.max_exhaust_pct,
+        carbon_filter_installed=tent_air.carbon_filter_installed,
+        min_circulation_pct=tent_air.min_circulation_pct,
+        max_circulation_pct=tent_air.max_circulation_pct,
+        circulation_breeze_variation=tent_air.circulation_breeze_variation,
+        quiet_hours_enabled=tent_air.quiet_hours_enabled,
+        quiet_hours_start=tent_air.quiet_hours_start,
+        quiet_hours_end=tent_air.quiet_hours_end,
+        quiet_max_fan_pct=tent_air.quiet_max_fan_pct,
+        quiet_max_circulation_pct=tent_air.quiet_max_circulation_pct,
+        lung_room_max_rh_pct=lung_cfg.max_rh_pct,
+        lung_room_min_temp_c=lung_cfg.min_temp_c,
+        lung_room_max_temp_c=lung_cfg.max_temp_c,
+        min_room_ventilation_pct=lung_cfg.min_ventilation_pct,
+        max_room_ventilation_pct=lung_cfg.max_ventilation_pct,
+        lung_room_ventilation_recovery_type=lung_cfg.ventilation_recovery_type,
+        lung_room_ventilation_summer_bypass=lung_cfg.ventilation_summer_bypass,
+        lung_room_has_heater=lung_cfg.has_heater,
+        lung_room_quiet_hours_enabled=lung_cfg.quiet_hours_enabled,
+        lung_room_quiet_hours_start=lung_cfg.quiet_hours_start,
+        lung_room_quiet_hours_end=lung_cfg.quiet_hours_end,
+        lung_room_quiet_max_ventilation_pct=lung_cfg.quiet_max_ventilation_pct,
+        lung_room_quiet_pause_appliances=lung_cfg.quiet_pause_appliances,
+        window_open_delay_seconds=lung_cfg.window_open_delay_seconds,
         auto_tending_enabled=safe_bool(opts.get(OPT_AUTO_TENDING_ENABLED), False),
         tent_door_open_delay_seconds=clamp_float(
             _safe_float(

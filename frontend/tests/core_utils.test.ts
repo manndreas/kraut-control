@@ -1,4 +1,4 @@
-import { html, render } from "lit";
+import { render } from "lit";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   buildStandardWsParams,
@@ -10,7 +10,6 @@ import {
   isGermanLang,
   normalizeCardLocale,
   quantizePowerState,
-  renderCardHeader,
   renderDismissibleAlert,
   resolveCardLabels,
   resolveCardLang,
@@ -959,37 +958,8 @@ describe("shared card and runtime primitives (format, status, cards/shared, mark
     expect(focused).toEqual(["second", "second"]);
   });
 
-  it("renders renderCardHeader and renderDismissibleAlert templates", () => {
+  it("renders renderDismissibleAlert templates", () => {
     const host = document.createElement("div");
-
-    render(
-      renderCardHeader({
-        icon: "mdi:sprout",
-        title: "Phase Tip",
-        growboxBadge: "Tent 1",
-      }),
-      host,
-    );
-    expect(host.querySelector(".kc-card-header")).not.toBeNull();
-    expect(host.querySelector(".kc-badge")?.textContent).toBe("Tent 1");
-
-    render(
-      renderCardHeader({
-        icon: "mdi:sprout",
-        title: "Custom Badges",
-        growboxBadge: "Ignored",
-        badges: html`<span class="custom-badge">Live</span>`,
-      }),
-      host,
-    );
-    expect(host.querySelector(".custom-badge")?.textContent).toBe("Live");
-    expect(host.querySelector(".kc-badge")).toBeNull();
-
-    render(
-      renderCardHeader({ icon: "mdi:sprout", title: "Plain Header", growboxBadge: "   " }),
-      host,
-    );
-    expect(host.querySelector(".kc-card-header-badges")).toBeNull();
 
     let dismissed = 0;
     render(

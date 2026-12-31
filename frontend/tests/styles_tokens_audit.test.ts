@@ -378,42 +378,25 @@ describe("styles/tokens.ts WCAG 2.1 AA contrast across Light, HA Core Light, and
     }
   });
 
-  it("clears >= 3.0:1 contrast on all 7 status accent strips and standby state-tone-grey icon circles", () => {
-    const tones = ["green", "blue", "amber", "orange", "red", "cyan", "grey"] as const;
-    const statusCss = tokenExports.KC_STATUS_TONE_STYLES.cssText;
-
-    for (const theme of HA_THEMES) {
-      const env = { ...theme.vars, ...hostTokens };
-      for (const tone of tones) {
-        const body = getRuleBody(statusCss, `ha-card.tone-${tone}`);
-        const accentExpr = getPropertyValue(body, "--kc-status-accent");
-        const barRgb = compositeOver(evalCssColor(accentExpr, env), theme.cardBg);
-        expect(
-          contrastRatio(barRgb, theme.cardBg),
-          `${theme.name}: ha-card.tone-${tone} accent strip`,
-        ).toBeGreaterThanOrEqual(3.0);
-      }
-
-      // Verify state-tone-grey icon circle formula used by status-card (.st-icon-wrap: 72% mix over 16% tint)
-      const stateGreyBody = getRuleBody(statusCss, "ha-card.state-tone-grey");
-      const stateGreyExpr = getPropertyValue(stateGreyBody, "--kc-state-accent");
-      const stateEnv = { ...env, "--kc-state-accent": stateGreyExpr };
-      const circleBg = compositeOver(
-        evalCssColor("color-mix(in srgb, var(--kc-state-accent) 16%, transparent)", stateEnv),
-        theme.cardBg,
-      );
-      const iconFg = compositeOver(
-        evalCssColor(
-          "color-mix(in srgb, var(--kc-state-accent) 72%, var(--primary-text-color))",
-          stateEnv,
-        ),
-        circleBg,
-      );
-      expect(
-        contrastRatio(iconFg, circleBg),
-        `${theme.name}: state-tone-grey icon contrast`,
-      ).toBeGreaterThanOrEqual(3.0);
+  it("exposes semantic accent and scrim tokens in KC_TOKENS and omits retired status-tone/disclosure sheets", () => {
+    for (const token of [
+      "--kc-accent-amber",
+      "--kc-accent-violet",
+      "--kc-accent-indigo",
+      "--kc-accent-orange",
+      "--kc-accent-cyan",
+      "--kc-accent-emerald",
+      "--kc-accent-sky",
+      "--kc-accent-purple",
+      "--kc-scrim-light",
+      "--kc-scrim-medium",
+      "--kc-scrim-heavy",
+      "--kc-scrim-backdrop",
+    ]) {
+      expect(hostTokens[token], `Missing token ${token} on :host`).toBeDefined();
     }
+    expect("KC_DISCLOSURE_STYLES" in tokenExports).toBe(false);
+    expect("KC_STATUS_TONE_STYLES" in tokenExports).toBe(false);
   });
 
   it("clears >= 3.0:1 contrast for .kc-alert-row-affordance across all alert severities", () => {

@@ -7,7 +7,7 @@ import { describe, expect, it } from "vitest";
 
 import { KrautControlStatusCard } from "../src/cards/status/status-card.ts";
 import { STATUS_CARD_STYLES } from "../src/cards/status/styles.ts";
-import { KC_STATUS_TONE_STYLES, KC_TOKENS } from "../src/styles/tokens.ts";
+import { KC_TOKENS } from "../src/styles/tokens.ts";
 
 type Rgb = [number, number, number];
 type Rgba = [number, number, number, number];
@@ -320,9 +320,6 @@ describe("status/styles.ts structural, Modern Web Guidance, and reduced-motion i
     expect(cleanCss).not.toMatch(/box-shadow\s*:[^;]*var\(--kc-focus-ring/);
     // Material 3 redesign retires outer 3px ha-card::before stripes on status-card.
     expect(Array.isArray(KrautControlStatusCard.styles)).toBe(true);
-    expect(KrautControlStatusCard.styles as readonly unknown[]).not.toContain(
-      KC_STATUS_TONE_STYLES,
-    );
     expect(cleanCss).not.toContain("ha-card::before");
     expect(cleanCss).toContain("@media (forced-colors: active)");
   });

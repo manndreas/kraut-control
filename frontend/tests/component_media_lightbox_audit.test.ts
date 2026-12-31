@@ -800,4 +800,27 @@ describe("renderMediaLightbox", () => {
       mounted.cleanup();
     }
   });
+
+  it("rejects dot-segment traversal, encoded control chars, and unsafe blob schemes in mediaSrc", () => {
+    const mounted = mountLightbox(makeLightboxProps({ mediaSrc: "/api/%2e%2e/secret.jpg" }));
+    try {
+      const { dialog } = mounted;
+      expect(dialog.querySelector("img")).toBeNull();
+      expect(dialog.querySelector(".kc-lb-error")).not.toBeNull();
+
+      for (const badSrc of [
+        "/api/../secret.jpg",
+        "/api/photo%00.jpg",
+        "/api/photo%0d%0a.jpg",
+        "blob:javascript:alert(1)",
+        "https://ha.local/api/%2e%2e/secret.jpg",
+      ]) {
+        mounted.rerender(makeLightboxProps({ mediaSrc: badSrc }));
+        expect(dialog.querySelector("img")).toBeNull();
+        expect(dialog.querySelector(".kc-lb-error")).not.toBeNull();
+      }
+    } finally {
+      mounted.cleanup();
+    }
+  });
 });

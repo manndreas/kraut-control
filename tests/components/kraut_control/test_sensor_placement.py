@@ -31,6 +31,7 @@ from custom_components.kraut_control.engine import (
     ActuatorRole,
     ActuatorStateSnapshot,
     ControllerConfig,
+    FusionConfig,
     FusionStrategy,
     GeneticsType,
     GrowthPhase,
@@ -40,6 +41,7 @@ from custom_components.kraut_control.engine import (
     SensorPlacement,
     SensorSample,
     TickResult,
+    ZoneFusionInputs,
     ZoneKind,
     evaluate_tick,
     fuse_sensor_samples,
@@ -155,19 +157,21 @@ def test_per_channel_thermal_mold_and_placement_aware_outliers() -> None:
     # Canopy present -> thermal uses canopy (26.0), NOT hot upper probe (34.0)
     # Mold uses worst-case across canopy + lower (min temp 22.0, max RH 63.0)
     env, temp_res, rh_res = fuse_zone_environment(
-        ZoneKind.GROWBOX,
-        temperature_samples=[
-            SensorSample("canopy_t", 26.0, placement=SensorPlacement.CANOPY),
-            SensorSample("upper_t", 34.0, placement=SensorPlacement.UPPER),
-            SensorSample("lower_t", 22.0, placement=SensorPlacement.LOWER),
-        ],
-        humidity_samples=[
-            SensorSample("canopy_rh", 52.0, placement=SensorPlacement.CANOPY),
-            SensorSample("upper_rh", 44.0, placement=SensorPlacement.UPPER),
-            SensorSample("lower_rh", 63.0, placement=SensorPlacement.LOWER),
-        ],
-        strategy=FusionStrategy.AVERAGE,
-        is_lights_on=True,
+        ZoneFusionInputs(
+            zone=ZoneKind.GROWBOX,
+            temperature_samples=[
+                SensorSample("canopy_t", 26.0, placement=SensorPlacement.CANOPY),
+                SensorSample("upper_t", 34.0, placement=SensorPlacement.UPPER),
+                SensorSample("lower_t", 22.0, placement=SensorPlacement.LOWER),
+            ],
+            humidity_samples=[
+                SensorSample("canopy_rh", 52.0, placement=SensorPlacement.CANOPY),
+                SensorSample("upper_rh", 44.0, placement=SensorPlacement.UPPER),
+                SensorSample("lower_rh", 63.0, placement=SensorPlacement.LOWER),
+            ],
+            is_lights_on=True,
+        ),
+        config=FusionConfig(strategy=FusionStrategy.AVERAGE),
     )
     # Cross-stratum 8 C delta (upper 34 C vs canopy 26 C) stays within the coarse 10 C
     # vertical plausibility ceiling so real hot upper / humid lower strata are never discarded,
@@ -188,17 +192,19 @@ def test_per_channel_thermal_mold_and_placement_aware_outliers() -> None:
     # Gross cross-stratum fault (probe resting on hot LED at 50 C) exceeds the 10 C ceiling
     # and is rejected, while co-located canopy outliers are rejected at the tighter 4 C limit.
     env_fault, temp_fault, _ = fuse_zone_environment(
-        ZoneKind.GROWBOX,
-        temperature_samples=[
-            SensorSample("canopy_1", 25.0, placement=SensorPlacement.CANOPY),
-            SensorSample("canopy_2", 25.4, placement=SensorPlacement.CANOPY),
-            SensorSample("canopy_bad", 32.0, placement=SensorPlacement.CANOPY),
-            SensorSample("lower_t", 22.6, placement=SensorPlacement.LOWER),
-            SensorSample("upper_led_fault", 50.0, placement=SensorPlacement.UPPER),
-        ],
-        humidity_samples=[SensorSample("canopy_rh", 52.0, placement=SensorPlacement.CANOPY)],
-        strategy=FusionStrategy.AVERAGE,
-        is_lights_on=True,
+        ZoneFusionInputs(
+            zone=ZoneKind.GROWBOX,
+            temperature_samples=[
+                SensorSample("canopy_1", 25.0, placement=SensorPlacement.CANOPY),
+                SensorSample("canopy_2", 25.4, placement=SensorPlacement.CANOPY),
+                SensorSample("canopy_bad", 32.0, placement=SensorPlacement.CANOPY),
+                SensorSample("lower_t", 22.6, placement=SensorPlacement.LOWER),
+                SensorSample("upper_led_fault", 50.0, placement=SensorPlacement.UPPER),
+            ],
+            humidity_samples=[SensorSample("canopy_rh", 52.0, placement=SensorPlacement.CANOPY)],
+            is_lights_on=True,
+        ),
+        config=FusionConfig(strategy=FusionStrategy.AVERAGE),
     )
     assert temp_fault.rejected_outlier_ids == ("canopy_bad", "upper_led_fault")
     assert temp_fault.active_sensor_ids == ("canopy_1", "canopy_2", "lower_t")
@@ -208,17 +214,19 @@ def test_per_channel_thermal_mold_and_placement_aware_outliers() -> None:
 
     # Two-probe canopy+upper without outlier rejection isolates canopy from hot upper.
     env2, _, _ = fuse_zone_environment(
-        ZoneKind.GROWBOX,
-        temperature_samples=[
-            SensorSample("canopy_t", 29.0, placement=SensorPlacement.CANOPY),
-            SensorSample("upper_t", 33.0, placement=SensorPlacement.UPPER),
-        ],
-        humidity_samples=[
-            SensorSample("canopy_rh", 50.0, placement=SensorPlacement.CANOPY),
-            SensorSample("upper_rh", 46.0, placement=SensorPlacement.UPPER),
-        ],
-        strategy=FusionStrategy.AVERAGE,
-        is_lights_on=True,
+        ZoneFusionInputs(
+            zone=ZoneKind.GROWBOX,
+            temperature_samples=[
+                SensorSample("canopy_t", 29.0, placement=SensorPlacement.CANOPY),
+                SensorSample("upper_t", 33.0, placement=SensorPlacement.UPPER),
+            ],
+            humidity_samples=[
+                SensorSample("canopy_rh", 50.0, placement=SensorPlacement.CANOPY),
+                SensorSample("upper_rh", 46.0, placement=SensorPlacement.UPPER),
+            ],
+            is_lights_on=True,
+        ),
+        config=FusionConfig(strategy=FusionStrategy.AVERAGE),
     )
     assert env2.temperature_c == pytest.approx(31.0)
     assert env2.thermal_temperature_c == pytest.approx(29.0)
@@ -315,17 +323,19 @@ def test_engine_per_channel_mold_and_thermal_safety_isolation() -> None:
     # 1) Lower probe at 65% RH (> 55% late-flower hard max) while canopy is 43% -> AVERAGE is 54%
     # (below ceiling), yet P1 mold guard MUST engage on lower probe!
     env_mold, _, _ = fuse_zone_environment(
-        ZoneKind.GROWBOX,
-        temperature_samples=[
-            SensorSample("canopy_t", 24.0, placement=SensorPlacement.CANOPY),
-            SensorSample("lower_t", 21.5, placement=SensorPlacement.LOWER),
-        ],
-        humidity_samples=[
-            SensorSample("canopy_rh", 43.0, placement=SensorPlacement.CANOPY),
-            SensorSample("lower_rh", 65.0, placement=SensorPlacement.LOWER),
-        ],
-        strategy=FusionStrategy.AVERAGE,
-        is_lights_on=True,
+        ZoneFusionInputs(
+            zone=ZoneKind.GROWBOX,
+            temperature_samples=[
+                SensorSample("canopy_t", 24.0, placement=SensorPlacement.CANOPY),
+                SensorSample("lower_t", 21.5, placement=SensorPlacement.LOWER),
+            ],
+            humidity_samples=[
+                SensorSample("canopy_rh", 43.0, placement=SensorPlacement.CANOPY),
+                SensorSample("lower_rh", 65.0, placement=SensorPlacement.LOWER),
+            ],
+            is_lights_on=True,
+        ),
+        config=FusionConfig(strategy=FusionStrategy.AVERAGE),
     )
     assert env_mold.relative_humidity_pct == pytest.approx(54.0)
     assert env_mold.mold_relative_humidity_pct == pytest.approx(65.0)
@@ -369,18 +379,19 @@ def test_engine_per_channel_mold_and_thermal_safety_isolation() -> None:
         carbon_filter_installed=False,
     )
     env_cond, _, _ = fuse_zone_environment(
-        ZoneKind.GROWBOX,
-        temperature_samples=[
-            SensorSample("canopy_t", 25.0, placement=SensorPlacement.CANOPY),
-            SensorSample("lower_t", 18.0, placement=SensorPlacement.LOWER),
-        ],
-        humidity_samples=[
-            SensorSample("canopy_rh", 60.0, placement=SensorPlacement.CANOPY),
-            SensorSample("lower_rh", 74.0, placement=SensorPlacement.LOWER),
-        ],
-        strategy=FusionStrategy.AVERAGE,
-        is_lights_on=True,
-        day_leaf_offset_c=-2.5,
+        ZoneFusionInputs(
+            zone=ZoneKind.GROWBOX,
+            temperature_samples=[
+                SensorSample("canopy_t", 25.0, placement=SensorPlacement.CANOPY),
+                SensorSample("lower_t", 18.0, placement=SensorPlacement.LOWER),
+            ],
+            humidity_samples=[
+                SensorSample("canopy_rh", 60.0, placement=SensorPlacement.CANOPY),
+                SensorSample("lower_rh", 74.0, placement=SensorPlacement.LOWER),
+            ],
+            is_lights_on=True,
+        ),
+        config=FusionConfig(strategy=FusionStrategy.AVERAGE, day_leaf_offset_c=-2.5),
     )
     assert env_cond.mold_relative_humidity_pct == pytest.approx(74.0)
     assert env_cond.mold_temperature_c == pytest.approx(18.0)
@@ -401,17 +412,19 @@ def test_engine_per_channel_mold_and_thermal_safety_isolation() -> None:
         GrowthPhase.EARLY_VEG, genetics=GeneticsType.PHOTOPERIOD
     )
     env_hot_upper, _, _ = fuse_zone_environment(
-        ZoneKind.GROWBOX,
-        temperature_samples=[
-            SensorSample("canopy_t", 29.5, placement=SensorPlacement.CANOPY),
-            SensorSample("upper_t", 33.5, placement=SensorPlacement.UPPER),
-        ],
-        humidity_samples=[
-            SensorSample("canopy_rh", 48.0, placement=SensorPlacement.CANOPY),
-            SensorSample("upper_rh", 45.0, placement=SensorPlacement.UPPER),
-        ],
-        strategy=FusionStrategy.AVERAGE,
-        is_lights_on=True,
+        ZoneFusionInputs(
+            zone=ZoneKind.GROWBOX,
+            temperature_samples=[
+                SensorSample("canopy_t", 29.5, placement=SensorPlacement.CANOPY),
+                SensorSample("upper_t", 33.5, placement=SensorPlacement.UPPER),
+            ],
+            humidity_samples=[
+                SensorSample("canopy_rh", 48.0, placement=SensorPlacement.CANOPY),
+                SensorSample("upper_rh", 45.0, placement=SensorPlacement.UPPER),
+            ],
+            is_lights_on=True,
+        ),
+        config=FusionConfig(strategy=FusionStrategy.AVERAGE),
     )
     assert env_hot_upper.temperature_c is not None
     assert env_hot_upper.temperature_c == pytest.approx(31.5)
@@ -434,14 +447,18 @@ def test_engine_per_channel_mold_and_thermal_safety_isolation() -> None:
 
     # 4) Converse: when canopy fails, thermal falls back to hot upper -> P1 dim, then P0 shutoff.
     env_fb_dim, _, _ = fuse_zone_environment(
-        ZoneKind.GROWBOX,
-        temperature_samples=[
-            SensorSample("canopy_t", None, placement=SensorPlacement.CANOPY, is_available=False),
-            SensorSample("upper_t", 33.5, placement=SensorPlacement.UPPER),
-        ],
-        humidity_samples=[SensorSample("upper_rh", 45.0, placement=SensorPlacement.UPPER)],
-        strategy=FusionStrategy.AVERAGE,
-        is_lights_on=True,
+        ZoneFusionInputs(
+            zone=ZoneKind.GROWBOX,
+            temperature_samples=[
+                SensorSample(
+                    "canopy_t", None, placement=SensorPlacement.CANOPY, is_available=False
+                ),
+                SensorSample("upper_t", 33.5, placement=SensorPlacement.UPPER),
+            ],
+            humidity_samples=[SensorSample("upper_rh", 45.0, placement=SensorPlacement.UPPER)],
+            is_lights_on=True,
+        ),
+        config=FusionConfig(strategy=FusionStrategy.AVERAGE),
     )
     res_fb_dim = evaluate_tick(
         make_tick(
@@ -459,14 +476,18 @@ def test_engine_per_channel_mold_and_thermal_safety_isolation() -> None:
     assert light_dim.level_pct < 100.0
 
     env_fb_crit, _, _ = fuse_zone_environment(
-        ZoneKind.GROWBOX,
-        temperature_samples=[
-            SensorSample("canopy_t", None, placement=SensorPlacement.CANOPY, is_available=False),
-            SensorSample("upper_t", 44.0, placement=SensorPlacement.UPPER),
-        ],
-        humidity_samples=[SensorSample("upper_rh", 40.0, placement=SensorPlacement.UPPER)],
-        strategy=FusionStrategy.AVERAGE,
-        is_lights_on=True,
+        ZoneFusionInputs(
+            zone=ZoneKind.GROWBOX,
+            temperature_samples=[
+                SensorSample(
+                    "canopy_t", None, placement=SensorPlacement.CANOPY, is_available=False
+                ),
+                SensorSample("upper_t", 44.0, placement=SensorPlacement.UPPER),
+            ],
+            humidity_samples=[SensorSample("upper_rh", 40.0, placement=SensorPlacement.UPPER)],
+            is_lights_on=True,
+        ),
+        config=FusionConfig(strategy=FusionStrategy.AVERAGE),
     )
     res_fb_crit = evaluate_tick(
         make_tick(
@@ -493,17 +514,19 @@ def test_engine_stratification_circulation_boost_scaling_quiet_and_drying_lock()
 
     # 1) Exact threshold values (ΔT = +3.0 C, ΔRH = -10.0%) do NOT trigger stratification boost.
     env_at_limit, _, _ = fuse_zone_environment(
-        ZoneKind.GROWBOX,
-        temperature_samples=[
-            SensorSample("canopy_t", 25.0, placement=SensorPlacement.CANOPY),
-            SensorSample("lower_t", 22.0, placement=SensorPlacement.LOWER),
-        ],
-        humidity_samples=[
-            SensorSample("canopy_rh", 52.0, placement=SensorPlacement.CANOPY),
-            SensorSample("lower_rh", 62.0, placement=SensorPlacement.LOWER),
-        ],
-        strategy=FusionStrategy.CANOPY_PRIORITY,
-        is_lights_on=True,
+        ZoneFusionInputs(
+            zone=ZoneKind.GROWBOX,
+            temperature_samples=[
+                SensorSample("canopy_t", 25.0, placement=SensorPlacement.CANOPY),
+                SensorSample("lower_t", 22.0, placement=SensorPlacement.LOWER),
+            ],
+            humidity_samples=[
+                SensorSample("canopy_rh", 52.0, placement=SensorPlacement.CANOPY),
+                SensorSample("lower_rh", 62.0, placement=SensorPlacement.LOWER),
+            ],
+            is_lights_on=True,
+        ),
+        config=FusionConfig(strategy=FusionStrategy.CANOPY_PRIORITY),
     )
     assert env_at_limit.stratification_temp_delta_c == pytest.approx(3.0)
     assert env_at_limit.stratification_rh_delta_pct == pytest.approx(-10.0)
@@ -526,17 +549,19 @@ def test_engine_stratification_circulation_boost_scaling_quiet_and_drying_lock()
     # 2) Moderate vertical stratification (ΔT = +3.5 C) triggers proportional bounded P3 boost
     #    (+20 pp quantized step above min_circulation=30% -> 50%) and exact 10-min hour tracking.
     env_strat, _, _ = fuse_zone_environment(
-        ZoneKind.GROWBOX,
-        temperature_samples=[
-            SensorSample("canopy_t", 25.5, placement=SensorPlacement.CANOPY),
-            SensorSample("lower_t", 22.0, placement=SensorPlacement.LOWER),
-        ],
-        humidity_samples=[
-            SensorSample("canopy_rh", 55.0, placement=SensorPlacement.CANOPY),
-            SensorSample("lower_rh", 58.0, placement=SensorPlacement.LOWER),
-        ],
-        strategy=FusionStrategy.CANOPY_PRIORITY,
-        is_lights_on=True,
+        ZoneFusionInputs(
+            zone=ZoneKind.GROWBOX,
+            temperature_samples=[
+                SensorSample("canopy_t", 25.5, placement=SensorPlacement.CANOPY),
+                SensorSample("lower_t", 22.0, placement=SensorPlacement.LOWER),
+            ],
+            humidity_samples=[
+                SensorSample("canopy_rh", 55.0, placement=SensorPlacement.CANOPY),
+                SensorSample("lower_rh", 58.0, placement=SensorPlacement.LOWER),
+            ],
+            is_lights_on=True,
+        ),
+        config=FusionConfig(strategy=FusionStrategy.CANOPY_PRIORITY),
     )
     assert env_strat.stratification_temp_delta_c == pytest.approx(3.5)
     assert is_zone_stratified(env_strat) is True
@@ -561,17 +586,19 @@ def test_engine_stratification_circulation_boost_scaling_quiet_and_drying_lock()
 
     # 3) Severe RH-driven stratification (ΔT = +1.0 C, ΔRH = -22.0%) scales to max +30 pp -> 60%.
     env_rh_strat, _, _ = fuse_zone_environment(
-        ZoneKind.GROWBOX,
-        temperature_samples=[
-            SensorSample("canopy_t", 24.5, placement=SensorPlacement.CANOPY),
-            SensorSample("lower_t", 23.5, placement=SensorPlacement.LOWER),
-        ],
-        humidity_samples=[
-            SensorSample("canopy_rh", 42.0, placement=SensorPlacement.CANOPY),
-            SensorSample("lower_rh", 64.0, placement=SensorPlacement.LOWER),
-        ],
-        strategy=FusionStrategy.CANOPY_PRIORITY,
-        is_lights_on=True,
+        ZoneFusionInputs(
+            zone=ZoneKind.GROWBOX,
+            temperature_samples=[
+                SensorSample("canopy_t", 24.5, placement=SensorPlacement.CANOPY),
+                SensorSample("lower_t", 23.5, placement=SensorPlacement.LOWER),
+            ],
+            humidity_samples=[
+                SensorSample("canopy_rh", 42.0, placement=SensorPlacement.CANOPY),
+                SensorSample("lower_rh", 64.0, placement=SensorPlacement.LOWER),
+            ],
+            is_lights_on=True,
+        ),
+        config=FusionConfig(strategy=FusionStrategy.CANOPY_PRIORITY),
     )
     assert env_rh_strat.stratification_rh_delta_pct == pytest.approx(-22.0)
     assert is_zone_stratified(env_rh_strat) is True
