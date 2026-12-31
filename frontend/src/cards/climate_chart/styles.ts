@@ -18,9 +18,17 @@ export const CLIMATE_CHART_STYLES = css`
   /* Prevent mobile scroll-anchoring jumps if transient content changes inside the card. */
   ha-card {
     overflow-anchor: none;
-    --cc-in-range-ink: color-mix(in srgb, #10b981 72%, var(--primary-text-color, #212121));
+    --cc-in-range-ink: color-mix(
+      in srgb,
+      var(--kc-accent-emerald, #10b981) 72%,
+      var(--primary-text-color, #212121)
+    );
     --cc-below-ink: color-mix(in srgb, #3b82f6 82%, var(--primary-text-color, #212121));
-    --cc-day-ink: color-mix(in srgb, #f59e0b 65%, var(--primary-text-color, #212121));
+    --cc-day-ink: color-mix(
+      in srgb,
+      var(--kc-accent-amber, #f59e0b) 65%,
+      var(--primary-text-color, #212121)
+    );
     --cc-night-ink: color-mix(in srgb, #5c6bc0 78%, var(--primary-text-color, #212121));
     --cc-grid-stroke: var(--kc-divider, rgba(127, 127, 127, 0.24));
     --cc-target-band-fill: color-mix(in srgb, var(--success-color, #10b981) 15%, transparent);
@@ -286,7 +294,7 @@ export const CLIMATE_CHART_STYLES = css`
     --mdc-icon-size: 16px;
   }
 
-  /* ── Horizontal Target Bullet-Gauge (extends BULLET_GAUGE_STYLES) ───────── */
+  /* ── Horizontal Target Bullet-Gauge (extends KC_BULLET_GAUGE_STYLES) ────── */
   .cc-bullet {
     position: relative;
     width: 100%;
@@ -305,7 +313,7 @@ export const CLIMATE_CHART_STYLES = css`
     background: color-mix(in srgb, #3b82f6 18%, transparent);
   }
   .cc-bullet-zone.is-high {
-    background: color-mix(in srgb, #f59e0b 18%, transparent);
+    background: color-mix(in srgb, var(--kc-accent-amber, #f59e0b) 18%, transparent);
   }
   .cc-bullet-zone.is-danger {
     background: color-mix(in srgb, var(--error-color, #e53935) 22%, transparent);
@@ -321,7 +329,7 @@ export const CLIMATE_CHART_STYLES = css`
   .cc-bullet-needle {
     background: color-mix(
       in srgb,
-      var(--cc-accent, #0ea5e9) 65%,
+      var(--cc-accent, var(--kc-accent-sky, #0ea5e9)) 65%,
       var(--primary-text-color, #212121)
     );
   }
@@ -441,7 +449,7 @@ export const CLIMATE_CHART_STYLES = css`
     box-sizing: border-box;
   }
   .cc-line {
-    stroke: color-mix(in srgb, var(--cc-accent, #0ea5e9) 70%, var(--primary-text-color, #212121));
+    stroke: color-mix(in srgb, var(--cc-accent, var(--kc-accent-sky, #0ea5e9)) 70%, var(--primary-text-color, #212121));
   }
   .cc-plot-skeleton {
     grid-column: 2;
@@ -463,7 +471,7 @@ export const CLIMATE_CHART_STYLES = css`
     border-radius: 50%;
     background: color-mix(
       in srgb,
-      var(--cc-accent, #0ea5e9) 70%,
+      var(--cc-accent, var(--kc-accent-sky, #0ea5e9)) 70%,
       var(--primary-text-color, #212121)
     );
     border: 2px solid var(--kc-surface-card, #fff);
@@ -476,7 +484,7 @@ export const CLIMATE_CHART_STYLES = css`
     width: 10px;
     height: 10px;
     border-width: 2px;
-    box-shadow: 0 0 0 3px color-mix(in srgb, var(--cc-accent, #0ea5e9) 24%, transparent);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--cc-accent, var(--kc-accent-sky, #0ea5e9)) 24%, transparent);
   }
   .cc-tooltip {
     position: absolute;
@@ -634,7 +642,7 @@ export const CLIMATE_CHART_STYLES = css`
     border-radius: 999px;
     background: color-mix(
       in srgb,
-      var(--cc-accent, #0ea5e9) 70%,
+      var(--cc-accent, var(--kc-accent-sky, #0ea5e9)) 70%,
       var(--primary-text-color, #212121)
     );
   }
@@ -647,14 +655,14 @@ export const CLIMATE_CHART_STYLES = css`
     border: 1px solid var(--cc-night-ink);
   }
   .cc-swatch.is-minmax {
-    background: color-mix(in srgb, var(--cc-accent, #0ea5e9) 24%, transparent);
+    background: color-mix(in srgb, var(--cc-accent, var(--kc-accent-sky, #0ea5e9)) 24%, transparent);
     border: 1px solid
-      color-mix(in srgb, var(--cc-accent, #0ea5e9) 70%, var(--primary-text-color, #212121));
+      color-mix(in srgb, var(--cc-accent, var(--kc-accent-sky, #0ea5e9)) 70%, var(--primary-text-color, #212121));
   }
   .cc-swatch.is-spread {
-    background: color-mix(in srgb, var(--cc-accent, #0ea5e9) 16%, transparent);
+    background: color-mix(in srgb, var(--cc-accent, var(--kc-accent-sky, #0ea5e9)) 16%, transparent);
     border: 1px dashed
-      color-mix(in srgb, var(--cc-accent, #0ea5e9) 70%, var(--primary-text-color, #212121));
+      color-mix(in srgb, var(--cc-accent, var(--kc-accent-sky, #0ea5e9)) 70%, var(--primary-text-color, #212121));
   }
   .cc-swatch.is-ceil {
     width: 12px;
@@ -682,11 +690,11 @@ export const CLIMATE_CHART_STYLES = css`
   .cc-sensors-toggle.is-active {
     background: color-mix(
       in srgb,
-      var(--cc-accent, #0ea5e9) 15%,
+      var(--cc-accent, var(--kc-accent-sky, #0ea5e9)) 15%,
       var(--kc-surface-card, #fff)
     );
     box-shadow: inset 0 0 0 1.5px
-      color-mix(in srgb, var(--cc-accent, #0ea5e9) 70%, var(--primary-text-color, #212121));
+      color-mix(in srgb, var(--cc-accent, var(--kc-accent-sky, #0ea5e9)) 70%, var(--primary-text-color, #212121));
     color: var(--primary-text-color);
   }
   .cc-probe-key {

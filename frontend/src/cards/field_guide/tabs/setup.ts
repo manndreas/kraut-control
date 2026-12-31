@@ -6,6 +6,7 @@ import { html, nothing, type TemplateResult } from "lit";
 
 import { isSafeHttpUrl } from "../../../markdown.ts";
 import { formatDashSep, isGermanLang } from "../../../shared/format.ts";
+import { cleanString as cleanText, isPlainRecord } from "../../../shared/guards.ts";
 import type { SetupAdvisorLocaleData, SetupAdvisorReport } from "../../../types.ts";
 import { renderDismissibleErrorBox, renderLiveRegion } from "../../chrome.ts";
 import { fmtNum, pctSuffix } from "../physics.ts";
@@ -177,20 +178,12 @@ const STAGE_BADGE_CLASSES: Readonly<Record<string, string>> = {
   starter: "badge-tier-2",
 };
 
-function cleanText(value: unknown): string {
-  return typeof value === "string" ? value.trim() : "";
-}
-
 function uiText(value: unknown, fallback: string): string {
   return cleanText(value) || fallback;
 }
 
 function normalizeMatch(value: string): string {
   return value.replace(/\s+/g, " ").trim().toLowerCase();
-}
-
-function isPlainRecord(value: unknown): value is Record<string, unknown> {
-  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
 }
 
 function ownLookup<T>(map: Readonly<Record<string, T>>, key: string, fallback: T): T {

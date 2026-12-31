@@ -10,6 +10,7 @@ import { live } from "lit/directives/live.js";
 
 import type { RunCardI18nKey } from "../../generated/i18n/run_card.ts";
 import { formatDashSep, formatInteger } from "../../shared/format.ts";
+import { optText } from "../../shared/guards.ts";
 import { parseTrichomeSplit, renderTrichomeBar } from "../../shared/trichome.ts";
 import type {
   DryingReadinessStatus,
@@ -20,11 +21,13 @@ import type {
 } from "../../types.ts";
 import { handleRovingTabKeydown } from "../shared.ts";
 import {
+  clampOptPercent,
   dryingReadinessLabelKey,
   formatDryingDetail,
   formatSlotWindowLocal,
   harvestWindowLabelKey,
   harvestWindowTone,
+  optAttr,
   parseHarvestTargetDay,
   trichomeStageLabelKey,
 } from "./helpers.ts";
@@ -187,16 +190,6 @@ function _normalizeWindowStatus(
     : "early";
 }
 
-function _optText(value: string | null | undefined): string | null {
-  if (typeof value !== "string") return null;
-  const trimmed = value.trim();
-  return trimmed || null;
-}
-
-function _optAttr(value: string | null | undefined): string | typeof nothing {
-  return _optText(value) ?? nothing;
-}
-
 function _cleanDraftString(value: string | null | undefined): string {
   return typeof value === "string" ? value : "";
 }
@@ -207,16 +200,10 @@ function _scopedCloseLabel(
   scopeLabel: string,
   lang: string,
 ): string | typeof nothing {
-  const cleanClose = _optText(closeLabel);
-  const cleanScope = _optText(scopeLabel);
+  const cleanClose = optText(closeLabel);
+  const cleanScope = optText(scopeLabel);
   if (!cleanClose || !cleanScope) return nothing;
   return `${cleanClose}${formatDashSep(lang)}${cleanScope}`;
-}
-
-function _clampPercent(value: number | null | undefined): number {
-  if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) return 0;
-  // Adding 0 normalizes -0 to +0 across inline widths and ARIA value attributes.
-  return Math.min(100, value) + 0;
 }
 
 function _clampOptionalPercent(value: number | null | undefined): number | null {
@@ -256,9 +243,9 @@ function _normalizeLatestTrichomes(
   raw: RunLatestTrichomeReading | null | undefined,
 ): NormalizedTrichomeReading | null {
   if (!raw || typeof raw !== "object") return null;
-  const clearPct = Math.round(_clampPercent(raw.clear_pct)) + 0;
-  const cloudyPct = Math.round(_clampPercent(raw.cloudy_pct)) + 0;
-  const amberPct = Math.round(_clampPercent(raw.amber_pct)) + 0;
+  const clearPct = Math.round(clampOptPercent(raw.clear_pct)) + 0;
+  const cloudyPct = Math.round(clampOptPercent(raw.cloudy_pct)) + 0;
+  const amberPct = Math.round(clampOptPercent(raw.amber_pct)) + 0;
   if (clearPct + cloudyPct + amberPct <= 0) return null;
   return {
     clearPct,
@@ -610,7 +597,7 @@ function _renderHarvestChecklist(opts: {
       <ul
         class="run-harvest-checklist"
         role="list"
-        aria-label=${_optAttr(t("harvest_checklist_heading"))}
+        aria-label=${optAttr(t("harvest_checklist_heading"))}
       >
         <li class="run-harvest-check-item ${trichomeCount > 0 ? "is-done" : ""}">
           <ha-icon
@@ -673,7 +660,7 @@ function _renderHarvestSlotBox(opts: {
         <div
           class="kc-segmented run-harvest-slot-seg"
           role="group"
-          aria-label=${_optAttr(t("harvest_slot_heading"))}
+          aria-label=${optAttr(t("harvest_slot_heading"))}
           @keydown=${_onSlotGroupKeydown}
         >
           ${_SLOT_PREF_OPTIONS.map(({ pref, labelKey }) => {
@@ -824,7 +811,7 @@ export function renderHarvestReadinessBlock(ctx: RenderHarvestReadinessContext):
     start: _formatOptionalInt(_positiveFiniteInt(hr.window_start_day), lang),
     end: _formatOptionalInt(_positiveFiniteInt(hr.window_end_day), lang),
   });
-  const progressPct = _clampPercent(hr.progress_pct);
+  const progressPct = clampOptPercent(hr.progress_pct);
   const expectedHarvestDay = _positiveFiniteInt(hr.expected_harvest_day);
   const showTargetEditor = canManageMetadata && editingHarvestTarget;
   const showTrichomeForm = hasTargetEntity && loggingTrichomes;
@@ -863,7 +850,7 @@ export function renderHarvestReadinessBlock(ctx: RenderHarvestReadinessContext):
       <div
         class="run-akf-track"
         role="progressbar"
-        aria-label=${_optAttr(dayRatioText)}
+        aria-label=${optAttr(dayRatioText)}
         aria-valuemin="0"
         aria-valuemax="100"
         aria-valuenow=${Math.round(progressPct)}

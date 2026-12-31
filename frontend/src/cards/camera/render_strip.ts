@@ -5,6 +5,7 @@
 
 import { html, nothing, type TemplateResult } from "lit";
 import { renderMediaLightbox } from "../../components/media_lightbox.ts";
+import { cleanString } from "../../shared/guards.ts";
 import { resolveSafeMediaSrc } from "../../shared/media_url.ts";
 import type { CameraCardCameraItem, CameraCardSnapshotItem } from "../../types.ts";
 import { renderDismissibleAlert } from "../shared.ts";
@@ -31,10 +32,6 @@ interface ResolvedMediaEntry {
 interface CollectedSnapshots {
   items: CameraCardSnapshotItem[];
   compacted: boolean;
-}
-
-function _cleanText(raw: unknown): string {
-  return typeof raw === "string" ? raw.trim() : "";
 }
 
 function _normalizeRunDay(value: unknown): number | null {
@@ -98,21 +95,21 @@ function _buildStripThumbLabel(
   mediaErrorLabel: string,
   t: CameraTranslateFn,
 ): string {
-  const phaseText = _cleanText(snap.phase_label) || _cleanText(snap.phase);
+  const phaseText = cleanString(snap.phase_label) || cleanString(snap.phase);
   const rawTitle =
     runDay !== null
       ? phaseText
         ? t("day_phase", { day: runDay, phase: phaseText })
         : t("day_short", { day: runDay })
       : phaseText || t("heading");
-  const baseTitle = _cleanText(rawTitle) || _cleanText(t("heading"));
-  const capturedAt = _cleanText(snap.captured_at);
+  const baseTitle = cleanString(rawTitle) || cleanString(t("heading"));
+  const capturedAt = cleanString(snap.captured_at);
   const ts = capturedAt ? formatJournalTimestamp(capturedAt, lang) : "";
   const labelParts: string[] = [];
   if (baseTitle) labelParts.push(baseTitle);
   if (ts) labelParts.push(ts);
   if (snap.starred === true) {
-    const starredLabel = _cleanText(t("starred_label"));
+    const starredLabel = cleanString(t("starred_label"));
     if (starredLabel) labelParts.push(starredLabel);
   }
   if (mediaFailed && mediaErrorLabel) {
@@ -131,12 +128,12 @@ function _collectCompareSnapshots(
     !Array.isArray(cam.compare_snapshot)
       ? cam.compare_snapshot
       : null;
-  if (earlier && _cleanText(earlier.image_url)) {
+  if (earlier && cleanString(earlier.image_url)) {
     items.push(earlier);
   }
   const { items: recent } = _collectSnapshots(cam?.recent_snapshots);
   const latest = recent[0] ?? null;
-  if (latest && _cleanText(latest.image_url)) {
+  if (latest && cleanString(latest.image_url)) {
     items.push(latest);
   }
   return items;
@@ -163,14 +160,14 @@ function _resolveLightboxNavIndex(
   // When nullish/sparse entries were compacted out, re-locate the active snapshot by identity so
   // the "N / M" counter stays aligned with the compacted total rather than raw array indices.
   if (compacted) {
-    const lbFilePath = _cleanText(lb.filePath);
+    const lbFilePath = cleanString(lb.filePath);
     if (lbFilePath) {
-      const byFile = validSnaps.findIndex((snap) => _cleanText(snap.file_path) === lbFilePath);
+      const byFile = validSnaps.findIndex((snap) => cleanString(snap.file_path) === lbFilePath);
       if (byFile !== -1) return byFile;
     }
-    const lbPath = _cleanText(lb.path);
+    const lbPath = cleanString(lb.path);
     if (lbPath) {
-      const byUrl = validSnaps.findIndex((snap) => _cleanText(snap.image_url) === lbPath);
+      const byUrl = validSnaps.findIndex((snap) => cleanString(snap.image_url) === lbPath);
       if (byUrl !== -1) return byUrl;
     }
   }
@@ -186,7 +183,7 @@ function _renderStarButton(
   t: CameraTranslateFn,
   onToggleStar: () => void,
 ): TemplateResult {
-  const label = _cleanText(isStarred ? t("unstar_photo") : t("star_photo"));
+  const label = cleanString(isStarred ? t("unstar_photo") : t("star_photo"));
   return html`<button
     type="button"
     class="kc-icon-btn cam-lb-star ${isStarred ? "is-starred" : ""}"
@@ -212,8 +209,8 @@ export function renderCameraRecentStrip(
     args;
   const { items: snaps } = _collectSnapshots(cam?.recent_snapshots);
   if (snaps.length === 0) return nothing;
-  const stripLabel = _cleanText(t("recent_strip_label"));
-  const mediaErrorLabel = _cleanText(t("media_load_error"));
+  const stripLabel = cleanString(t("recent_strip_label"));
+  const mediaErrorLabel = cleanString(t("media_load_error"));
   return html`
     <ul
       class="cam-strip"
@@ -336,12 +333,12 @@ export function renderCameraLightbox(
   const canNav = isSnapshot && navTotalCount > 1;
   const media = _resolveMediaEntry(lb.path, mediaUrls, mediaFailed === true);
   const title =
-    _cleanText(lb.title) ||
-    (isTimelapse ? _cleanText(t("timelapse_title")) : _cleanText(t("heading")));
-  const subtitle = _cleanText(lb.subtitle) || null;
-  const cleanError = _cleanText(errorText);
-  const note = _cleanText(lb.note);
-  const showStar = isSnapshot && Boolean(_cleanText(lb.entryId));
+    cleanString(lb.title) ||
+    (isTimelapse ? cleanString(t("timelapse_title")) : cleanString(t("heading")));
+  const subtitle = cleanString(lb.subtitle) || null;
+  const cleanError = cleanString(errorText);
+  const note = cleanString(lb.note);
+  const showStar = isSnapshot && Boolean(cleanString(lb.entryId));
   const showJournal = hasJournal === true;
   const isStarred = lb.starred === true;
 

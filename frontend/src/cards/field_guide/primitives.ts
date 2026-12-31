@@ -4,6 +4,7 @@
 
 import { html, nothing, type SVGTemplateResult, svg, type TemplateResult } from "lit";
 import { isSafeHttpUrl } from "../../markdown.ts";
+import { cleanString } from "../../shared/guards.ts";
 
 // Forbid ASCII/C1 control chars (incl. NUL, TAB, CR, LF) and non-space Unicode whitespace
 // before trimming so raw unsafe hrefs never slip into rendered `<a href>` attributes.
@@ -29,10 +30,6 @@ function _formatSvgCoord(value: number): string {
   return fixed === "-0.0" ? "0.0" : fixed;
 }
 
-function _cleanNonEmpty(value: unknown): string {
-  return typeof value === "string" ? value.trim() : "";
-}
-
 function _joinClasses(...parts: ReadonlyArray<string | false | null | undefined>): string {
   const out: string[] = [];
   for (const part of parts) {
@@ -48,7 +45,7 @@ function _normalizeMatchText(value: string): string {
 }
 
 function _splitLinkLabel(label: string): { trimmed: string; head: string; tail: string } {
-  const trimmed = _cleanNonEmpty(label);
+  const trimmed = cleanString(label);
   // Split only on ASCII space so intentional NBSP sequences like German `Kap.\u00a003` stay glued.
   const splitIdx = trimmed.lastIndexOf(" ");
   return {
@@ -68,9 +65,9 @@ function _resolveAccessibleLabel(
   ariaLabel?: string,
   externalSuffix?: string,
 ): string | typeof nothing {
-  const visible = _cleanNonEmpty(visibleLabel);
-  const custom = _cleanNonEmpty(ariaLabel);
-  const suffix = _cleanNonEmpty(externalSuffix);
+  const visible = cleanString(visibleLabel);
+  const custom = cleanString(ariaLabel);
+  const suffix = cleanString(externalSuffix);
 
   let base: string;
   if (custom) {
@@ -155,17 +152,16 @@ export interface TentIdentity {
 }
 
 function _normalizedEntryId(identity: TentIdentity): string {
-  return _cleanNonEmpty(identity.entry_id);
+  return cleanString(identity.entry_id);
 }
 
 function _normalizedStatusEntityId(identity: TentIdentity): string {
-  const raw =
-    _cleanNonEmpty(identity.status_entity_id) || _cleanNonEmpty(identity.entities?.status);
+  const raw = cleanString(identity.status_entity_id) || cleanString(identity.entities?.status);
   return raw.toLowerCase();
 }
 
 function _normalizedTentName(identity: TentIdentity): string {
-  const raw = _cleanNonEmpty(identity.name) || _cleanNonEmpty(identity.growbox);
+  const raw = cleanString(identity.name) || cleanString(identity.growbox);
   return raw.toLowerCase();
 }
 
@@ -252,7 +248,7 @@ export function svgLiveRing(
   }
   const x = _formatSvgCoord(cx);
   const y = _formatSvgCoord(cy);
-  const cleanTitle = _cleanNonEmpty(title);
+  const cleanTitle = cleanString(title);
   return svg`
     <g>
       ${cleanTitle ? svg`<title>${cleanTitle}</title>` : nothing}
@@ -364,6 +360,30 @@ export interface ExternalLinkOptions {
   externalSuffix?: string;
 }
 
+function _renderLinkBody(
+  label: string,
+  trailingIcon: string,
+  options: ExternalLinkOptions,
+): { trimmed: string; body: TemplateResult } {
+  const { trimmed, head, tail } = _splitLinkLabel(label);
+  const tailCls = _joinClasses("fg-link-tail", options.tailClass);
+  const leadingIcon = cleanString(options.leadingIcon);
+  return {
+    trimmed,
+    body: html`
+      ${
+        leadingIcon
+          ? html`<ha-icon class="fg-link-icon" icon=${leadingIcon} aria-hidden="true"></ha-icon>`
+          : nothing
+      }<span>${head}<span class=${tailCls}><span>${tail}</span><ha-icon
+        class="kc-ext-link-icon"
+        icon=${trailingIcon}
+        aria-hidden="true"
+      ></ha-icon></span></span>
+    `,
+  };
+}
+
 /**
  * Wrap-safe external link binding the final word and `mdi:open-in-new` icon
  * together so 2-line wraps on narrow screens never orphan the trailing icon.
@@ -378,12 +398,10 @@ export function renderExternalLink(
   const safeHref = sanitizeSafeHref(href);
   if (!safeHref) return nothing;
 
-  const { trimmed, head, tail } = _splitLinkLabel(label);
+  const { trimmed, body } = _renderLinkBody(label, "mdi:open-in-new", options);
   const cls = _joinClasses("fg-ext-link", options.className);
-  const tailCls = _joinClasses("fg-link-tail", options.tailClass);
-  const leadingIcon = _cleanNonEmpty(options.leadingIcon);
-  const titleAttr = _cleanNonEmpty(options.title) || nothing;
-  const langAttr = _cleanNonEmpty(options.lang) || nothing;
+  const titleAttr = cleanString(options.title) || nothing;
+  const langAttr = cleanString(options.lang) || nothing;
   const fullAriaLabel = _resolveAccessibleLabel(trimmed, options.ariaLabel, options.externalSuffix);
 
   return html`
@@ -396,15 +414,7 @@ export function renderExternalLink(
       title=${titleAttr}
       aria-label=${fullAriaLabel}
     >
-      ${
-        leadingIcon
-          ? html`<ha-icon class="fg-link-icon" icon=${leadingIcon} aria-hidden="true"></ha-icon>`
-          : nothing
-      }<span>${head}<span class=${tailCls}><span>${tail}</span><ha-icon
-        class="kc-ext-link-icon"
-        icon="mdi:open-in-new"
-        aria-hidden="true"
-      ></ha-icon></span></span>
+      ${body}
     </a>
   `;
 }
@@ -435,15 +445,13 @@ export function renderInternalChapterLink(
   onOpenChapter: (chapterNum: string) => void,
   options: ExternalLinkOptions = {},
 ): TemplateResult | typeof nothing {
-  const cleanChapterNum = _cleanNonEmpty(chapterNum);
+  const cleanChapterNum = cleanString(chapterNum);
   if (!cleanChapterNum) return nothing;
 
-  const { trimmed, head, tail } = _splitLinkLabel(label);
+  const { trimmed, body } = _renderLinkBody(label, "mdi:chevron-right", options);
   const cls = _joinClasses("fg-ext-link", "fg-internal-link", options.className);
-  const tailCls = _joinClasses("fg-link-tail", options.tailClass);
-  const leadingIcon = _cleanNonEmpty(options.leadingIcon);
-  const titleAttr = _cleanNonEmpty(options.title) || nothing;
-  const langAttr = _cleanNonEmpty(options.lang) || nothing;
+  const titleAttr = cleanString(options.title) || nothing;
+  const langAttr = cleanString(options.lang) || nothing;
   const ariaLabelAttr = _resolveAccessibleLabel(trimmed, options.ariaLabel);
 
   return html`
@@ -456,15 +464,7 @@ export function renderInternalChapterLink(
       aria-label=${ariaLabelAttr}
       @click=${() => onOpenChapter(cleanChapterNum)}
     >
-      ${
-        leadingIcon
-          ? html`<ha-icon class="fg-link-icon" icon=${leadingIcon} aria-hidden="true"></ha-icon>`
-          : nothing
-      }<span>${head}<span class=${tailCls}><span>${tail}</span><ha-icon
-        class="kc-ext-link-icon"
-        icon="mdi:chevron-right"
-        aria-hidden="true"
-      ></ha-icon></span></span>
+      ${body}
     </button>
   `;
 }
@@ -495,9 +495,9 @@ export function renderSearchBox(opts: SearchBoxOptions): TemplateResult {
     opts.inputClass,
     hasValue && "has-clear",
   );
-  const inputAriaLabel = _cleanNonEmpty(opts.ariaLabel) || _cleanNonEmpty(opts.placeholder);
-  const clearLabel = _cleanNonEmpty(opts.clearLabel);
-  const countText = _cleanNonEmpty(opts.countText);
+  const inputAriaLabel = cleanString(opts.ariaLabel) || cleanString(opts.placeholder);
+  const clearLabel = cleanString(opts.clearLabel);
+  const countText = cleanString(opts.countText);
 
   return html`
     <div class=${rowCls}>
@@ -565,7 +565,7 @@ const LIVE_TONE_MAP: Readonly<Record<string, LiveChipTone>> = {
 };
 
 function normalizeLiveTone(cls: string): LiveChipTone {
-  const key = _cleanNonEmpty(cls);
+  const key = cleanString(cls);
   return Object.hasOwn(LIVE_TONE_MAP, key) ? LIVE_TONE_MAP[key] : "is-soft";
 }
 
@@ -584,9 +584,9 @@ export interface LiveChipOptions {
 
 /** Render a unified live telemetry chip (clickable HA more-info button or read-only pill). */
 export function renderLiveChip(opts: LiveChipOptions): TemplateResult {
-  const cleanBadgeCls = _cleanNonEmpty(opts.badgeCls);
+  const cleanBadgeCls = cleanString(opts.badgeCls);
   const tone = normalizeLiveTone(cleanBadgeCls);
-  const okIcon = _cleanNonEmpty(opts.okIcon);
+  const okIcon = cleanString(opts.okIcon);
   const indicator =
     tone === "is-danger"
       ? html`<ha-icon class="fg-live-status-icon" icon="mdi:alert-circle-outline" aria-hidden="true"></ha-icon>`
@@ -604,7 +604,7 @@ export function renderLiveChip(opts: LiveChipOptions): TemplateResult {
     SAFE_BADGE_CLASS_RE.test(cleanBadgeCls) && cleanBadgeCls,
   );
 
-  const label = _cleanNonEmpty(opts.label);
+  const label = cleanString(opts.label);
   const content = label
     ? html`
         ${indicator}
@@ -616,11 +616,11 @@ export function renderLiveChip(opts: LiveChipOptions): TemplateResult {
         <span>${opts.value}</span>
       `;
 
-  const title = _cleanNonEmpty(opts.title);
-  const entityId = _cleanNonEmpty(opts.entityId);
+  const title = cleanString(opts.title);
+  const entityId = cleanString(opts.entityId);
   const onOpenEntity = opts.onOpenEntity;
   if (entityId && onOpenEntity) {
-    const openDetailsLabel = _cleanNonEmpty(opts.openDetailsLabel);
+    const openDetailsLabel = cleanString(opts.openDetailsLabel);
     const tooltip =
       title && openDetailsLabel
         ? `${title} · ${openDetailsLabel}`

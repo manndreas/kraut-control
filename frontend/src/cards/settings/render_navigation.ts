@@ -8,12 +8,14 @@ import { html, nothing, type TemplateResult } from "lit";
 import { live } from "lit/directives/live.js";
 
 import { isGermanLang } from "../../shared/format.ts";
+import { cleanString, safeNonNegativeInt } from "../../shared/guards.ts";
 import type { SettingsGroupPayload, SettingsGrowboxPayload } from "../../types.ts";
 import {
   handleRovingTabKeydown,
   type MenuItemOption,
   renderChromeCardHeader,
   renderMenuPanel,
+  sanitizeNavigationPath,
 } from "../shared.ts";
 import {
   type ActiveLimitJumpItem,
@@ -87,17 +89,6 @@ export interface CategoryRailContext {
 const _SAFE_DOM_ID_RE = /^[a-zA-Z0-9_-]+$/;
 const _RESERVED_NAV_KEYS: ReadonlySet<string> = new Set(["limits", "changed"]);
 
-function _cleanString(value: unknown): string {
-  return typeof value === "string" ? value.trim() : "";
-}
-
-function _safeNonNegativeInt(value: unknown): number {
-  if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) {
-    return 0;
-  }
-  return Math.floor(value);
-}
-
 function _fnv1a32(input: string): string {
   let hash = 0x811c9dc5;
   for (let i = 0; i < input.length; i += 1) {
@@ -125,25 +116,14 @@ export function navTabDomId(navId: string): string {
 }
 
 function _safeIntegrationUrl(raw: string | null | undefined): string | null {
-  if (typeof raw !== "string") return null;
-  const trimmed = raw.trim();
-  // Fail closed to root-relative HA paths (`/...`), rejecting schemes, protocol-relative `//`, and whitespace.
-  if (!trimmed.startsWith("/") || trimmed.startsWith("//") || /\s/.test(trimmed)) {
-    return null;
-  }
-  for (let i = 0; i < trimmed.length; i += 1) {
-    const code = trimmed.charCodeAt(i);
-    // Reject C0/DEL/C1 control chars and backslashes (`/\` protocol-relative open redirect).
-    if (code <= 0x1f || (code >= 0x7f && code <= 0x9f) || code === 0x5c) {
-      return null;
-    }
-  }
-  return trimmed;
+  // Fail closed to root-relative HA paths (`/...`), delegating scheme/control/backslash filtering.
+  const clean = sanitizeNavigationPath(raw);
+  return clean.startsWith("/") ? clean : null;
 }
 
 function _sharedJumpLabel(jump: SharedLungRoomScope | null): string {
   if (!jump) return "";
-  return _cleanString(jump.name) || _cleanString(jump.roomKey) || jump.scopeId;
+  return cleanString(jump.name) || cleanString(jump.roomKey) || jump.scopeId;
 }
 
 function _buildTabIds(
@@ -195,7 +175,7 @@ function _renderPortabilityToggle(
   onTogglePortability: (box: SettingsGrowboxPayload) => void,
 ): TemplateResult {
   const entryId = typeof box.entry_id === "string" ? box.entry_id : "";
-  const boxName = _cleanString(box.name);
+  const boxName = cleanString(box.name);
   const ariaLabel = boxName
     ? drawerOpen
       ? t("export_import_close_for", { growbox: boxName })
@@ -375,8 +355,8 @@ function _renderScopeActions(
                 @change=${(ev: Event) => onSelectScope((ev.currentTarget as HTMLSelectElement).value)}
               >
                 ${scopeOptions.map((opt) => {
-                  const modifiedCount = _safeNonNegativeInt(opt.modifiedCount);
-                  const label = _cleanString(opt.label) || opt.id;
+                  const modifiedCount = safeNonNegativeInt(opt.modifiedCount);
+                  const label = cleanString(opt.label) || opt.id;
                   return html`
                     <option value=${opt.id} ?selected=${opt.id === activeScopeId}>
                       ${modifiedCount > 0 ? `${label} (${modifiedCount})` : label}
@@ -470,9 +450,9 @@ export function renderSearchAndExpertBar(ctx: SearchToolbarContext): TemplateRes
   const safeQuery = typeof query === "string" ? query : "";
   const hasQuery = safeQuery.length > 0;
   const isSearching = safeQuery.trim().length > 0;
-  const safeHiddenExpertCount = _safeNonNegativeInt(hiddenExpertCount);
-  const safeShownCount = _safeNonNegativeInt(shownCount);
-  const safeTotalCount = _safeNonNegativeInt(totalCount);
+  const safeHiddenExpertCount = safeNonNegativeInt(hiddenExpertCount);
+  const safeShownCount = safeNonNegativeInt(shownCount);
+  const safeTotalCount = safeNonNegativeInt(totalCount);
   const showExpertBtn = safeHiddenExpertCount > 0 || showExpert;
 
   return html`
@@ -567,10 +547,10 @@ export function renderActiveLimitsBanner(
           <span class="sh-limits-heading">${heading}</span>
           <div class="sh-limits-chips">
             ${items.map((item) => {
-              const label = _cleanString(item.row.label) || _cleanString(item.row.key);
-              const valueDisplay = _cleanString(item.row.value_display);
+              const label = cleanString(item.row.label) || cleanString(item.row.key);
+              const valueDisplay = cleanString(item.row.value_display);
               const chipText = valueDisplay ? `${label} (${valueDisplay})` : label;
-              const scopeLabel = disambiguateScope ? _cleanString(item.scopeLabel) : "";
+              const scopeLabel = disambiguateScope ? cleanString(item.scopeLabel) : "";
               // Prefix with visible chip text so WCAG 2.5.3 holds when disambiguating cross-scope chips.
               const ariaLabel = scopeLabel ? `${chipText} — ${scopeLabel}` : undefined;
               return html`
@@ -619,7 +599,7 @@ export function collectRailData(
     }
   }
 
-  const showLimitsTab = _safeNonNegativeInt(scopeActiveLimitCount) > 0 || forceShowLimitsTab;
+  const showLimitsTab = safeNonNegativeInt(scopeActiveLimitCount) > 0 || forceShowLimitsTab;
   return {
     navBuckets,
     sharedLungRoomJump,
@@ -640,8 +620,8 @@ export function renderCategoryRail(ctx: CategoryRailContext): TemplateResult {
   } = ctx;
   const navBuckets = Array.isArray(railData.navBuckets) ? railData.navBuckets : [];
   const sharedLungRoomJump = railData.sharedLungRoomJump ?? null;
-  const safeModifiedCount = _safeNonNegativeInt(scopeModifiedCount);
-  const safeActiveLimitCount = _safeNonNegativeInt(scopeActiveLimitCount);
+  const safeModifiedCount = safeNonNegativeInt(scopeModifiedCount);
+  const safeActiveLimitCount = safeNonNegativeInt(scopeActiveLimitCount);
   const showLimitsTab = safeActiveLimitCount > 0 || forceShowLimitsTab;
   // Derive roving tab order from the actually rendered tabs so DOM indices never drift.
   const renderedTabIds = _buildTabIds(navBuckets, showLimitsTab);
@@ -709,11 +689,11 @@ export function renderCategoryRail(ctx: CategoryRailContext): TemplateResult {
             ${groups.map((grp) => {
               const rawKey = typeof grp.key === "string" ? grp.key : "";
               const navId = `group:${rawKey}`;
-              const title = _cleanString(grp.title) || rawKey.trim();
-              const icon = _cleanString(grp.icon) || "mdi:cog-outline";
+              const title = cleanString(grp.title) || rawKey.trim();
+              const icon = cleanString(grp.icon) || "mdi:cog-outline";
               const rows = Array.isArray(grp.rows) ? grp.rows : [];
               const limitCount = rows.filter((r) => isRowActiveLimit(r)).length;
-              const modifiedCount = _safeNonNegativeInt(grp.modified_count);
+              const modifiedCount = safeNonNegativeInt(grp.modified_count);
               return html`
                 <button
                   type="button"
@@ -781,8 +761,8 @@ export function renderMobileCategoryBar(ctx: CategoryRailContext): TemplateResul
   } = ctx;
   const navBuckets = Array.isArray(railData.navBuckets) ? railData.navBuckets : [];
   const sharedLungRoomJump = railData.sharedLungRoomJump ?? null;
-  const safeModifiedCount = _safeNonNegativeInt(scopeModifiedCount);
-  const safeActiveLimitCount = _safeNonNegativeInt(scopeActiveLimitCount);
+  const safeModifiedCount = safeNonNegativeInt(scopeModifiedCount);
+  const safeActiveLimitCount = safeNonNegativeInt(scopeActiveLimitCount);
   const showLimitsOption = safeActiveLimitCount > 0 || forceShowLimitsTab;
   const sharedJumpName = _sharedJumpLabel(sharedLungRoomJump);
 
@@ -824,8 +804,8 @@ export function renderMobileCategoryBar(ctx: CategoryRailContext): TemplateResul
                 ${groups.map((grp) => {
                   const rawKey = typeof grp.key === "string" ? grp.key : "";
                   const navId = `group:${rawKey}`;
-                  const title = _cleanString(grp.title) || rawKey.trim();
-                  const modifiedCount = _safeNonNegativeInt(grp.modified_count);
+                  const title = cleanString(grp.title) || rawKey.trim();
+                  const modifiedCount = safeNonNegativeInt(grp.modified_count);
                   return html`
                     <option value=${navId} ?selected=${activeNavId === navId}>
                       ${modifiedCount > 0 ? `${title} (${modifiedCount})` : title}

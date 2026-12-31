@@ -6,6 +6,7 @@
 
 import type { ReactiveControllerHost } from "lit";
 
+import { isPlainRecord as _isRecord } from "../../shared/guards.ts";
 import type { FieldGuideConfig, LiveTelemetrySnapshot } from "../../types.ts";
 import {
   CALC_SLIDER_LIST,
@@ -88,10 +89,6 @@ const _LIVE_SYNC_BINDINGS: readonly LiveSyncBinding[] = Object.freeze([
     requirePositive: false,
   }),
 ]);
-
-function _isRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
-}
 
 function _readOwnProp(record: Record<string, unknown>, key: string): unknown {
   if (!Object.hasOwn(record, key)) return undefined;

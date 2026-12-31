@@ -336,7 +336,7 @@ export const CALCULATORS_TAB_STYLES = css`
     overflow: hidden;
     white-space: nowrap;
     background: rgba(245, 158, 11, 0.34);
-    background: color-mix(in srgb, #f59e0b 38%, var(--kc-surface-card));
+    background: color-mix(in srgb, var(--kc-accent-amber, #f59e0b) 38%, var(--kc-surface-card));
     color: var(--primary-text-color, #212121);
     display: flex;
     align-items: center;
@@ -349,7 +349,7 @@ export const CALCULATORS_TAB_STYLES = css`
     overflow: hidden;
     white-space: nowrap;
     background: rgba(14, 165, 233, 0.34);
-    background: color-mix(in srgb, #0ea5e9 38%, var(--kc-surface-card));
+    background: color-mix(in srgb, var(--kc-accent-sky, #0ea5e9) 38%, var(--kc-surface-card));
     color: var(--primary-text-color, #212121);
     display: flex;
     align-items: center;
@@ -445,7 +445,7 @@ export const CALCULATORS_TAB_STYLES = css`
     border-radius: 999px;
     background: var(--kc-primary-icon);
     border: 2px solid var(--kc-surface-card);
-    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.28);
+    box-shadow: 0 1px 3px var(--kc-scrim-light, rgba(0, 0, 0, 0.28));
     transition:
       transform var(--kc-dur-fast, 120ms) var(--kc-ease-standard, cubic-bezier(0.2, 0, 0, 1)),
       box-shadow var(--kc-dur-fast, 120ms) var(--kc-ease-standard, cubic-bezier(0.2, 0, 0, 1));
@@ -478,7 +478,7 @@ export const CALCULATORS_TAB_STYLES = css`
     border-radius: 999px;
     background: var(--kc-primary-icon);
     border: 2px solid var(--kc-surface-card);
-    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.28);
+    box-shadow: 0 1px 3px var(--kc-scrim-light, rgba(0, 0, 0, 0.28));
     transition:
       transform var(--kc-dur-fast, 120ms) var(--kc-ease-standard, cubic-bezier(0.2, 0, 0, 1)),
       box-shadow var(--kc-dur-fast, 120ms) var(--kc-ease-standard, cubic-bezier(0.2, 0, 0, 1));

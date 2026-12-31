@@ -12,6 +12,7 @@ import {
   formatRemainingFromIso,
   isGermanLang,
 } from "../../shared/format.ts";
+import { clampPercent, cleanString } from "../../shared/guards.ts";
 import type { IrrigationSeverity, IrrigationZonePayload, NumberBand } from "../../types.ts";
 
 export { formatDecimal };
@@ -90,17 +91,6 @@ const _NON_SCHEDULABLE_STATUSES: ReadonlySet<string> = new Set([
   "sensor_unavailable",
 ]);
 
-// Clamp to `[0, 100]` and normalize `-0` to `+0` so gauge geometry never emits negative zeros.
-function _clamp0100(val: number): number {
-  if (val <= 0) return 0;
-  if (val >= 100) return 100;
-  return val;
-}
-
-function _normalizeStatus(status: unknown): string {
-  return typeof status === "string" ? status.trim() : "";
-}
-
 function _isLockedStatus(normalizedStatus: string): boolean {
   return normalizedStatus.startsWith("locked_");
 }
@@ -150,21 +140,21 @@ export function computeVwcGauge(
     return null;
   }
 
-  const low = _clamp0100(rawLow);
-  const high = Math.max(low, _clamp0100(rawHigh));
+  const low = clampPercent(rawLow);
+  const high = Math.max(low, clampPercent(rawHigh));
 
   const liveVwc =
     !isUnavailable && typeof vwcPct === "number" && Number.isFinite(vwcPct) ? vwcPct : null;
-  let scaleMin = _clamp0100(low - _VWC_PAD_PCT);
-  let scaleMax = _clamp0100(high + _VWC_PAD_PCT);
+  let scaleMin = clampPercent(low - _VWC_PAD_PCT);
+  let scaleMax = clampPercent(high + _VWC_PAD_PCT);
 
   if (liveVwc !== null) {
-    scaleMin = _clamp0100(Math.min(scaleMin, liveVwc - _VWC_LIVE_MARGIN_PCT));
-    scaleMax = _clamp0100(Math.max(scaleMax, liveVwc + _VWC_LIVE_MARGIN_PCT));
+    scaleMin = clampPercent(Math.min(scaleMin, liveVwc - _VWC_LIVE_MARGIN_PCT));
+    scaleMax = clampPercent(Math.max(scaleMax, liveVwc + _VWC_LIVE_MARGIN_PCT));
   }
 
   const span = Math.max(1, scaleMax - scaleMin);
-  const pctOf = (val: number): number => _clamp0100(((val - scaleMin) / span) * 100);
+  const pctOf = (val: number): number => clampPercent(((val - scaleMin) / span) * 100);
 
   const lowPct = pctOf(low);
   const highPct = pctOf(high);
@@ -202,7 +192,7 @@ export function zoneStatusIcon(
   actuatorUnavailable = false,
   actuatorExcluded = false,
 ): string {
-  const norm = _normalizeStatus(status);
+  const norm = cleanString(status);
   const locked = _isLockedStatus(norm);
   if (!locked) {
     if (actuatorUnavailable) return "mdi:pump-off";
@@ -222,7 +212,7 @@ export function zoneStatusTone(
   actuatorUnavailable = false,
   actuatorExcluded = false,
 ): ZoneTone {
-  const norm = _normalizeStatus(status);
+  const norm = cleanString(status);
   if (severity === "error" || _isLockedStatus(norm)) return "error";
   if (
     severity === "warning" ||
@@ -321,7 +311,7 @@ export function nextIntervalTargetIso(
   zone: IrrigationZonePayload,
   operatingMode?: string,
 ): string | null {
-  const status = _normalizeStatus(zone.status);
+  const status = cleanString(zone.status);
   if (
     zone.mode !== "interval" ||
     operatingMode === "advisor" ||
@@ -419,7 +409,7 @@ export function waterNowDisabledReason(
   if (zone.is_pulsing) return labels.water_now_running;
   // P0 live floor leak always precedes lower-tier latched lockouts (matches coordinator/irrigation.py).
   if (zone.leak_detected) return labels.water_now_disabled_leak;
-  const status = _normalizeStatus(zone.status);
+  const status = cleanString(zone.status);
   if (zone.is_locked || _isLockedStatus(status)) return labels.water_now_disabled_locked;
   if (zone.leak_sensor_unavailable || status === "leak_sensor_unavailable") {
     return labels.water_now_disabled_leak_unavailable;

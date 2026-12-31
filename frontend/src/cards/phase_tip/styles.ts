@@ -86,7 +86,11 @@ export const PHASE_TIP_STYLES = css`
   }
 
   .pt-phase-icon.is-flower {
-    color: color-mix(in srgb, #f59e0b 64%, var(--primary-text-color, #212121));
+    color: color-mix(
+      in srgb,
+      var(--kc-accent-amber, #f59e0b) 64%,
+      var(--primary-text-color, #212121)
+    );
   }
 
   .pt-phase-icon.is-post {
@@ -110,7 +114,11 @@ export const PHASE_TIP_STYLES = css`
 
   .pt-recipe-badge {
     gap: 4px;
-    background: color-mix(in srgb, #8b5cf6 14%, var(--kc-surface-card, #fff));
+    background: color-mix(
+      in srgb,
+      var(--kc-accent-violet, #8b5cf6) 14%,
+      var(--kc-surface-card, #fff)
+    );
   }
 
   .pt-recipe-badge span {
@@ -120,7 +128,11 @@ export const PHASE_TIP_STYLES = css`
 
   .pt-recipe-badge ha-icon {
     --mdc-icon-size: 13px;
-    color: color-mix(in srgb, #8b5cf6 72%, var(--primary-text-color, #212121));
+    color: color-mix(
+      in srgb,
+      var(--kc-accent-violet, #8b5cf6) 72%,
+      var(--primary-text-color, #212121)
+    );
   }
 
   /* ── Tier 2: Active Deviations Hybrid Callout ──────────────────────────── */
@@ -279,7 +291,11 @@ export const PHASE_TIP_STYLES = css`
   }
 
   .pt-target-item.is-dli ha-icon {
-    color: color-mix(in srgb, #f59e0b 64%, var(--primary-text-color, #212121));
+    color: color-mix(
+      in srgb,
+      var(--kc-accent-amber, #f59e0b) 64%,
+      var(--primary-text-color, #212121)
+    );
   }
 
   .pt-target-lbl {

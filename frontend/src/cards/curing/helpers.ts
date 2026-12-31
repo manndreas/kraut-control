@@ -10,6 +10,7 @@ import {
   formatPercent,
   formatRelativeAge,
 } from "../../shared/format.ts";
+import { clampPercent, cleanString } from "../../shared/guards.ts";
 import type {
   CuringContainerPayload,
   CuringEquilibriumState,
@@ -135,13 +136,6 @@ const _JAR_STATUS_META: Readonly<Record<CuringJarRhStatus, JarStatusPresentation
   } as const satisfies Readonly<Record<CuringJarRhStatus, JarStatusPresentation>>),
 );
 
-// Clamp to `[0, 100]` and normalize `-0` to `+0`.
-function _clampPercent(value: number): number {
-  if (value <= 0) return 0;
-  if (value >= 100) return 100;
-  return value;
-}
-
 function _hasLiveHumidity(
   humidityPct: number | null | undefined,
   status: CuringJarRhStatus,
@@ -161,8 +155,8 @@ function _normalizeJarThresholds(
     Number.isFinite(targetBand[0]) &&
     Number.isFinite(targetBand[1])
   ) {
-    const low = _clampPercent(targetBand[0]);
-    const high = _clampPercent(targetBand[1]);
+    const low = clampPercent(targetBand[0]);
+    const high = clampPercent(targetBand[1]);
     if (low <= high) {
       targetLow = low;
       targetHigh = high;
@@ -172,7 +166,7 @@ function _normalizeJarThresholds(
     }
   }
   const burpThreshold = Number.isFinite(burpAlertRhPct)
-    ? _clampPercent(burpAlertRhPct)
+    ? clampPercent(burpAlertRhPct)
     : _DEFAULT_BURP_RH_PCT;
   return { targetLow, targetHigh, burpThreshold };
 }
@@ -188,18 +182,18 @@ function _resolveGaugeScale(
     Number.isFinite(sharedScale.scaleMin) &&
     Number.isFinite(sharedScale.scaleMax)
   ) {
-    const min = _clampPercent(sharedScale.scaleMin);
-    const max = _clampPercent(sharedScale.scaleMax);
+    const min = clampPercent(sharedScale.scaleMin);
+    const max = clampPercent(sharedScale.scaleMax);
     return min <= max ? { scaleMin: min, scaleMax: max } : { scaleMin: max, scaleMax: min };
   }
   return {
     scaleMin: Math.min(
       _DEFAULT_SCALE_MIN_RH_PCT,
-      _clampPercent(targetLow - _SCALE_TARGET_LOW_PAD_RH),
+      clampPercent(targetLow - _SCALE_TARGET_LOW_PAD_RH),
     ),
     scaleMax: Math.max(
       _DEFAULT_SCALE_MAX_RH_PCT,
-      _clampPercent(Math.max(burpThreshold, targetHigh) + _SCALE_UPPER_PAD_RH),
+      clampPercent(Math.max(burpThreshold, targetHigh) + _SCALE_UPPER_PAD_RH),
     ),
   };
 }
@@ -233,9 +227,7 @@ function _uniqueIds(containers: readonly CuringContainerPayload[]): string[] {
 }
 
 function _displayContainerName(jar: CuringContainerPayload): string {
-  const name = typeof jar.name === "string" ? jar.name.trim() : "";
-  if (name) return name;
-  return typeof jar.container_id === "string" ? jar.container_id.trim() : "";
+  return cleanString(jar.name) || cleanString(jar.container_id);
 }
 
 /**
@@ -252,14 +244,14 @@ export function computeSharedJarScale(
       jar.target_rh_band,
       jar.burp_alert_rh_pct,
     );
-    scaleMin = Math.min(scaleMin, _clampPercent(targetLow - _SCALE_TARGET_LOW_PAD_RH));
+    scaleMin = Math.min(scaleMin, clampPercent(targetLow - _SCALE_TARGET_LOW_PAD_RH));
     scaleMax = Math.max(
       scaleMax,
-      _clampPercent(Math.max(burpThreshold, targetHigh) + _SCALE_UPPER_PAD_RH),
+      clampPercent(Math.max(burpThreshold, targetHigh) + _SCALE_UPPER_PAD_RH),
     );
     if (_hasLiveHumidity(jar.humidity_pct, jar.rh_status)) {
-      scaleMin = _clampPercent(Math.min(scaleMin, jar.humidity_pct - _SCALE_LIVE_PAD_RH));
-      scaleMax = _clampPercent(Math.max(scaleMax, jar.humidity_pct + _SCALE_LIVE_PAD_RH));
+      scaleMin = clampPercent(Math.min(scaleMin, jar.humidity_pct - _SCALE_LIVE_PAD_RH));
+      scaleMax = clampPercent(Math.max(scaleMax, jar.humidity_pct + _SCALE_LIVE_PAD_RH));
     }
   }
   return { scaleMin, scaleMax };
@@ -289,8 +281,8 @@ export function computeJarGauge(
     burpThreshold,
   );
   if (hasLive) {
-    scaleMin = _clampPercent(Math.min(scaleMin, humidityPct - _SCALE_LIVE_PAD_RH));
-    scaleMax = _clampPercent(Math.max(scaleMax, humidityPct + _SCALE_LIVE_PAD_RH));
+    scaleMin = clampPercent(Math.min(scaleMin, humidityPct - _SCALE_LIVE_PAD_RH));
+    scaleMax = clampPercent(Math.max(scaleMax, humidityPct + _SCALE_LIVE_PAD_RH));
   }
 
   const span = Math.max(1, scaleMax - scaleMin);
@@ -298,7 +290,7 @@ export function computeJarGauge(
     if (val <= scaleMin) return 0;
     if (val >= scaleMin + span) return 100;
     // Multiply before dividing so integer percentage scales (e.g. 0–100) avoid 0.55 * 100 drift.
-    return _clampPercent(((val - scaleMin) * 100) / span);
+    return clampPercent(((val - scaleMin) * 100) / span);
   };
 
   const tooDryPct = pctOf(_CURING_TOO_DRY_RH_PCT);

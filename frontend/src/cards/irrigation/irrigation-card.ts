@@ -26,6 +26,7 @@ import {
   type IrrigationCardI18nKey,
 } from "../../generated/i18n/irrigation_card.ts";
 import { defineElementOnce, registerCustomCard } from "../../registry.ts";
+import { cleanString } from "../../shared/guards.ts";
 import {
   KC_ALERT_STYLES,
   KC_BULLET_GAUGE_STYLES,
@@ -82,12 +83,8 @@ interface ZoneActionError {
   message: string;
 }
 
-function _cleanText(value: unknown): string {
-  return typeof value === "string" ? value.trim() : "";
-}
-
 function _optionalTrimmedString(value: unknown): string | undefined {
-  const clean = _cleanText(value);
+  const clean = cleanString(value);
   return clean || undefined;
 }
 
@@ -110,15 +107,15 @@ function _extractZones(
 }
 
 function _isZoneLocked(zone: IrrigationZonePayload): boolean {
-  return Boolean(zone.is_locked) || _cleanText(zone.status).startsWith("locked_");
+  return Boolean(zone.is_locked) || cleanString(zone.status).startsWith("locked_");
 }
 
 // Mirror render_zone.ts P0 fail-closed gates so stale/lagging WS booleans cannot keep or fire unsafe confirms.
 function _canWaterNow(zone: IrrigationZonePayload, operatingMode: string | undefined): boolean {
-  const status = _cleanText(zone.status);
+  const status = cleanString(zone.status);
   return Boolean(
     zone.can_water_now &&
-      _cleanText(zone.entities?.water_now) &&
+      cleanString(zone.entities?.water_now) &&
       operatingMode !== "advisor" &&
       !_isZoneLocked(zone) &&
       !zone.is_pulsing &&
@@ -135,11 +132,11 @@ function _canResetLockout(zone: IrrigationZonePayload): boolean {
   if (
     !_isZoneLocked(zone) ||
     !zone.can_reset_lockout ||
-    !_cleanText(zone.entities?.reset_lockout)
+    !cleanString(zone.entities?.reset_lockout)
   ) {
     return false;
   }
-  const status = _cleanText(zone.status);
+  const status = cleanString(zone.status);
   if (zone.lockout_condition_active || zone.leak_detected) {
     return false;
   }
@@ -358,7 +355,7 @@ export class KrautControlIrrigationCard extends KrautWidgetCard<
       return parts.join("|");
     }
     const appendState = (rawEid: string | null | undefined): void => {
-      const eid = _cleanText(rawEid);
+      const eid = cleanString(rawEid);
       if (!eid) return;
       const stateVal = Object.hasOwn(states, eid) ? (states[eid]?.state ?? "") : "";
       parts.push(`${eid}=${stateVal}`);
@@ -491,7 +488,7 @@ export class KrautControlIrrigationCard extends KrautWidgetCard<
       this._reconcilePendingConfirm();
       return;
     }
-    const entityId = _cleanText(
+    const entityId = cleanString(
       action === "water_now" ? liveZone.entities.water_now : liveZone.entities.reset_lockout,
     );
 
@@ -508,7 +505,7 @@ export class KrautControlIrrigationCard extends KrautWidgetCard<
       if (this._confirm.is({ zoneId, action })) {
         this._confirm.close(true);
       }
-      const zoneLabel = _cleanText(liveZone.name) || _cleanText(liveZone.zone_id);
+      const zoneLabel = cleanString(liveZone.name) || cleanString(liveZone.zone_id);
       showToast(
         this._t(action === "water_now" ? "water_now_started_toast" : "reset_lockout_done_toast", {
           zone: zoneLabel,
@@ -539,7 +536,7 @@ export class KrautControlIrrigationCard extends KrautWidgetCard<
     badgeTone: IconBadgeTone = "primary",
   ): TemplateResult | typeof nothing {
     if (this._config.show_header === false) return nothing;
-    const cleanGrowbox = _cleanText(growbox);
+    const cleanGrowbox = cleanString(growbox);
     return renderCardHeader({
       icon: "mdi:watering-can-outline",
       badgeTone,
@@ -604,7 +601,7 @@ export class KrautControlIrrigationCard extends KrautWidgetCard<
         (z) =>
           !_isZoneLocked(z) &&
           (Boolean(z.leak_sensor_unavailable) ||
-            _cleanText(z.status) === "leak_sensor_unavailable"),
+            cleanString(z.status) === "leak_sensor_unavailable"),
       );
     const isAdvisor = data.operating_mode === "advisor";
     if (!refreshError && !hasLeakOffline && !isAdvisor) return nothing;
@@ -678,7 +675,7 @@ export class KrautControlIrrigationCard extends KrautWidgetCard<
     if (!data.found) {
       return this._renderEmptyCard(
         this._config.growbox,
-        _cleanText(data.empty_message) || this._t("empty_growbox"),
+        cleanString(data.empty_message) || this._t("empty_growbox"),
       );
     }
 

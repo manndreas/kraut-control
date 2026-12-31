@@ -20,11 +20,9 @@ import { IntervalController } from "../../controllers/interval.ts";
 import type { WidgetDataController } from "../../controllers/widget_data.ts";
 
 import "../../components/priority_badge.ts";
-import { KC_STATUS_CHIPS_STYLES, renderStatusContextChips } from "../../components/status_chips.ts";
+import { KC_STATUS_CHIPS_STYLES } from "../../components/status_chips.ts";
 import "../../components/tooltip.ts";
 import { extractHaErrorMessage } from "../../errors.ts";
-import { NAV_CARD_I18N } from "../../generated/i18n/nav_card.ts";
-import { OVERVIEW_CARD_I18N } from "../../generated/i18n/overview_card.ts";
 import { STATUS_CARD_I18N } from "../../generated/i18n/status_card.ts";
 import { defineElementOnce, registerCustomCard } from "../../registry.ts";
 import {
@@ -32,32 +30,17 @@ import {
   KC_FIRE_BANNER_STYLES,
   renderFireShutdownBanner,
 } from "../../shared/fire_shutdown_banner.ts";
-import {
-  formatDashSep,
-  formatInteger,
-  formatPercent,
-  isGermanLang,
-  splitTrailingWordForWrap,
-} from "../../shared/format.ts";
-import {
-  rememberActiveGrowbox,
-  requestRunHandoff,
-  requestSettingsHandoff,
-} from "../../shared/nav_handoff.ts";
+import { isPlainRecord, lookupOwnState, optText, ownAttrString } from "../../shared/guards.ts";
+import { rememberActiveGrowbox, requestRunHandoff } from "../../shared/nav_handoff.ts";
 import {
   escalateStatusTone,
   formatPriorityBadge,
-  type ResolvedActionHintChip,
-  type ResolvedClimateConflict,
-  type ResolvedLimitedSettingsChip,
   resolveActionHintChip,
   resolveClimateConflictChip,
   resolveLimitedSettingsChip,
   resolveStatusPresentation,
   resolveStatusSubtitle,
   type StatusLocaleStrings,
-  type StatusPresentation,
-  type StatusTone,
 } from "../../shared/status.ts";
 import {
   KC_ALERT_ROW_STYLES,
@@ -73,12 +56,9 @@ import type {
   HassEntityState,
   HomeAssistant,
   PhaseTipPayload,
-  StatusActuatorChip,
-  StatusDevicesNavSummary,
   StatusLungRoomContext,
   StatusTelemetryPayload,
 } from "../../types.ts";
-import { roleAccentColor } from "../actuators/helpers.ts";
 import { KrautWidgetCard } from "../base_card.ts";
 import { cardMeta } from "../meta.ts";
 import {
@@ -88,59 +68,36 @@ import {
   navigateToLovelacePath,
   normalizeCardLocale,
   quantizePowerState,
-  renderCardEmptyState,
-  renderCardErrorBox,
   renderDismissibleAlert,
   resolveCardLabels,
   resolveCardLang,
   resolveFieldGuidePath,
+  sanitizeNavigationPath,
 } from "../shared.ts";
 import {
   collectActiveAlerts,
   collectActiveTimers,
-  formatLungRoomSummary,
-  groupActuatorChips,
   hasTelemetryContent,
   mergeTelemetryCarbonFilterAlert,
   normalizeContextLinks,
   type ResolvedStatusAlert,
-  type ResolvedStatusTimer,
-  resolveActionHintTarget,
-  resolveActuatorChipStatusIcon,
-  resolveActuatorChipStatusTag,
-  resolveActuatorGroupLabel,
-  resolveActuatorGroupTooltip,
-  resolveAlertTooltip,
-  resolveLungRoomFeasibilityHint,
   resolveMobileClimateEntityIds,
-  resolveMobileClimateReadings,
-  resolveStatusStabilityPresentation,
   resolveTelemetryAlerts,
-  type StatusActuatorGroup,
   type StatusAlertConfig,
   type StatusContextLink,
   type StatusTimerConfig,
   shouldShowResumeAction,
 } from "./helpers.ts";
+import {
+  type DerivedStatusView,
+  renderStatusAlerts,
+  renderStatusContextLinks,
+  renderStatusFooter,
+  renderStatusHero,
+  renderStatusMissingState,
+} from "./render_alerts.ts";
+import { renderMobileClimateStrip, renderStatusTelemetrySection } from "./render_telemetry.ts";
 import { STATUS_CARD_STYLES } from "./styles.ts";
-
-interface DerivedStatusView {
-  pres: StatusPresentation;
-  activeAlerts: ResolvedStatusAlert[];
-  effectiveTone: StatusTone;
-  activeTimers: ResolvedStatusTimer[];
-  excludedCount: number;
-  hasExcluded: boolean;
-  excludedNames: string[];
-  conflictChip: ResolvedClimateConflict | null;
-  limitedChip: ResolvedLimitedSettingsChip | null;
-  actionHintChip: ResolvedActionHintChip | null;
-  startupGraceActive: boolean;
-  resumeEid: string | null;
-  showResume: boolean;
-  hasChips: boolean;
-  showFooter: boolean;
-}
 
 export interface StatusCardConfig {
   type?: string;
@@ -166,11 +123,6 @@ export interface StatusCardConfig {
 
 const _TIMER_TICK_MS = 30_000;
 const _HYDRATE_RETRY_COOLDOWN_MS = 15_000;
-const _URI_SCHEME_RE = /^[a-z][a-z0-9+.-]*:/i;
-
-function _isFiniteNumber(value: unknown): value is number {
-  return typeof value === "number" && Number.isFinite(value);
-}
 
 // Reject null, booleans, and blank strings that JS Number() silently coerces to 0 or 1.
 function _parseExcludedCount(raw: unknown): number {
@@ -188,46 +140,11 @@ function _parseExcludedCount(raw: unknown): number {
   return Math.max(0, Math.floor(num));
 }
 
-function _trimmedNonEmpty(raw: unknown): string | null {
-  if (typeof raw !== "string") return null;
-  const trimmed = raw.trim();
-  return trimmed || null;
-}
-
-function _hasUnsafeNavigationChars(value: string): boolean {
-  if (/\s/.test(value)) return true;
-  for (let i = 0; i < value.length; i += 1) {
-    const code = value.charCodeAt(i);
-    // Reject C0/DEL/C1 control chars and backslashes (`/\` protocol-relative open redirect).
-    if (code <= 0x1f || (code >= 0x7f && code <= 0x9f) || code === 0x5c) {
-      return true;
-    }
-  }
-  return false;
-}
-
-// Fail closed before rendering navigation affordances so unsafe paths never create dead buttons.
-function _sanitizeNavPath(raw: unknown): string {
-  if (typeof raw !== "string") return "";
-  const trimmed = raw.trim();
-  if (
-    !trimmed ||
-    trimmed.startsWith("//") ||
-    _URI_SCHEME_RE.test(trimmed) ||
-    _hasUnsafeNavigationChars(trimmed)
-  ) {
-    return "";
-  }
-  return trimmed;
-}
-
-function _lookupOwnState(
+function _lookupValidOwnState(
   states: Readonly<Record<string, HassEntityState | undefined>> | undefined,
   entityId: string | null | undefined,
 ): HassEntityState | undefined {
-  const cleanId = _trimmedNonEmpty(entityId);
-  if (!cleanId || !states || !Object.hasOwn(states, cleanId)) return undefined;
-  const entry = states[cleanId];
+  const entry = lookupOwnState(states, entityId);
   return entry && typeof entry === "object" && typeof entry.state === "string" ? entry : undefined;
 }
 
@@ -240,20 +157,12 @@ function _ownStringAttr(attrs: Readonly<Record<string, unknown>> | undefined, ke
   return typeof val === "string" ? val : "";
 }
 
-function _ownAttrSignature(
-  attrs: Readonly<Record<string, unknown>> | undefined,
-  key: string,
-): string {
-  const val = _ownAttr(attrs, key);
-  return val === null || val === undefined ? "" : String(val);
-}
-
 function _ownTrimmedConfigString(
   rec: Readonly<Record<string, unknown>>,
   key: string,
 ): string | undefined {
   if (!Object.hasOwn(rec, key)) return undefined;
-  return _trimmedNonEmpty(rec[key]) ?? undefined;
+  return optText(rec[key]) ?? undefined;
 }
 
 function _ownNullablePathConfig(
@@ -276,10 +185,9 @@ function _normalizeStatusConfig(raw: unknown): {
   config: StatusCardConfig;
   contextLinks: StatusContextLink[];
 } {
-  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+  if (!isPlainRecord(raw)) {
     return { config: {}, contextLinks: [] };
   }
-  const rec = raw as Readonly<Record<string, unknown>>;
   const config: StatusCardConfig = {};
   const strKeys = [
     "type",
@@ -296,41 +204,28 @@ function _normalizeStatusConfig(raw: unknown): {
     "rh_entity",
   ] as const;
   for (const key of strKeys) {
-    const val = _ownTrimmedConfigString(rec, key);
+    const val = _ownTrimmedConfigString(raw, key);
     if (val !== undefined) {
       config[key] = val;
     }
   }
   const pathKeys = ["field_guide_path", "lung_room_path", "devices_path", "journal_path"] as const;
   for (const key of pathKeys) {
-    const parsed = _ownNullablePathConfig(rec, key);
+    const parsed = _ownNullablePathConfig(raw, key);
     if (parsed.present) {
       config[key] = parsed.value;
     }
   }
-  if (Object.hasOwn(rec, "show_telemetry") && typeof rec.show_telemetry === "boolean") {
-    config.show_telemetry = rec.show_telemetry;
+  if (Object.hasOwn(raw, "show_telemetry") && typeof raw.show_telemetry === "boolean") {
+    config.show_telemetry = raw.show_telemetry;
   }
-  if (Object.hasOwn(rec, "alerts") && Array.isArray(rec.alerts)) {
-    config.alerts = _filterAlertConfigs(rec.alerts);
+  if (Object.hasOwn(raw, "alerts") && Array.isArray(raw.alerts)) {
+    config.alerts = _filterAlertConfigs(raw.alerts);
   }
   const contextLinks = normalizeContextLinks(
-    Object.hasOwn(rec, "context_links") ? rec.context_links : undefined,
+    Object.hasOwn(raw, "context_links") ? raw.context_links : undefined,
   );
   return { config, contextLinks };
-}
-
-interface MetricChipOptions {
-  telemetryKind: string;
-  toneClass: string;
-  entityId: string | null;
-  icon: string;
-  content: TemplateResult;
-  buttonAriaLabel?: string;
-  staticSrPrefix?: string;
-  staticSrSuffix?: string;
-  buttonTitle: string;
-  staticTitle?: string;
 }
 
 export class KrautControlStatusCard extends KrautWidgetCard<
@@ -459,7 +354,7 @@ export class KrautControlStatusCard extends KrautWidgetCard<
   }
 
   protected override _onPayload(payload: StatusTelemetryPayload): void {
-    const entryId = payload.found ? _trimmedNonEmpty(payload.entry_id) : null;
+    const entryId = payload.found ? optText(payload.entry_id) : null;
     if (entryId) {
       rememberActiveGrowbox(entryId, payload.growbox);
     }
@@ -645,7 +540,7 @@ export class KrautControlStatusCard extends KrautWidgetCard<
   }
 
   private _lookupStatusState(): HassEntityState | undefined {
-    return _lookupOwnState(this._hass?.states, this._entityId());
+    return _lookupValidOwnState(this._hass?.states, this._entityId());
   }
 
   private _deriveStatusView(
@@ -796,37 +691,37 @@ export class KrautControlStatusCard extends KrautWidgetCard<
       tel?.carbon_filter_replace?.entity_id,
       tel?.fire_shutdown?.entity_id,
     ];
-    const sigs = watched.map((eid) => _lookupOwnState(states, eid)?.state ?? "");
-    sigs.push(quantizePowerState(_lookupOwnState(states, tel?.live_power_entity_id)?.state));
+    const sigs = watched.map((eid) => _lookupValidOwnState(states, eid)?.state ?? "");
+    sigs.push(quantizePowerState(_lookupValidOwnState(states, tel?.live_power_entity_id)?.state));
     if (Array.isArray(tel?.actuators)) {
       for (const act of tel.actuators) {
-        const st = _lookupOwnState(states, act?.entity_id);
+        const st = _lookupValidOwnState(states, act?.entity_id);
         if (!st) {
           sigs.push("");
           continue;
         }
         const attrs = st.attributes;
         sigs.push(
-          `${st.state}:${_ownAttrSignature(attrs, "percentage")}:${_ownAttrSignature(attrs, "temperature")}:${_ownAttrSignature(attrs, "humidity")}:${_ownAttrSignature(attrs, "current_position")}`,
+          `${st.state}:${ownAttrString(attrs, "percentage")}:${ownAttrString(attrs, "temperature")}:${ownAttrString(attrs, "humidity")}:${ownAttrString(attrs, "current_position")}`,
         );
       }
     }
     if (Array.isArray(tel?.alerts)) {
       for (const alert of tel.alerts) {
-        const alertEid = _trimmedNonEmpty(alert?.entity_id);
+        const alertEid = optText(alert?.entity_id);
         if (alertEid && states) {
-          sigs.push(`a:${alertEid}:${_lookupOwnState(states, alertEid)?.state ?? ""}`);
+          sigs.push(`a:${alertEid}:${_lookupValidOwnState(states, alertEid)?.state ?? ""}`);
         }
       }
     }
     const alertsCfg = this._alertsConfig();
     if (alertsCfg && states) {
       for (const cfg of alertsCfg) {
-        const cfgEid = _trimmedNonEmpty(cfg.entity);
+        const cfgEid = optText(cfg.entity);
         if (!cfgEid) continue;
-        const st = _lookupOwnState(states, cfgEid);
-        const detailAttr = _trimmedNonEmpty(cfg.detail_attribute);
-        const detail = detailAttr ? _ownAttrSignature(st?.attributes, detailAttr) : "";
+        const st = _lookupValidOwnState(states, cfgEid);
+        const detailAttr = optText(cfg.detail_attribute);
+        const detail = detailAttr ? ownAttrString(st?.attributes, detailAttr) : "";
         sigs.push(`c:${cfgEid}:${st?.state ?? ""}:${detail}`);
       }
     }
@@ -879,13 +774,10 @@ export class KrautControlStatusCard extends KrautWidgetCard<
   // alert, and timer entities so unrelated HA state ticks do not trigger re-renders.
   private _syncStateSignature(): void {
     const lang = this._resolvedLang();
-    const haLang =
-      _trimmedNonEmpty(this._hass?.locale?.language) ??
-      _trimmedNonEmpty(this._hass?.language) ??
-      "";
+    const haLang = optText(this._hass?.locale?.language) ?? optText(this._hass?.language) ?? "";
     const eid = this._entityId();
     const states = this._hass?.states;
-    const st = _lookupOwnState(states, eid);
+    const st = _lookupValidOwnState(states, eid);
     const attrs = st?.attributes;
     const rawLimited = _ownAttr(attrs, "limited_actuators");
     const rawHints = _ownAttr(attrs, "action_hints");
@@ -897,17 +789,17 @@ export class KrautControlStatusCard extends KrautWidgetCard<
       String(this._hass?.user?.is_admin !== false),
       eid ?? "",
       st?.state ?? "",
-      _ownAttrSignature(attrs, "status_reason"),
-      _ownAttrSignature(attrs, "active_priority"),
-      _ownAttrSignature(attrs, "climate_conflict"),
-      _ownAttrSignature(attrs, "climate_conflict_label"),
-      _ownAttrSignature(attrs, "climate_conflict_detail"),
+      ownAttrString(attrs, "status_reason"),
+      ownAttrString(attrs, "active_priority"),
+      ownAttrString(attrs, "climate_conflict"),
+      ownAttrString(attrs, "climate_conflict_label"),
+      ownAttrString(attrs, "climate_conflict_detail"),
       Array.isArray(rawLimited)
         ? rawLimited
             .map((item) => {
               if (!item || typeof item !== "object") return "";
               const r = item as Readonly<Record<string, unknown>>;
-              return `${_ownAttrSignature(r, "role")}:${_ownAttrSignature(r, "role_label")}:${_ownAttrSignature(r, "kind")}:${_ownAttrSignature(r, "unconstrained_pct")}:${_ownAttrSignature(r, "applied_pct")}:${_ownAttrSignature(r, "relevant")}:${_ownAttrSignature(r, "safety_purge_capped")}`;
+              return `${ownAttrString(r, "role")}:${ownAttrString(r, "role_label")}:${ownAttrString(r, "kind")}:${ownAttrString(r, "unconstrained_pct")}:${ownAttrString(r, "applied_pct")}:${ownAttrString(r, "relevant")}:${ownAttrString(r, "safety_purge_capped")}`;
             })
             .join(",")
         : "",
@@ -916,32 +808,32 @@ export class KrautControlStatusCard extends KrautWidgetCard<
             .map((item) => {
               if (!item || typeof item !== "object") return "";
               const r = item as Readonly<Record<string, unknown>>;
-              return `${_ownAttrSignature(r, "code")}:${_ownAttrSignature(r, "severity")}:${_ownAttrSignature(r, "title")}:${_ownAttrSignature(r, "detail")}`;
+              return `${ownAttrString(r, "code")}:${ownAttrString(r, "severity")}:${ownAttrString(r, "title")}:${ownAttrString(r, "detail")}`;
             })
             .join(",")
         : "",
-      _ownAttrSignature(attrs, "advisor_recommendation"),
-      _ownAttrSignature(attrs, "startup_grace_active"),
-      _ownAttrSignature(attrs, "excluded_actuators_count"),
+      ownAttrString(attrs, "advisor_recommendation"),
+      ownAttrString(attrs, "startup_grace_active"),
+      ownAttrString(attrs, "excluded_actuators_count"),
       Array.isArray(rawExcludedNames) ? rawExcludedNames.join(",") : "",
-      _ownAttrSignature(attrs, "maintenance_pause_active"),
-      _ownAttrSignature(attrs, "inspection_light_active"),
-      _ownAttrSignature(attrs, "inspection_light_ends_at"),
-      _ownAttrSignature(attrs, "manual_override_active"),
+      ownAttrString(attrs, "maintenance_pause_active"),
+      ownAttrString(attrs, "inspection_light_active"),
+      ownAttrString(attrs, "inspection_light_ends_at"),
+      ownAttrString(attrs, "manual_override_active"),
       Array.isArray(rawOverrideNames) ? rawOverrideNames.join(",") : "",
     ];
 
     const alertsCfg = this._alertsConfig();
     if (alertsCfg) {
       for (const alert of alertsCfg) {
-        const alertEid = _trimmedNonEmpty(alert.entity) ?? "";
-        const aState = _lookupOwnState(states, alertEid);
-        const detailAttr = _trimmedNonEmpty(alert.detail_attribute);
-        const aDetail = detailAttr ? _ownAttrSignature(aState?.attributes, detailAttr) : "";
+        const alertEid = optText(alert.entity) ?? "";
+        const aState = _lookupValidOwnState(states, alertEid);
+        const detailAttr = optText(alert.detail_attribute);
+        const aDetail = detailAttr ? ownAttrString(aState?.attributes, detailAttr) : "";
         parts.push(
           alertEid,
           aState?.state ?? "",
-          _ownAttrSignature(aState?.attributes, "friendly_name"),
+          ownAttrString(aState?.attributes, "friendly_name"),
           aDetail,
         );
       }
@@ -949,14 +841,14 @@ export class KrautControlStatusCard extends KrautWidgetCard<
 
     const timerCfg = this._timerConfig();
     if (timerCfg.maintenance_pause_ends_entity) {
-      parts.push(_lookupOwnState(states, timerCfg.maintenance_pause_ends_entity)?.state ?? "");
+      parts.push(_lookupValidOwnState(states, timerCfg.maintenance_pause_ends_entity)?.state ?? "");
     }
     if (timerCfg.manual_hold_ends_entity) {
-      parts.push(_lookupOwnState(states, timerCfg.manual_hold_ends_entity)?.state ?? "");
+      parts.push(_lookupValidOwnState(states, timerCfg.manual_hold_ends_entity)?.state ?? "");
     }
     const resumeEid = this._resumeEntityId();
     if (resumeEid) {
-      parts.push(_lookupOwnState(states, resumeEid)?.state ?? "");
+      parts.push(_lookupValidOwnState(states, resumeEid)?.state ?? "");
     }
 
     if (this._config.show_telemetry === true && states) {
@@ -969,13 +861,19 @@ export class KrautControlStatusCard extends KrautWidgetCard<
         stabilityEntityId: tel?.stability_entity_id,
       });
       if (climateIds.vpd) {
-        parts.push(`v:${climateIds.vpd}:${_lookupOwnState(states, climateIds.vpd)?.state ?? ""}`);
+        parts.push(
+          `v:${climateIds.vpd}:${_lookupValidOwnState(states, climateIds.vpd)?.state ?? ""}`,
+        );
       }
       if (climateIds.temp) {
-        parts.push(`t:${climateIds.temp}:${_lookupOwnState(states, climateIds.temp)?.state ?? ""}`);
+        parts.push(
+          `t:${climateIds.temp}:${_lookupValidOwnState(states, climateIds.temp)?.state ?? ""}`,
+        );
       }
       if (climateIds.rh) {
-        parts.push(`h:${climateIds.rh}:${_lookupOwnState(states, climateIds.rh)?.state ?? ""}`);
+        parts.push(
+          `h:${climateIds.rh}:${_lookupValidOwnState(states, climateIds.rh)?.state ?? ""}`,
+        );
       }
     }
 
@@ -1013,18 +911,18 @@ export class KrautControlStatusCard extends KrautWidgetCard<
       }
       const res = await this._hass.callWS<PhaseTipPayload>(msg);
       if (seq !== this._hydrateSeq || !this.isConnected) return;
-      const statusEid = res?.found ? _trimmedNonEmpty(res.status_entity_id) : null;
+      const statusEid = res?.found ? optText(res.status_entity_id) : null;
       if (statusEid) {
         this._resolvedEntity = statusEid;
-        this._hydratedResumeEntity = _trimmedNonEmpty(res.resume_entity_id);
-        this._hydratedMaintEndsEntity = _trimmedNonEmpty(res.maintenance_pause_ends_entity_id);
-        this._hydratedHoldEndsEntity = _trimmedNonEmpty(res.manual_hold_ends_entity_id);
+        this._hydratedResumeEntity = optText(res.resume_entity_id);
+        this._hydratedMaintEndsEntity = optText(res.maintenance_pause_ends_entity_id);
+        this._hydratedHoldEndsEntity = optText(res.manual_hold_ends_entity_id);
         const filteredAlerts = _filterAlertConfigs(res.status_alerts);
         this._hydratedAlerts = filteredAlerts.length > 0 ? filteredAlerts : undefined;
         this._hydratedFieldGuidePath = Object.hasOwn(res, "field_guide_path")
           ? (res.field_guide_path ?? null)
           : undefined;
-        this._hydratedEntryId = _trimmedNonEmpty(res.entry_id);
+        this._hydratedEntryId = optText(res.entry_id);
         if (this._hydratedEntryId) {
           rememberActiveGrowbox(this._hydratedEntryId, res.growbox);
         }
@@ -1052,21 +950,25 @@ export class KrautControlStatusCard extends KrautWidgetCard<
   private _resolvedFieldGuidePath(): string | null | undefined {
     const resolved = resolveFieldGuidePath(this._config, this._hydratedFieldGuidePath);
     if (typeof resolved !== "string") return resolved;
-    return _sanitizeNavPath(resolved) || null;
+    return sanitizeNavigationPath(resolved) || null;
   }
 
   private _resolvedEntryId(): string | undefined {
     const tel = this._isTelemetryFeedEnabled() ? this._telemetry.data : null;
-    const telEntryId = tel?.found ? _trimmedNonEmpty(tel.entry_id) : null;
+    const telEntryId = tel?.found ? optText(tel.entry_id) : null;
     return telEntryId ?? this._hydratedEntryId ?? undefined;
   }
 
-  private _openMoreInfo(entityId?: string | null): void {
+  private readonly _openMoreInfo = (entityId?: string | null): void => {
     dispatchMoreInfo(this, entityId === undefined ? this._entityId() : entityId);
-  }
+  };
 
-  private _resolveAlertNavPath(alert: ResolvedStatusAlert): string {
-    const direct = _sanitizeNavPath(alert.navigationPath);
+  private readonly _openPrimaryMoreInfo = (): void => {
+    this._openMoreInfo();
+  };
+
+  private readonly _resolveAlertNavPath = (alert: ResolvedStatusAlert): string => {
+    const direct = sanitizeNavigationPath(alert.navigationPath);
     if (direct) return direct;
     if (alert.kind === "carbon_filter_replace" && this._config.show_telemetry === true) {
       const tel = this._telemetry.data;
@@ -1075,13 +977,13 @@ export class KrautControlStatusCard extends KrautWidgetCard<
       }
     }
     return "";
-  }
+  };
 
-  private _onAlertClick(
+  private readonly _onAlertClick = (
     alert: ResolvedStatusAlert,
     navPath: string,
     entityId: string | null,
-  ): void {
+  ): void => {
     if (navPath) {
       if (alert.kind === "carbon_filter_replace") {
         const entryId = this._resolvedEntryId();
@@ -1095,13 +997,13 @@ export class KrautControlStatusCard extends KrautWidgetCard<
       return;
     }
     dispatchMoreInfo(this, entityId);
-  }
+  };
 
-  private async _onResumeClick(ev: Event): Promise<void> {
+  private readonly _onResumeClick = async (ev: Event): Promise<void> => {
     ev.stopPropagation();
     const resumeEid = this._resumeEntityId();
     if (!this._hass || !resumeEid || this._busy) return;
-    if (_lookupOwnState(this._hass.states, resumeEid)?.state === "unavailable") return;
+    if (_lookupValidOwnState(this._hass.states, resumeEid)?.state === "unavailable") return;
     const seq = ++this._resumeSeq;
     this._busy = true;
     this._error = null;
@@ -1120,11 +1022,15 @@ export class KrautControlStatusCard extends KrautWidgetCard<
         this._busy = false;
       }
     }
-  }
+  };
 
-  private async _onActionHintAction(ev: Event, code: string, dismiss: boolean): Promise<void> {
+  private readonly _onActionHintAction = async (
+    ev: Event,
+    code: string,
+    dismiss: boolean,
+  ): Promise<void> => {
     ev.stopPropagation();
-    const cleanCode = _trimmedNonEmpty(code);
+    const cleanCode = optText(code);
     if (!this._hass || typeof this._hass.callWS !== "function" || !cleanCode || this._hintBusy) {
       return;
     }
@@ -1157,13 +1063,10 @@ export class KrautControlStatusCard extends KrautWidgetCard<
         this._hintBusy = false;
       }
     }
-  }
+  };
 
   private _formatStateTitle(stateObj: HassEntityState, t: StatusLocaleStrings): string {
-    const haLang =
-      _trimmedNonEmpty(this._hass?.locale?.language) ??
-      _trimmedNonEmpty(this._hass?.language) ??
-      "";
+    const haLang = optText(this._hass?.locale?.language) ?? optText(this._hass?.language) ?? "";
     const langOverridden = Boolean(
       this._config.language &&
         haLang &&
@@ -1198,8 +1101,7 @@ export class KrautControlStatusCard extends KrautWidgetCard<
         : null;
     // Prefer localized backend telemetry recommendation over HA state attributes when present.
     const advisorRec =
-      _trimmedNonEmpty(tel?.advisor_recommendation) ??
-      _ownStringAttr(attrs, "advisor_recommendation");
+      optText(tel?.advisor_recommendation) ?? _ownStringAttr(attrs, "advisor_recommendation");
     const primary = resolveStatusSubtitle({
       state: stateObj.state,
       title: titleText,
@@ -1216,845 +1118,38 @@ export class KrautControlStatusCard extends KrautWidgetCard<
     return primary && contextSub ? `${primary} · ${contextSub}` : primary || contextSub;
   }
 
-  private _renderAlerts(
-    alerts: readonly ResolvedStatusAlert[],
-    t: StatusLocaleStrings,
-  ): TemplateResult {
-    const hasAlerts = alerts.length > 0;
-    return html`
-      <div
-        class="kc-live-region ${hasAlerts ? "" : "is-empty"}"
-        role="status"
-        aria-live="polite"
-        aria-label=${t.alerts_region_label}
-      >
-        ${
-          hasAlerts
-            ? html`
-              <div class="kc-alert-stack st-alerts-stack">
-                ${alerts.map((alert) => {
-                  const navPath = this._resolveAlertNavPath(alert);
-                  const cleanEntity = _trimmedNonEmpty(alert.entity);
-                  const hasAction = Boolean(navPath || cleanEntity);
-                  const body = html`
-                    <ha-icon
-                      class="kc-alert-row-icon st-alert-icon"
-                      icon=${alert.icon}
-                      aria-hidden="true"
-                    ></ha-icon>
-                    <span class="kc-alert-row-text">
-                      <span class="kc-alert-row-title">${alert.title}</span>
-                      ${
-                        alert.detail
-                          ? html`<span class="kc-alert-row-detail">${alert.detail}</span>`
-                          : nothing
-                      }
-                    </span>
-                  `;
-                  if (!hasAction) {
-                    return html`
-                      <div
-                        class="kc-alert-row st-alert-item sev-${alert.severity} is-static"
-                        data-alert-kind=${alert.kind ?? nothing}
-                      >
-                        ${body}
-                      </div>
-                    `;
-                  }
-                  const effectiveAlert =
-                    navPath && navPath !== alert.navigationPath
-                      ? { ...alert, navigationPath: navPath }
-                      : alert;
-                  return html`
-                    <button
-                      type="button"
-                      class="kc-alert-row st-alert-item sev-${alert.severity}"
-                      data-alert-entity=${cleanEntity ?? nothing}
-                      data-alert-kind=${alert.kind ?? nothing}
-                      title=${resolveAlertTooltip(effectiveAlert, t)}
-                      @click=${() => this._onAlertClick(effectiveAlert, navPath, cleanEntity)}
-                    >
-                      ${body}
-                      <ha-icon
-                        class="kc-alert-row-affordance st-alert-affordance"
-                        icon=${navPath ? "mdi:chevron-right" : "mdi:open-in-new"}
-                        aria-hidden="true"
-                      ></ha-icon>
-                    </button>
-                  `;
-                })}
-              </div>
-            `
-            : nothing
-        }
-      </div>
-    `;
-  }
-
-  private _renderMissingState(t: StatusLocaleStrings): TemplateResult {
-    if (this._hydrating) {
-      return html`
-        <ha-card class="tone-grey is-chrome-state" aria-busy="true" aria-label=${t.waiting}>
-          <div class="st-skel-wrap">
-            <div class="kc-skel-box kc-skel-circle"></div>
-            <div class="kc-skel-lines">
-              <div class="kc-skel-box" style="width: 44%; height: 15px;"></div>
-              <div class="kc-skel-box" style="width: 78%; height: 13px;"></div>
-            </div>
-          </div>
-        </ha-card>
-      `;
-    }
-    if (this._hydrateError) {
-      return html`
-        <ha-card class="tone-grey is-chrome-state">
-          ${renderCardErrorBox({
-            message: `${t.hydrate_error} ${this._hydrateError}`,
-            retryLabel: t.retry_btn,
-            onRetry: this._onRetryHydrate,
-            retryAction: "retry-hydrate",
-          })}
-        </ha-card>
-      `;
-    }
-    return html`
-      <ha-card class="tone-grey is-chrome-state">
-        ${renderCardEmptyState({
-          icon: "mdi:power-standby",
-          message: this._notFound ? t.empty_growbox : t.waiting,
-        })}
-      </ha-card>
-    `;
-  }
-
   private _resolveConfigOrFallbackPath(
     configKey: "devices_path" | "journal_path" | "lung_room_path",
     fallbackPath: unknown,
   ): string {
     if (Object.hasOwn(this._config, configKey) && this._config[configKey] !== undefined) {
-      return _sanitizeNavPath(this._config[configKey]);
+      return sanitizeNavigationPath(this._config[configKey]);
     }
-    return _sanitizeNavPath(fallbackPath);
+    return sanitizeNavigationPath(fallbackPath);
   }
 
-  private _resolveDevicesPath(tel: StatusTelemetryPayload | null): string {
-    return this._resolveConfigOrFallbackPath("devices_path", tel?.devices_path);
-  }
+  private readonly _resolveDevicesPath = (tel: StatusTelemetryPayload | null): string =>
+    this._resolveConfigOrFallbackPath("devices_path", tel?.devices_path);
 
-  private _resolveDevicesNavPath(tel: StatusTelemetryPayload | null): string {
-    return this._resolveConfigOrFallbackPath("devices_path", tel?.devices_nav?.path);
-  }
-
-  private _onDevicesNavClick(navPath: string): void {
-    const tel = this._telemetry.data;
-    const entryId = tel?.found ? _trimmedNonEmpty(tel.entry_id) : null;
-    if (entryId) {
-      rememberActiveGrowbox(entryId, tel?.growbox);
-    }
-    navigateToLovelacePath(navPath);
-  }
-
-  private _renderMobileClimateStrip(
-    lang: string,
-    t: StatusLocaleStrings,
-  ): TemplateResult | typeof nothing {
-    if (this._config.show_telemetry !== true) return nothing;
-    const tel = this._telemetry.data?.found ? this._telemetry.data : null;
-    const readings = resolveMobileClimateReadings(
-      this._hass?.states,
-      {
-        vpdEntity: this._config.vpd_entity,
-        tempEntity: this._config.temp_entity,
-        rhEntity: this._config.rh_entity,
-        statusEntityId: this._entityId(),
-        stabilityEntityId: tel?.stability_entity_id,
-      },
-      lang,
-    );
-    if (readings.length === 0) return nothing;
-    const ovLabels = resolveCardLabels(OVERVIEW_CARD_I18N, lang);
-    const labelFor = (kind: "vpd" | "temp" | "rh"): string =>
-      kind === "vpd" ? ovLabels.kpi_vpd : kind === "temp" ? ovLabels.kpi_temp : ovLabels.kpi_rh;
-    return html`
-      <div
-        class="st-mobile-climate"
-        data-mobile-climate="true"
-        role="group"
-        aria-label=${t.telemetry_region_label}
-      >
-        ${readings.map((item) => {
-          const lbl = labelFor(item.kind);
-          return html`
-            <button
-              type="button"
-              class="st-climate-tile kind-${item.kind}${item.unavailable ? " is-unavail" : ""}"
-              data-climate-metric=${item.kind}
-              title=${`${lbl} · ${t.open_details}`}
-              aria-label=${`${lbl} ${item.valueText}`}
-              @click=${() => this._openMoreInfo(item.entityId)}
-            >
-              <span class="st-climate-lbl">
-                <ha-icon icon=${item.icon} aria-hidden="true"></ha-icon>
-                <span>${lbl}</span>
-              </span>
-              <span class="st-climate-val kc-tabular">${item.valueText}</span>
-            </button>
-          `;
-        })}
-      </div>
-    `;
-  }
-
-  private _renderDevicesNavRow(
-    nav: StatusDevicesNavSummary,
-    navPath: string,
-    lang: string,
-  ): TemplateResult {
-    const navLabels = resolveCardLabels(NAV_CARD_I18N, lang);
-    const total = _parseExcludedCount(nav.total_count);
-    const active = Math.min(total, _parseExcludedCount(nav.active_count));
-    const paused = _parseExcludedCount(nav.paused_count);
-    const faults = _parseExcludedCount(nav.fault_count);
-    const summaryText =
-      total === 0
-        ? navLabels.no_devices
-        : navLabels.active_of_total
-            .replace("{active}", String(active))
-            .replace("{total}", String(total));
-    const faultBadgeLabel =
-      faults > 0
-        ? (faults === 1 ? navLabels.fault_badge_singular : navLabels.fault_badge_plural).replace(
-            "{count}",
-            String(faults),
-          )
-        : "";
-    const pausedBadgeLabel =
-      paused > 0 ? navLabels.paused_badge.replace("{count}", String(paused)) : "";
-    const iconToneCls = faults > 0 ? " is-error" : paused > 0 ? " is-warn" : "";
-
-    return html`
-      <button
-        type="button"
-        class="st-devices-nav-row"
-        data-telemetry="devices-nav"
-        @click=${() => this._onDevicesNavClick(navPath)}
-      >
-        <span class="st-devices-nav-main">
-          <ha-icon
-            class="st-devices-nav-icon${iconToneCls}"
-            icon="mdi:devices"
-            aria-hidden="true"
-          ></ha-icon>
-          <span class="st-devices-nav-title">${navLabels.devices_title}</span>
-          <span class="st-devices-nav-sep" aria-hidden="true">·</span>
-          <span class="st-devices-nav-meta kc-tabular">${summaryText}</span>
-        </span>
-        <span class="st-devices-nav-end">
-          ${
-            faults > 0
-              ? html`
-                  <span
-                    class="kc-chip is-compact is-error st-devices-nav-badge"
-                    data-devices-fault=${String(faults)}
-                  >
-                    <ha-icon icon="mdi:alert-circle-outline" aria-hidden="true"></ha-icon>
-                    <span>${faultBadgeLabel}</span>
-                  </span>
-                `
-              : nothing
-          }
-          ${
-            paused > 0
-              ? html`
-                  <span
-                    class="kc-chip is-compact is-warn st-devices-nav-badge"
-                    data-devices-paused=${String(paused)}
-                  >
-                    <ha-icon icon="mdi:pause-circle-outline" aria-hidden="true"></ha-icon>
-                    <span>${pausedBadgeLabel}</span>
-                  </span>
-                `
-              : nothing
-          }
-          <ha-icon
-            class="kc-drill-icon st-devices-nav-chevron"
-            icon="mdi:chevron-right"
-            aria-hidden="true"
-          ></ha-icon>
-        </span>
-      </button>
-    `;
-  }
+  private readonly _resolveDevicesNavPath = (tel: StatusTelemetryPayload | null): string =>
+    this._resolveConfigOrFallbackPath("devices_path", tel?.devices_nav?.path);
 
   private _resolveJournalPath(tel: StatusTelemetryPayload | null): string {
     return this._resolveConfigOrFallbackPath("journal_path", tel?.journal_path);
   }
 
-  private _resolveLungRoomPath(room: StatusLungRoomContext | null | undefined): string {
-    return this._resolveConfigOrFallbackPath("lung_room_path", room?.navigation_path);
-  }
+  private readonly _resolveLungRoomPath = (
+    room: StatusLungRoomContext | null | undefined,
+  ): string => this._resolveConfigOrFallbackPath("lung_room_path", room?.navigation_path);
 
-  private _renderLungRoomRow(
-    room: StatusLungRoomContext,
-    lang: string,
-    t: StatusLocaleStrings,
-    hasDivider: boolean,
-  ): TemplateResult {
-    const roomName = _trimmedNonEmpty(room.room_name) ?? "";
-    const summary = formatLungRoomSummary(room, lang);
-    const navPath = this._resolveLungRoomPath(room);
-    const statusEid = _trimmedNonEmpty(room.status_entity_id);
-    const feasHint = resolveLungRoomFeasibilityHint(room, t);
-    const clickable = Boolean(navPath || statusEid);
-    const tooltipParts = [feasHint, navPath ? t.open_lung_rooms : statusEid ? t.open_details : ""]
-      .filter(Boolean)
-      .join(" · ");
-    const ariaLabel = [roomName, summary, feasHint].filter(Boolean).join(" · ");
-
-    const inner = html`
-      <span class="st-lung-main">
-        <ha-icon
-          class="st-lung-icon"
-          icon="mdi:home-thermometer-outline"
-          aria-hidden="true"
-        ></ha-icon>
-        <span class="st-lung-name">${roomName}</span>
-        ${summary ? html`<span class="st-lung-vals kc-tabular">${summary}</span>` : nothing}
-      </span>
-      ${
-        clickable && !feasHint
-          ? html`
-              <span class="st-lung-end">
-                <ha-icon
-                  class="st-lung-chevron"
-                  icon=${navPath ? "mdi:chevron-right" : "mdi:open-in-new"}
-                  aria-hidden="true"
-                ></ha-icon>
-              </span>
-            `
-          : nothing
-      }
-    `;
-
-    const onLungClick = () =>
-      navPath ? navigateToLovelacePath(navPath) : this._openMoreInfo(statusEid);
-
-    const rowTpl = clickable
-      ? html`
-          <button
-            type="button"
-            class="st-lung-row"
-            data-telemetry="lung-room"
-            aria-label=${ariaLabel || nothing}
-            title=${tooltipParts}
-            @click=${onLungClick}
-          >
-            ${inner}
-          </button>
-        `
-      : html`
-          <div
-            class="st-lung-row is-static"
-            data-telemetry="lung-room"
-            title=${tooltipParts || nothing}
-          >
-            ${inner}
-          </div>
-        `;
-
-    return html`
-      <div
-        class="st-lung-wrap ${hasDivider ? "has-divider" : ""} ${feasHint ? "has-tip" : ""} ${clickable ? "is-interactive" : "is-static"}"
-      >
-        ${rowTpl}
-        ${
-          feasHint
-            ? html`<kc-tooltip
-                class="st-lung-tip"
-                .text=${feasHint}
-                .label=${roomName}
-              ></kc-tooltip>`
-            : nothing
-        }
-        ${
-          clickable && feasHint
-            ? html`
-                <span
-                  class="st-lung-end st-lung-end-btn"
-                  aria-hidden="true"
-                  @click=${onLungClick}
-                >
-                  <ha-icon
-                    class="st-lung-chevron"
-                    icon=${navPath ? "mdi:chevron-right" : "mdi:open-in-new"}
-                    aria-hidden="true"
-                  ></ha-icon>
-                </span>
-              `
-            : nothing
-        }
-      </div>
-    `;
-  }
-
-  private _renderActuatorGroupChip(
-    group: StatusActuatorGroup,
-    roleCounts: ReadonlyMap<string, number>,
-    devicesPath: string,
-    lang: string,
-    t: StatusLocaleStrings,
-  ): TemplateResult {
-    const chip = group.representative;
-    const tone = group.tone;
-    const label = resolveActuatorGroupLabel(group, roleCounts);
-    const tooltip = resolveActuatorGroupTooltip(group, t, lang);
-    const statusTag = group.count === 1 ? resolveActuatorChipStatusTag(chip, t) : "";
-    const statusIcon = group.count === 1 ? resolveActuatorChipStatusIcon(chip) : null;
-    const accent = roleAccentColor(chip.role);
-    const eid = _trimmedNonEmpty(chip.entity_id);
-    const actualLabel = typeof chip.actual_label === "string" ? chip.actual_label.trim() : "";
-    const visibleSummary = [label, actualLabel].filter(Boolean).join(" ");
-    const ariaLabel = statusTag ? `${visibleSummary}${formatDashSep(lang)}${statusTag}` : undefined;
-    const isMerged = group.count > 1;
-    const onActivate =
-      isMerged && devicesPath
-        ? () => this._onDevicesNavClick(devicesPath)
-        : eid
-          ? () => this._openMoreInfo(eid)
-          : null;
-
-    const content = html`
-      <span class="kc-chip-truncate st-act-lbl">${label}</span>
-      ${actualLabel ? html`<span class="st-act-val kc-tabular">${actualLabel}</span>` : nothing}
-      ${
-        statusIcon
-          ? html`<ha-icon
-              class="st-act-status-icon"
-              icon=${statusIcon}
-              aria-hidden="true"
-            ></ha-icon>`
-          : nothing
-      }
-    `;
-
-    if (onActivate) {
-      return html`
-        <button
-          type="button"
-          class="st-act-chip tone-${tone}"
-          style="--st-act-accent: ${accent};"
-          data-actuator-role=${chip.role}
-          data-actuator-tone=${tone}
-          data-actuator-count=${isMerged ? String(group.count) : nothing}
-          aria-label=${ariaLabel ?? nothing}
-          title=${tooltip || nothing}
-          @click=${onActivate}
-        >
-          ${content}
-        </button>
-      `;
+  private readonly _onDevicesNavClick = (navPath: string): void => {
+    const tel = this._telemetry.data;
+    const entryId = tel?.found ? optText(tel.entry_id) : null;
+    if (entryId) {
+      rememberActiveGrowbox(entryId, tel?.growbox);
     }
-    return html`
-      <span
-        class="st-act-chip tone-${tone}"
-        style="--st-act-accent: ${accent};"
-        data-actuator-role=${chip.role}
-        data-actuator-tone=${tone}
-        data-actuator-count=${isMerged ? String(group.count) : nothing}
-        title=${tooltip || nothing}
-      >
-        ${content}
-        ${statusTag ? html`<span class="kc-sr-only">${formatDashSep(lang)}${statusTag}</span>` : nothing}
-      </span>
-    `;
-  }
-
-  private _renderMetricChip(opts: MetricChipOptions): TemplateResult {
-    const chipCls = opts.toneClass ? `st-metric-chip ${opts.toneClass}` : "st-metric-chip";
-    const eid = opts.entityId;
-    if (eid) {
-      return html`
-        <button
-          type="button"
-          class=${chipCls}
-          data-telemetry=${opts.telemetryKind}
-          aria-label=${opts.buttonAriaLabel ?? nothing}
-          title=${opts.buttonTitle}
-          @click=${() => this._openMoreInfo(eid)}
-        >
-          <ha-icon icon=${opts.icon} aria-hidden="true"></ha-icon>
-          ${opts.content}
-        </button>
-      `;
-    }
-    return html`
-      <span
-        class=${chipCls}
-        data-telemetry=${opts.telemetryKind}
-        title=${opts.staticTitle || nothing}
-      >
-        <ha-icon icon=${opts.icon} aria-hidden="true"></ha-icon>
-        ${opts.staticSrPrefix ? html`<span class="kc-sr-only">${opts.staticSrPrefix}</span>` : nothing}
-        ${opts.content}
-        ${opts.staticSrSuffix ? html`<span class="kc-sr-only">${opts.staticSrSuffix}</span>` : nothing}
-      </span>
-    `;
-  }
-
-  private _renderTelemetrySection(
-    statusState: string,
-    lang: string,
-    t: StatusLocaleStrings,
-  ): TemplateResult | typeof nothing {
-    if (this._config.show_telemetry !== true) return nothing;
-    const data = this._telemetry.data;
-    if (!data) {
-      if (this._telemetry.loading) {
-        return html`
-          <div
-            class="st-telemetry-block"
-            role="group"
-            aria-busy="true"
-            aria-label=${t.telemetry_region_label}
-          >
-            <div class="st-telemetry-skel">
-              <span class="kc-skel-box st-telemetry-skel-pill" style="width: 118px;"></span>
-              <span class="kc-skel-box st-telemetry-skel-pill" style="width: 74px;"></span>
-              <span class="kc-skel-box st-telemetry-skel-pill" style="width: 96px;"></span>
-            </div>
-          </div>
-        `;
-      }
-      if (this._telemetry.error) {
-        return html`
-          <div class="st-telemetry-block" data-telemetry-error="true">
-            <div class="st-telemetry-error" role="status" aria-live="polite">
-              <span class="st-telemetry-error-msg" title=${this._telemetry.error}>
-                <ha-icon icon="mdi:sync-off" aria-hidden="true"></ha-icon>
-                <span>${t.telemetry_error}</span>
-              </span>
-              <button
-                type="button"
-                class="kc-retry-btn"
-                data-action="retry-telemetry"
-                @click=${this._onRetryTelemetry}
-              >
-                <ha-icon icon="mdi:refresh" aria-hidden="true"></ha-icon>
-                <span>${t.retry_btn}</span>
-              </button>
-            </div>
-          </div>
-        `;
-      }
-      return nothing;
-    }
-    if (!hasTelemetryContent(data, statusState)) return nothing;
-
-    const sp = isGermanLang(lang) ? "\u00a0" : " ";
-    const metricChips: TemplateResult[] = [];
-
-    const stabilityPct = _isFiniteNumber(data.stability_current_pct)
-      ? data.stability_current_pct
-      : null;
-    const stabilityOffline = data.limiting_factor === "sensor_unavailable";
-    if (stabilityPct !== null || stabilityOffline) {
-      const stabPres = resolveStatusStabilityPresentation(
-        data.stability_level,
-        data.limiting_factor,
-        t,
-      );
-      const toneClass = stabPres.tone === "muted" ? "" : `is-${stabPres.tone}`;
-      const stabilityAvgPct = _isFiniteNumber(data.stability_run_avg_pct)
-        ? data.stability_run_avg_pct
-        : null;
-      const avgText =
-        stabilityAvgPct !== null
-          ? t.stability_avg_short.replace("{pct}", () => formatPercent(stabilityAvgPct, 1, lang))
-          : "";
-      const stabValText =
-        stabilityPct !== null ? formatPercent(stabilityPct, 1, lang) : t.factor_sensor_unavailable;
-      const stabVisibleSummary = avgText
-        ? `${t.stability_label} ${stabValText} · ${avgText}`
-        : `${t.stability_label} ${stabValText}`;
-      const stabTipTitle = `${t.stability_label}: ${stabPres.tooltip}`;
-      const stabTipSuffix = `${formatDashSep(lang)}${stabPres.tooltip}`;
-      metricChips.push(
-        this._renderMetricChip({
-          telemetryKind: "stability",
-          toneClass,
-          entityId: _trimmedNonEmpty(data.stability_entity_id),
-          icon: stabPres.icon,
-          buttonAriaLabel: `${stabVisibleSummary}${stabTipSuffix}`,
-          staticSrSuffix: stabTipSuffix,
-          buttonTitle: stabTipTitle,
-          staticTitle: stabTipTitle,
-          content: html`
-            <span class="st-metric-lbl">${t.stability_label}</span>
-            <span class="st-metric-val kc-tabular">${stabValText}</span>
-            ${avgText ? html`<span class="st-metric-sub kc-tabular">· ${avgText}</span>` : nothing}
-          `,
-        }),
-      );
-    }
-
-    if (_isFiniteNumber(data.co2_ppm)) {
-      const co2Val = `${formatInteger(data.co2_ppm, lang)}${sp}ppm`;
-      metricChips.push(
-        this._renderMetricChip({
-          telemetryKind: "co2",
-          toneClass: "is-info",
-          entityId: _trimmedNonEmpty(data.co2_entity_id),
-          icon: "mdi:molecule-co2",
-          buttonAriaLabel: `${t.co2_label} ${co2Val}`,
-          staticSrPrefix: `${t.co2_label} `,
-          buttonTitle: `${t.co2_label} · ${t.open_details}`,
-          content: html`<span class="st-metric-val kc-tabular">${co2Val}</span>`,
-        }),
-      );
-    } else if (data.co2_unavailable) {
-      metricChips.push(
-        this._renderMetricChip({
-          telemetryKind: "co2",
-          toneClass: "is-error",
-          entityId: _trimmedNonEmpty(data.co2_entity_id),
-          icon: "mdi:molecule-co2",
-          buttonTitle: t.open_details,
-          content: html`<span>${t.co2_unavailable}</span>`,
-        }),
-      );
-    }
-
-    if (_isFiniteNumber(data.live_power_w)) {
-      const pwrVal = `${formatInteger(data.live_power_w, lang)}${sp}W`;
-      metricChips.push(
-        this._renderMetricChip({
-          telemetryKind: "power",
-          toneClass: "is-info",
-          entityId: _trimmedNonEmpty(data.live_power_entity_id),
-          icon: "mdi:flash-outline",
-          buttonAriaLabel: `${t.power_label} ${pwrVal}`,
-          staticSrPrefix: `${t.power_label} `,
-          buttonTitle: `${t.power_label} · ${t.open_details}`,
-          content: html`<span class="st-metric-val kc-tabular">${pwrVal}</span>`,
-        }),
-      );
-    } else if (data.live_power_unavailable) {
-      metricChips.push(
-        this._renderMetricChip({
-          telemetryKind: "power",
-          toneClass: "is-error",
-          entityId: _trimmedNonEmpty(data.live_power_entity_id),
-          icon: "mdi:flash-off",
-          buttonTitle: t.open_details,
-          content: html`<span>${t.power_unavailable}</span>`,
-        }),
-      );
-    }
-
-    if (data.quiet_hours_active) {
-      metricChips.push(
-        this._renderMetricChip({
-          telemetryKind: "quiet-hours",
-          toneClass: "is-quiet",
-          entityId: _trimmedNonEmpty(data.quiet_hours_entity_id),
-          icon: "mdi:weather-night",
-          buttonTitle: t.open_details,
-          content: html`<span>${t.quiet_hours_active}</span>`,
-        }),
-      );
-    }
-
-    // Avoid duplicating "Door open" directly below Tier 2's "Paused (door open)" status.
-    if (data.door_open && statusState !== "paused_door_open") {
-      metricChips.push(
-        this._renderMetricChip({
-          telemetryKind: "door-open",
-          toneClass: "is-warn",
-          entityId: _trimmedNonEmpty(data.door_entity_id),
-          icon: "mdi:door-open",
-          buttonTitle: t.open_details,
-          content: html`<span>${t.door_open}</span>`,
-        }),
-      );
-    }
-
-    const actuators = Array.isArray(data.actuators)
-      ? data.actuators.filter((item): item is StatusActuatorChip =>
-          Boolean(item && typeof item === "object"),
-        )
-      : [];
-    const roleCounts = new Map<string, number>();
-    for (const act of actuators) {
-      roleCounts.set(act.role, (roleCounts.get(act.role) ?? 0) + 1);
-    }
-    const actuatorGroups = groupActuatorChips(actuators);
-    const devicesNavPath = data.devices_nav ? this._resolveDevicesNavPath(data) : "";
-    const devicesPath = devicesNavPath || this._resolveDevicesPath(data);
-    const hasTentRows = metricChips.length > 0 || actuatorGroups.length > 0;
-    const hasDevicesNav = Boolean(data.devices_nav && devicesNavPath);
-    if (!hasTentRows && !data.lung_room && !hasDevicesNav) return nothing;
-
-    const renderActuatorRow = (embedded: boolean): TemplateResult => html`
-      <div
-        class="st-actuators-row${embedded ? " is-embedded" : ""}"
-        role="group"
-        aria-label=${t.actuators_region_label}
-      >
-        ${actuatorGroups.map(
-          (group, idx) => html`
-            ${idx > 0 ? html`<span class="st-act-sep" aria-hidden="true">·</span>` : nothing}
-            ${this._renderActuatorGroupChip(group, roleCounts, devicesPath, lang, t)}
-          `,
-        )}
-      </div>
-    `;
-
-    const hasNavStack = Boolean(data.lung_room || hasDevicesNav);
-
-    return html`
-      <div class="st-telemetry-block" data-telemetry-block="true">
-        ${
-          metricChips.length > 0
-            ? html`
-                <div class="st-telemetry-row" role="group" aria-label=${t.telemetry_region_label}>
-                  ${metricChips}
-                </div>
-              `
-            : nothing
-        }
-        ${!hasDevicesNav && actuatorGroups.length > 0 ? renderActuatorRow(false) : nothing}
-        ${
-          hasNavStack
-            ? html`
-                <div class="st-nav-stack${metricChips.length > 0 || (!hasDevicesNav && actuatorGroups.length > 0) ? " has-divider" : ""}">
-                  ${data.lung_room ? this._renderLungRoomRow(data.lung_room, lang, t, false) : nothing}
-                  ${
-                    hasDevicesNav && data.devices_nav
-                      ? html`
-                          <div class="st-devices-block${actuatorGroups.length > 0 ? " has-actuators" : ""}">
-                            ${this._renderDevicesNavRow(data.devices_nav, devicesNavPath, lang)}
-                            ${actuatorGroups.length > 0 ? renderActuatorRow(true) : nothing}
-                          </div>
-                        `
-                      : nothing
-                  }
-                </div>
-              `
-            : nothing
-        }
-      </div>
-    `;
-  }
-
-  private _renderFooter(
-    view: DerivedStatusView,
-    resumeUnavailable: boolean,
-    t: StatusLocaleStrings,
-    omitConflict = false,
-  ): TemplateResult {
-    const entryId = this._resolvedEntryId();
-    const tel =
-      this._config.show_telemetry === true && this._telemetry.data?.found
-        ? this._telemetry.data
-        : null;
-    const isAdmin = this._hass?.user?.is_admin !== false;
-    const settingsPath = _sanitizeNavPath(tel?.settings_path);
-    const devicesPath = this._resolveDevicesPath(tel);
-    const journalPath = this._resolveJournalPath(tel);
-    const lungRoomPath = this._resolveLungRoomPath(tel?.lung_room);
-    const hintTarget = view.actionHintChip
-      ? resolveActionHintTarget(
-          view.actionHintChip.code,
-          {
-            journalPath,
-            lungRoomPath,
-            devicesPath,
-            settingsPath: isAdmin ? settingsPath : undefined,
-          },
-          t,
-        )
-      : null;
-
-    return html`
-      <div class="kc-card-footer st-footer">
-        ${renderStatusContextChips({
-          variant: "status",
-          conflictChip: omitConflict ? null : view.conflictChip,
-          limitedChip: view.limitedChip,
-          actionHintChip: view.actionHintChip,
-          startupGraceActive: view.startupGraceActive,
-          lang: this._resolvedLang(),
-          timers: view.activeTimers.map((timer) => ({
-            kind: timer.kind,
-            icon: timer.icon,
-            label: timer.label,
-            remainingLabel: timer.remainingLabel,
-            entityId: timer.entity,
-          })),
-          excludedCount: view.excludedCount,
-          excludedNames: view.excludedNames,
-          labels: t,
-          openDetailsTitle: t.open_details,
-          onOpenEntity: (entityId) => this._openMoreInfo(entityId),
-          onOpenLimitedSettings:
-            isAdmin && settingsPath
-              ? () => {
-                  requestSettingsHandoff({
-                    ...(entryId ? { scopeId: entryId } : {}),
-                    openLimits: true,
-                  });
-                  navigateToLovelacePath(settingsPath);
-                }
-              : undefined,
-          onOpenPausedDevices: devicesPath ? () => navigateToLovelacePath(devicesPath) : undefined,
-          actionHintNav: hintTarget
-            ? {
-                title: hintTarget.title,
-                onNavigate: () => {
-                  if (hintTarget.kind === "akf") {
-                    requestRunHandoff({
-                      ...(entryId ? { entryId } : {}),
-                      tab: "overview",
-                      scrollTo: "akf",
-                    });
-                  } else if (hintTarget.kind === "lights_on_shift") {
-                    requestSettingsHandoff({
-                      ...(entryId ? { scopeId: entryId } : {}),
-                      groupKey: "light_photoperiod",
-                      rowKey: "lights_on_time",
-                    });
-                  }
-                  navigateToLovelacePath(hintTarget.path);
-                },
-              }
-            : undefined,
-          hintActions: {
-            busy: this._hintBusy,
-            onAction: (ev, code, permanent) => void this._onActionHintAction(ev, code, permanent),
-          },
-        })}
-        ${
-          view.showResume
-            ? html`
-              <div class="st-actions">
-                <button
-                  type="button"
-                  class="kc-btn-tonal st-resume-btn"
-                  data-action="resume-autopilot"
-                  aria-busy=${this._busy ? "true" : nothing}
-                  ?disabled=${this._busy || resumeUnavailable}
-                  @click=${this._onResumeClick}
-                >
-                  <ha-icon icon="mdi:play" aria-hidden="true"></ha-icon>
-                  ${t.resume_btn}
-                </button>
-              </div>
-            `
-            : nothing
-        }
-      </div>
-    `;
-  }
+    navigateToLovelacePath(navPath);
+  };
 
   private readonly _onOpenFireAckConfirm = (): void => {
     this._fireAckError = null;
@@ -2110,28 +1205,33 @@ export class KrautControlStatusCard extends KrautWidgetCard<
   }
 
   protected override render(): TemplateResult {
-    const t = resolveCardLabels(STATUS_CARD_I18N, this._resolvedLang());
+    const lang = this._resolvedLang();
+    const t = resolveCardLabels(STATUS_CARD_I18N, lang);
     const states = this._hass?.states;
     const stateObj = this._lookupStatusState();
 
     if (!stateObj) {
       this._lastHasActiveTimers = false;
-      return this._renderMissingState(t);
+      return renderStatusMissingState({
+        hydrating: this._hydrating,
+        hydrateError: this._hydrateError,
+        notFound: this._notFound,
+        t,
+        onRetryHydrate: this._onRetryHydrate,
+      });
     }
 
     const view = this._deriveStatusView(stateObj, states, t);
     const { pres, activeAlerts, effectiveTone, activeTimers, resumeEid, showFooter } = view;
     this._lastHasActiveTimers = activeTimers.length > 0;
     const titleText = this._formatStateTitle(stateObj, t);
-    const { prefix: titlePrefix, tail: titleTail } = splitTrailingWordForWrap(titleText);
     const subtitle = this._buildSubtitle(stateObj, titleText, t);
     const prio = formatPriorityBadge(_ownAttr(stateObj.attributes, "active_priority"));
     const resumeUnavailable = Boolean(
-      resumeEid && _lookupOwnState(states, resumeEid)?.state === "unavailable",
+      resumeEid && _lookupValidOwnState(states, resumeEid)?.state === "unavailable",
     );
     const primaryLabel = `${this._config.name || t.heading_fallback}: ${titleText}`;
     const contextLinks = this._contextLinksCache;
-    const lang = this._resolvedLang();
     const fireBanner =
       this._isTelemetryFeedEnabled() &&
       this._telemetry.data?.found &&
@@ -2141,11 +1241,11 @@ export class KrautControlStatusCard extends KrautWidgetCard<
     const visibleAlerts = fireBanner
       ? activeAlerts.filter((alert) => alert.kind !== "fire_shutdown")
       : activeAlerts;
+    const showTelemetry = this._config.show_telemetry === true;
     const cardCls = `tone-${effectiveTone} state-tone-${pres.tone}${
-      this._config.show_telemetry === true ? " has-telemetry" : ""
+      showTelemetry ? " has-telemetry" : ""
     }`;
-    const attachedConflict =
-      this._config.show_telemetry === true && view.conflictChip !== null ? view.conflictChip : null;
+    const attachedConflict = showTelemetry && view.conflictChip !== null ? view.conflictChip : null;
     const renderFooter =
       showFooter &&
       (!attachedConflict ||
@@ -2155,6 +1255,8 @@ export class KrautControlStatusCard extends KrautWidgetCard<
         view.limitedChip !== null ||
         view.actionHintChip !== null ||
         view.startupGraceActive);
+    const tel = showTelemetry && this._telemetry.data?.found ? this._telemetry.data : null;
+    const entryId = this._resolvedEntryId();
 
     return html`
       <ha-card class=${cardCls} @keydown=${this._fireConfirm.handleKeydown}>
@@ -2171,122 +1273,93 @@ export class KrautControlStatusCard extends KrautWidgetCard<
                 onOpenConfirm: this._onOpenFireAckConfirm,
                 onCancelConfirm: this._onCancelFireAckConfirm,
                 onConfirmAck: this._onConfirmFireAck,
-                onOpenEntity: (eid) => this._openMoreInfo(eid),
+                onOpenEntity: this._openMoreInfo,
               })
             : nothing
         }
-        ${this._renderAlerts(visibleAlerts, t)}
+        ${renderStatusAlerts({
+          alerts: visibleAlerts,
+          t,
+          resolveAlertNavPath: this._resolveAlertNavPath,
+          onAlertClick: this._onAlertClick,
+        })}
 
-        <div class="st-hero${attachedConflict ? " has-conflict" : ""}">
-          <div class="st-main">
-            <button
-              type="button"
-              class="st-primary-btn"
-              aria-label=${primaryLabel}
-              aria-describedby=${subtitle ? "st-reason" : nothing}
-              title=${t.open_details}
-              @click=${() => this._openMoreInfo()}
-            >
-              <span class="st-icon-wrap" aria-hidden="true">
-                <ha-icon icon=${pres.icon} aria-hidden="true"></ha-icon>
-              </span>
-              <span class="st-text-col">
-                <span class="st-title-line">
-                  <span class="st-state-title"
-                    >${titlePrefix}<span class="st-title-tail"
-                      >${titleTail}<ha-icon
-                        class="kc-drill-icon st-drill-icon"
-                        icon="mdi:open-in-new"
-                        aria-hidden="true"
-                      ></ha-icon></span
-                  ></span>
-                </span>
-                ${subtitle ? html`<span id="st-reason" class="st-reason">${subtitle}</span>` : nothing}
-              </span>
-            </button>
-
-            ${
-              prio
-                ? html`
-                  <span class="st-meta-badges">
-                    <kc-priority-badge
-                      .priority=${prio}
-                      .lang=${lang}
-                      .fieldGuidePath=${this._resolvedFieldGuidePath()}
-                      .entryId=${this._resolvedEntryId()}
-                    ></kc-priority-badge>
-                  </span>
-                `
-                : nothing
-            }
-          </div>
-          ${
-            attachedConflict
-              ? html`
-                  <div
-                    class="st-conflict-strip"
-                    data-climate-conflict=${attachedConflict.kind}
-                  >
-                    <ha-icon
-                      class="st-conflict-icon"
-                      icon=${attachedConflict.icon || "mdi:scale-balance"}
-                      aria-hidden="true"
-                    ></ha-icon>
-                    <span class="st-conflict-label">${attachedConflict.label}</span>
-                    ${
-                      attachedConflict.detail
-                        ? html`<kc-tooltip
-                            class="st-conflict-tip"
-                            label=${attachedConflict.label}
-                            text=${attachedConflict.detail}
-                          ></kc-tooltip>`
-                        : nothing
-                    }
-                  </div>
-                `
-              : nothing
-          }
-        </div>
-
-        ${this._renderMobileClimateStrip(lang, t)}
+        ${renderStatusHero({
+          pres,
+          titleText,
+          subtitle,
+          primaryLabel,
+          prio,
+          lang,
+          fieldGuidePath: this._resolvedFieldGuidePath(),
+          entryId,
+          attachedConflict,
+          t,
+          onOpenPrimary: this._openPrimaryMoreInfo,
+        })}
 
         ${
-          contextLinks.length > 0
-            ? html`
-                <div
-                  class="st-context-links"
-                  role="group"
-                  aria-label=${t.context_links_label}
-                  data-context-links="true"
-                >
-                  ${contextLinks.map((link) => {
-                    const openLabel = t.open_growbox.replace("{name}", () => link.label);
-                    return html`
-                      <button
-                        type="button"
-                        class="kc-chip is-compact st-context-link-btn"
-                        data-context-link-path=${link.path}
-                        title=${openLabel}
-                        @click=${() => navigateToLovelacePath(link.path)}
-                      >
-                        <ha-icon icon="mdi:greenhouse" aria-hidden="true"></ha-icon>
-                        <span class="kc-chip-truncate">${link.label}</span>
-                        <ha-icon
-                          class="kc-drill-icon st-context-link-chev"
-                          icon="mdi:chevron-right"
-                          aria-hidden="true"
-                        ></ha-icon>
-                      </button>
-                    `;
-                  })}
-                </div>
-              `
+          showTelemetry
+            ? renderMobileClimateStrip({
+                states,
+                overrides: {
+                  vpdEntity: this._config.vpd_entity,
+                  tempEntity: this._config.temp_entity,
+                  rhEntity: this._config.rh_entity,
+                  statusEntityId: this._entityId(),
+                  stabilityEntityId: tel?.stability_entity_id,
+                },
+                lang,
+                t,
+                onOpenMoreInfo: this._openMoreInfo,
+              })
             : nothing
         }
 
-        ${renderFooter ? this._renderFooter(view, resumeUnavailable, t, Boolean(attachedConflict)) : nothing}
+        ${renderStatusContextLinks(contextLinks, t)}
 
-        ${this._renderTelemetrySection(stateObj.state, this._resolvedLang(), t)}
+        ${
+          renderFooter
+            ? renderStatusFooter({
+                view,
+                resumeUnavailable,
+                omitConflict: Boolean(attachedConflict),
+                entryId,
+                lang,
+                isAdmin: this._hass?.user?.is_admin !== false,
+                busy: this._busy,
+                hintBusy: this._hintBusy,
+                settingsPath: sanitizeNavigationPath(tel?.settings_path),
+                devicesPath: this._resolveDevicesPath(tel),
+                journalPath: this._resolveJournalPath(tel),
+                lungRoomPath: this._resolveLungRoomPath(tel?.lung_room),
+                t,
+                onOpenEntity: this._openMoreInfo,
+                onResumeClick: (ev) => void this._onResumeClick(ev),
+                onActionHintAction: (ev, code, permanent) =>
+                  void this._onActionHintAction(ev, code, permanent),
+              })
+            : nothing
+        }
+
+        ${
+          showTelemetry
+            ? renderStatusTelemetrySection({
+                data: this._telemetry.data,
+                loading: this._telemetry.loading,
+                error: this._telemetry.error,
+                statusState: stateObj.state,
+                lang,
+                t,
+                resolveDevicesPath: this._resolveDevicesPath,
+                resolveDevicesNavPath: this._resolveDevicesNavPath,
+                resolveLungRoomPath: this._resolveLungRoomPath,
+                onRetryTelemetry: this._onRetryTelemetry,
+                onOpenMoreInfo: this._openMoreInfo,
+                onDevicesNavClick: this._onDevicesNavClick,
+              })
+            : nothing
+        }
 
         ${
           this._error

@@ -5,6 +5,7 @@
 
 import { html, nothing, type TemplateResult } from "lit";
 
+import { cleanString as _cleanText, isPlainRecord as _isRecord } from "../../shared/guards.ts";
 import type {
   HomeAssistant,
   NumberBand,
@@ -29,16 +30,8 @@ const _CURING_JAR_RH_BAND: NumberBand = Object.freeze([58, 62]);
 
 type UnitKind = "raw" | "temp_c" | "temp_delta_c" | "pressure_kpa" | "ec_ms_cm" | "ppfd";
 
-function _isRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
-}
-
 function _readOwn(obj: Record<string, unknown>, key: string): unknown {
   return Object.hasOwn(obj, key) ? obj[key] : undefined;
-}
-
-function _cleanText(value: unknown): string {
-  return typeof value === "string" ? value.trim() : "";
 }
 
 function _readOwnString(obj: Record<string, unknown>, key: string): string {

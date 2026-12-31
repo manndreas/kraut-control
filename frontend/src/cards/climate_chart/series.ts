@@ -6,6 +6,7 @@
 
 import { extractHaErrorCode, extractHaErrorMessage } from "../../errors.ts";
 import { formatDateTime, formatDecimal, formatPercent, isGermanLang } from "../../shared/format.ts";
+import { isPlainRecord } from "../../shared/guards.ts";
 import type {
   ClimateChartMetric,
   ClimateChartPoint,
@@ -132,10 +133,6 @@ const DECIMAL_NUM_RE = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/;
 
 function normalizeZero(value: number): number {
   return value === 0 ? 0 : value;
-}
-
-function isPlainRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 function ownProp(obj: Record<string, unknown>, key: string): unknown {

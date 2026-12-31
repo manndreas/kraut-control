@@ -3,6 +3,7 @@
  */
 
 import { extractHaErrorMessage } from "../../errors.ts";
+import { cleanString, isPlainRecord } from "../../shared/guards.ts";
 import type { HomeAssistant } from "../../types.ts";
 import { callHaService, isGermanLang, resolveCardLang } from "../shared.ts";
 import {
@@ -10,17 +11,21 @@ import {
   entryDraftHasContent,
   hasCuttingsTag,
   MAX_CUTTINGS_COUNT,
-  MAX_JOURNAL_SNAPSHOT_PATHS,
-  MAX_JOURNAL_TAGS,
   MAX_LINEAGE_LABEL_LENGTH,
   MIN_CUTTINGS_COUNT,
-  normalizeTagInput,
   type PhotoAttachMode,
   parseOptionalCuttingsCount,
   parseOptionalTrichomeDraft,
   type RunMetadataDraft,
-  TAG_COLORS,
 } from "./formatters.ts";
+import {
+  normalizeGeneticsType,
+  normalizeHarvestSlotPreference,
+  requireValidSnapshotPath,
+  sanitizeJournalTags,
+  sanitizeSnapshotPaths,
+  setOwnPlainProp,
+} from "./sanitize.ts";
 import { datetimeLocalToIso } from "./timeline.ts";
 
 const _DOMAIN = "kraut_control";
@@ -31,9 +36,6 @@ const _MAX_EXPECTED_HARVEST_DAY = 240;
 
 // Match plain decimal syntax so hex ("0x10"), scientific ("1e2"), and "Infinity" never parse.
 const _SIGNED_DECIMAL_RE = /^[+-]?(?:\d+(?:\.\d+)?|\.\d+)$/;
-
-type RunGeneticsType = "photoperiod" | "autoflower";
-type HarvestSlotPreference = "any_time" | "end_of_dark_period";
 
 export interface TrichomeReadingInput {
   readonly clear: number;
@@ -68,12 +70,8 @@ export interface JournalEntryPatch {
   readonly mediaExcludeFromTimelapse?: Readonly<Record<string, boolean>>;
 }
 
-function _trimStr(value: unknown): string {
-  return typeof value === "string" ? value.trim() : "";
-}
-
 function _requireNonEmpty(value: string, fieldName: string): string {
-  const cleaned = _trimStr(value);
+  const cleaned = cleanString(value);
   if (!cleaned) {
     throw new Error(`Missing ${fieldName}.`);
   }
@@ -133,9 +131,7 @@ async function _callKrautServiceWithResponse(
 }
 
 function _asRecord(value: unknown): Record<string, unknown> | null {
-  return value !== null && typeof value === "object" && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : null;
+  return isPlainRecord(value) ? value : null;
 }
 
 function _extractSnapshotStatus(resp: unknown): string {
@@ -154,12 +150,12 @@ function _extractSnapshotStatus(resp: unknown): string {
     entryObj = _asRecord(inner.entries[0]);
   }
   if (!entryObj || !Object.hasOwn(entryObj, "snapshot_status")) return "";
-  return _trimStr(entryObj.snapshot_status);
+  return cleanString(entryObj.snapshot_status);
 }
 
 function _parseDecimalInput(raw: string): number | null {
   // Accept European decimal commas (e.g. "120,5") while guarding against Number("") === 0.
-  const cleaned = _trimStr(raw).replace(",", ".");
+  const cleaned = cleanString(raw).replace(",", ".");
   if (!cleaned || !_SIGNED_DECIMAL_RE.test(cleaned)) return null;
   const parsed = Number(cleaned);
   return Number.isFinite(parsed) ? parsed : null;
@@ -185,71 +181,13 @@ function _parseExpectedHarvestDay(raw: string): number {
   return Math.min(_MAX_EXPECTED_HARVEST_DAY, Math.max(_MIN_EXPECTED_HARVEST_DAY, rounded));
 }
 
-function _normalizeGeneticsType(raw: string): RunGeneticsType {
-  return _trimStr(raw).toLowerCase() === "autoflower" ? "autoflower" : "photoperiod";
-}
-
-function _normalizeHarvestSlotPreference(raw: string): HarvestSlotPreference {
-  return _trimStr(raw).toLowerCase() === "end_of_dark_period" ? "end_of_dark_period" : "any_time";
-}
-
-function _sanitizeTags(tags: readonly string[]): string[] {
-  const result: string[] = [];
-  const seen = new Set<string>();
-  for (const raw of tags) {
-    const clean = normalizeTagInput(raw);
-    if (!clean) continue;
-    const lower = clean.toLowerCase();
-    if (seen.has(lower)) continue;
-    seen.add(lower);
-    // Canonicalize preset IDs via null-prototype TAG_COLORS to match backend tag normalization.
-    result.push(Object.hasOwn(TAG_COLORS, lower) ? lower : clean);
-    if (result.length >= MAX_JOURNAL_TAGS) break;
-  }
-  return result;
-}
-
-function _normalizeSnapshotPath(raw: unknown): string | null {
-  const trimmed = _trimStr(raw);
-  if (!trimmed) return null;
-  const clean = trimmed.replace(/^\/+/, "");
-  // Match backend media path validation: reject slash-only, NUL, backslash, and ".." traversal.
-  if (!clean || clean.includes("\0") || clean.includes("\\") || clean.split("/").includes("..")) {
-    throw new Error(`Invalid snapshot path: ${trimmed}`);
-  }
-  return clean;
-}
-
-function _sanitizeSnapshotPaths(paths: readonly string[]): string[] {
-  const result: string[] = [];
-  const seen = new Set<string>();
-  for (const raw of paths) {
-    const clean = _normalizeSnapshotPath(raw);
-    if (!clean || seen.has(clean)) continue;
-    seen.add(clean);
-    result.push(clean);
-    if (result.length >= MAX_JOURNAL_SNAPSHOT_PATHS) break;
-  }
-  return result;
-}
-
-function _setOwnPlainProp<T>(target: Record<string, T>, key: string, value: T): void {
-  // Use defineProperty so even a literal "__proto__" key creates an own data property safely.
-  Object.defineProperty(target, key, {
-    value,
-    enumerable: true,
-    writable: true,
-    configurable: true,
-  });
-}
-
 function _buildTimelapseExclusionMap(
   source: Readonly<Record<string, boolean>>,
   allowedPaths?: readonly string[],
 ): Record<string, boolean> | null {
   const indexed = new Map<string, boolean>();
   for (const [rawKey, rawVal] of Object.entries(source)) {
-    const clean = _normalizeSnapshotPath(rawKey);
+    const clean = requireValidSnapshotPath(rawKey);
     if (clean) {
       indexed.set(clean, Boolean(rawVal));
     }
@@ -260,13 +198,13 @@ function _buildTimelapseExclusionMap(
     for (const fp of allowedPaths) {
       const flag = indexed.get(fp);
       if (flag !== undefined) {
-        _setOwnPlainProp(result, fp, flag);
+        setOwnPlainProp(result, fp, flag);
         count += 1;
       }
     }
   } else {
     for (const [fp, flag] of indexed) {
-      _setOwnPlainProp(result, fp, flag);
+      setOwnPlainProp(result, fp, flag);
       count += 1;
     }
   }
@@ -321,16 +259,16 @@ export async function saveRunMetadataService(
     );
   }
   const targetEntityId = _requireNonEmpty(entityId, "entity_id");
-  const cleanRunId = _trimStr(runId);
+  const cleanRunId = cleanString(runId);
   const nextRunType = draft.runType === "mother" ? "mother" : "standard";
   const isMotherRun = nextRunType === "mother";
   const serviceData: Record<string, unknown> = {
     ...(cleanRunId ? { run_id: cleanRunId } : {}),
-    run_name: _trimStr(draft.runName),
-    cultivar: _trimStr(draft.cultivar),
-    breeder: _trimStr(draft.breeder),
-    genetics_type: _normalizeGeneticsType(draft.geneticsType),
-    substrate_note: _trimStr(draft.substrateNote),
+    run_name: cleanString(draft.runName),
+    cultivar: cleanString(draft.cultivar),
+    breeder: cleanString(draft.breeder),
+    genetics_type: normalizeGeneticsType(draft.geneticsType),
+    substrate_note: cleanString(draft.substrateNote),
     plant_count: _parseClampedNumber(draft.plantCount, {
       min: 0,
       max: _MAX_PLANT_COUNT,
@@ -343,7 +281,7 @@ export async function saveRunMetadataService(
       max: _MAX_DRY_YIELD_GRAMS,
     });
     serviceData.expected_harvest_day = _parseExpectedHarvestDay(draft.expectedHarvestDay);
-    serviceData.harvest_slot_preference = _normalizeHarvestSlotPreference(
+    serviceData.harvest_slot_preference = normalizeHarvestSlotPreference(
       draft.harvestSlotPreference,
     );
   }
@@ -359,9 +297,9 @@ export async function saveRunMetadataService(
     draft.sourceMotherLabel !== undefined ||
     Boolean(draft.hadSourceMother);
   if (hasLineageDraft) {
-    const entryIdVal = _trimStr(draft.sourceMotherEntryId).slice(0, MAX_LINEAGE_LABEL_LENGTH);
-    const runIdVal = _trimStr(draft.sourceMotherRunId).slice(0, MAX_LINEAGE_LABEL_LENGTH);
-    const labelVal = _trimStr(draft.sourceMotherLabel).slice(0, MAX_LINEAGE_LABEL_LENGTH);
+    const entryIdVal = cleanString(draft.sourceMotherEntryId).slice(0, MAX_LINEAGE_LABEL_LENGTH);
+    const runIdVal = cleanString(draft.sourceMotherRunId).slice(0, MAX_LINEAGE_LABEL_LENGTH);
+    const labelVal = cleanString(draft.sourceMotherLabel).slice(0, MAX_LINEAGE_LABEL_LENGTH);
     const mode = draft.sourceMotherMode ?? (entryIdVal ? "linked" : labelVal ? "custom" : "none");
     if (mode === "linked" && entryIdVal) {
       serviceData.source_mother_entry_id = entryIdVal;
@@ -386,12 +324,14 @@ export async function addJournalEntryService(
   opts: AddJournalEntryOptions,
 ): Promise<AddJournalEntryResult> {
   const targetEntityId = _requireNonEmpty(entityId, "entity_id");
-  const rawTimestamp = _trimStr(opts.noteTimestamp);
+  const rawTimestamp = cleanString(opts.noteTimestamp);
   const isoTs = rawTimestamp ? _requireIsoTimestamp(rawTimestamp) : null;
-  const linkedPaths = opts.snapshotPaths ? _sanitizeSnapshotPaths(opts.snapshotPaths) : [];
-  const tags = _sanitizeTags(opts.tags);
-  const title = _trimStr(opts.title);
-  const content = _trimStr(opts.content);
+  const linkedPaths = opts.snapshotPaths
+    ? sanitizeSnapshotPaths(opts.snapshotPaths, { strict: true })
+    : [];
+  const tags = sanitizeJournalTags(opts.tags);
+  const title = cleanString(opts.title);
+  const content = cleanString(opts.content);
   const trichome = opts.trichomeReading ? _validateTrichomeReading(opts.trichomeReading) : null;
   const cuttingsCount =
     opts.cuttingsCount !== null && opts.cuttingsCount !== undefined
@@ -478,12 +418,12 @@ export async function updateJournalEntryService(
 ): Promise<void> {
   const targetEntityId = _requireNonEmpty(entityId, "entity_id");
   const cleanEntryId = _requireNonEmpty(draft.entryId, "entry_id");
-  const cleanRunId = _trimStr(runId);
-  const cleanTitle = _trimStr(draft.title);
-  const cleanContent = _trimStr(trimmedContent !== undefined ? trimmedContent : draft.content);
-  const sanitizedPaths = _sanitizeSnapshotPaths(draft.snapshotPaths);
+  const cleanRunId = cleanString(runId);
+  const cleanTitle = cleanString(draft.title);
+  const cleanContent = cleanString(trimmedContent !== undefined ? trimmedContent : draft.content);
+  const sanitizedPaths = sanitizeSnapshotPaths(draft.snapshotPaths, { strict: true });
 
-  const sanitizedTags = _sanitizeTags(draft.tags);
+  const sanitizedTags = sanitizeJournalTags(draft.tags);
   const serviceData: Record<string, unknown> = {
     entry_id: cleanEntryId,
     ...(cleanRunId ? { run_id: cleanRunId } : {}),
@@ -499,9 +439,9 @@ export async function updateJournalEntryService(
   }
 
   const parsedTri = parseOptionalTrichomeDraft(
-    _trimStr(draft.trichomeClear),
-    _trimStr(draft.trichomeCloudy),
-    _trimStr(draft.trichomeAmber),
+    cleanString(draft.trichomeClear),
+    cleanString(draft.trichomeCloudy),
+    cleanString(draft.trichomeAmber),
   );
   if (parsedTri.provided) {
     if (!parsedTri.valid) {
@@ -519,7 +459,7 @@ export async function updateJournalEntryService(
   }
 
   const parsedCuttings = hasCuttingsTag(sanitizedTags)
-    ? parseOptionalCuttingsCount(_trimStr(draft.cuttingsCount))
+    ? parseOptionalCuttingsCount(cleanString(draft.cuttingsCount))
     : { provided: false, valid: true, value: null };
   if (parsedCuttings.provided) {
     if (!parsedCuttings.valid || parsedCuttings.value === null) {
@@ -532,8 +472,8 @@ export async function updateJournalEntryService(
     serviceData.cuttings_count = null;
   }
 
-  const nextTs = _trimStr(draft.timestampLocal);
-  const prevTs = _trimStr(draft.initialTimestampLocal);
+  const nextTs = cleanString(draft.timestampLocal);
+  const prevTs = cleanString(draft.initialTimestampLocal);
   if (nextTs && nextTs !== prevTs) {
     serviceData.timestamp = _requireIsoTimestamp(nextTs);
   }
@@ -550,7 +490,7 @@ export async function patchJournalEntryService(
 ): Promise<void> {
   const targetEntityId = _requireNonEmpty(entityId, "entity_id");
   const cleanEntryId = _requireNonEmpty(entryId, "entry_id");
-  const cleanRunId = _trimStr(runId);
+  const cleanRunId = cleanString(runId);
   const data: Record<string, unknown> = {
     entry_id: cleanEntryId,
     ...(cleanRunId ? { run_id: cleanRunId } : {}),
@@ -558,11 +498,11 @@ export async function patchJournalEntryService(
 
   let hasMutation = false;
   if (patch.title !== undefined) {
-    data.title = patch.title === null ? null : _trimStr(patch.title) || null;
+    data.title = patch.title === null ? null : cleanString(patch.title) || null;
     hasMutation = true;
   }
   if (patch.content !== undefined) {
-    data.content = _trimStr(patch.content);
+    data.content = cleanString(patch.content);
     hasMutation = true;
   }
   if (patch.starred !== undefined) {
@@ -570,7 +510,7 @@ export async function patchJournalEntryService(
     hasMutation = true;
   }
   if (patch.snapshotPaths !== undefined) {
-    data.snapshot_paths = _sanitizeSnapshotPaths(patch.snapshotPaths);
+    data.snapshot_paths = sanitizeSnapshotPaths(patch.snapshotPaths, { strict: true });
     hasMutation = true;
   }
   if (patch.mediaExcludeFromTimelapse !== undefined) {
@@ -593,7 +533,7 @@ export async function deleteJournalEntryService(
 ): Promise<void> {
   const targetEntityId = _requireNonEmpty(entityId, "entity_id");
   const cleanEntryId = _requireNonEmpty(entryId, "entry_id");
-  const cleanRunId = _trimStr(runId);
+  const cleanRunId = cleanString(runId);
   await _callKrautService(hass, "delete_journal_entry", targetEntityId, {
     entry_id: cleanEntryId,
     ...(cleanRunId ? { run_id: cleanRunId } : {}),
@@ -608,7 +548,7 @@ export async function captureSnapshotService(
   const targetEntityId = _requireNonEmpty(entityId, "entity_id");
   // Invariant #4: manual UI captures must never bypass the flowering dark-period guard.
   const data: Record<string, unknown> = { allow_dark: false };
-  const cleanCameraId = _trimStr(cameraEntityId);
+  const cleanCameraId = cleanString(cameraEntityId);
   if (cleanCameraId) {
     data.camera_entity_id = cleanCameraId;
   }

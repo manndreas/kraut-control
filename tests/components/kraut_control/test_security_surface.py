@@ -122,7 +122,7 @@ FRONTEND_SRC_DIR: Final = REPO_ROOT / "frontend" / "src"
 # Exact audited DOM-sink call sites allowed in frontend/src/**/*.ts (excluding generated/).
 # Every site below consumes pre-sanitized Markdown HTML or static botanical/silhouette SVG.
 _ALLOWED_DOM_SINK_COUNTS: Final[dict[str, dict[str, int]]] = {
-    "frontend/src/cards/field_guide/tabs/ai_check.ts": {"unsafeHTML": 1},
+    "frontend/src/cards/field_guide/tabs/ai_check_results.ts": {"unsafeHTML": 1},
     "frontend/src/cards/field_guide/tabs/diagnostics.ts": {"unsafeHTML": 6, "unsafeSVG": 4},
     "frontend/src/cards/journal/render_items.ts": {"unsafeHTML": 1},
 }

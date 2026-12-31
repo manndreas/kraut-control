@@ -23,6 +23,7 @@ import type {
   OverviewTimerItem,
   OverviewTimerKind,
 } from "../../types.ts";
+import { sanitizeNavigationPath } from "../shared.ts";
 
 export type OverviewMetricKey = keyof OverviewMetricsPayload;
 
@@ -50,9 +51,6 @@ export interface OverviewTargetBandParts {
 }
 
 const _DEFAULT_DASHBOARD_PREFIX = "/kraut-control/";
-const _URI_SCHEME_RE = /^[a-z][a-z0-9+.-]*:/i;
-// biome-ignore lint/suspicious/noControlCharactersInRegex: reject whitespace, backslashes, and C0/DEL/C1 control chars in navigation paths
-const _UNSAFE_NAV_CHAR_RE = /[\s\\\u0000-\u001f\u007f-\u009f]/;
 const _POLLABLE_CAMERA_ENTITY_RE = /^camera\.[a-z0-9_]+$/i;
 
 function _percentUnit(lang: string | null | undefined): string {
@@ -66,17 +64,7 @@ function _isFiniteNumber(value: unknown): value is number {
 // Mirror `navigateToLovelacePath` guards so unsafe alert/config paths fail closed
 // and fall back to entity `more-info` instead of rendering a dead navigation button.
 function _sanitizeNavPath(raw: string | null | undefined): string | undefined {
-  if (typeof raw !== "string") return undefined;
-  const trimmed = raw.trim();
-  if (
-    !trimmed ||
-    trimmed.startsWith("//") ||
-    _UNSAFE_NAV_CHAR_RE.test(trimmed) ||
-    _URI_SCHEME_RE.test(trimmed)
-  ) {
-    return undefined;
-  }
-  return trimmed;
+  return sanitizeNavigationPath(raw) || undefined;
 }
 
 /** Return the semantic MDI icon for a read-only operating mode pill. */

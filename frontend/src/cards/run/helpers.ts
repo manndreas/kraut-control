@@ -2,6 +2,8 @@
  * Pure formatting, color, icon, and status helpers for `custom:kraut-control-run-card`.
  */
 
+import { nothing } from "lit";
+
 import type { RunCardI18nKey } from "../../generated/i18n/run_card.ts";
 import {
   akfDisplayPercent,
@@ -12,6 +14,7 @@ import {
   formatPercent,
   isGermanLang,
 } from "../../shared/format.ts";
+import { clampPercent, optText } from "../../shared/guards.ts";
 import {
   type GrowthPhaseKey,
   phaseAccentColor,
@@ -53,6 +56,16 @@ export interface RunCardConfig {
   compact?: boolean;
   navigation_path?: string | null;
   language?: string;
+}
+
+/** Return a trimmed non-empty attribute value or Lit `nothing` when absent/blank. */
+export function optAttr(value: string | null | undefined): string | typeof nothing {
+  return optText(value) ?? nothing;
+}
+
+/** Clamp an optional percentage to `[0, 100]` without `-0`, returning `0` when absent/non-finite. */
+export function clampOptPercent(value: number | null | undefined): number {
+  return typeof value === "number" ? clampPercent(value) : 0;
 }
 
 /** Normalize YAML `initial_tab` to a valid run-card tab key. */

@@ -381,10 +381,15 @@ describe("field_guide/tabs/styles_ai_check.ts syntax, fallbacks, hygiene & motio
   });
 
   it("has zero dead ai-* classes and zero duplicate top-level selectors", () => {
-    const aiCheckSrc = fs.readFileSync(
-      path.resolve(import.meta.dirname, "../src/cards/field_guide/tabs/ai_check.ts"),
-      "utf8",
-    );
+    const tabDir = path.resolve(import.meta.dirname, "../src/cards/field_guide/tabs");
+    const aiCheckSrc = [
+      "ai_check.ts",
+      "ai_check_shared.ts",
+      "ai_check_composer.ts",
+      "ai_check_results.ts",
+    ]
+      .map((f) => fs.readFileSync(path.join(tabDir, f), "utf8"))
+      .join("\n");
     const markdownSrc = fs.readFileSync(
       path.resolve(import.meta.dirname, "../src/markdown.ts"),
       "utf8",

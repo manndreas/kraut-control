@@ -6,7 +6,9 @@
 
 import { html, nothing, type TemplateResult } from "lit";
 
+import { cleanString, safeNonNegativeInt } from "../../shared/guards.ts";
 import type { SettingsGroupPayload, SettingsInactiveGroup, SettingsRowItem } from "../../types.ts";
+import { sanitizeNavigationPath } from "../shared.ts";
 import {
   type InactiveRowBucket,
   partitionGroupRows,
@@ -61,7 +63,6 @@ interface GroupHeaderRenderParams {
 }
 
 const _SAFE_DOM_ID_RE = /^[a-zA-Z0-9_-]+$/;
-const _URI_SCHEME_RE = /^[a-z][a-z0-9+.-]*:/i;
 
 const _INACTIVE_BUCKET_SPECS: Readonly<Record<SettingsInactiveGroup, InactiveBucketSpec>> = {
   manual_targets: {
@@ -78,17 +79,6 @@ const _INACTIVE_BUCKET_SPECS: Readonly<Record<SettingsInactiveGroup, InactiveBuc
   },
 };
 
-function _cleanString(value: unknown): string {
-  return typeof value === "string" ? value.trim() : "";
-}
-
-function _safeNonNegativeInt(value: unknown): number {
-  if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) {
-    return 0;
-  }
-  return Math.floor(value);
-}
-
 function _domIdToken(raw: string): string {
   const trimmed = raw.trim();
   if (!trimmed) return "empty";
@@ -104,19 +94,7 @@ function _domIdToken(raw: string): string {
 }
 
 function _safeDeepLinkHref(raw: string | null | undefined): string | null {
-  if (typeof raw !== "string") return null;
-  const trimmed = raw.trim();
-  if (!trimmed || trimmed.startsWith("//") || _URI_SCHEME_RE.test(trimmed) || /\s/.test(trimmed)) {
-    return null;
-  }
-  for (let i = 0; i < trimmed.length; i += 1) {
-    const code = trimmed.charCodeAt(i);
-    // Reject C0/DEL/C1 control chars and backslashes (`/\` protocol-relative open redirect).
-    if (code <= 0x1f || (code >= 0x7f && code <= 0x9f) || code === 0x5c) {
-      return null;
-    }
-  }
-  return trimmed;
+  return sanitizeNavigationPath(raw) || null;
 }
 
 function _normalizeSharedTents(tents: readonly string[] | null | undefined): string[] {
@@ -124,7 +102,7 @@ function _normalizeSharedTents(tents: readonly string[] | null | undefined): str
   const cleaned: string[] = [];
   const seen = new Set<string>();
   for (const tent of tents) {
-    const trimmed = _cleanString(tent);
+    const trimmed = cleanString(tent);
     if (!trimmed || seen.has(trimmed)) continue;
     seen.add(trimmed);
     cleaned.push(trimmed);
@@ -140,7 +118,7 @@ function _hasMoreInfoButton(row: SettingsRowItem): boolean {
 
 function _firstRowEntryId(rows: readonly SettingsRowItem[]): string {
   for (const row of rows) {
-    const entryId = _cleanString(row.entry_id);
+    const entryId = cleanString(row.entry_id);
     if (entryId) return entryId;
   }
   return "";
@@ -171,7 +149,7 @@ function inactiveBucketCopy(
   count: number,
   t: SettingsTranslate,
 ): { title: string; reason: string } {
-  const safeCount = _safeNonNegativeInt(count);
+  const safeCount = safeNonNegativeInt(count);
   if (typeof id === "string" && Object.hasOwn(_INACTIVE_BUCKET_SPECS, id)) {
     const spec = _INACTIVE_BUCKET_SPECS[id];
     return {
@@ -179,7 +157,7 @@ function inactiveBucketCopy(
       reason: t(spec.reasonKey),
     };
   }
-  const fallbackName = _cleanString(id).replace(/[_-]+/g, " ").trim();
+  const fallbackName = cleanString(id).replace(/[_-]+/g, " ").trim();
   return {
     title: fallbackName ? `${fallbackName} (${safeCount})` : `(${safeCount})`,
     reason: "",
@@ -350,10 +328,10 @@ export function renderSettingsGroup(
   const safeRows = Array.isArray(rows) ? rows : [];
   const rawGroupKey = typeof group.key === "string" ? group.key : "";
   const cleanGroupKey = rawGroupKey.trim();
-  const cleanBreadcrumb = _cleanString(breadcrumb);
-  const cleanGroupTitle = _cleanString(group.title) || cleanGroupKey;
-  const groupIcon = _cleanString(group.icon) || "mdi:cog-outline";
-  const safeHiddenExpertCount = _safeNonNegativeInt(hiddenExpertCount);
+  const cleanBreadcrumb = cleanString(breadcrumb);
+  const cleanGroupTitle = cleanString(group.title) || cleanGroupKey;
+  const groupIcon = cleanString(group.icon) || "mdi:cog-outline";
+  const safeHiddenExpertCount = safeNonNegativeInt(hiddenExpertCount);
 
   const partitioned = partitionGroupRows(cleanGroupKey, safeRows);
   const reserveMoreInfoSlot = partitioned.editableEntries.some(
@@ -509,9 +487,9 @@ export function renderUnconfiguredGroups(
       <ul class="sh-unconfigured-list" role="list">
         ${groups.map((grp) => {
           const rawKey = typeof grp.key === "string" ? grp.key : "";
-          const title = _cleanString(grp.title) || rawKey.trim();
-          const icon = _cleanString(grp.icon) || "mdi:puzzle-outline";
-          const addHint = _cleanString(grp.add_hint);
+          const title = cleanString(grp.title) || rawKey.trim();
+          const icon = cleanString(grp.icon) || "mdi:puzzle-outline";
+          const addHint = cleanString(grp.add_hint);
           return html`
             <li class="sh-unconfigured-item" data-unconfigured-group=${rawKey}>
               <div class="sh-unconfigured-info">

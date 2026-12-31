@@ -5,8 +5,19 @@
  */
 
 import { VALID_FIELD_GUIDE_TABS } from "../../shared/field_guide_links.ts";
+import { isPlainRecord } from "../../shared/guards.ts";
 import type { FieldGuideTabKey } from "../../types.ts";
-import type { CameraSkippedReason, SerializedTentAiState } from "./ai_controller.ts";
+import type { SerializedTentAiState } from "./ai_controller.ts";
+import {
+  type CameraSkippedReason,
+  clampString,
+  normalizeCameraSkippedReason,
+  parseBoundedInt,
+  readArrayItem,
+  readOwnProp,
+  sanitizeAnalysisResult,
+  sanitizeSectionList,
+} from "./ai_sanitize.ts";
 import {
   AI_MAX_PHOTOS,
   AI_MAX_TURNS,
@@ -15,7 +26,6 @@ import {
   VALID_CALC_KINDS,
 } from "./constants.ts";
 import type {
-  AiAnalysisResult,
   AiChatMessage,
   CalculatorKey,
   DliCalcMode,
@@ -37,8 +47,6 @@ const _MAX_AI_TENTS = 32;
 const _MAX_AI_SECTIONS = 32;
 const _MAX_ARRAY_SCAN = 200;
 const _MAX_CAMERA_COUNT = 64;
-
-const _UNSAFE_KEYS: ReadonlySet<string> = new Set(["__proto__", "constructor", "prototype"]);
 
 function _enumKeys<T extends string>(map: Readonly<Record<T, true>>): readonly T[] {
   return Object.freeze(Object.keys(map) as T[]);
@@ -66,13 +74,6 @@ const _VALID_PHASE_CHART_METRICS = _enumKeys({
   dli: true,
 } as const satisfies Readonly<Record<PhaseChartMetric, true>>);
 
-const _CAMERA_SKIPPED_REASON_MAP = Object.freeze({
-  disabled: true,
-  no_camera: true,
-  dark_period_guard: true,
-  camera_unavailable: true,
-} as const satisfies Readonly<Record<CameraSkippedReason, true>>);
-
 const _RESULT_STRING_FIELDS = [
   ["growbox", _MAX_ID_LENGTH],
   ["ai_task_entity", _MAX_ID_LENGTH],
@@ -83,12 +84,19 @@ const _RESULT_STRING_FIELDS = [
   ["analysis", _MAX_MESSAGE_CONTENT_LENGTH],
 ] as const;
 
-const _RESULT_CAMERA_KEYS = {
-  attached: "camera_attached",
-  count: "camera_count_attached",
-  skipped: "camera_skipped_reason",
-  userPhotos: "user_photos_attached",
-} as const;
+const _SESSION_SECTION_OPTS = Object.freeze({
+  maxItems: _MAX_AI_SECTIONS,
+  maxScan: _MAX_ARRAY_SCAN,
+  maxTokenLength: _MAX_SHORT_TOKEN_LENGTH,
+});
+
+const _SESSION_RESULT_OPTS = Object.freeze({
+  stringLimits: _RESULT_STRING_FIELDS,
+  maxCameraCount: _MAX_CAMERA_COUNT,
+  maxTokenLength: _MAX_SHORT_TOKEN_LENGTH,
+  sectionOptions: _SESSION_SECTION_OPTS,
+  rejectEmpty: true,
+});
 
 const _MESSAGE_CAMERA_KEYS = {
   attached: "cameraAttached",
@@ -96,10 +104,6 @@ const _MESSAGE_CAMERA_KEYS = {
   skipped: "cameraSkippedReason",
   userPhotos: "userPhotosAttached",
 } as const;
-
-type MutableAiAnalysisResult = {
-  -readonly [K in keyof AiAnalysisResult]: AiAnalysisResult[K];
-};
 
 interface CameraMetaKeys {
   readonly attached: string;
@@ -152,64 +156,18 @@ function getSessionStorage(): Storage | null {
   }
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
-}
-
 function asRecord(value: unknown): Record<string, unknown> | null {
-  return isRecord(value) ? value : null;
-}
-
-function readOwnProp(record: Record<string, unknown>, key: string): unknown {
-  if (!Object.hasOwn(record, key)) return undefined;
-  try {
-    return record[key];
-  } catch {
-    return undefined;
-  }
-}
-
-function readArrayItem(arr: readonly unknown[], index: number): unknown {
-  if (!Object.hasOwn(arr, index)) return undefined;
-  try {
-    return arr[index];
-  } catch {
-    return undefined;
-  }
+  return isPlainRecord(value) ? value : null;
 }
 
 function isInList<T extends string>(value: unknown, list: readonly T[]): value is T {
   return typeof value === "string" && list.includes(value as T);
 }
 
-function clampString(value: string, maxLength: number): string {
-  if (value.length <= maxLength) return value;
-  let end = maxLength;
-  // Avoid splitting a UTF-16 surrogate pair (e.g. emoji) at the truncation boundary.
-  const lastCode = value.charCodeAt(end - 1);
-  if (lastCode >= 0xd800 && lastCode <= 0xdbff) {
-    end -= 1;
-  }
-  return value.slice(0, end);
-}
-
 function readTrimmedToken(value: unknown, maxLength: number): string | undefined {
   if (typeof value !== "string") return undefined;
   const trimmed = value.trim();
   return trimmed && trimmed.length <= maxLength ? trimmed : undefined;
-}
-
-function parseBoundedInt(value: unknown, min: number, max: number): number | null {
-  if (
-    typeof value !== "number" ||
-    !Number.isFinite(value) ||
-    !Number.isInteger(value) ||
-    value < min
-  ) {
-    return null;
-  }
-  // Adding +0 normalizes -0 to +0 for strict equality checks and JSON serialization.
-  return Math.min(value, max) + 0;
 }
 
 function parseStrictIndex(value: unknown): number | null {
@@ -231,31 +189,6 @@ function parseNullableIndex(value: unknown): number | null | undefined {
   return idx !== null ? idx : undefined;
 }
 
-function normalizeCameraSkippedReason(raw: unknown): CameraSkippedReason | undefined {
-  const token = readTrimmedToken(raw, _MAX_SHORT_TOKEN_LENGTH);
-  if (!token) return undefined;
-  const cleaned = token.toLowerCase();
-  return Object.hasOwn(_CAMERA_SKIPPED_REASON_MAP, cleaned)
-    ? (cleaned as CameraSkippedReason)
-    : undefined;
-}
-
-function sanitizeSectionList(raw: unknown): string[] | null {
-  if (!Array.isArray(raw)) return null;
-  const out: string[] = [];
-  const seen = new Set<string>();
-  const scanLimit = Math.min(raw.length, _MAX_ARRAY_SCAN);
-  for (let i = 0; i < scanLimit && out.length < _MAX_AI_SECTIONS; i += 1) {
-    const trimmed = readTrimmedToken(readArrayItem(raw, i), _MAX_SHORT_TOKEN_LENGTH);
-    if (!trimmed || trimmed in Object.prototype) continue;
-    const token = trimmed.toLowerCase();
-    if (_UNSAFE_KEYS.has(token) || seen.has(token)) continue;
-    seen.add(token);
-    out.push(token);
-  }
-  return out;
-}
-
 function readCameraMeta(raw: Record<string, unknown>, keys: CameraMetaKeys): SanitizedCameraMeta {
   const meta: SanitizedCameraMeta = {};
   const attached = readOwnProp(raw, keys.attached);
@@ -269,7 +202,10 @@ function readCameraMeta(raw: Record<string, unknown>, keys: CameraMetaKeys): San
   }
 
   if (meta.cameraAttached !== true) {
-    const skipped = normalizeCameraSkippedReason(readOwnProp(raw, keys.skipped));
+    const skipped = normalizeCameraSkippedReason(
+      readOwnProp(raw, keys.skipped),
+      _MAX_SHORT_TOKEN_LENGTH,
+    );
     if (skipped !== undefined) {
       meta.cameraSkippedReason = skipped;
     }
@@ -282,53 +218,8 @@ function readCameraMeta(raw: Record<string, unknown>, keys: CameraMetaKeys): San
   return meta;
 }
 
-function sanitizeAnalysisResult(raw: unknown): AiAnalysisResult | null {
-  if (!isRecord(raw)) return null;
-  const out: MutableAiAnalysisResult = {};
-
-  for (const [key, maxLen] of _RESULT_STRING_FIELDS) {
-    const val = readOwnProp(raw, key);
-    if (typeof val === "string") {
-      out[key] = clampString(val, maxLen);
-    }
-  }
-
-  const contextRefreshed = readOwnProp(raw, "context_refreshed");
-  if (typeof contextRefreshed === "boolean") {
-    out.context_refreshed = contextRefreshed;
-  }
-
-  const maxTurns = parseBoundedInt(readOwnProp(raw, "max_turns"), 1, AI_MAX_TURNS);
-  if (maxTurns !== null) {
-    out.max_turns = maxTurns;
-  }
-
-  const turnNumber = parseBoundedInt(readOwnProp(raw, "turn_number"), 1, maxTurns ?? AI_MAX_TURNS);
-  if (turnNumber !== null) {
-    out.turn_number = turnNumber;
-  }
-
-  const rawScope = readOwnProp(raw, "camera_scope");
-  if (rawScope === "primary" || rawScope === "all") {
-    out.camera_scope = rawScope;
-  }
-
-  const cam = readCameraMeta(raw, _RESULT_CAMERA_KEYS);
-  if (cam.cameraAttached !== undefined) out.camera_attached = cam.cameraAttached;
-  if (cam.cameraCountAttached !== undefined) out.camera_count_attached = cam.cameraCountAttached;
-  if (cam.cameraSkippedReason !== undefined) out.camera_skipped_reason = cam.cameraSkippedReason;
-  if (cam.userPhotosAttached !== undefined) out.user_photos_attached = cam.userPhotosAttached;
-
-  const sections = sanitizeSectionList(readOwnProp(raw, "included_sections"));
-  if (sections !== null) {
-    out.included_sections = sections;
-  }
-
-  return Object.keys(out).length > 0 ? out : null;
-}
-
 function sanitizeMessage(raw: unknown): AiChatMessage | null {
-  if (!isRecord(raw)) return null;
+  if (!isPlainRecord(raw)) return null;
   const role = readOwnProp(raw, "role");
   if (role !== "user" && role !== "assistant") return null;
   const id = readTrimmedToken(readOwnProp(raw, "id"), _MAX_ID_LENGTH);
@@ -350,7 +241,7 @@ function sanitizeMessage(raw: unknown): AiChatMessage | null {
     msg.isGeneralCheck = isGeneralCheck;
   }
 
-  const sections = sanitizeSectionList(readOwnProp(raw, "includedSections"));
+  const sections = sanitizeSectionList(readOwnProp(raw, "includedSections"), _SESSION_SECTION_OPTS);
   if (sections !== null) {
     msg.includedSections = sections;
   }
@@ -387,7 +278,7 @@ function sanitizeMessages(raw: unknown, maxMessages: number): AiChatMessage[] | 
 }
 
 function sanitizeTentAiState(v: Record<string, unknown>): SerializedTentAiState {
-  const validResult = sanitizeAnalysisResult(readOwnProp(v, "result"));
+  const validResult = sanitizeAnalysisResult(readOwnProp(v, "result"), _SESSION_RESULT_OPTS);
   const validMaxTurns = parseBoundedInt(readOwnProp(v, "maxTurns"), 1, AI_MAX_TURNS);
   const effectiveMaxTurns = validMaxTurns ?? validResult?.max_turns ?? AI_MAX_TURNS;
   const validTurnCount = parseBoundedInt(readOwnProp(v, "turnCount"), 1, effectiveMaxTurns);
@@ -402,7 +293,10 @@ function sanitizeTentAiState(v: Record<string, unknown>): SerializedTentAiState 
       typeof rawError === "string" && rawError.trim()
         ? clampString(rawError, _MAX_ERROR_LENGTH)
         : null,
-    selectedSections: sanitizeSectionList(readOwnProp(v, "selectedSections")),
+    selectedSections: sanitizeSectionList(
+      readOwnProp(v, "selectedSections"),
+      _SESSION_SECTION_OPTS,
+    ),
     cameraScope: readOwnProp(v, "cameraScope") === "all" ? "all" : "primary",
   };
 
@@ -419,7 +313,7 @@ function sanitizeTentAiState(v: Record<string, unknown>): SerializedTentAiState 
 }
 
 function sanitizeAiStateByTent(raw: unknown): Record<string, SerializedTentAiState> | null {
-  if (!isRecord(raw)) return null;
+  if (!isPlainRecord(raw)) return null;
   // Null-prototype map + Object.defineProperty prevents prototype pollution on "__proto__"/Object keys.
   const map = Object.create(null) as Record<string, SerializedTentAiState>;
   const keys = Object.keys(raw);
@@ -429,7 +323,7 @@ function sanitizeAiStateByTent(raw: unknown): Record<string, SerializedTentAiSta
     const key = keys[i];
     if (!key.trim() || key.length > _MAX_ID_LENGTH) continue;
     const val = readOwnProp(raw, key);
-    if (!isRecord(val)) continue;
+    if (!isPlainRecord(val)) continue;
     Object.defineProperty(map, key, {
       value: sanitizeTentAiState(val),
       enumerable: true,
@@ -578,7 +472,7 @@ export function readFieldGuideSession(
     const raw = storage.getItem(fieldGuideSessionStorageKey(growboxScope));
     if (typeof raw !== "string" || !raw || raw.length > _MAX_SESSION_JSON_CHARS) return null;
     const parsed: unknown = JSON.parse(raw);
-    if (!isRecord(parsed)) return null;
+    if (!isPlainRecord(parsed)) return null;
 
     const { patch, restoredTab } = extractUiPatch(parsed, defaults);
     const aiStateByTent = sanitizeAiStateByTent(readOwnProp(parsed, "aiStateByTent"));
@@ -593,7 +487,7 @@ export function writeFieldGuideSession(
   growboxScope: string | undefined,
   snapshot: FieldGuideSessionSnapshot,
 ): void {
-  if (!isRecord(snapshot)) return;
+  if (!isPlainRecord(snapshot)) return;
   try {
     const storage = getSessionStorage();
     if (typeof storage?.setItem !== "function") return;

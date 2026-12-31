@@ -21,7 +21,11 @@ export const RUN_CARD_STYLES = css`
       var(--kc-surface-card, #fff)
     );
     /* Mixed with --primary-text-color so semantic icons & progress fills clear AA in Light & Dark modes. */
-    --run-icon-ok: color-mix(in srgb, #10b981 76%, var(--primary-text-color, #212121));
+    --run-icon-ok: color-mix(
+      in srgb,
+      var(--kc-accent-emerald, #10b981) 76%,
+      var(--primary-text-color, #212121)
+    );
     --run-icon-warn: color-mix(
       in srgb,
       var(--warning-color, #f59e0b) 62%,
@@ -161,11 +165,15 @@ export const RUN_CARD_STYLES = css`
     justify-content: center;
     flex-shrink: 0;
     --mdc-icon-size: 20px;
-    background: color-mix(in srgb, var(--run-phase-color, #10b981) 16%, transparent);
+    background: color-mix(
+      in srgb,
+      var(--run-phase-color, var(--kc-accent-emerald, #10b981)) 16%,
+      transparent
+    );
     /* Mix with --primary-text-color so all 9 phase badges clear >= 3:1 AA in Light & Dark modes. */
     color: color-mix(
       in srgb,
-      var(--run-phase-color, #10b981) 60%,
+      var(--run-phase-color, var(--kc-accent-emerald, #10b981)) 60%,
       var(--primary-text-color, #212121)
     );
   }
@@ -284,7 +292,7 @@ export const RUN_CARD_STYLES = css`
     border-radius: 50%;
     background: color-mix(
       in srgb,
-      var(--run-phase-color, #10b981) 68%,
+      var(--run-phase-color, var(--kc-accent-emerald, #10b981)) 68%,
       var(--primary-text-color, #212121)
     );
     flex-shrink: 0;

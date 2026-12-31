@@ -11,6 +11,7 @@ import { html, nothing, type TemplateResult } from "lit";
 import { type BulletGaugeZone, renderBulletGauge } from "../../components/bullet_gauge.ts";
 import type { IrrigationCardI18nKey } from "../../generated/i18n/irrigation_card.ts";
 import { formatCompactDecimal, formatDashSep, formatPercent } from "../../shared/format.ts";
+import { clampPercent, cleanString, safeNonNegativeInt } from "../../shared/guards.ts";
 import type {
   IrrigationMetricReading,
   IrrigationOverviewPayload,
@@ -105,27 +106,13 @@ const _METRIC_CHIP_META: Readonly<
   water_temp: { labelKey: "chip_water_temp", icon: "mdi:thermometer-water", decimals: 1 },
 };
 
-function _cleanText(value: string | null | undefined): string {
-  return typeof value === "string" ? value.trim() : "";
-}
-
 function _safeNonNegSeconds(value: number): number {
   return typeof value === "number" && Number.isFinite(value) && value > 0 ? value : 0;
 }
 
-function _safeNonNegInt(value: number): number {
-  return typeof value === "number" && Number.isFinite(value) && value > 0 ? Math.floor(value) : 0;
-}
-
-function _clampPct(value: number): number {
-  return typeof value === "number" && Number.isFinite(value) && value > 0
-    ? Math.min(100, value)
-    : 0;
-}
-
 // Replace ASCII whitespace so multi-token `aria-labelledby`/`aria-controls` IDREFs never split.
 function _safeDomIdToken(zoneId: string): string {
-  return _cleanText(zoneId).replace(/\s+/g, "_") || "zone";
+  return cleanString(zoneId).replace(/\s+/g, "_") || "zone";
 }
 
 function _joinNonEmpty(parts: readonly string[], sep: string): string {
@@ -151,7 +138,7 @@ function _resolveWaterConfirmText(
     zone.pulse_cap_reason === "budget" || (rawEffective > 0 && effectiveSec < configuredSec);
   const standbyContext =
     data.phase === "drying" || data.phase === "curing"
-      ? _cleanText(data.phase_label) || data.phase
+      ? cleanString(data.phase_label) || data.phase
       : operatingMode === "standby"
         ? t("status_standby")
         : null;
@@ -258,7 +245,7 @@ function _renderVwcGauge(
     low: lowStr,
     high: highStr,
   });
-  const soilEid = _cleanText(zone.entities.soil_moisture);
+  const soilEid = cleanString(zone.entities.soil_moisture);
   const tooltipKey =
     zone.mode === "interval"
       ? isCustomBand
@@ -356,7 +343,7 @@ function _renderMetricChip(
       ? reading.status
       : "ok";
   const isDrift = driftStatus === "low" || driftStatus === "high";
-  const cleanUnit = _cleanText(reading.unit);
+  const cleanUnit = cleanString(reading.unit);
   const unitSuffix = cleanUnit ? ` ${cleanUnit}` : "";
   const valStr =
     numericValue === null
@@ -382,7 +369,7 @@ function _renderMetricChip(
           ? t("chip_unavailable")
           : "";
   const arrow = driftStatus === "low" ? "↓" : driftStatus === "high" ? "↑" : "";
-  const chipEid = _cleanText(reading.entity_id);
+  const chipEid = cleanString(reading.entity_id);
   const detailText = _joinNonEmpty([rangeHint, statusHint], " · ");
   const contextText = _joinNonEmpty([zoneLabel, detailText], ", ");
   // Keep visible drift range contiguous with label/value for WCAG 2.5.3 Label in Name.
@@ -441,10 +428,10 @@ export function renderIrrigationZone(
   } = ctx;
 
   const operatingMode = data.operating_mode;
-  const normalizedStatus = _cleanText(zone.status);
-  const zoneLabel = _cleanText(zone.name) || _cleanText(zone.zone_id);
+  const normalizedStatus = cleanString(zone.status);
+  const zoneLabel = cleanString(zone.name) || cleanString(zone.zone_id);
   const zoneSub = _joinNonEmpty(
-    [_cleanText(zone.substrate_label), _cleanText(zone.mode_label)],
+    [cleanString(zone.substrate_label), cleanString(zone.mode_label)],
     " · ",
   );
   const actuatorUnavailable = Boolean(zone.actuator_unavailable);
@@ -461,11 +448,11 @@ export function renderIrrigationZone(
   const busyWater = busyAction === "water_now";
   const busyReset = busyAction === "reset_lockout";
 
-  const statusEid = _cleanText(zone.entities.status);
-  const dailyEid = _cleanText(zone.entities.daily_runtime);
-  const actuatorEid = _cleanText(zone.entities.actuator);
-  const waterNowEid = _cleanText(zone.entities.water_now);
-  const resetLockoutEid = _cleanText(zone.entities.reset_lockout);
+  const statusEid = cleanString(zone.entities.status);
+  const dailyEid = cleanString(zone.entities.daily_runtime);
+  const actuatorEid = cleanString(zone.entities.actuator);
+  const waterNowEid = cleanString(zone.entities.water_now);
+  const resetLockoutEid = cleanString(zone.entities.reset_lockout);
 
   // Fail closed on P0 leaks, lockouts, actuator faults, advisor mode, or missing control entities.
   const canWaterNow = Boolean(
@@ -499,7 +486,7 @@ export function renderIrrigationZone(
   const safeDailyMaxS = _safeNonNegSeconds(zone.daily_max_s);
   const usedStr = formatSecondsShort(safeDailyRuntimeS, lang);
   const maxStr = formatSecondsShort(safeDailyMaxS, lang);
-  const budgetPct = _clampPct(zone.daily_budget_pct);
+  const budgetPct = clampPercent(zone.daily_budget_pct);
   const budgetTone = dailyBudgetTone(budgetPct, zone.daily_max_s);
   const dashSep = formatDashSep(lang);
   // Per WAI-ARIA 1.2 (button children are presentational), the budget bar inside `<button>` stays decorative.
@@ -564,7 +551,7 @@ export function renderIrrigationZone(
     ? t("status_locked_short")
     : normalizedStatus === "leak_sensor_unavailable" && zone.leak_sensor_unavailable
       ? t("status_paused_short")
-      : _cleanText(zone.status_label) || normalizedStatus;
+      : cleanString(zone.status_label) || normalizedStatus;
   const lockoutReasonText =
     formatLockoutReason(zone.lockout_reason, lang) ||
     formatLockoutReason(zone.status_label, lang) ||
@@ -606,10 +593,10 @@ export function renderIrrigationZone(
   const resetLockoutAria = zoneLabel
     ? `${t("reset_lockout_btn")}${dashSep}${zoneLabel}`
     : t("reset_lockout_btn");
-  const advisorRecommendation = _cleanText(zone.advisor_recommendation);
+  const advisorRecommendation = cleanString(zone.advisor_recommendation);
 
   // Engine counts completed pulses in cycle: active automatic pulse is pulses_in_cycle + 1.
-  const completedPulses = _safeNonNegInt(zone.pulses_in_cycle);
+  const completedPulses = safeNonNegativeInt(zone.pulses_in_cycle);
   const cyclePulseNum =
     normalizedStatus === "pulsing"
       ? completedPulses + 1

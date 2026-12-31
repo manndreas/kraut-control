@@ -13,6 +13,7 @@ import { triggerBrowserDownload } from "../../export_client.ts";
 import type { SettingsCardI18nKey } from "../../generated/i18n/settings_card.ts";
 import { writeTextToClipboard } from "../../shared/clipboard.ts";
 import { isGermanLang } from "../../shared/format.ts";
+import { isPlainRecord } from "../../shared/guards.ts";
 import { showToast, type ToastOptions } from "../../toast.ts";
 import type {
   HomeAssistant,
@@ -45,10 +46,6 @@ interface _FileInputLike {
 type _SanitizedValueResult = { ok: true; value: unknown } | { ok: false; error: string };
 type _SanitizedObjectResult =
   { ok: true; data: Record<string, unknown> } | { ok: false; error: string };
-
-function _isPlainObject(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
-}
 
 function _getFileInput(ev: Event): _FileInputLike | null {
   const target = ev.target;
@@ -340,7 +337,7 @@ export class SettingsPortabilityController implements ReactiveController {
       ) {
         return;
       }
-      if (!_isPlainObject(data)) {
+      if (!isPlainRecord(data)) {
         if (!opts?.silent) {
           this._setHostError(
             `${this._opts.t("export_error")} ${extractHaErrorMessage(data, undefined, lang)}`,
@@ -555,7 +552,7 @@ export class SettingsPortabilityController implements ReactiveController {
       ) {
         return;
       }
-      if (!_isPlainObject(res)) {
+      if (!isPlainRecord(res)) {
         this._setHostError(
           `${this._opts.t("import_error")} ${extractHaErrorMessage(res, undefined, lang)}`,
         );

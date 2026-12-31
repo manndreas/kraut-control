@@ -10,6 +10,7 @@ import { live } from "lit/directives/live.js";
 
 import type { RunCardI18nKey } from "../../generated/i18n/run_card.ts";
 import { formatDashSep, formatInteger } from "../../shared/format.ts";
+import { optText } from "../../shared/guards.ts";
 import type {
   RunEnergyPayload,
   RunHarvestReadinessPayload,
@@ -25,6 +26,7 @@ import {
   activePlannedDays,
   akfDisplayPercent,
   akfTone,
+  clampOptPercent,
   formatCurrency,
   formatEnergyKwh,
   formatPercent,
@@ -34,6 +36,7 @@ import {
   harvestWindowTone,
   isDestructiveConfirmAction,
   isPrimaryLifecycleAction,
+  optAttr,
   parseOptionalDryYield,
   phaseAccentColor,
   phaseIcon,
@@ -113,16 +116,6 @@ const _PLAN_STATUS_MAP: Readonly<Record<RunPhasePlanStatus, RunPhasePlanStatus>>
   } as const satisfies Readonly<Record<RunPhasePlanStatus, RunPhasePlanStatus>>),
 );
 
-function _optText(value: string | null | undefined): string | null {
-  if (typeof value !== "string") return null;
-  const trimmed = value.trim();
-  return trimmed || null;
-}
-
-function _optAttr(value: string | null | undefined): string | typeof nothing {
-  return _optText(value) ?? nothing;
-}
-
 function _optHandler<T extends (...args: never[]) => unknown>(
   handler: T | null | undefined,
 ): T | null {
@@ -152,11 +145,6 @@ function _positiveCount(value: number | null | undefined): number | null {
   return Math.floor(num);
 }
 
-function _clampPercent(value: number | null | undefined): number {
-  const num = _nonNegativeFinite(value);
-  return num === null ? 0 : Math.min(100, num);
-}
-
 function _normalizePlanStatus(status: string | null | undefined): RunPhasePlanStatus {
   return typeof status === "string" && Object.hasOwn(_PLAN_STATUS_MAP, status)
     ? _PLAN_STATUS_MAP[status as RunPhasePlanStatus]
@@ -168,8 +156,8 @@ function _disambiguatedButtonLabel(
   contextLabel: string,
   lang: string,
 ): string | typeof nothing {
-  const cleanVisible = _optText(visibleLabel);
-  const cleanContext = _optText(contextLabel);
+  const cleanVisible = optText(visibleLabel);
+  const cleanContext = optText(contextLabel);
   if (!cleanVisible || !cleanContext) return nothing;
   // Leading visible text preserves WCAG 2.5.3 Label in Name while disambiguating sibling "Details" CTAs.
   return `${cleanVisible}${formatDashSep(lang)}${cleanContext}`;
@@ -182,8 +170,8 @@ function _resolveTeaserTitle(
   t: RunTranslate,
 ): string | null {
   return compact
-    ? (_optText(compactTooltip) ?? _optText(t("compact_open_journal")))
-    : _optText(t(fullTitleKey));
+    ? (optText(compactTooltip) ?? optText(t("compact_open_journal")))
+    : optText(t(fullTitleKey));
 }
 
 export function renderActionErrorBanner(
@@ -193,11 +181,11 @@ export function renderActionErrorBanner(
   onDismiss: () => void,
 ): TemplateResult | typeof nothing {
   if (!error || error.scope !== scope) return nothing;
-  const message = _optText(error.message);
+  const message = optText(error.message);
   if (!message) return nothing;
   return renderDismissibleAlert({
     message,
-    dismissLabel: _optText(dismissLabel) ?? "",
+    dismissLabel: optText(dismissLabel) ?? "",
     onDismiss,
     extraClass: "run-action-error",
     dismissActionError: true,
@@ -387,7 +375,7 @@ function _renderStartNewFields(opts: {
                   autocomplete="off"
                   class="kc-input run-start-new-input"
                   data-source-mother-label-input="true"
-                  placeholder=${_optAttr(t("source_mother_custom_placeholder"))}
+                  placeholder=${optAttr(t("source_mother_custom_placeholder"))}
                   ?disabled=${busy}
                   .value=${live(draft.sourceMotherLabel)}
                   @input=${(ev: Event) => {
@@ -423,14 +411,14 @@ export function renderRunConfirmBar(ctx: RenderConfirmBarContext): TemplateResul
   const spec = _CONFIRM_ACTION_SPECS.get(pendingAction);
   if (!spec || spec.scope !== scope) return nothing;
 
-  const lang = _optText(ctx.lang) ?? _optText(data.language) ?? "en";
-  const growboxName = _optText(data.growbox) ?? _optText(fallbackGrowbox) ?? "";
+  const lang = optText(ctx.lang) ?? optText(data.language) ?? "en";
+  const growboxName = optText(data.growbox) ?? optText(fallbackGrowbox) ?? "";
   const promptKey: RunCardI18nKey =
     pendingAction === "start_new" && data.run_type === "mother"
       ? "confirm_retire_mother"
       : spec.promptKey;
   const promptText = t(promptKey, { growbox: growboxName });
-  const cleanPrompt = _optText(promptText);
+  const cleanPrompt = optText(promptText);
   const confirmLabel = t(spec.confirmKey);
   const confirmBarId = `run-confirm-bar-${pendingAction}`;
   const promptId = `run-confirm-prompt-${pendingAction}`;
@@ -485,7 +473,7 @@ export function renderRunConfirmBar(ctx: RenderConfirmBarContext): TemplateResul
                     enterkeyhint="done"
                     class="kc-input run-plan-input run-confirm-yield-input kc-tabular"
                     data-dry-yield-input="true"
-                    placeholder=${_optAttr(t("dry_yield_placeholder"))}
+                    placeholder=${optAttr(t("dry_yield_placeholder"))}
                     ?disabled=${busy}
                     aria-invalid=${dryYieldInvalid ? "true" : "false"}
                     aria-describedby=${dryYieldInvalid ? "run-dry-yield-err" : nothing}
@@ -894,7 +882,7 @@ function _renderRunMetaChips(
   t: RunTranslate,
 ): TemplateResult | typeof nothing {
   const isMother = data.run_type === "mother";
-  const sourceMotherLabel = _optText(data.source_mother_label);
+  const sourceMotherLabel = optText(data.source_mother_label);
   const cuttingsTotal = _positiveCount(data.total_cuttings_taken);
   const showCuttingsChip = isMother || cuttingsTotal !== null;
   if (!isMother && sourceMotherLabel === null && !showCuttingsChip) {
@@ -950,10 +938,10 @@ function _renderRunMetaChips(
 
 export function renderRunIdentityHeader(ctx: RenderIdentityHeaderContext): TemplateResult {
   const { data, t, onOpenMoreInfo, compact = false, onOpenJournal, compactTooltip } = ctx;
-  const lang = _optText(ctx.lang) ?? _optText(data.language) ?? "en";
-  const openDetailsAttr = _optAttr(t("open_details"));
-  const runDisplayName = _optText(data.display_name) ?? _optText(data.run_name) ?? "";
-  const runId = _optText(data.run_id);
+  const lang = optText(ctx.lang) ?? optText(data.language) ?? "en";
+  const openDetailsAttr = optAttr(t("open_details"));
+  const runDisplayName = optText(data.display_name) ?? optText(data.run_name) ?? "";
+  const runId = optText(data.run_id);
   const runTitleTooltip =
     runDisplayName && runId ? `${runDisplayName} (${runId})` : runDisplayName || runId || null;
   const runDayStr = formatInteger(_positiveInt(data.run_day) ?? 1, lang);
@@ -994,7 +982,7 @@ export function renderRunIdentityHeader(ctx: RenderIdentityHeaderContext): Templ
       });
     }
     const openJournal = _optHandler(onOpenJournal);
-    const headTooltip = _optText(compactTooltip) ?? _optText(t("compact_open_journal"));
+    const headTooltip = optText(compactTooltip) ?? optText(t("compact_open_journal"));
     const compactInner = html`
       <span class="run-icon-badge" aria-hidden="true">
         <ha-icon icon=${phaseIcon(data.phase)} aria-hidden="true"></ha-icon>
@@ -1044,9 +1032,9 @@ export function renderRunIdentityHeader(ctx: RenderIdentityHeaderContext): Templ
     return html`<div class="run-head">${compactInner}</div>`;
   }
 
-  const phaseLabel = _optText(data.phase_label);
-  const runDayEntityId = _optText(data.entities?.run_day);
-  const phaseDayEntityId = _optText(data.entities?.phase_day);
+  const phaseLabel = optText(data.phase_label);
+  const runDayEntityId = optText(data.entities?.run_day);
+  const phaseDayEntityId = optText(data.entities?.phase_day);
 
   return html`
     <div class="run-head">
@@ -1115,7 +1103,7 @@ export function renderRunTabs(ctx: RenderTabsContext): TemplateResult | typeof n
   };
 
   return html`
-    <div class="kc-segmented run-tabs" role="tablist" aria-label=${_optAttr(t("tabs_label"))}>
+    <div class="kc-segmented run-tabs" role="tablist" aria-label=${optAttr(t("tabs_label"))}>
       ${validTabs.map((tab) => {
         const selected = effectiveActive === tab;
         const badgeTone = resolveTabBadgeTone(tab, data);
@@ -1164,8 +1152,8 @@ export function renderStabilityGrid(ctx: RenderStabilityGridContext): TemplateRe
     : t(stabPres.hintKey);
   const stabTileToneClass =
     stabPres.tone === "warn" || stabPres.tone === "error" ? `is-${stabPres.tone}` : "";
-  const stabilityEntityId = _optText(data.entities?.stability_score);
-  const openDetailsAttr = _optAttr(t("open_details"));
+  const stabilityEntityId = optText(data.entities?.stability_score);
+  const openDetailsAttr = optAttr(t("open_details"));
   const currentStability = _nonNegativeFinite(data.stability_current_pct);
   const runAvgStability = _nonNegativeFinite(data.stability_run_avg_pct);
 
@@ -1314,7 +1302,7 @@ function _renderHarvestTeaser(
           end: formatInteger(windowEnd, lang),
         })
       : "—";
-  const progressPct = _clampPercent(hr.progress_pct);
+  const progressPct = clampOptPercent(hr.progress_pct);
   const latest = hr.latest_trichomes ?? null;
   const clearPct = _nonNegativeInt(latest?.clear_pct);
   const cloudyPct = _nonNegativeInt(latest?.cloudy_pct);
@@ -1393,17 +1381,17 @@ function _renderPhasePlanTeaser(
     if (_normalizePlanStatus(item.status) !== "completed" || item.is_actual !== true) continue;
     const compDays = _positiveInt(item.actual_days) ?? _positiveInt(item.planned_days);
     if (compDays === null) continue;
-    const daysText = _optText(t("phase_plan_days_short", { days: formatInteger(compDays, lang) }));
+    const daysText = optText(t("phase_plan_days_short", { days: formatInteger(compDays, lang) }));
     if (!daysText) continue;
     lastCompletedActual = {
-      label: _optText(item.label) ?? "",
+      label: optText(item.label) ?? "",
       daysText,
     };
   }
   const activeItem = items.find((item) => _normalizePlanStatus(item.status) === "active") ?? null;
   const activeActual = _nonNegativeInt(activeItem?.actual_days);
   const activePlanned = _positiveInt(activeItem?.planned_days);
-  const activeLabel = _optText(activeItem?.label);
+  const activeLabel = optText(activeItem?.label);
   let activeMeta = lastCompletedActual ? "" : totalPlannedText;
   if (activeActual !== null && activePlanned !== null) {
     const ratio = t("phase_plan_day_ratio", {

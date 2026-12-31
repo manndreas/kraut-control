@@ -90,17 +90,17 @@ export const IRRIGATION_CARD_STYLES = css`
   .irr-status-badge.is-active {
     background: color-mix(in srgb, #0284c7 18%, var(--kc-surface-card, #fff));
     color: color-mix(in srgb, #0284c7 80%, var(--primary-text-color, #212121));
-    box-shadow: 0 0 0 3px color-mix(in srgb, #0ea5e9 22%, transparent);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--kc-accent-sky, #0ea5e9) 22%, transparent);
     animation: irr-pulse-ring 1.8s ease-in-out infinite;
   }
 
   @keyframes irr-pulse-ring {
     0%,
     100% {
-      box-shadow: 0 0 0 2px color-mix(in srgb, #0ea5e9 18%, transparent);
+      box-shadow: 0 0 0 2px color-mix(in srgb, var(--kc-accent-sky, #0ea5e9) 18%, transparent);
     }
     50% {
-      box-shadow: 0 0 0 5px color-mix(in srgb, #0ea5e9 28%, transparent);
+      box-shadow: 0 0 0 5px color-mix(in srgb, var(--kc-accent-sky, #0ea5e9) 28%, transparent);
     }
   }
 
@@ -418,7 +418,7 @@ export const IRRIGATION_CARD_STYLES = css`
   }
 
   .irr-gauge-zone.is-dry {
-    background: color-mix(in srgb, #f59e0b 18%, transparent);
+    background: color-mix(in srgb, var(--kc-accent-amber, #f59e0b) 18%, transparent);
   }
 
   .irr-gauge-zone.is-wet {
@@ -427,7 +427,11 @@ export const IRRIGATION_CARD_STYLES = css`
 
   /* Mix needle fills toward --primary-text-color so they clear >= 3:1 over both track and colored zone bands. */
   .irr-gauge-needle {
-    background: color-mix(in srgb, #10b981 56%, var(--primary-text-color, #212121));
+    background: color-mix(
+      in srgb,
+      var(--kc-accent-emerald, #10b981) 56%,
+      var(--primary-text-color, #212121)
+    );
   }
 
   .irr-gauge-needle.is-dry {

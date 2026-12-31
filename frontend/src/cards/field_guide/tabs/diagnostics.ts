@@ -7,6 +7,7 @@ import { unsafeHTML } from "lit/directives/unsafe-html.js";
 import { unsafeSVG } from "lit/directives/unsafe-svg.js";
 import { renderSafeInlineMarkdownHtml } from "../../../markdown.ts";
 import { isGermanLang } from "../../../shared/format.ts";
+import { cleanString as cleanText, isPlainRecord } from "../../../shared/guards.ts";
 import { matchesSearchTokens } from "../../../shared/search.ts";
 import type { SubstrateReference, TentContext } from "../../../types.ts";
 import { renderDiagLiveTemplate } from "../live.ts";
@@ -76,16 +77,8 @@ const SAFE_DOC_FILE_RE =
   /^[A-Za-z0-9][A-Za-z0-9._-]*(?:\/[A-Za-z0-9][A-Za-z0-9._-]*)*(?:#[A-Za-z0-9._-]+)?$/;
 const DOTDOT_SEGMENT_RE = /(?:^|\/)\.\.(?:\/|$|[?#])/;
 
-function isPlainRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
-}
-
 function readOwn(obj: unknown, key: string): unknown {
   return isPlainRecord(obj) && Object.hasOwn(obj, key) ? obj[key] : undefined;
-}
-
-function cleanText(value: unknown): string {
-  return typeof value === "string" ? value.trim() : "";
 }
 
 function uiText(

@@ -10,6 +10,7 @@ import { html, nothing, type TemplateResult } from "lit";
 
 import type { JournalCardI18nKey } from "../../generated/i18n/journal_card.ts";
 import { isGermanLang } from "../../shared/format.ts";
+import { safeNonNegativeInt } from "../../shared/guards.ts";
 import { isSafeMediaPath, resolveSafeMediaSrc } from "../../shared/media_url.ts";
 import type { JournalCameraMeta, JournalRunSummary, JournalSnapshotItem } from "../../types.ts";
 import { handleRovingTabKeydown } from "../shared.ts";
@@ -32,11 +33,6 @@ const _CSS_VAR_COLOR_RE =
 // Span all 7 columns inside `.jr-cal-grid` so semantic `role="row"` wrappers match its visual track geometry.
 const _CALENDAR_ROW_STYLE =
   "grid-column:1/-1;display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px";
-
-function _safeNonNegativeInt(value: number | null | undefined): number {
-  if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) return 0;
-  return Math.trunc(value);
-}
 
 function _sanitizeCssColor(raw: string | null | undefined): string {
   const trimmed = typeof raw === "string" ? raw.trim() : "";
@@ -279,9 +275,9 @@ function _renderCalendarCell(
     `;
   }
 
-  const runDay = _safeNonNegativeInt(b.runDay);
-  const photoCount = _safeNonNegativeInt(b.photoCount);
-  const noteCount = _safeNonNegativeInt(b.noteCount);
+  const runDay = safeNonNegativeInt(b.runDay);
+  const photoCount = safeNonNegativeInt(b.photoCount);
+  const noteCount = safeNonNegativeInt(b.noteCount);
   const ariaParts = [formatShortDate(dateKey, lang)];
   if (runDay > 0) {
     ariaParts.push(`${L.day_prefix} ${runDay}`);
@@ -464,13 +460,13 @@ export function renderDaySummary(props: DaySummaryProps): TemplateResult | typeo
   const tempStr = c ? formatRangeStat(c.tempMin, c.tempAvg, c.tempMax, 1, tempSuffix, lang) : null;
   const rhStr = c ? formatRangeStat(c.rhMin, c.rhAvg, c.rhMax, 0, rhSuffix, lang) : null;
   const vpdStr = c ? formatRangeStat(c.vpdMin, c.vpdAvg, c.vpdMax, 2, vpdSuffix, lang) : null;
-  const runDay = _safeNonNegativeInt(bucket.runDay);
+  const runDay = safeNonNegativeInt(bucket.runDay);
   const dayLabel = runDay > 0 ? `${L.day_prefix} ${runDay}` : "";
   const shortDate = formatShortDate(bucket.dateKey, lang).trim();
   const phaseLabel = bucket.phaseLabel.trim();
   const summaryHeading = [dayLabel, shortDate, phaseLabel].filter(Boolean).join(" · ");
-  const photoCount = _safeNonNegativeInt(bucket.photoCount);
-  const noteCount = _safeNonNegativeInt(bucket.noteCount);
+  const photoCount = safeNonNegativeInt(bucket.photoCount);
+  const noteCount = safeNonNegativeInt(bucket.noteCount);
 
   return html`
     <div
@@ -621,7 +617,7 @@ function _renderCameraTabs(
       </button>
       ${cameras.map((cam) => {
         const isCamActive = activeCameraId === cam.entity_id;
-        const camCount = _safeNonNegativeInt(cam.snapshot_count);
+        const camCount = safeNonNegativeInt(cam.snapshot_count);
         const camCls = ["kc-btn-secondary", "jr-cam-tab", isCamActive ? "is-active" : ""]
           .filter(Boolean)
           .join(" ");
@@ -735,7 +731,7 @@ function _renderPhotoCard(
   const src = !failed ? safeSrc : null;
 
   const climate = formatClimateContext(snap, props.lang ?? "en", L.rh_unit);
-  const runDay = _safeNonNegativeInt(snap.run_day);
+  const runDay = safeNonNegativeInt(snap.run_day);
   const runDayText = runDay > 0 ? `${L.day_prefix} ${runDay}` : "";
   const phaseLabel = snap.phase_label.trim();
   const cameraLabel = snap.camera_label?.trim() || "";
@@ -831,8 +827,8 @@ function _renderPhotoCard(
 
 export function renderPhotoGallery(props: PhotoGalleryProps): TemplateResult {
   const { run, cameras, snapshots, labels: L } = props;
-  const matchingCount = _safeNonNegativeInt(props.totalMatchingCount);
-  const totalSnapshotCount = _safeNonNegativeInt(props.totalSnapshotCount);
+  const matchingCount = safeNonNegativeInt(props.totalMatchingCount);
+  const totalSnapshotCount = safeNonNegativeInt(props.totalSnapshotCount);
   const isFiltered = matchingCount !== totalSnapshotCount;
   const timelapseEnabled = props.timelapseEnabled !== false;
   const multiCamera = cameras.length >= 2;
@@ -847,7 +843,7 @@ export function renderPhotoGallery(props: PhotoGalleryProps): TemplateResult {
         timelapseEnabled,
       )
     : _resolveSafeTimelapseUrl(run.timelapse_url, run.timelapse_generate_url, timelapseEnabled);
-  const activeSnapCount = _safeNonNegativeInt(
+  const activeSnapCount = safeNonNegativeInt(
     activeCamera ? activeCamera.snapshot_count : run.snapshot_count,
   );
   const showNeedsPhotos = !playUrl && timelapseEnabled && activeSnapCount >= 1;

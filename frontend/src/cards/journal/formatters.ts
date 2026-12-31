@@ -10,6 +10,7 @@ import {
   formatJournalTimestamp,
   isGermanLang,
 } from "../../shared/format.ts";
+import { cleanString, safeNonNegativeInt } from "../../shared/guards.ts";
 import {
   type OptionalTrichomeDraftState,
   parseOptionalTrichomeDraft,
@@ -135,7 +136,7 @@ export const MAX_CUTTINGS_COUNT = 500;
 
 /** Parse and validate an optional cuttings-count string (whole number in 1..500). */
 export function parseOptionalCuttingsCount(raw: string): ParsedOptionalCuttingsCount {
-  const trimmed = _trimStr(raw);
+  const trimmed = cleanString(raw);
   if (!trimmed) {
     return { provided: false, valid: true, value: null };
   }
@@ -160,15 +161,6 @@ export function hasCuttingsTag(tags: readonly string[] | null | undefined): bool
 const _DEFAULT_TAG_COLOR = "#607d8b";
 const _MEDIA_TAG_COLOR = "#00acc1";
 const _DEFAULT_TAG_ICON = "mdi:tag-outline";
-
-function _trimStr(value: unknown): string {
-  return typeof value === "string" ? value.trim() : "";
-}
-
-function _safeNonNegativeInt(value: number | null | undefined): number {
-  if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) return 0;
-  return Math.trunc(value);
-}
 
 /** Return a clean initial draft for the New Entry composer. */
 export function createDefaultComposerDraft(): JournalEntryDraft {
@@ -200,15 +192,15 @@ export function entryDraftHasContent(opts: {
   cuttingsCountProvided?: boolean;
   tags?: readonly string[] | null;
 }): boolean {
-  if (_trimStr(opts.title) || _trimStr(opts.content)) return true;
-  if (_safeNonNegativeInt(opts.snapshotCount) > 0) return true;
+  if (cleanString(opts.title) || cleanString(opts.content)) return true;
+  if (safeNonNegativeInt(opts.snapshotCount) > 0) return true;
   if (opts.attachLivePhoto || opts.trichomesProvided || opts.cuttingsCountProvided) return true;
-  return Boolean(opts.tags?.some((tag) => _trimStr(tag).toLowerCase() === "phase_change"));
+  return Boolean(opts.tags?.some((tag) => cleanString(tag).toLowerCase() === "phase_change"));
 }
 
 /** True when Markdown journal content exceeds the inline preview threshold (> 400 chars or > 6 lines). */
 export function isLongJournalContent(content: string | null | undefined): boolean {
-  const trimmed = _trimStr(content);
+  const trimmed = cleanString(content);
   if (!trimmed) return false;
   if (trimmed.length > LONG_JOURNAL_CONTENT_CHARS) return true;
   return trimmed.split(/\r\n|\r|\n/).length > LONG_JOURNAL_CONTENT_LINES;
@@ -266,7 +258,7 @@ export function isMotherRunTypeBlocked(
   run: Pick<JournalRunSummary, "status" | "active_phase"> | null | undefined,
 ): boolean {
   if (run?.status !== "active") return false;
-  const phase = _trimStr(run.active_phase).toLowerCase();
+  const phase = cleanString(run.active_phase).toLowerCase();
   return Boolean(phase && _NON_VEGETATIVE_PHASES.has(phase));
 }
 
@@ -275,7 +267,7 @@ export function shouldPromoteCuttingsTag(
   run: Pick<JournalRunSummary, "run_type" | "active_phase"> | null | undefined,
 ): boolean {
   if (!run) return false;
-  return run.run_type === "mother" || _trimStr(run.active_phase).toLowerCase() === "propagation";
+  return run.run_type === "mother" || cleanString(run.active_phase).toLowerCase() === "propagation";
 }
 
 // Keep keys and MDI icons aligned with Python `_JOURNAL_TAG_ICONS` in `widgets/journal.py`.
@@ -338,15 +330,15 @@ export function partitionPresetTags(
 
 /** Resolve the semantic MDI icon for a preset or custom journal tag. */
 export function tagIcon(tag: string | null | undefined, explicit?: string | null): string {
-  const trimmed = _trimStr(explicit);
+  const trimmed = cleanString(explicit);
   if (trimmed) return trimmed;
-  const key = _trimStr(tag).toLowerCase();
+  const key = cleanString(tag).toLowerCase();
   return _isPresetTagId(key) ? _TAG_ICONS[key] : _DEFAULT_TAG_ICON;
 }
 
 /** Resolve the accent color for a preset or custom journal tag. */
 export function tagColor(tag: string | null | undefined, hasMedia = false): string {
-  const key = _trimStr(tag).toLowerCase();
+  const key = cleanString(tag).toLowerCase();
   if (_isPresetTagId(key)) return TAG_COLORS[key];
   return hasMedia ? _MEDIA_TAG_COLOR : _DEFAULT_TAG_COLOR;
 }
@@ -357,20 +349,20 @@ export function classifyPhotoRemoval(
   entryId: string | null | undefined,
   filePath: string | null | undefined,
 ): LightboxPhotoRemovalMode {
-  const cleanEntryId = _trimStr(entryId);
-  const cleanFilePath = _trimStr(filePath);
+  const cleanEntryId = cleanString(entryId);
+  const cleanFilePath = cleanString(filePath);
   if (!cleanEntryId || !cleanFilePath) return "delete_permanent";
   const otherRefs = timeline.some(
     (entry) =>
-      _trimStr(entry.entry_id) !== cleanEntryId &&
-      Boolean(entry.media?.some((media) => _trimStr(media.file_path) === cleanFilePath)),
+      cleanString(entry.entry_id) !== cleanEntryId &&
+      Boolean(entry.media?.some((media) => cleanString(media.file_path) === cleanFilePath)),
   );
   if (otherRefs) return "unlink_shared";
-  const entry = timeline.find((item) => _trimStr(item.entry_id) === cleanEntryId);
+  const entry = timeline.find((item) => cleanString(item.entry_id) === cleanEntryId);
   if (!entry) return "delete_permanent";
   let remainingPhotoCount = 0;
   for (const media of entry.media ?? []) {
-    const mediaPath = _trimStr(media.file_path);
+    const mediaPath = cleanString(media.file_path);
     if (mediaPath && mediaPath !== cleanFilePath) {
       remainingPhotoCount += 1;
     }
@@ -391,7 +383,7 @@ export function classifyPhotoRemoval(
 
 /** Normalize one user-entered tag string, collapsing whitespace and bounding length. */
 export function normalizeTagInput(raw: string): string {
-  const collapsed = _trimStr(raw).replace(/\s+/g, " ");
+  const collapsed = cleanString(raw).replace(/\s+/g, " ");
   let bounded = collapsed.slice(0, MAX_JOURNAL_TAG_LENGTH);
   // Drop a trailing unpaired UTF-16 high surrogate when a multi-byte glyph straddles the cap.
   const lastCode = bounded.charCodeAt(bounded.length - 1);
@@ -422,7 +414,7 @@ export function addTagsToList(
   presetTags?: readonly JournalTagMeta[],
 ): string[] {
   const next = [...tags];
-  if (!_trimStr(rawInput)) return next;
+  if (!cleanString(rawInput)) return next;
   const presetByLower = new Map<string, string>();
   for (const id of Object.keys(_TAG_ICONS)) {
     presetByLower.set(id, id);
@@ -492,16 +484,16 @@ export function runDisplayLabel(run: {
   run_name?: string | null;
   run_id: string;
 }): string {
-  return _trimStr(run.display_name) || _trimStr(run.run_name) || _trimStr(run.run_id);
+  return cleanString(run.display_name) || cleanString(run.run_name) || cleanString(run.run_id);
 }
 
 function _isSameRun(a: JournalRunSummary, b: JournalRunSummary): boolean {
   if (a === b) return true;
-  const aSel = _trimStr(a.selector);
-  const bSel = _trimStr(b.selector);
+  const aSel = cleanString(a.selector);
+  const bSel = cleanString(b.selector);
   if (aSel && bSel) return aSel === bSel;
-  const aId = _trimStr(a.run_id);
-  const bId = _trimStr(b.run_id);
+  const aId = cleanString(a.run_id);
+  const bId = cleanString(b.run_id);
   return Boolean(aId && bId && aId === bId && a.status === b.status);
 }
 
@@ -511,7 +503,9 @@ function _hasTimelapseMedia(media: {
   timelapse_generate_url?: string | null;
 }): boolean {
   return Boolean(
-    media.has_timelapse || _trimStr(media.timelapse_url) || _trimStr(media.timelapse_generate_url),
+    media.has_timelapse ||
+      cleanString(media.timelapse_url) ||
+      cleanString(media.timelapse_generate_url),
   );
 }
 
@@ -535,7 +529,7 @@ export function formatZipContentsSummary(opts: {
     labels: L,
   } = opts;
   const targets = scope === "all" && runs.length > 1 ? runs : [selectedRun];
-  const photoCount = targets.reduce((acc, run) => acc + _safeNonNegativeInt(run.snapshot_count), 0);
+  const photoCount = targets.reduce((acc, run) => acc + safeNonNegativeInt(run.snapshot_count), 0);
   const hasRunTimelapse = (run: JournalRunSummary): boolean => {
     if (_hasTimelapseMedia(run)) return true;
     // Match by selector/identity too because JSON WS payloads clone `selected_run` from `runs[]`.
@@ -545,7 +539,7 @@ export function formatZipContentsSummary(opts: {
     // Backend explicitly sets `timelapse_generate_url: null` when < 2 eligible snapshots exist;
     // only fall back to `snapshot_count >= 2` when the field is absent on sparse payloads.
     if (run.timelapse_generate_url !== undefined) return false;
-    return _safeNonNegativeInt(run.snapshot_count) >= 2;
+    return safeNonNegativeInt(run.snapshot_count) >= 2;
   };
   const willIncludeTimelapse = timelapseEnabled && targets.some(hasRunTimelapse);
 

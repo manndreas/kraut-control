@@ -817,7 +817,7 @@ export const AI_CHECK_TAB_STYLES = css`
     padding: 0;
     border: none;
     border-radius: 999px;
-    background: rgba(0, 0, 0, 0.78);
+    background: var(--kc-scrim-heavy, rgba(0, 0, 0, 0.78));
     color: #fff;
     font: inherit;
     cursor: pointer;

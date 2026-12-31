@@ -8,6 +8,7 @@ import { html, nothing, type TemplateResult } from "lit";
 
 import type { RunCardI18nKey } from "../../generated/i18n/run_card.ts";
 import { formatDashSep, formatGeneticsLabel, formatInteger } from "../../shared/format.ts";
+import { optText } from "../../shared/guards.ts";
 import type {
   RunEnergyPayload,
   RunEnergyRoleItem,
@@ -20,6 +21,7 @@ import {
   formatRolePercent,
   formatTariff,
   formatWatts,
+  optAttr,
   roleEnergyColor,
 } from "./helpers.ts";
 
@@ -96,16 +98,6 @@ export function forecastMethodLabelKey(
   return typeof method === "string" ? (_FORECAST_METHOD_KEYS.get(method) ?? null) : null;
 }
 
-function _optText(value: string | null | undefined): string | null {
-  if (typeof value !== "string") return null;
-  const trimmed = value.trim();
-  return trimmed || null;
-}
-
-function _optAttr(value: string | null | undefined): string | typeof nothing {
-  return _optText(value) ?? nothing;
-}
-
 function _nonNegativeFinite(value: number | null | undefined): number | null {
   // Adding 0 normalizes -0 to +0 so downstream comparisons and formatters stay sign-clean.
   return typeof value === "number" && Number.isFinite(value) && value >= 0 ? value + 0 : null;
@@ -122,7 +114,7 @@ function _normalizeRemainingDays(value: number | null | undefined): number | nul
 function _joinTitleParts(parts: readonly (string | null | undefined)[]): string {
   const clean: string[] = [];
   for (const part of parts) {
-    const trimmed = _optText(part);
+    const trimmed = optText(part);
     if (trimmed) clean.push(trimmed);
   }
   return clean.join(" · ");
@@ -154,7 +146,7 @@ function _renderEnergyTile(opts: EnergyTileOptions): TemplateResult {
       <div
         class="kc-kpi-tile run-kpi-tile is-static"
         data-kpi=${opts.kpiKey}
-        title=${_optAttr(opts.title)}
+        title=${optAttr(opts.title)}
       >
         ${content}
       </div>
@@ -166,7 +158,7 @@ function _renderEnergyTile(opts: EnergyTileOptions): TemplateResult {
       type="button"
       class="kc-kpi-tile run-kpi-tile"
       data-kpi=${opts.kpiKey}
-      title=${_optAttr(opts.title)}
+      title=${optAttr(opts.title)}
       @click=${() => opts.onOpenMoreInfo(entityId)}
     >
       ${content}
@@ -281,7 +273,7 @@ function _renderLivePowerPill(
   t: RunTranslate,
   onOpenMoreInfo: (entityId: string | null | undefined) => void,
 ): TemplateResult | typeof nothing {
-  const entityId = _optText(energy.live_power_entity_id);
+  const entityId = optText(energy.live_power_entity_id);
 
   // Explicit backend unavailability takes precedence so stale or zero readings never mask an offline sensor.
   if (energy.live_power_unavailable) {
@@ -301,7 +293,7 @@ function _renderLivePowerPill(
             type="button"
             class="kc-chip run-watt-pill is-unavailable"
             data-live-power="unavailable"
-            title=${_optAttr(unavailTitle)}
+            title=${optAttr(unavailTitle)}
             @click=${() => onOpenMoreInfo(entityId)}
           >
             ${inner}
@@ -316,7 +308,7 @@ function _renderLivePowerPill(
           <span
             class="kc-chip run-watt-pill is-static is-unavailable"
             data-live-power="unavailable"
-            title=${_optAttr(unavailTitle)}
+            title=${optAttr(unavailTitle)}
           >
             ${inner}
           </span>
@@ -337,7 +329,7 @@ function _renderLivePowerPill(
         type="button"
         class="kc-chip run-watt-pill kc-tabular"
         data-live-power="true"
-        title=${_optAttr(openHint)}
+        title=${optAttr(openHint)}
         @click=${() => onOpenMoreInfo(entityId)}
       >
         ${inner}
@@ -354,7 +346,7 @@ function _renderLivePowerPill(
     <span
       class="kc-chip run-watt-pill is-static kc-tabular"
       data-live-power="true"
-      title=${_optAttr(t("live_power_summed_hint"))}
+      title=${optAttr(t("live_power_summed_hint"))}
     >
       ${inner}
     </span>
@@ -363,7 +355,7 @@ function _renderLivePowerPill(
 
 function _renderEnergyKwhItem(opts: EnergyKwhItemOptions): TemplateResult {
   const { kpiKey, label, value, entityId, openHint, lang, onOpenMoreInfo } = opts;
-  const cleanLabel = _optText(label);
+  const cleanLabel = optText(label);
   const ariaLabel = cleanLabel ? `${value}${formatDashSep(lang)}${cleanLabel}` : nothing;
 
   return html`
@@ -377,7 +369,7 @@ function _renderEnergyKwhItem(opts: EnergyKwhItemOptions): TemplateResult {
                 class="run-akf-hours-btn run-kwh-btn kc-tabular"
                 data-kpi=${kpiKey}
                 aria-label=${ariaLabel}
-                title=${_optAttr(openHint)}
+                title=${optAttr(openHint)}
                 @click=${() => onOpenMoreInfo(entityId)}
               >
                 <span>${value}</span>
@@ -408,8 +400,8 @@ function _normalizeRoleBreakdown(
     if (!item || typeof item.pct !== "number" || !Number.isFinite(item.pct) || item.pct <= 0) {
       continue;
     }
-    const role = _optText(item.role) ?? "";
-    const label = _optText(item.label) ?? (role ? role.replaceAll("_", " ") : "—");
+    const role = optText(item.role) ?? "";
+    const label = optText(item.label) ?? (role ? role.replaceAll("_", " ") : "—");
     const pctText = formatRolePercent(item.pct, lang);
     // Clamp segment width to [1, 100] so sub-1% slivers stay visible and >100% payloads never overflow.
     const barWidthPct = Math.min(100, Math.max(1, item.pct)).toFixed(1);
@@ -439,7 +431,7 @@ function _renderRoleBreakdown(
   if (roles.length === 0) return nothing;
 
   const heading = t("role_breakdown_heading");
-  const cleanHeading = _optText(heading);
+  const cleanHeading = optText(heading);
   const summary = roles.map((item) => `${item.label} ${item.pctText}`).join(", ");
   const barAriaLabel = cleanHeading ? `${cleanHeading}: ${summary}` : summary;
 
@@ -460,7 +452,7 @@ function _renderRoleBreakdown(
       <div class="run-role-legend">
         ${roles.map(
           (item) => html`
-            <span class="run-role-item kc-tabular" data-energy-role=${_optAttr(item.role)}>
+            <span class="run-role-item kc-tabular" data-energy-role=${optAttr(item.role)}>
               <span
                 class="run-role-dot"
                 style="--role-color: ${item.color}"
@@ -484,16 +476,16 @@ export function renderEnergyBlock(ctx: RenderEnergyBlockContext): TemplateResult
     lang,
   );
   const geneticsLabel =
-    formatGeneticsLabel(_optText(data.genetics_type), {
+    formatGeneticsLabel(optText(data.genetics_type), {
       genetics_autoflower: t("genetics_autoflower"),
       genetics_photoperiod: t("genetics_photoperiod"),
     }) ?? t("genetics_photoperiod");
   const tariffHint = t("cost_tariff_hint", { tariff: tariffStr });
   const openHint = t("open_details");
-  const runCostEntityId = _optText(energy.run_cost_entity_id);
-  const projectedCostEntityId = _optText(energy.projected_cost_entity_id);
-  const runEnergyEntityId = _optText(energy.run_energy_entity_id);
-  const lifetimeEnergyEntityId = _optText(energy.lifetime_energy_entity_id);
+  const runCostEntityId = optText(energy.run_cost_entity_id);
+  const projectedCostEntityId = optText(energy.projected_cost_entity_id);
+  const runEnergyEntityId = optText(energy.run_energy_entity_id);
+  const lifetimeEnergyEntityId = optText(energy.lifetime_energy_entity_id);
   const isRolling30d = energy.forecast_method === "rolling_30d" || data.run_type === "mother";
   const runCostTitle = _joinTitleParts(runCostEntityId ? [tariffHint, openHint] : [tariffHint]);
   const energyTooltip = isRolling30d
@@ -591,7 +583,7 @@ export function renderEnergyBlock(ctx: RenderEnergyBlockContext): TemplateResult
                     type="button"
                     class="run-akf-hours-btn run-kwh-btn run-tariff-btn kc-tabular"
                     data-action="edit-tariff"
-                    title=${_optAttr(t("tariff_edit_title"))}
+                    title=${optAttr(t("tariff_edit_title"))}
                     @click=${editTariffHandler}
                   >
                     <span>${tariffHint}</span>

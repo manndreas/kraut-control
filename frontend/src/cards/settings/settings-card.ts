@@ -14,7 +14,6 @@ import { html, nothing, type TemplateResult } from "lit";
 
 import "../../components/tooltip.ts";
 import { ConfirmActionController } from "../../controllers/confirm_action.ts";
-import { EscapeKeyController } from "../../controllers/escape.ts";
 import { extractHaErrorMessage } from "../../errors.ts";
 import {
   SETTINGS_CARD_I18N,
@@ -22,13 +21,8 @@ import {
 } from "../../generated/i18n/settings_card.ts";
 import { defineElementOnce, registerCustomCard } from "../../registry.ts";
 import { isGermanLang } from "../../shared/format.ts";
-import {
-  consumeSettingsHandoff,
-  readLastActiveGrowbox,
-  readSettingsViewState,
-  saveSettingsViewState,
-} from "../../shared/nav_handoff.ts";
-import { formatSignedOffset } from "../../shared/salt_test.ts";
+import { cleanString, isPlainRecord, lookupOwnState, ownAttrString } from "../../shared/guards.ts";
+import { saveSettingsViewState } from "../../shared/nav_handoff.ts";
 import {
   KC_ALERT_STYLES,
   KC_BUTTON_STYLES,
@@ -43,11 +37,8 @@ import {
 } from "../../styles/tokens.ts";
 import { showToast } from "../../toast.ts";
 import type {
-  CalibrationSensorInfo,
-  HassEntityState,
   HomeAssistant,
   IssueReportPayload,
-  SensorCalibrationUpdatePayload,
   SettingsCatalogPayload,
   SettingsGroupPayload,
   SettingsGrowboxPayload,
@@ -67,40 +58,43 @@ import {
   renderCardErrorBox,
   renderDismissibleAlert,
   resolveCardLang,
+  sanitizeNavigationPath,
   tCard,
-  unrefTimer,
 } from "../shared.ts";
+import {
+  callWsWithTimeout,
+  SensorCalibrationController,
+  UPDATE_SETTING_TIMEOUT_MS,
+} from "./calibration_actions.ts";
 import {
   type ActiveLimitJumpItem,
   buildScopeOptions,
   collectActiveLimitRows,
   countHiddenExpertRows,
-  DEFAULT_LIGHTS_ON_SHIFT_STEP_MINUTES,
   extractSharedLungRooms,
   filterRowsByExpertVisibility,
   findCatalogRow,
   findSharedLungRoomForGroup,
   formatOptionCandidateDisplay,
   isAdminAccessBlocked,
-  isHiddenByExpertMode,
   isRowActiveLimit,
   iterScopeGroups,
-  resolveDefaultGrowboxCategory,
   rowNeedsConfirmation,
   type SettingsCardConfig,
-  type SharedLungRoomScope,
   searchCatalogAcrossScopes,
 } from "./helpers.ts";
-import { SettingsPortabilityController } from "./portability_controller.ts";
+import { LightsOnShiftController } from "./lights_on_shift_controller.ts";
 import {
-  matchCalibrationSensorsForQuery,
-  renderSensorCalibrationSection,
-} from "./render_calibration.ts";
-import type {
-  PendingOptionConfirm,
-  SettingsLightsOnShiftContext,
-  SettingsRowRenderContext,
-} from "./render_controls.ts";
+  type ResolvedGrowboxNav,
+  resolveActiveGrowboxNav,
+  resolveActiveScopeId,
+  resolveHandoffOrRestore,
+  SettingsHighlightScrollController,
+  SettingsOverflowController,
+} from "./nav_scroll_helper.ts";
+import { SettingsPortabilityController } from "./portability_controller.ts";
+import { matchCalibrationSensorsForQuery } from "./render_calibration.ts";
+import type { PendingOptionConfirm, SettingsRowRenderContext } from "./render_controls.ts";
 import {
   collectRailData,
   navTabDomId,
@@ -115,10 +109,7 @@ import { renderSettingsGroup, renderUnconfiguredGroups } from "./render_sections
 import { renderHardwareWiringOverview } from "./render_wiring.ts";
 import { SETTINGS_CARD_STYLES } from "./styles.ts";
 
-export type { SettingsCardConfig };
-
-/** Bounded client-side timeout for `kraut_control/update_setting` WS mutations. */
-export const UPDATE_SETTING_TIMEOUT_MS = 25_000;
+export { type SettingsCardConfig, UPDATE_SETTING_TIMEOUT_MS };
 
 // Match backend `settings_catalog/validation.py` float equality tolerance.
 const _FLOAT_EQUALITY_TOLERANCE = 1e-6;
@@ -126,68 +117,11 @@ const _DECIMAL_NUMBER_RE = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/;
 const _HHMM_OPT_SECONDS_RE = /^([01]\d|2[0-3]):([0-5]\d)(?::[0-5]\d)?$/;
 const _HORIZONTAL_TRIM_RE = /^[ \t]+|[ \t]+$/g;
 
-function _callWsWithTimeout<T>(
-  promise: Promise<T>,
-  timeoutMs: number,
-): { promise: Promise<T>; cancel: () => void } {
-  let timer: ReturnType<typeof setTimeout> | null = null;
-  const cancel = (): void => {
-    if (timer !== null) {
-      clearTimeout(timer);
-      timer = null;
-    }
-  };
-  const raced = new Promise<T>((resolve, reject) => {
-    timer = setTimeout(() => {
-      timer = null;
-      reject({ code: "timeout" });
-    }, timeoutMs);
-    unrefTimer(timer);
-    promise.then(
-      (value) => {
-        cancel();
-        resolve(value);
-      },
-      (err) => {
-        cancel();
-        reject(err);
-      },
-    );
-  });
-  return { promise: raced, cancel };
-}
-
-type ResolvedGrowboxNav =
-  | { readonly navId: "limits"; readonly kind: "limits" }
-  | { readonly navId: "changed"; readonly kind: "changed" }
-  | { readonly navId: string; readonly kind: "group"; readonly group: SettingsGroupPayload };
-
-function _trimmedStr(value: unknown): string {
-  return typeof value === "string" ? value.trim() : "";
-}
-
 function _normalizeConfig(raw: unknown): SettingsCardConfig {
-  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+  if (!isPlainRecord(raw)) {
     return {};
   }
   return { ...(raw as SettingsCardConfig) };
-}
-
-function _isPlainObject(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
-}
-
-function _ownState(
-  states: Readonly<Record<string, HassEntityState | undefined>>,
-  entityId: string,
-): HassEntityState | undefined {
-  return Object.hasOwn(states, entityId) ? states[entityId] : undefined;
-}
-
-function _ownAttrString(attrs: Readonly<Record<string, unknown>>, key: string): string {
-  if (!Object.hasOwn(attrs, key)) return "";
-  const val = attrs[key];
-  return val === null || val === undefined ? "" : String(val);
 }
 
 function _safeGitHubIssueUrl(raw: unknown): string | null {
@@ -216,20 +150,9 @@ function _safeGitHubIssueUrl(raw: unknown): string | null {
 }
 
 function _safeRootRelativePath(raw: unknown): string | null {
-  if (typeof raw !== "string") return null;
-  const trimmed = raw.trim();
-  // Fail closed to root-relative HA paths (`/...`), blocking schemes, protocol-relative `//`,
-  // whitespace, backslashes (`/\`), and C0/DEL/C1 control characters.
-  if (!trimmed.startsWith("/") || trimmed.startsWith("//") || /\s/.test(trimmed)) {
-    return null;
-  }
-  for (let i = 0; i < trimmed.length; i += 1) {
-    const code = trimmed.charCodeAt(i);
-    if (code <= 0x1f || (code >= 0x7f && code <= 0x9f) || code === 0x5c) {
-      return null;
-    }
-  }
-  return trimmed;
+  // Fail closed to root-relative HA paths (`/...`), delegating scheme/control/backslash filtering.
+  const clean = sanitizeNavigationPath(raw);
+  return clean.startsWith("/") ? clean : null;
 }
 
 function _parseStrictFiniteNumber(value: unknown): number | null {
@@ -296,7 +219,7 @@ export class KrautControlSettingsCard extends KrautWidgetCard<
     KC_CHIP_STYLES,
     KC_CONFIRM_BAR_STYLES,
     KC_DIVIDER_LIST_STYLES,
-    SETTINGS_CARD_STYLES,
+    ...SETTINGS_CARD_STYLES,
   ];
 
   static override properties = {
@@ -305,62 +228,37 @@ export class KrautControlSettingsCard extends KrautWidgetCard<
     _selectedScope: { state: true },
     _selectedNav: { state: true },
     _showExpert: { state: true },
-    _overflowOpen: { state: true },
     _busyIds: { state: true },
     _reportingIssue: { state: true },
     _actionError: { state: true },
-    _highlightedRowKey: { state: true },
-    _shiftOpen: { state: true },
-    _shiftEntryId: { state: true },
-    _shiftTargetTime: { state: true },
-    _shiftStepMinutes: { state: true },
-    _shiftBusy: { state: true },
-    _calSaltTestOpen: { state: true },
-    _calDrafts: { state: true },
-    _calBusyIds: { state: true },
   };
 
   private get _rawHass(): HomeAssistant | null {
     return this._hass;
   }
   private readonly _confirm: ConfirmActionController<PendingOptionConfirm>;
-  private readonly _shiftConfirm: ConfirmActionController<{
-    kind: "schedule" | "cancel";
-    entryId: string;
-  }>;
-  private readonly _overflowEscape: EscapeKeyController;
+  private readonly _lightsOnShift: LightsOnShiftController;
+  private readonly _calibration: SensorCalibrationController;
+  private readonly _highlightScroll: SettingsHighlightScrollController;
+  private readonly _overflow: SettingsOverflowController;
   private readonly _portability: SettingsPortabilityController;
   private readonly _pendingTimeouts = new Set<() => void>();
-  private _overflowOutsideDoc: Document | null = null;
   private _lastLiveWatchKey = "";
   private _actionGen = 0;
-  private _shiftActionGen = 0;
-  private _scrollSeq = 0;
   private _hydratedViewState = false;
   private _forcedLimitsNav = false;
   private _adminBlocked = false;
   private _lastBlockedLang = "";
   private _renderedScopeId = "";
   private _renderedNavId = "";
-  private _highlightTimer: ReturnType<typeof setTimeout> | null = null;
 
   declare private _query: string;
   declare private _selectedScope: string | null;
   declare private _selectedNav: string | null;
   declare private _showExpert: boolean;
-  declare private _overflowOpen: boolean;
   declare private _busyIds: Set<string>;
   declare private _reportingIssue: boolean;
   declare private _actionError: string | null;
-  declare private _highlightedRowKey: string | null;
-  declare private _shiftOpen: boolean;
-  declare private _shiftEntryId: string | null;
-  declare private _shiftTargetTime: string;
-  declare private _shiftStepMinutes: string;
-  declare private _shiftBusy: boolean;
-  declare private _calSaltTestOpen: boolean;
-  declare private _calDrafts: Map<string, string>;
-  declare private _calBusyIds: Set<string>;
 
   constructor() {
     super({
@@ -373,19 +271,9 @@ export class KrautControlSettingsCard extends KrautWidgetCard<
     this._selectedScope = null;
     this._selectedNav = null;
     this._showExpert = false;
-    this._overflowOpen = false;
     this._busyIds = new Set();
     this._reportingIssue = false;
     this._actionError = null;
-    this._highlightedRowKey = null;
-    this._shiftOpen = false;
-    this._shiftEntryId = null;
-    this._shiftTargetTime = "";
-    this._shiftStepMinutes = String(DEFAULT_LIGHTS_ON_SHIFT_STEP_MINUTES);
-    this._shiftBusy = false;
-    this._calSaltTestOpen = false;
-    this._calDrafts = new Map();
-    this._calBusyIds = new Set();
     this._portability = new SettingsPortabilityController(this, {
       getHass: () => this._rawHass,
       getLang: () => this._lang(),
@@ -403,15 +291,35 @@ export class KrautControlSettingsCard extends KrautWidgetCard<
       requireConnected: false,
       isBusy: (pending) => this._busyIds.has(pending.rowId),
     });
-    this._shiftConfirm = new ConfirmActionController<{
-      kind: "schedule" | "cancel";
-      entryId: string;
-    }>(this, {
-      requireConnected: false,
-      isEqual: (a, b) => a.kind === b.kind && a.entryId === b.entryId,
-      isBusy: () => this._shiftBusy,
+    this._lightsOnShift = new LightsOnShiftController(this, {
+      getHass: () => this._rawHass,
+      getLang: () => this._lang(),
+      getActionGen: () => this._actionGen,
+      isSubscribed: () => this._widget.isSubscribed,
+      refresh: () => {
+        void this._widget.refresh();
+      },
+      closeOptionConfirm: () => this._confirm.close(false),
+      t: this._t,
+      onError: (msg) => {
+        this._actionError = msg;
+      },
     });
-    this._overflowEscape = new EscapeKeyController(this);
+    this._calibration = new SensorCalibrationController(this, {
+      getHass: () => this._rawHass,
+      getLang: () => this._lang(),
+      getActionGen: () => this._actionGen,
+      isSubscribed: () => this._widget.isSubscribed,
+      refresh: () => {
+        void this._widget.refresh();
+      },
+      t: this._t,
+      onError: (msg) => {
+        this._actionError = msg;
+      },
+    });
+    this._highlightScroll = new SettingsHighlightScrollController(this);
+    this._overflow = new SettingsOverflowController(this);
   }
 
   protected override _normalizeConfig(
@@ -428,7 +336,7 @@ export class KrautControlSettingsCard extends KrautWidgetCard<
   protected override _onPayload(payload: SettingsCatalogPayload): void {
     this._lastLiveWatchKey = this._computeWatchKey();
     this._reconcilePendingConfirm();
-    this._reconcileShiftConfirm(payload);
+    this._lightsOnShift.reconcileWithCatalog(payload);
     this._portability.reconcileWithCatalog(payload.found ? payload.growboxes : []);
     if (payload.found) {
       this._applyHandoffOrRestoreState(payload);
@@ -452,8 +360,8 @@ export class KrautControlSettingsCard extends KrautWidgetCard<
   }
 
   override disconnectedCallback(): void {
-    this._closeOverflow(false);
-    this._clearHighlightTimer();
+    this._overflow.close(false);
+    this._highlightScroll.clear();
     this._confirm.close(false);
     this._invalidateInFlightActions();
     super.disconnectedCallback();
@@ -486,85 +394,21 @@ export class KrautControlSettingsCard extends KrautWidgetCard<
     if (this._busyIds.size > 0) {
       this._busyIds = new Set();
     }
-    if (this._calBusyIds.size > 0) {
-      this._calBusyIds = new Set();
-    }
-    this._resetLightsOnShiftState();
+    this._calibration.invalidateInFlight();
+    this._lightsOnShift.reset();
   }
 
   private _clearTransientSessionState(): void {
-    this._closeOverflow(false);
+    this._overflow.close(false);
     this._invalidateInFlightActions();
-    this._clearHighlightTimer();
+    this._highlightScroll.clear();
     this._reportingIssue = false;
     this._actionError = null;
     this._confirm.close(false);
-    this._calSaltTestOpen = false;
-    this._calDrafts = new Map();
+    this._calibration.reset();
     this._portability.reset();
     this._lastLiveWatchKey = "";
   }
-
-  private readonly _handleOverflowOutsideClick = (ev: Event): void => {
-    if (!this._overflowOpen) return;
-    const anchor = this.renderRoot.querySelector(".sh-overflow-anchor");
-    const path = typeof ev.composedPath === "function" ? ev.composedPath() : [];
-    if (anchor && path.includes(anchor)) {
-      return;
-    }
-    this._closeOverflow(false);
-  };
-
-  private _detachOverflowOutsideClick(): void {
-    const doc = this._overflowOutsideDoc;
-    if (!doc) return;
-    this._overflowOutsideDoc = null;
-    doc.removeEventListener("click", this._handleOverflowOutsideClick);
-  }
-
-  private _syncOverflowListeners(open: boolean): void {
-    if (!open || !this.isConnected) {
-      this._detachOverflowOutsideClick();
-      this._overflowEscape.stop();
-      return;
-    }
-    const doc = this.ownerDocument ?? (typeof document !== "undefined" ? document : null);
-    if (doc && this._overflowOutsideDoc !== doc) {
-      this._detachOverflowOutsideClick();
-      doc.addEventListener("click", this._handleOverflowOutsideClick);
-      this._overflowOutsideDoc = doc;
-    }
-    this._overflowEscape.sync(true, (ev) => {
-      ev.preventDefault();
-      ev.stopPropagation();
-      this._closeOverflow(true);
-    });
-  }
-
-  private _getOverflowTrigger = (): HTMLElement | null =>
-    this.renderRoot.querySelector<HTMLElement>("[data-overflow-menu-toggle]");
-
-  private _closeOverflow = (restoreFocus = false): void => {
-    const wasOpen = this._overflowOpen;
-    this._overflowOpen = false;
-    this._syncOverflowListeners(false);
-    if (wasOpen && restoreFocus) {
-      this._getOverflowTrigger()?.focus?.();
-    }
-  };
-
-  private _toggleOverflow = (focusFirstItem = false): void => {
-    const next = !this._overflowOpen;
-    this._overflowOpen = next;
-    this._syncOverflowListeners(next);
-    if (next && focusFirstItem) {
-      focusAfterUpdate(
-        this,
-        ".sh-overflow-menu .kc-menu-item:not(:disabled)",
-        () => this._overflowOpen,
-      );
-    }
-  };
 
   private _resetFilters = (): void => {
     this._query = "";
@@ -572,17 +416,6 @@ export class KrautControlSettingsCard extends KrautWidgetCard<
     this._persistViewState();
     this._focusSearchInput();
   };
-
-  private _clearHighlightTimer(): void {
-    this._scrollSeq += 1;
-    if (this._highlightTimer !== null) {
-      clearTimeout(this._highlightTimer);
-      this._highlightTimer = null;
-    }
-    if (this._highlightedRowKey !== null) {
-      this._highlightedRowKey = null;
-    }
-  }
 
   private _persistViewState(): void {
     if (this._widget.data?.scope !== "all") return;
@@ -593,220 +426,44 @@ export class KrautControlSettingsCard extends KrautWidgetCard<
     });
   }
 
-  private _highlightAndScrollToRow(rowKey: string, focusControl = false): void {
-    this._clearHighlightTimer();
-    this._highlightedRowKey = rowKey;
-    const seq = ++this._scrollSeq;
-    this._highlightTimer = setTimeout(() => {
-      this._highlightTimer = null;
-      this._highlightedRowKey = null;
-    }, 2_200);
-    unrefTimer(this._highlightTimer);
-    void this.updateComplete.then(
-      () => {
-        if (!this.isConnected || seq !== this._scrollSeq) return;
-        const safeKey = escapeAttrValue(rowKey);
-        const rowEl = this.renderRoot.querySelector<HTMLElement>(`[data-row-key="${safeKey}"]`);
-        if (!rowEl) return;
-        const parentDetails = rowEl.closest<HTMLDetailsElement>("details");
-        if (parentDetails) parentDetails.open = true;
-        const reduced = Boolean(
-          globalThis.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches,
-        );
-        rowEl.scrollIntoView?.({ block: "center", behavior: reduced ? "auto" : "smooth" });
-        if (focusControl) {
-          rowEl
-            .querySelector<HTMLElement>(
-              "input:not(:disabled), select:not(:disabled), button:not(:disabled), a[href]",
-            )
-            ?.focus();
-        }
-      },
-      () => {
-        // Ignore rejected Lit update cycles so post-render scroll/focus never leaks rejections.
-      },
-    );
-  }
-
-  private _findRowLocation(
-    payload: SettingsCatalogPayload,
-    sharedLungRooms: readonly SharedLungRoomScope[],
-    rowKey: string,
-    preferredScopeId: string | null,
-  ): { scopeId: string; groupKey: string | null; row: SettingsRowItem } | null {
-    const checkGrowbox = (box: SettingsGrowboxPayload) => {
-      for (const grp of box.groups) {
-        if (!grp.configured) continue;
-        const hit = grp.rows.find((r) => r.key === rowKey);
-        if (hit) {
-          const sharedLr = findSharedLungRoomForGroup(grp, sharedLungRooms);
-          return sharedLr
-            ? { scopeId: sharedLr.scopeId, groupKey: null, row: hit }
-            : { scopeId: box.entry_id, groupKey: grp.key, row: hit };
-        }
-      }
-      return null;
-    };
-
-    if (preferredScopeId) {
-      if (preferredScopeId === "global" && payload.global_group) {
-        const hit = payload.global_group.rows.find((r) => r.key === rowKey);
-        if (hit) return { scopeId: "global", groupKey: null, row: hit };
-      }
-      const prefBox = payload.growboxes.find((b) => b.entry_id === preferredScopeId);
-      if (prefBox) {
-        const hit = checkGrowbox(prefBox);
-        if (hit) return hit;
-      }
-      const prefLr = sharedLungRooms.find((lr) => lr.scopeId === preferredScopeId);
-      if (prefLr) {
-        const hit = prefLr.group.rows.find((r) => r.key === rowKey);
-        if (hit) return { scopeId: prefLr.scopeId, groupKey: null, row: hit };
-      }
-    }
-
-    for (const box of payload.growboxes) {
-      const hit = checkGrowbox(box);
-      if (hit) return hit;
-    }
-    if (payload.global_group) {
-      const hit = payload.global_group.rows.find((r) => r.key === rowKey);
-      if (hit) return { scopeId: "global", groupKey: null, row: hit };
-    }
-    return null;
-  }
-
   private _applyHandoffOrRestoreState(payload: SettingsCatalogPayload): void {
-    if (payload.scope !== "all") {
-      this._hydratedViewState = true;
-      return;
-    }
-
-    const sharedLungRooms = extractSharedLungRooms(payload.growboxes);
-    const validScopeIds = new Set<string>();
-    for (const b of payload.growboxes) validScopeIds.add(b.entry_id);
-    for (const lr of sharedLungRooms) validScopeIds.add(lr.scopeId);
-    if (payload.global_group) validScopeIds.add("global");
-
-    const saved = !this._hydratedViewState ? readSettingsViewState() : null;
-    const handoff = consumeSettingsHandoff();
-    if (handoff) {
-      const firstHydration = !this._hydratedViewState;
-      const prevScope = this._selectedScope;
-      this._hydratedViewState = true;
-      this._forcedLimitsNav = false;
+    const next = resolveHandoffOrRestore(payload, {
+      hydratedViewState: this._hydratedViewState,
+      selectedScope: this._selectedScope,
+      selectedNav: this._selectedNav,
+      showExpert: this._showExpert,
+      query: this._query,
+      forcedLimitsNav: this._forcedLimitsNav,
+    });
+    this._hydratedViewState = next.hydratedViewState;
+    this._selectedScope = next.selectedScope;
+    this._selectedNav = next.selectedNav;
+    this._showExpert = next.showExpert;
+    this._query = next.query;
+    this._forcedLimitsNav = next.forcedLimitsNav;
+    if (next.resetConfirmAndPortability) {
       this._confirm.close(false);
       this._portability.reset();
-      this._resetLightsOnShiftState();
-      if (firstHydration && typeof saved?.showExpert === "boolean") {
-        this._showExpert = saved.showExpert;
-      }
-
-      if (handoff.scopeId && validScopeIds.has(handoff.scopeId)) {
-        this._selectedScope = handoff.scopeId;
-      }
-
-      const handoffGroupKey = handoff.groupKey?.startsWith("group:")
-        ? handoff.groupKey.slice(6)
-        : handoff.groupKey;
-
-      if (handoffGroupKey === "lung_room") {
-        const targetBox =
-          payload.growboxes.find((b) => b.entry_id === this._selectedScope) ?? payload.growboxes[0];
-        const lrGroup = targetBox?.groups.find((g) => g.key === "lung_room");
-        const sharedLr = lrGroup ? findSharedLungRoomForGroup(lrGroup, sharedLungRooms) : null;
-        if (sharedLr) {
-          this._selectedScope = sharedLr.scopeId;
-          this._selectedNav = null;
-        } else if (targetBox && lrGroup?.configured) {
-          this._selectedScope = targetBox.entry_id;
-          this._selectedNav = "group:lung_room";
-        } else if (sharedLungRooms.length > 0) {
-          this._selectedScope = sharedLungRooms[0].scopeId;
-          this._selectedNav = null;
-        } else {
-          this._selectedNav = "group:lung_room";
-        }
-      } else if (handoff.openLimits) {
-        this._selectedNav = "limits";
-        this._forcedLimitsNav = true;
-      } else if (handoffGroupKey) {
-        this._selectedNav = `group:${handoffGroupKey}`;
-      } else if (this._selectedScope !== prevScope) {
-        this._selectedNav = null;
-      }
-
-      this._query = handoff.openLimits ? "" : (handoff.query ?? "");
-
-      if (handoff.rowKey) {
-        const loc = this._findRowLocation(
-          payload,
-          sharedLungRooms,
-          handoff.rowKey,
-          this._selectedScope,
-        );
-        if (loc) {
-          this._selectedScope = loc.scopeId;
-          if (!handoff.openLimits) {
-            this._selectedNav = loc.groupKey ? `group:${loc.groupKey}` : null;
-          }
-          if (isHiddenByExpertMode(loc.row)) {
-            this._showExpert = true;
-          }
-          this._highlightAndScrollToRow(handoff.rowKey);
-        }
-      }
-
+    }
+    if (next.resetShift) {
+      this._lightsOnShift.reset();
+    }
+    if (next.highlightRowKey) {
+      this._highlightScroll.highlightAndScroll(next.highlightRowKey);
+    }
+    if (next.shouldPersist) {
       this._persistViewState();
-      return;
-    }
-
-    if (this._hydratedViewState) return;
-    this._hydratedViewState = true;
-
-    const prevScope = this._selectedScope;
-    const prevNav = this._selectedNav;
-
-    if (saved) {
-      if (saved.scopeId && validScopeIds.has(saved.scopeId)) {
-        this._selectedScope = saved.scopeId;
-      }
-      if (saved.navKey) {
-        this._selectedNav = saved.navKey;
-      }
-      if (typeof saved.showExpert === "boolean") {
-        this._showExpert = saved.showExpert;
-      }
-      if (this._selectedScope !== prevScope || this._selectedNav !== prevNav) {
-        this._resetLightsOnShiftState();
-      }
-      return;
-    }
-
-    const lastActive = readLastActiveGrowbox();
-    if (lastActive) {
-      const byId = payload.growboxes.find((b) => b.entry_id === lastActive.entryId);
-      const lastGrowboxName = _trimmedStr(lastActive.growbox).toLowerCase();
-      const byName =
-        !byId && lastGrowboxName
-          ? payload.growboxes.find((b) => b.name.trim().toLowerCase() === lastGrowboxName)
-          : undefined;
-      const match = byId ?? byName;
-      if (match) {
-        this._selectedScope = match.entry_id;
-        this._resetLightsOnShiftState();
-      }
     }
   }
 
   override setConfig(config: SettingsCardConfig): void {
-    const prevScope = _trimmedStr(this._config.scope) || "all";
-    const prevBox = _trimmedStr(this._config.growbox);
+    const prevScope = cleanString(this._config.scope) || "all";
+    const prevBox = cleanString(this._config.growbox);
     const prevLang = this._lang();
     this._config = _normalizeConfig(config);
     this._hasConfig = true;
-    const nextScope = _trimmedStr(this._config.scope) || "all";
-    const nextBox = _trimmedStr(this._config.growbox);
+    const nextScope = cleanString(this._config.scope) || "all";
+    const nextBox = cleanString(this._config.growbox);
     const targetChanged = prevScope !== nextScope || prevBox !== nextBox;
     const langChanged = this._lang() !== prevLang;
     if (targetChanged) {
@@ -894,9 +551,9 @@ export class KrautControlSettingsCard extends KrautWidgetCard<
   protected override _wsParams(): Record<string, unknown> {
     const params: Record<string, unknown> = {
       language: this._lang(),
-      scope: _trimmedStr(this._config.scope) || "all",
+      scope: cleanString(this._config.scope) || "all",
     };
-    const growbox = _trimmedStr(this._config.growbox);
+    const growbox = cleanString(this._config.growbox);
     if (growbox) {
       params.growbox = growbox;
     }
@@ -910,9 +567,9 @@ export class KrautControlSettingsCard extends KrautWidgetCard<
     const parts: string[] = [];
     const appendRowEntities = (rows: readonly SettingsRowItem[]): void => {
       for (const row of rows) {
-        const eid = _trimmedStr(row.entity_control?.entity_id);
+        const eid = cleanString(row.entity_control?.entity_id);
         if (eid) {
-          parts.push(`${eid}=${_ownState(states, eid)?.state ?? ""}`);
+          parts.push(`${eid}=${lookupOwnState(states, eid)?.state ?? ""}`);
         }
       }
     };
@@ -920,21 +577,21 @@ export class KrautControlSettingsCard extends KrautWidgetCard<
       appendRowEntities(data.global_group.rows);
     }
     for (const box of data.growboxes) {
-      const statusEid = _trimmedStr(box.status_entity_id);
+      const statusEid = cleanString(box.status_entity_id);
       if (statusEid) {
-        const statusObj = _ownState(states, statusEid);
+        const statusObj = lookupOwnState(states, statusEid);
         const attrs = statusObj?.attributes;
         const rawShift =
-          _isPlainObject(attrs) && Object.hasOwn(attrs, "lights_on_shift")
+          isPlainRecord(attrs) && Object.hasOwn(attrs, "lights_on_shift")
             ? attrs.lights_on_shift
             : null;
-        const shiftSig = _isPlainObject(rawShift)
+        const shiftSig = isPlainRecord(rawShift)
           ? [
-              _ownAttrString(rawShift, "current_time"),
-              _ownAttrString(rawShift, "target_time"),
-              _ownAttrString(rawShift, "completed_steps"),
-              _ownAttrString(rawShift, "max_minutes_per_day"),
-              _ownAttrString(rawShift, "total_steps"),
+              ownAttrString(rawShift, "current_time"),
+              ownAttrString(rawShift, "target_time"),
+              ownAttrString(rawShift, "completed_steps"),
+              ownAttrString(rawShift, "max_minutes_per_day"),
+              ownAttrString(rawShift, "total_steps"),
             ].join(":")
           : "";
         parts.push(`${statusEid}=${statusObj?.state ?? ""}:${shiftSig}`);
@@ -959,27 +616,6 @@ export class KrautControlSettingsCard extends KrautWidgetCard<
     });
   }
 
-  private _reconcileShiftConfirm(payload: SettingsCatalogPayload): void {
-    if (this._shiftOpen && this._shiftEntryId) {
-      const openBox = payload.found
-        ? payload.growboxes.find((b) => b.entry_id === this._shiftEntryId)
-        : undefined;
-      if (!_trimmedStr(openBox?.status_entity_id)) {
-        this._resetLightsOnShiftState();
-        return;
-      }
-    }
-    this._shiftConfirm.reconcile((pending) => {
-      if (!payload.found) return false;
-      const box = payload.growboxes.find((b) => b.entry_id === pending.entryId);
-      if (!box || !_trimmedStr(box.status_entity_id)) return false;
-      if (pending.kind === "cancel") {
-        return Boolean(box.active_lights_on_shift);
-      }
-      return this._shiftOpen && this._shiftEntryId === pending.entryId;
-    });
-  }
-
   private _setRowBusy(rowId: string, busy: boolean): void {
     const next = new Set(this._busyIds);
     if (busy) {
@@ -999,7 +635,7 @@ export class KrautControlSettingsCard extends KrautWidgetCard<
   ): Promise<void> {
     const hass = this._rawHass;
     const ctrl = row.entity_control;
-    const entityId = _trimmedStr(ctrl?.entity_id);
+    const entityId = cleanString(ctrl?.entity_id);
     if (
       !hass ||
       !this.isConnected ||
@@ -1122,7 +758,7 @@ export class KrautControlSettingsCard extends KrautWidgetCard<
               ? `[data-option-time="${safeKey}"]`
               : `[data-option-number="${safeKey}"]`;
       const returnPrimary = reset ? `[data-row-key="${safeKey}"] [data-reset-row]` : controlSel;
-      this._shiftConfirm.close(false);
+      this._lightsOnShift.closeConfirm(false);
       this._confirm.open(
         {
           rowId: row.id,
@@ -1191,7 +827,7 @@ export class KrautControlSettingsCard extends KrautWidgetCard<
     if (!params.reset) {
       msg.value = params.value;
     }
-    const timed = _callWsWithTimeout(
+    const timed = callWsWithTimeout(
       hass.callWS<SettingsUpdateResultPayload>(msg),
       UPDATE_SETTING_TIMEOUT_MS,
     );
@@ -1221,244 +857,13 @@ export class KrautControlSettingsCard extends KrautWidgetCard<
     }
   }
 
-  private _resetLightsOnShiftState(): void {
-    this._shiftActionGen += 1;
-    this._shiftOpen = false;
-    this._shiftEntryId = null;
-    this._shiftTargetTime = "";
-    this._shiftStepMinutes = String(DEFAULT_LIGHTS_ON_SHIFT_STEP_MINUTES);
-    this._shiftConfirm.close(false);
-    this._shiftBusy = false;
-  }
-
-  private _shiftToggleSelector(entryId: string | null): string {
-    if (!entryId) return '[data-settings-shift-toggle="true"]';
-    return `[data-shift-entry="${escapeAttrValue(entryId)}"] [data-settings-shift-toggle="true"]`;
-  }
-
-  private async _executeLightsOnShift(
-    box: SettingsGrowboxPayload,
-    targetTime: string,
-    stepMinutes: number,
-    currentTime: string,
-  ): Promise<void> {
-    const hass = this._rawHass;
-    const statusEid = _trimmedStr(box.status_entity_id);
-    if (
-      !hass ||
-      !this.isConnected ||
-      !statusEid ||
-      isAdminAccessBlocked(hass, null) ||
-      this._shiftBusy
-    ) {
-      return;
-    }
-    const gen = this._actionGen;
-    const shiftGen = this._shiftActionGen;
-    this._shiftBusy = true;
-    this._actionError = null;
-    try {
-      await callHaService(
-        hass,
-        "kraut_control",
-        "shift_lights_on_time",
-        {
-          target_time: targetTime,
-          max_minutes_per_day: stepMinutes,
-          cancel: false,
-        },
-        { entity_id: statusEid },
-      );
-      if (!this.isConnected || gen !== this._actionGen || shiftGen !== this._shiftActionGen) return;
-      this._shiftConfirm.close(false);
-      this._shiftOpen = false;
-      this._shiftEntryId = null;
-      showToast(
-        this._t("lights_on_shift_started_toast", {
-          current: currentTime,
-          target: targetTime,
-        }),
-        { host: this, kind: "success" },
-      );
-      focusAfterUpdate(this, this._shiftToggleSelector(box.entry_id));
-      if (!this._widget.isSubscribed) {
-        void this._widget.refresh();
-      }
-    } catch (err) {
-      if (!this.isConnected || gen !== this._actionGen || shiftGen !== this._shiftActionGen) return;
-      this._actionError = `${this._t("lights_on_shift_error")} ${extractHaErrorMessage(err, undefined, this._lang())}`;
-    } finally {
-      if (gen === this._actionGen && shiftGen === this._shiftActionGen) {
-        this._shiftBusy = false;
-      }
-    }
-  }
-
-  private async _cancelLightsOnShift(box: SettingsGrowboxPayload): Promise<void> {
-    const hass = this._rawHass;
-    const statusEid = _trimmedStr(box.status_entity_id);
-    if (
-      !hass ||
-      !this.isConnected ||
-      !statusEid ||
-      isAdminAccessBlocked(hass, null) ||
-      this._shiftBusy
-    ) {
-      return;
-    }
-    const gen = this._actionGen;
-    const shiftGen = this._shiftActionGen;
-    this._shiftBusy = true;
-    this._actionError = null;
-    try {
-      await callHaService(
-        hass,
-        "kraut_control",
-        "shift_lights_on_time",
-        { cancel: true },
-        { entity_id: statusEid },
-      );
-      if (!this.isConnected || gen !== this._actionGen || shiftGen !== this._shiftActionGen) return;
-      this._shiftConfirm.close(false);
-      showToast(this._t("lights_on_shift_cancelled_toast"), { host: this, kind: "success" });
-      focusAfterUpdate(this, this._shiftToggleSelector(box.entry_id));
-      if (!this._widget.isSubscribed) {
-        void this._widget.refresh();
-      }
-    } catch (err) {
-      if (!this.isConnected || gen !== this._actionGen || shiftGen !== this._shiftActionGen) return;
-      this._actionError = `${this._t("lights_on_shift_error")} ${extractHaErrorMessage(err, undefined, this._lang())}`;
-    } finally {
-      if (gen === this._actionGen && shiftGen === this._shiftActionGen) {
-        this._shiftBusy = false;
-      }
-    }
-  }
-
-  private _buildLightsOnShiftContext(
-    box: SettingsGrowboxPayload | null,
-  ): SettingsLightsOnShiftContext | null {
-    const statusEid = _trimmedStr(box?.status_entity_id);
-    if (!box || !statusEid || isAdminAccessBlocked(this._rawHass, null)) {
-      return null;
-    }
-    const isPanelForBox = this._shiftOpen && this._shiftEntryId === box.entry_id;
-    const isScheduleConfirm = this._shiftConfirm.is({ kind: "schedule", entryId: box.entry_id });
-    const isCancelConfirm = this._shiftConfirm.is({ kind: "cancel", entryId: box.entry_id });
-    const safeEntry = escapeAttrValue(box.entry_id);
-    return {
-      entryId: box.entry_id,
-      statusEntityId: statusEid,
-      activeShift: box.active_lights_on_shift ?? null,
-      open: isPanelForBox,
-      targetTime: isPanelForBox ? this._shiftTargetTime : "",
-      stepMinutes: isPanelForBox
-        ? this._shiftStepMinutes
-        : String(DEFAULT_LIGHTS_ON_SHIFT_STEP_MINUTES),
-      confirming: isPanelForBox && isScheduleConfirm,
-      cancelConfirming: isCancelConfirm,
-      busy: this._shiftBusy,
-      onToggleOpen: (defaultTargetTime, defaultStepMinutes) => {
-        if (this._shiftBusy) return;
-        this._actionError = null;
-        if (this._shiftOpen && this._shiftEntryId === box.entry_id) {
-          this._shiftOpen = false;
-          this._shiftEntryId = null;
-          if (this._shiftConfirm.pending?.kind === "schedule") {
-            this._shiftConfirm.close(false);
-          }
-          return;
-        }
-        this._shiftEntryId = box.entry_id;
-        this._shiftTargetTime = defaultTargetTime;
-        this._shiftStepMinutes = String(defaultStepMinutes);
-        this._shiftConfirm.close(false);
-        this._shiftOpen = true;
-        focusAfterUpdate(this, `[data-shift-entry="${safeEntry}"] [data-shift-target-time="true"]`);
-      },
-      onTargetTimeChange: (value) => {
-        if (this._shiftBusy) return;
-        this._shiftEntryId = box.entry_id;
-        this._shiftTargetTime = value;
-        if (this._shiftConfirm.pending?.kind === "schedule") {
-          this._shiftConfirm.close(false);
-        }
-      },
-      onStepMinutesChange: (value) => {
-        if (this._shiftBusy) return;
-        this._shiftEntryId = box.entry_id;
-        this._shiftStepMinutes = value;
-        if (this._shiftConfirm.pending?.kind === "schedule") {
-          this._shiftConfirm.close(false);
-        }
-      },
-      onRequestConfirm: () => {
-        if (this._shiftBusy) return;
-        this._actionError = null;
-        this._confirm.close(false);
-        this._shiftConfirm.open(
-          { kind: "schedule", entryId: box.entry_id },
-          {
-            open: '[data-shift-confirm-cancel="true"]',
-            returnPrimary: `[data-shift-entry="${safeEntry}"] [data-shift-schedule-btn="true"]`,
-            returnFallback: this._shiftToggleSelector(box.entry_id),
-          },
-        );
-      },
-      onCancelConfirm: () => {
-        this._shiftConfirm.cancel();
-      },
-      onConfirmShift: (targetTime, stepMinutes, currentTime) =>
-        void this._executeLightsOnShift(box, targetTime, stepMinutes, currentTime),
-      onRequestCancelActiveShift: () => {
-        if (this._shiftBusy) return;
-        this._actionError = null;
-        this._confirm.close(false);
-        this._shiftConfirm.open(
-          { kind: "cancel", entryId: box.entry_id },
-          {
-            open: '[data-shift-cancel-confirm-cancel="true"]',
-            returnPrimary: `[data-shift-entry="${safeEntry}"] [data-settings-cancel-shift="true"]`,
-            returnFallback: this._shiftToggleSelector(box.entry_id),
-          },
-        );
-      },
-      onDismissCancelConfirm: () => {
-        this._shiftConfirm.cancel();
-      },
-      onConfirmCancelActiveShift: () => void this._cancelLightsOnShift(box),
-    };
-  }
-
   private _handleCardKeydown = (ev: KeyboardEvent): void => {
     if (this._portability.handleKeydown(ev)) return;
     if (this._confirm.isOpen) {
       this._confirm.handleKeydown(ev);
       return;
     }
-    if (this._shiftConfirm.isOpen) {
-      this._shiftConfirm.handleKeydown(ev);
-      return;
-    }
-    if (
-      ev.key === "Escape" &&
-      !ev.defaultPrevented &&
-      !ev.isComposing &&
-      !ev.altKey &&
-      !ev.ctrlKey &&
-      !ev.metaKey &&
-      this._shiftOpen &&
-      !this._shiftBusy
-    ) {
-      if (this.renderRoot.querySelector('[data-settings-shift-panel="true"]')) {
-        ev.preventDefault();
-        ev.stopPropagation();
-        const toggleSel = this._shiftToggleSelector(this._shiftEntryId);
-        this._shiftOpen = false;
-        this._shiftEntryId = null;
-        focusAfterUpdate(this, toggleSel);
-      }
-    }
+    this._lightsOnShift.handleKeydown(ev);
   };
 
   private _focusSearchInput(): void {
@@ -1484,22 +889,22 @@ export class KrautControlSettingsCard extends KrautWidgetCard<
   };
 
   private _selectScope = (scopeId: string): void => {
-    this._closeOverflow(false);
+    this._overflow.close(false);
     this._forcedLimitsNav = false;
     this._selectedScope = scopeId;
     this._selectedNav = null;
     this._confirm.close(false);
-    this._resetLightsOnShiftState();
+    this._lightsOnShift.reset();
     this._portability.reset();
     this._persistViewState();
   };
 
   private _selectNav = (navId: string): void => {
-    this._closeOverflow(false);
+    this._overflow.close(false);
     this._forcedLimitsNav = false;
     this._selectedNav = navId;
     this._confirm.close(false);
-    this._resetLightsOnShiftState();
+    this._lightsOnShift.reset();
     this._persistViewState();
   };
 
@@ -1522,12 +927,12 @@ export class KrautControlSettingsCard extends KrautWidgetCard<
         ? null
         : `group:${item.groupKey}`;
     this._confirm.close(false);
-    this._resetLightsOnShiftState();
+    this._lightsOnShift.reset();
     if (scopeChanged) {
       this._portability.reset();
     }
     this._persistViewState();
-    this._highlightAndScrollToRow(item.row.key, true);
+    this._highlightScroll.highlightAndScroll(item.row.key, true);
   };
 
   private _rowRenderContext(
@@ -1540,10 +945,12 @@ export class KrautControlSettingsCard extends KrautWidgetCard<
       busyIds: this._busyIds,
       pendingConfirm: this._confirm.pending,
       showExpert: this._showExpert,
-      highlightedRowKey: this._highlightedRowKey,
-      lightsOnShift: this._buildLightsOnShiftContext(activeGrowbox),
+      highlightedRowKey: this._highlightScroll.highlightedRowKey,
+      lightsOnShift: this._lightsOnShift.buildContext(activeGrowbox),
       getLightsOnShift: (entryId) =>
-        this._buildLightsOnShiftContext(data.growboxes.find((b) => b.entry_id === entryId) ?? null),
+        this._lightsOnShift.buildContext(
+          data.growboxes.find((b) => b.entry_id === entryId) ?? null,
+        ),
       t: this._t,
       onOpenMoreInfo: (entityId) => dispatchMoreInfo(this, entityId),
       onCallEntityControl: (row, domain, service, serviceData) =>
@@ -1611,14 +1018,14 @@ export class KrautControlSettingsCard extends KrautWidgetCard<
       activeScopeId: "",
       activeGrowbox: null,
       drawerOpen: false,
-      overflowOpen: this._overflowOpen,
+      overflowOpen: this._overflow.open,
       t: this._t,
       onSelectScope: this._selectScope,
       onTogglePortability: this._togglePortability,
       onDeepLinkClick: this._handleDeepLinkClick,
-      onToggleOverflow: this._toggleOverflow,
-      onCloseOverflow: () => this._closeOverflow(false),
-      getOverflowTrigger: this._getOverflowTrigger,
+      onToggleOverflow: this._overflow.toggle,
+      onCloseOverflow: () => this._overflow.close(false),
+      getOverflowTrigger: this._overflow.getTrigger,
     });
   }
 
@@ -1637,175 +1044,6 @@ export class KrautControlSettingsCard extends KrautWidgetCard<
         </div>
       </ha-card>
     `;
-  }
-
-  private _resolveActiveScopeId(
-    data: SettingsCatalogPayload,
-    sharedLungRooms: readonly SharedLungRoomScope[],
-  ): string {
-    if (data.scope === "global") return "global";
-    if (data.scope !== "all") {
-      return data.growboxes[0]?.entry_id ?? "global";
-    }
-    const validIds = new Set<string>();
-    for (const b of data.growboxes) validIds.add(b.entry_id);
-    for (const lr of sharedLungRooms) validIds.add(lr.scopeId);
-    if (data.global_group) validIds.add("global");
-
-    if (this._selectedScope && validIds.has(this._selectedScope)) {
-      return this._selectedScope;
-    }
-    return data.growboxes[0]?.entry_id ?? (data.global_group ? "global" : "");
-  }
-
-  private _resolveActiveGrowboxNav(
-    box: SettingsGrowboxPayload,
-    ownGroups: readonly SettingsGroupPayload[],
-    sharedLungRooms: readonly SharedLungRoomScope[],
-    hasActiveLimits: boolean,
-  ): ResolvedGrowboxNav {
-    if (this._selectedNav === "limits" && (hasActiveLimits || this._forcedLimitsNav)) {
-      return { navId: "limits", kind: "limits" };
-    }
-    if (this._selectedNav === "changed") {
-      return { navId: "changed", kind: "changed" };
-    }
-    if (this._selectedNav) {
-      const selected = ownGroups.find((grp) => `group:${grp.key}` === this._selectedNav);
-      if (selected) {
-        return { navId: this._selectedNav, kind: "group", group: selected };
-      }
-    }
-    const defaultNav = resolveDefaultGrowboxCategory(box, sharedLungRooms);
-    const defaultGroup = ownGroups.find((grp) => `group:${grp.key}` === defaultNav);
-    return defaultGroup
-      ? { navId: defaultNav, kind: "group", group: defaultGroup }
-      : { navId: "changed", kind: "changed" };
-  }
-
-  private _setCalBusy(entityId: string, busy: boolean): void {
-    const next = new Set(this._calBusyIds);
-    if (busy) {
-      next.add(entityId);
-    } else {
-      next.delete(entityId);
-    }
-    this._calBusyIds = next;
-  }
-
-  private _handleCalDraftInput = (entityId: string, raw: string): void => {
-    const next = new Map(this._calDrafts);
-    next.set(entityId, raw);
-    this._calDrafts = next;
-  };
-
-  private _handleCalSaltTestApplied = (): void => {
-    if (!this._widget.isSubscribed) {
-      void this._widget.refresh();
-    }
-  };
-
-  private async _saveSensorCalibration(
-    entryId: string,
-    sensor: CalibrationSensorInfo,
-    offset: number | null,
-    clear: boolean,
-  ): Promise<void> {
-    const hass = this._rawHass;
-    if (
-      !hass ||
-      !this.isConnected ||
-      isAdminAccessBlocked(hass, null) ||
-      this._calBusyIds.has(sensor.entity_id)
-    ) {
-      return;
-    }
-    const gen = this._actionGen;
-    this._actionError = null;
-    this._setCalBusy(sensor.entity_id, true);
-
-    const msg: Record<string, unknown> = {
-      type: "kraut_control/set_sensor_calibration",
-      entry_id: entryId,
-      entity_id: sensor.entity_id,
-      clear,
-      language: this._lang(),
-    };
-    if (!clear && offset !== null) {
-      msg.offset = offset;
-    }
-
-    const timed = _callWsWithTimeout(
-      hass.callWS<SensorCalibrationUpdatePayload>(msg),
-      UPDATE_SETTING_TIMEOUT_MS,
-    );
-    this._pendingTimeouts.add(timed.cancel);
-    try {
-      const res = await timed.promise;
-      if (!this.isConnected || gen !== this._actionGen) return;
-      const nextDrafts = new Map(this._calDrafts);
-      nextDrafts.delete(sensor.entity_id);
-      this._calDrafts = nextDrafts;
-
-      let toastMsg = clear
-        ? this._t("cal_cleared_toast", { name: sensor.name })
-        : this._t("cal_saved_toast", {
-            name: sensor.name,
-            offset: formatSignedOffset(offset ?? 0, sensor.unit, this._lang(), 1),
-          });
-      if (res && typeof res.synced_entries === "number" && res.synced_entries > 1) {
-        const tents = sensor.shared_tents?.join(", ") || String(res.synced_entries);
-        toastMsg = `${toastMsg} ${this._t("cal_shared_room_note", { tents })}`;
-      }
-      showToast(toastMsg, { host: this, kind: "success", lang: this._lang() });
-      if (!this._widget.isSubscribed) {
-        void this._widget.refresh();
-      }
-    } catch (err) {
-      if (!this.isConnected || gen !== this._actionGen) return;
-      this._actionError = `${this._t("cal_error")} ${extractHaErrorMessage(err, undefined, this._lang())}`;
-    } finally {
-      timed.cancel();
-      this._pendingTimeouts.delete(timed.cancel);
-      if (gen === this._actionGen) {
-        this._setCalBusy(sensor.entity_id, false);
-      }
-    }
-  }
-
-  private _renderCalibrationSection(
-    entryId: string,
-    sensors: readonly CalibrationSensorInfo[],
-  ): TemplateResult | typeof nothing {
-    if (!entryId || !Array.isArray(sensors) || sensors.length === 0) return nothing;
-    return renderSensorCalibrationSection({
-      hass: this._rawHass,
-      lang: this._lang(),
-      entryId,
-      sensors,
-      drafts: this._calDrafts,
-      busyEntityIds: this._calBusyIds,
-      saltTestOpen: this._calSaltTestOpen,
-      t: this._t,
-      onToggleSaltTest: () => {
-        this._calSaltTestOpen = !this._calSaltTestOpen;
-      },
-      onDraftInput: this._handleCalDraftInput,
-      onSave: (sensor, offset) => void this._saveSensorCalibration(entryId, sensor, offset, false),
-      onClear: (sensor) => void this._saveSensorCalibration(entryId, sensor, null, true),
-      onSaltTestApplied: this._handleCalSaltTestApplied,
-      onOpenMoreInfo: (entityId) => dispatchMoreInfo(this, entityId),
-    });
-  }
-
-  private _renderCalibrationForGroup(
-    box: SettingsGrowboxPayload | null,
-    groupKey: string,
-  ): TemplateResult | typeof nothing {
-    if (!box || groupKey !== "sensors_placement") return nothing;
-    const sensors = box.sensor_calibrations;
-    if (!Array.isArray(sensors) || sensors.length === 0) return nothing;
-    return this._renderCalibrationSection(box.entry_id, sensors);
   }
 
   private _renderGrowboxDetailContent(
@@ -1883,7 +1121,7 @@ export class KrautControlSettingsCard extends KrautWidgetCard<
     const selectedGroup = resolvedNav.group;
     const visibleRows = filterRowsByExpertVisibility(selectedGroup.rows, this._showExpert);
     const hiddenExpert = countHiddenExpertRows(selectedGroup.rows);
-    const calibrationTpl = this._renderCalibrationForGroup(box, selectedGroup.key);
+    const calibrationTpl = this._calibration.renderForGroup(box, selectedGroup.key);
     return {
       shownCount: visibleRows.length,
       content: html`
@@ -1982,7 +1220,7 @@ export class KrautControlSettingsCard extends KrautWidgetCard<
       data.scope === "all"
         ? buildScopeOptions(data, sharedLungRooms, globalLabel, lungRoomLabel)
         : [];
-    const activeScopeId = this._resolveActiveScopeId(data, sharedLungRooms);
+    const activeScopeId = resolveActiveScopeId(data, sharedLungRooms, this._selectedScope);
     this._renderedScopeId = data.scope === "all" ? activeScopeId : "";
     const activeGrowbox =
       data.scope === "global"
@@ -2072,7 +1310,7 @@ export class KrautControlSettingsCard extends KrautWidgetCard<
                           ? html`<div class="sh-group-breadcrumb">${cm.box.name}</div>`
                           : nothing
                       }
-                      ${this._renderCalibrationSection(cm.box.entry_id, cm.sensors)}
+                      ${this._calibration.renderSection(cm.box.entry_id, cm.sensors)}
                     </div>
                   `,
                 )}
@@ -2128,7 +1366,7 @@ export class KrautControlSettingsCard extends KrautWidgetCard<
               : countHiddenExpertRows(activeSharedLungRoom.group.rows),
             onEnableExpert: this._enableExpert,
           })}
-          ${lrBox ? this._renderCalibrationSection(lrBox.entry_id, lrCalSensors) : nothing}
+          ${lrBox ? this._calibration.renderSection(lrBox.entry_id, lrCalSensors) : nothing}
         </div>
       `;
     } else if (useMasterDetail && activeGrowbox) {
@@ -2137,11 +1375,13 @@ export class KrautControlSettingsCard extends KrautWidgetCard<
       );
       const scopeModifiedCount = scopeAllRows.filter((r) => r.is_modified).length;
       const scopeActiveLimitCount = scopeAllRows.filter((r) => isRowActiveLimit(r)).length;
-      const resolvedNav = this._resolveActiveGrowboxNav(
+      const resolvedNav = resolveActiveGrowboxNav(
         activeGrowbox,
         ownGroups,
         sharedLungRooms,
+        this._selectedNav,
         scopeActiveLimitCount > 0,
+        this._forcedLimitsNav,
       );
       const activeNavId = resolvedNav.navId;
       this._renderedNavId = activeNavId;
@@ -2251,7 +1491,7 @@ export class KrautControlSettingsCard extends KrautWidgetCard<
                 hiddenExpertCount: this._showExpert ? 0 : countHiddenExpertRows(grp.rows),
                 onEnableExpert: this._enableExpert,
               })}
-              ${this._renderCalibrationForGroup(activeGrowbox, grp.key)}
+              ${this._calibration.renderForGroup(activeGrowbox, grp.key)}
             `,
           )}
           ${renderHardwareWiringOverview(activeGrowbox.hardware_wiring, {
@@ -2283,17 +1523,17 @@ export class KrautControlSettingsCard extends KrautWidgetCard<
               activeGrowbox && this._portability.openDrawerEntryId === activeGrowbox.entry_id,
             ),
             reportingIssue: this._reportingIssue,
-            overflowOpen: this._overflowOpen,
+            overflowOpen: this._overflow.open,
             hasResettableFilters: Boolean(this._query.trim() || this._showExpert),
             t: this._t,
             onSelectScope: this._selectScope,
             onTogglePortability: this._togglePortability,
             onDeepLinkClick: this._handleDeepLinkClick,
             onReportIssue: this._handleReportIssue,
-            onToggleOverflow: this._toggleOverflow,
-            onCloseOverflow: () => this._closeOverflow(false),
+            onToggleOverflow: this._overflow.toggle,
+            onCloseOverflow: () => this._overflow.close(false),
             onResetFilters: this._resetFilters,
-            getOverflowTrigger: this._getOverflowTrigger,
+            getOverflowTrigger: this._overflow.getTrigger,
           })}
 
           ${

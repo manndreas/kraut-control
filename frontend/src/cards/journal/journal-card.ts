@@ -15,6 +15,7 @@ import { CardWidthController } from "../../controllers/card_width.ts";
 import { MediaLoaderController } from "../../controllers/media_loader.ts";
 import { JOURNAL_CARD_I18N, type JournalCardI18nKey } from "../../generated/i18n/journal_card.ts";
 import { defineElementOnce, registerCustomCard } from "../../registry.ts";
+import { cleanString, lookupOwnState, ownAttrString } from "../../shared/guards.ts";
 import {
   consumeJournalHandoff,
   dispatchScrollToRun,
@@ -37,7 +38,6 @@ import {
   KC_TOKENS,
 } from "../../styles/tokens.ts";
 import type {
-  HassEntityState,
   HomeAssistant,
   JournalPayload,
   JournalRunSummary,
@@ -113,48 +113,22 @@ const PHOTOS_PAGE_SIZE = 16;
 const TAB_ORDER: readonly TimelineFilter[] = ["all", "photos"];
 const _DATE_KEY_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
 
-function _trimStr(value: unknown): string {
-  return typeof value === "string" ? value.trim() : "";
-}
-
 function _asArray<T>(value: readonly T[] | null | undefined): readonly T[] {
   return Array.isArray(value) ? value : [];
 }
 
 function _normalizeTagKey(value: string | null | undefined): string | null {
-  const normalized = _trimStr(value).normalize("NFC").toLowerCase();
+  const normalized = cleanString(value).normalize("NFC").toLowerCase();
   return normalized || null;
 }
 
 function _normalizeCameraId(value: string | null | undefined): string | null {
-  const normalized = _trimStr(value).toLowerCase();
+  const normalized = cleanString(value).toLowerCase();
   return normalized || null;
 }
 
 function _normalizeFilePath(value: string | null | undefined): string {
-  return _trimStr(value).replace(/^\/+/, "");
-}
-
-function _getHassEntityState(
-  hass: HomeAssistant | null,
-  entityId: string,
-): HassEntityState | undefined {
-  const states = hass?.states;
-  // Guard with Object.hasOwn so prototype keys ("toString", "constructor") never resolve.
-  if (!entityId || !states || typeof states !== "object" || !Object.hasOwn(states, entityId)) {
-    return undefined;
-  }
-  return states[entityId];
-}
-
-function _getOwnAttr(
-  attrs: Readonly<Record<string, unknown>> | null | undefined,
-  key: string,
-): unknown {
-  if (!attrs || typeof attrs !== "object" || !Object.hasOwn(attrs, key)) {
-    return undefined;
-  }
-  return attrs[key];
+  return cleanString(value).replace(/^\/+/, "");
 }
 
 function _parseValidDateKeyYearMonth(dateKey: string): { year: number; month0: number } | null {
@@ -305,7 +279,7 @@ export class KrautControlJournalCard extends KrautWidgetCard<JournalCardConfig, 
     this._exportCtrl = new JournalExportController(this, {
       getHass: () => this._widget.hass,
       getPayload: () => this._widget.data,
-      getFallbackEntity: () => _trimStr(this._config.entity) || undefined,
+      getFallbackEntity: () => cleanString(this._config.entity) || undefined,
       getLang: () => this._resolvedLang(),
       getLabels: () => this._labels(),
       getActionGen: () => this._actionGen,
@@ -323,7 +297,7 @@ export class KrautControlJournalCard extends KrautWidgetCard<JournalCardConfig, 
     this._composerCtrl = new JournalComposerController(this, {
       getHass: () => this._widget.hass,
       getPayload: () => this._effectivePayload(),
-      getFallbackEntity: () => _trimStr(this._config.entity) || undefined,
+      getFallbackEntity: () => cleanString(this._config.entity) || undefined,
       getLang: () => this._resolvedLang(),
       getLabels: () => this._labels(),
       getActionGen: () => this._actionGen,
@@ -462,7 +436,7 @@ export class KrautControlJournalCard extends KrautWidgetCard<JournalCardConfig, 
         filterPatch.cameraId = matchedCam.entity_id;
       }
     }
-    const handoffTag = _trimStr(handoff.tag);
+    const handoffTag = cleanString(handoff.tag);
     if (handoffTag) {
       filterPatch.tag = handoffTag;
     }
@@ -472,11 +446,12 @@ export class KrautControlJournalCard extends KrautWidgetCard<JournalCardConfig, 
       this._resetPagination();
     }
 
-    const handoffEntryKey = _trimStr(handoff.entryKey);
+    const handoffEntryKey = cleanString(handoff.entryKey);
     if (handoffEntryKey) {
       const targetItem = allItems.find(
         (item) =>
-          _trimStr(item.entry_id) === handoffEntryKey || _trimStr(item.id) === handoffEntryKey,
+          cleanString(item.entry_id) === handoffEntryKey ||
+          cleanString(item.id) === handoffEntryKey,
       );
       if (targetItem) {
         if (handoff.tab !== "photos") {
@@ -490,7 +465,7 @@ export class KrautControlJournalCard extends KrautWidgetCard<JournalCardConfig, 
             this._hasExpandedPagination = true;
             this._visibleTimelineCount = idx + this._timelinePageSize();
           }
-          const highlightId = _trimStr(targetItem.entry_id);
+          const highlightId = cleanString(targetItem.entry_id);
           if (highlightId) {
             this._highlightAndScrollToEntry(highlightId);
           }
@@ -529,7 +504,7 @@ export class KrautControlJournalCard extends KrautWidgetCard<JournalCardConfig, 
   };
 
   private _toggleEntryMenu(entryId: string): void {
-    const cleanId = _trimStr(entryId);
+    const cleanId = cleanString(entryId);
     if (!cleanId) return;
     if (this._openMenuEntryId === cleanId) {
       this._closeEntryMenu(false);
@@ -623,12 +598,14 @@ export class KrautControlJournalCard extends KrautWidgetCard<JournalCardConfig, 
     nextConfig: JournalCardConfig,
   ): ConfigResetAction {
     if (
-      _trimStr(nextConfig.growbox) !== _trimStr(prevConfig.growbox) ||
-      _trimStr(nextConfig.entity) !== _trimStr(prevConfig.entity)
+      cleanString(nextConfig.growbox) !== cleanString(prevConfig.growbox) ||
+      cleanString(nextConfig.entity) !== cleanString(prevConfig.entity)
     ) {
       return "clear";
     }
-    return _trimStr(nextConfig.language) !== _trimStr(prevConfig.language) ? "refetch" : "none";
+    return cleanString(nextConfig.language) !== cleanString(prevConfig.language)
+      ? "refetch"
+      : "none";
   }
 
   protected override _onConfigChanged(
@@ -636,8 +613,8 @@ export class KrautControlJournalCard extends KrautWidgetCard<JournalCardConfig, 
     nextConfig: JournalCardConfig,
   ): void {
     const targetChanged =
-      _trimStr(nextConfig.growbox) !== _trimStr(prevConfig.growbox) ||
-      _trimStr(nextConfig.entity) !== _trimStr(prevConfig.entity);
+      cleanString(nextConfig.growbox) !== cleanString(prevConfig.growbox) ||
+      cleanString(nextConfig.entity) !== cleanString(prevConfig.entity);
     if (targetChanged) {
       this._actionGen += 1;
       this._selectedRunId = null;
@@ -683,14 +660,15 @@ export class KrautControlJournalCard extends KrautWidgetCard<JournalCardConfig, 
   }
 
   private _resolveEntityId(payload: JournalPayload | null): string {
-    return _trimStr(payload?.status_entity_id) || _trimStr(this._config.entity);
+    return cleanString(payload?.status_entity_id) || cleanString(this._config.entity);
   }
 
   private _isLiveFloweringDarkGuard(payload: JournalPayload | null): boolean {
     if (!payload?.dark_period_light_leak_guard) return false;
     if (payload.is_lights_on === false) return true;
-    const statusState = _getHassEntityState(this._widget.hass, this._resolveEntityId(payload));
-    return _getOwnAttr(statusState?.attributes, "is_lights_on") === false;
+    const statusState = lookupOwnState(this._widget.hass?.states, this._resolveEntityId(payload));
+    const attrs = statusState?.attributes;
+    return Boolean(attrs && Object.hasOwn(attrs, "is_lights_on") && attrs.is_lights_on === false);
   }
 
   private _applyDarkGuardOverlay(payload: JournalPayload): JournalPayload {
@@ -729,10 +707,12 @@ export class KrautControlJournalCard extends KrautWidgetCard<JournalCardConfig, 
 
   protected override _wsParams(): Record<string, unknown> {
     const payload = this._widget.data;
-    const rawRunId = _trimStr(this._selectedRunId) || null;
+    const rawRunId = cleanString(this._selectedRunId) || null;
     const activeRunId =
-      _trimStr(_asArray(payload?.runs).find((item) => item.status === "active")?.selector) ||
-      (payload?.selected_run?.status === "active" ? _trimStr(payload.selected_run.selector) : "") ||
+      cleanString(_asArray(payload?.runs).find((item) => item.status === "active")?.selector) ||
+      (payload?.selected_run?.status === "active"
+        ? cleanString(payload.selected_run.selector)
+        : "") ||
       null;
     const targetRunId =
       rawRunId && activeRunId && rawRunId === activeRunId && this._widget.isSubscribed
@@ -747,14 +727,14 @@ export class KrautControlJournalCard extends KrautWidgetCard<JournalCardConfig, 
     const hass = this._widget.hass;
     const payload = this._widget.data;
     const statusEid = this._resolveEntityId(payload);
-    const phaseEid = _trimStr(payload?.phase_entity_id);
-    const statusState = _getHassEntityState(hass, statusEid);
+    const phaseEid = cleanString(payload?.phase_entity_id);
+    const statusState = lookupOwnState(hass?.states, statusEid);
     const st = typeof statusState?.state === "string" ? statusState.state : "";
-    const lightsOn = _getOwnAttr(statusState?.attributes, "is_lights_on");
-    const opMode = _getOwnAttr(statusState?.attributes, "operating_mode");
-    const phaseState = _getHassEntityState(hass, phaseEid);
+    const lightsOn = ownAttrString(statusState?.attributes, "is_lights_on");
+    const opMode = ownAttrString(statusState?.attributes, "operating_mode");
+    const phaseState = lookupOwnState(hass?.states, phaseEid);
     const ph = typeof phaseState?.state === "string" ? phaseState.state : "";
-    return `${this._resolvedLang()}|${this._selectedRunId || ""}|${st}|${String(lightsOn ?? "")}|${String(opMode ?? "")}|${ph}`;
+    return `${this._resolvedLang()}|${this._selectedRunId || ""}|${st}|${lightsOn}|${opMode}|${ph}`;
   }
 
   private _setCalendarMonth(year: number, month0: number): void {
@@ -822,7 +802,7 @@ export class KrautControlJournalCard extends KrautWidgetCard<JournalCardConfig, 
     const snapshots = _asArray(payload.snapshots);
     const validEntryIds = new Set<string>();
     for (const item of timeline) {
-      const eid = _trimStr(item.entry_id);
+      const eid = cleanString(item.entry_id);
       if (eid) validEntryIds.add(eid);
     }
 
@@ -850,17 +830,17 @@ export class KrautControlJournalCard extends KrautWidgetCard<JournalCardConfig, 
     }
 
     const filterPatch: Partial<JournalFilterState> = {};
-    const activeDateKey = _trimStr(this._filters.dateKey);
+    const activeDateKey = cleanString(this._filters.dateKey);
     const nextDateKey = activeDateKey && macro.daysByDate.has(activeDateKey) ? activeDateKey : null;
     if (nextDateKey !== this._filters.dateKey) {
       filterPatch.dateKey = nextDateKey;
     }
 
-    const activePhase = _trimStr(this._filters.phase);
+    const activePhase = cleanString(this._filters.phase);
     const hasPhase =
       Boolean(activePhase) &&
-      (macro.segments.some((seg) => _trimStr(seg.phase) === activePhase) ||
-        timeline.some((item) => _trimStr(item.phase) === activePhase));
+      (macro.segments.some((seg) => cleanString(seg.phase) === activePhase) ||
+        timeline.some((item) => cleanString(item.phase) === activePhase));
     const nextPhase = hasPhase ? activePhase : null;
     if (nextPhase !== this._filters.phase) {
       filterPatch.phase = nextPhase;
@@ -885,7 +865,7 @@ export class KrautControlJournalCard extends KrautWidgetCard<JournalCardConfig, 
 
   private _applyJournalPayload(payload: JournalPayload): void {
     const prevRunId = this._lastAppliedRunSelector;
-    const nextRunId = _trimStr(payload.selected_run?.selector) || null;
+    const nextRunId = cleanString(payload.selected_run?.selector) || null;
     if (prevRunId && nextRunId && prevRunId !== nextRunId) {
       this._actionGen += 1;
       this._mediaLoader.teardown();
@@ -896,7 +876,7 @@ export class KrautControlJournalCard extends KrautWidgetCard<JournalCardConfig, 
     this._macroCacheModel = null;
     const effective = this._applyDarkGuardOverlay(payload);
     this._liveDarkGuardOverride = effective !== payload;
-    const entryId = _trimStr(payload.entry_id);
+    const entryId = cleanString(payload.entry_id);
     if (payload.found && entryId) {
       rememberActiveGrowbox(entryId, payload.growbox);
     }
@@ -922,7 +902,7 @@ export class KrautControlJournalCard extends KrautWidgetCard<JournalCardConfig, 
   }
 
   private async _loadJournal(runId: string | null): Promise<void> {
-    this._selectedRunId = _trimStr(runId) || null;
+    this._selectedRunId = cleanString(runId) || null;
     const started = this._widget.sync(false);
     if (!started) {
       await this._widget.refresh();
@@ -937,7 +917,7 @@ export class KrautControlJournalCard extends KrautWidgetCard<JournalCardConfig, 
     const seen = new Set<string>();
     const paths: string[] = [];
     const pushPath = (raw: unknown): void => {
-      const clean = _trimStr(raw);
+      const clean = cleanString(raw);
       if (clean && !seen.has(clean)) {
         seen.add(clean);
         paths.push(clean);
@@ -963,14 +943,14 @@ export class KrautControlJournalCard extends KrautWidgetCard<JournalCardConfig, 
   private _isActiveMutationTarget(runId: string, actionGen?: number): boolean {
     if (!this.isConnected) return false;
     if (actionGen !== undefined && !Object.is(actionGen, this._actionGen)) return false;
-    const cleanSelected = _trimStr(this._selectedRunId);
-    const cleanRunId = _trimStr(runId);
+    const cleanSelected = cleanString(this._selectedRunId);
+    const cleanRunId = cleanString(runId);
     return !cleanSelected || cleanSelected === cleanRunId;
   }
 
   private _onRunSwitch = (ev: Event): void => {
     const sel = ev.target as HTMLSelectElement | null;
-    const nextRun = _trimStr(sel?.value) || null;
+    const nextRun = cleanString(sel?.value) || null;
     this._actionGen += 1;
     this._selectedRunId = nextRun;
     this._feedbackText = "";
@@ -1027,19 +1007,19 @@ export class KrautControlJournalCard extends KrautWidgetCard<JournalCardConfig, 
     const seen = new Set<string>();
     const merged: JournalTagMeta[] = [];
     for (const preset of presets) {
-      const cleanId = _trimStr(preset?.id);
+      const cleanId = cleanString(preset?.id);
       const key = _normalizeTagKey(cleanId);
       if (!key || seen.has(key)) continue;
       seen.add(key);
       merged.push({
         id: cleanId,
-        label: _trimStr(preset.label) || cleanId,
+        label: cleanString(preset.label) || cleanId,
         icon: preset.icon,
       });
     }
     for (const item of allItems) {
       for (const rawTag of _asArray(item?.tags)) {
-        const cleanTag = _trimStr(rawTag);
+        const cleanTag = cleanString(rawTag);
         const key = _normalizeTagKey(cleanTag);
         if (!key || seen.has(key)) continue;
         seen.add(key);
@@ -1057,10 +1037,10 @@ export class KrautControlJournalCard extends KrautWidgetCard<JournalCardConfig, 
   }
 
   private _editFullEntryFromLightbox(payload: JournalPayload, entryId: string): void {
-    const cleanEntryId = _trimStr(entryId);
+    const cleanEntryId = cleanString(entryId);
     const allItems = _asArray(payload.timeline);
     const targetItem = cleanEntryId
-      ? allItems.find((item) => _trimStr(item.entry_id) === cleanEntryId)
+      ? allItems.find((item) => cleanString(item.entry_id) === cleanEntryId)
       : undefined;
     if (!targetItem) {
       this._lightboxCtrl.close(true);
@@ -1071,7 +1051,7 @@ export class KrautControlJournalCard extends KrautWidgetCard<JournalCardConfig, 
     this._filter = "all";
     this._filters = clearFiltersBlockingItem(this._filters, targetItem);
     const orderedItems = this._getOrderedTimelineItems(allItems);
-    const idx = orderedItems.findIndex((item) => _trimStr(item.entry_id) === cleanEntryId);
+    const idx = orderedItems.findIndex((item) => cleanString(item.entry_id) === cleanEntryId);
     if (idx >= this._visibleTimelineCount) {
       this._hasExpandedPagination = true;
       this._visibleTimelineCount = idx + this._timelinePageSize();
@@ -1153,7 +1133,7 @@ export class KrautControlJournalCard extends KrautWidgetCard<JournalCardConfig, 
     const runs = Array.isArray(payload.runs) ? payload.runs : [run];
     const macro = this._getMacroTimeline(rawPayload, run);
     const f = this._filters;
-    const activeDateKey = _trimStr(f.dateKey) || null;
+    const activeDateKey = cleanString(f.dateKey) || null;
     const activeDayBucket = activeDateKey ? macro.daysByDate.get(activeDateKey) : undefined;
     const allItems = _asArray(payload.timeline);
     const allSnapshots = _asArray(payload.snapshots);
@@ -1161,7 +1141,7 @@ export class KrautControlJournalCard extends KrautWidgetCard<JournalCardConfig, 
     const multiCamera = cameras.length >= 2;
     const searchQuery = f.searchQuery.trim();
     const filterTags = this._buildFilterTags(payload, allItems);
-    const selectedTagRaw = _trimStr(f.tag);
+    const selectedTagRaw = cleanString(f.tag);
     const selectedTagKey = _normalizeTagKey(selectedTagRaw);
 
     const orderedItems = this._getOrderedTimelineItems(allItems);
@@ -1191,9 +1171,9 @@ export class KrautControlJournalCard extends KrautWidgetCard<JournalCardConfig, 
       labels: L,
     });
 
-    const activePhase = _trimStr(f.phase);
+    const activePhase = cleanString(f.phase);
     const selectedPhaseLabel = activePhase
-      ? _trimStr(macro.segments.find((s) => _trimStr(s.phase) === activePhase)?.phaseLabel) ||
+      ? cleanString(macro.segments.find((s) => cleanString(s.phase) === activePhase)?.phaseLabel) ||
         activePhase
       : null;
     const selectedTagObj: JournalTagMeta | null = selectedTagKey
@@ -1207,9 +1187,9 @@ export class KrautControlJournalCard extends KrautWidgetCard<JournalCardConfig, 
     const matchedCamera = selectedCameraKey
       ? cameras.find((c) => _normalizeCameraId(c.entity_id) === selectedCameraKey)
       : undefined;
-    const selectedCameraId = matchedCamera?.entity_id ?? (_trimStr(f.cameraId) || null);
+    const selectedCameraId = matchedCamera?.entity_id ?? (cleanString(f.cameraId) || null);
     const selectedCameraLabel = selectedCameraId
-      ? _trimStr(matchedCamera?.label) || selectedCameraId
+      ? cleanString(matchedCamera?.label) || selectedCameraId
       : null;
     const drawerFilterCount =
       (searchQuery ? 1 : 0) +
@@ -1226,8 +1206,8 @@ export class KrautControlJournalCard extends KrautWidgetCard<JournalCardConfig, 
       this._filter === "all" && orderedItems.length
         ? groupTimelineByPhase(visibleItems, macro, run, lang, L.phase_ongoing)
         : [];
-    const entryId = _trimStr(payload.entry_id);
-    const closingNotes = _trimStr(run.notes);
+    const entryId = cleanString(payload.entry_id);
+    const closingNotes = cleanString(run.notes);
 
     const rowCtx: TimelineRowContext = {
       payload,
@@ -1260,7 +1240,7 @@ export class KrautControlJournalCard extends KrautWidgetCard<JournalCardConfig, 
           ? "warn"
           : "ok";
 
-    const growboxName = _trimStr(payload.growbox);
+    const growboxName = cleanString(payload.growbox);
 
     return html`
       <ha-card @keydown=${this._onCardKeydown}>
@@ -1325,7 +1305,7 @@ export class KrautControlJournalCard extends KrautWidgetCard<JournalCardConfig, 
             labels: L,
             selectedPhaseFilter: activePhase || null,
             onTogglePhase: (phase) => {
-              const cleanPhase = _trimStr(phase);
+              const cleanPhase = cleanString(phase);
               this._patchFilters({
                 phase: activePhase === cleanPhase ? null : cleanPhase,
               });
@@ -1451,7 +1431,7 @@ export class KrautControlJournalCard extends KrautWidgetCard<JournalCardConfig, 
             focusAfterUpdate(this, '[data-journal-search="true"]', () => this._searchOpen);
           },
           onToggleTag: (tagId) => {
-            const cleanTag = _trimStr(tagId);
+            const cleanTag = cleanString(tagId);
             const tagKey = _normalizeTagKey(cleanTag);
             this._patchFilters({
               tag: selectedTagKey === tagKey ? null : cleanTag,
@@ -1504,7 +1484,7 @@ export class KrautControlJournalCard extends KrautWidgetCard<JournalCardConfig, 
                 isMediaFailed: (path) => this._mediaLoader.hasFailed(path),
                 labels: L,
                 onSelectCamera: (camId) =>
-                  this._patchFilters({ cameraId: _trimStr(camId) || null }),
+                  this._patchFilters({ cameraId: cleanString(camId) || null }),
                 onOpenTimelapse: (r) => this._lightboxCtrl.openTimelapse(r),
                 onOpenCameraTimelapse: (r, cam) => this._lightboxCtrl.openCameraTimelapse(r, cam),
                 onOpenSnapshot: (globalIndex) => {

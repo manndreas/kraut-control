@@ -44,6 +44,7 @@ import {
   type ActuatorsCardI18nKey,
 } from "../../generated/i18n/actuators_card.ts";
 import { defineElementOnce, registerCustomCard } from "../../registry.ts";
+import { cleanString, lookupOwnState, safeNonNegativeInt } from "../../shared/guards.ts";
 import {
   rememberActiveGrowbox,
   requestFieldGuideDeepLink,
@@ -62,7 +63,6 @@ import type {
   ActuatorOverviewDevice,
   ActuatorOverviewPayload,
   ActuatorOverviewSensor,
-  HassEntityState,
   HomeAssistant,
 } from "../../types.ts";
 import { type ConfigResetAction, KrautWidgetCard } from "../base_card.ts";
@@ -108,19 +108,8 @@ const _MODE_ACTION_ATTRS: readonly string[] = Object.freeze(["hvac_action", "pre
 const _TEMPERATURE_ATTRS: readonly string[] = Object.freeze(["temperature"]);
 const _PERCENTAGE_ATTRS: readonly string[] = Object.freeze(["percentage"]);
 
-function _trimOrEmpty(value: unknown): string {
-  return typeof value === "string" ? value.trim() : "";
-}
-
-function _nonNegativeInt(value: unknown): number {
-  if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) {
-    return 0;
-  }
-  return Math.floor(value);
-}
-
 function _parseValidTimestampMs(raw: unknown): number | null {
-  const trimmed = _trimOrEmpty(raw);
+  const trimmed = cleanString(raw);
   const match = _ISO_TIMESTAMP_RE.exec(trimmed);
   if (!match) return null;
   const year = Number(match[1]);
@@ -163,23 +152,13 @@ function _isPausedOrHeldDevice(dev: ActuatorOverviewDevice): boolean {
 }
 
 function _activeTimerUntil(dev: ActuatorOverviewDevice): string {
-  if (_isExcludedDevice(dev)) return _trimOrEmpty(dev.excluded_until);
-  if (_isHeldDevice(dev)) return _trimOrEmpty(dev.manual_hold_until);
+  if (_isExcludedDevice(dev)) return cleanString(dev.excluded_until);
+  if (_isHeldDevice(dev)) return cleanString(dev.manual_hold_until);
   return "";
 }
 
 function _resolveRowId(dev: ActuatorOverviewDevice): string {
-  return _trimOrEmpty(dev.actuator_id) || resolveDeviceEntityId(dev);
-}
-
-function _lookupEntityState(
-  states: HomeAssistant["states"],
-  entityId: string,
-): HassEntityState | undefined {
-  if (!states || !entityId || !Object.hasOwn(states, entityId)) {
-    return undefined;
-  }
-  return states[entityId];
+  return cleanString(dev.actuator_id) || resolveDeviceEntityId(dev);
 }
 
 function _watchAttrValue(
@@ -302,8 +281,8 @@ export class KrautControlActuatorsCard extends KrautWidgetCard<
   }
 
   protected override _onPayload(payload: ActuatorOverviewPayload, receivedAtMs: number): void {
-    const entryId = _trimOrEmpty(payload.entry_id);
-    if (payload.found && entryId && _trimOrEmpty(this._config.scope) !== "lung_room") {
+    const entryId = cleanString(payload.entry_id);
+    if (payload.found && entryId && cleanString(this._config.scope) !== "lung_room") {
       rememberActiveGrowbox(entryId, payload.growbox);
     }
     this._nowMs = receivedAtMs;
@@ -365,7 +344,7 @@ export class KrautControlActuatorsCard extends KrautWidgetCard<
   }
 
   private _statusEntityId(): string {
-    return _trimOrEmpty(this._widget.data?.status_entity_id) || _trimOrEmpty(this._config.entity);
+    return cleanString(this._widget.data?.status_entity_id) || cleanString(this._config.entity);
   }
 
   private _findDeviceByRowId(cleanId: string): ActuatorOverviewDevice | undefined {
@@ -374,7 +353,7 @@ export class KrautControlActuatorsCard extends KrautWidgetCard<
 
   private _isRowBusy(rowId: string): boolean {
     if (this._resumingAll) return true;
-    const cleanId = _trimOrEmpty(rowId);
+    const cleanId = cleanString(rowId);
     if (!cleanId) return false;
     const dev = this._findDeviceByRowId(cleanId);
     const entityId = dev ? resolveDeviceEntityId(dev) : stripActuatorRolePrefix(cleanId);
@@ -520,13 +499,13 @@ export class KrautControlActuatorsCard extends KrautWidgetCard<
     nextConfig: ActuatorsCardConfig,
   ): ConfigResetAction {
     if (
-      _trimOrEmpty(nextConfig.growbox) !== _trimOrEmpty(prevConfig.growbox) ||
-      _trimOrEmpty(nextConfig.entity) !== _trimOrEmpty(prevConfig.entity) ||
-      _trimOrEmpty(nextConfig.scope) !== _trimOrEmpty(prevConfig.scope)
+      cleanString(nextConfig.growbox) !== cleanString(prevConfig.growbox) ||
+      cleanString(nextConfig.entity) !== cleanString(prevConfig.entity) ||
+      cleanString(nextConfig.scope) !== cleanString(prevConfig.scope)
     ) {
       return "clear";
     }
-    return _trimOrEmpty(nextConfig.language) !== _trimOrEmpty(prevConfig.language)
+    return cleanString(nextConfig.language) !== cleanString(prevConfig.language)
       ? "refetch"
       : "none";
   }
@@ -536,10 +515,10 @@ export class KrautControlActuatorsCard extends KrautWidgetCard<
     nextConfig: ActuatorsCardConfig,
   ): void {
     const targetChanged =
-      _trimOrEmpty(nextConfig.growbox) !== _trimOrEmpty(prevConfig.growbox) ||
-      _trimOrEmpty(nextConfig.entity) !== _trimOrEmpty(prevConfig.entity) ||
-      _trimOrEmpty(nextConfig.scope) !== _trimOrEmpty(prevConfig.scope);
-    const langChanged = _trimOrEmpty(nextConfig.language) !== _trimOrEmpty(prevConfig.language);
+      cleanString(nextConfig.growbox) !== cleanString(prevConfig.growbox) ||
+      cleanString(nextConfig.entity) !== cleanString(prevConfig.entity) ||
+      cleanString(nextConfig.scope) !== cleanString(prevConfig.scope);
+    const langChanged = cleanString(nextConfig.language) !== cleanString(prevConfig.language);
     if (targetChanged || langChanged) {
       this._lastCoreWatchKey = "";
       this._lastPowerWatchKey = "";
@@ -588,22 +567,22 @@ export class KrautControlActuatorsCard extends KrautWidgetCard<
 
   protected override _wsParams(): Record<string, unknown> {
     const params = buildStandardWsParams(this._resolvedLang(), this._config);
-    const scope = _trimOrEmpty(this._config.scope);
+    const scope = cleanString(this._config.scope);
     if (scope) params.scope = scope;
     return params;
   }
 
   private _computeCoreWatchKey(): string {
     const lang = this._resolvedLang();
-    const growbox = _trimOrEmpty(this._config.growbox);
-    const cfgEntity = _trimOrEmpty(this._config.entity);
-    const scope = _trimOrEmpty(this._config.scope) || "all";
+    const growbox = cleanString(this._config.growbox);
+    const cfgEntity = cleanString(this._config.entity);
+    const scope = cleanString(this._config.scope) || "all";
     const states = this._widget.hass?.states;
     const data = this._widget.data;
     const statusEid = this._statusEntityId();
-    const roomEid = _trimOrEmpty(data?.lung_room_status_entity_id);
+    const roomEid = cleanString(data?.lung_room_status_entity_id);
     const parts: string[] = [lang, growbox, cfgEntity, scope];
-    const statusState = _lookupEntityState(states, statusEid);
+    const statusState = lookupOwnState(states, statusEid);
     if (statusState) {
       parts.push(
         statusState.state,
@@ -613,7 +592,7 @@ export class KrautControlActuatorsCard extends KrautWidgetCard<
         _watchAttrValue(statusState.attributes, ["manual_override_active"]),
       );
     }
-    const roomState = _lookupEntityState(states, roomEid);
+    const roomState = lookupOwnState(states, roomEid);
     if (roomState) {
       parts.push(roomState.state, String(roomState.last_updated ?? ""));
     }
@@ -626,17 +605,17 @@ export class KrautControlActuatorsCard extends KrautWidgetCard<
         const entityId = resolveDeviceEntityId(dev);
         if (entityId && !seenEntityIds.has(entityId)) {
           seenEntityIds.add(entityId);
-          const ds = _lookupEntityState(states, entityId);
+          const ds = lookupOwnState(states, entityId);
           if (ds) {
             parts.push(
               `${entityId}=${ds.state}:${_watchAttrValue(ds.attributes, _PRIMARY_LEVEL_ATTRS)}:${_watchAttrValue(ds.attributes, _MODE_ACTION_ATTRS)}:${_watchAttrValue(ds.attributes, _TEMPERATURE_ATTRS)}`,
             );
           }
         }
-        const extractEid = _trimOrEmpty(dev.extract_entity_id);
+        const extractEid = cleanString(dev.extract_entity_id);
         if (extractEid && !seenExtractIds.has(extractEid)) {
           seenExtractIds.add(extractEid);
-          const es = _lookupEntityState(states, extractEid);
+          const es = lookupOwnState(states, extractEid);
           if (es) {
             parts.push(
               `${extractEid}=${es.state}:${_watchAttrValue(es.attributes, _PERCENTAGE_ATTRS)}`,
@@ -644,12 +623,12 @@ export class KrautControlActuatorsCard extends KrautWidgetCard<
           }
         }
         for (const auxEid of [
-          _trimOrEmpty(dev.mode_select_entity_id),
-          _trimOrEmpty(dev.power_switch_entity_id),
+          cleanString(dev.mode_select_entity_id),
+          cleanString(dev.power_switch_entity_id),
         ]) {
           if (auxEid && !seenAuxIds.has(auxEid)) {
             seenAuxIds.add(auxEid);
-            const auxState = _lookupEntityState(states, auxEid);
+            const auxState = lookupOwnState(states, auxEid);
             if (auxState) {
               parts.push(`${auxEid}=${auxState.state}`);
             }
@@ -661,10 +640,10 @@ export class KrautControlActuatorsCard extends KrautWidgetCard<
     if (sensors.length > 0 && states) {
       const seenSensorIds = new Set<string>();
       for (const s of sensors) {
-        const sensorEid = _trimOrEmpty(s.entity_id);
+        const sensorEid = cleanString(s.entity_id);
         if (!sensorEid || seenSensorIds.has(sensorEid)) continue;
         seenSensorIds.add(sensorEid);
-        const ss = _lookupEntityState(states, sensorEid);
+        const ss = lookupOwnState(states, sensorEid);
         if (ss) {
           parts.push(`${sensorEid}=${quantizeSensorState(ss.state, s.metric)}`);
         }
@@ -680,10 +659,10 @@ export class KrautControlActuatorsCard extends KrautWidgetCard<
     const parts: string[] = [];
     const seen = new Set<string>();
     for (const dev of devices) {
-      const pid = _trimOrEmpty(dev.power_sensor_entity_id);
+      const pid = cleanString(dev.power_sensor_entity_id);
       if (!pid || seen.has(pid)) continue;
       seen.add(pid);
-      const ps = _lookupEntityState(states, pid);
+      const ps = lookupOwnState(states, pid);
       if (ps) {
         parts.push(`${pid}=${quantizePowerState(ps.state)}`);
       }
@@ -701,7 +680,7 @@ export class KrautControlActuatorsCard extends KrautWidgetCard<
   };
 
   private _openSettings(entryId: string, settingsPath: string, openLimits: boolean): void {
-    const isLungRoom = _trimOrEmpty(this._config.scope) === "lung_room";
+    const isLungRoom = cleanString(this._config.scope) === "lung_room";
     requestSettingsHandoff({
       ...(entryId ? { scopeId: entryId } : {}),
       ...(isLungRoom ? { groupKey: "lung_room" } : openLimits ? { openLimits: true } : {}),
@@ -780,7 +759,7 @@ export class KrautControlActuatorsCard extends KrautWidgetCard<
         serviceData.extend = true;
       }
     }
-    const restoreFocusRowId = _trimOrEmpty(opts?.restoreFocusRowId);
+    const restoreFocusRowId = cleanString(opts?.restoreFocusRowId);
     try {
       await this._callExclusionService(hass, statusEid, serviceData);
       if (!this.isConnected || gen !== this._actionGen) return;
@@ -904,7 +883,7 @@ export class KrautControlActuatorsCard extends KrautWidgetCard<
   };
 
   private _toggleMenu = (actuatorId: string, mode: PendingActuatorMenu["mode"]): void => {
-    const cleanId = _trimOrEmpty(actuatorId);
+    const cleanId = cleanString(actuatorId);
     if (!this._isAdmin() || !cleanId || !this._statusEntityId() || this._isRowBusy(cleanId)) {
       return;
     }
@@ -1065,7 +1044,7 @@ export class KrautControlActuatorsCard extends KrautWidgetCard<
     growbox?: string | null,
     badgeTone: IconBadgeTone = "primary",
   ): TemplateResult {
-    const cleanGrowbox = _trimOrEmpty(growbox);
+    const cleanGrowbox = cleanString(growbox);
     return renderCardHeader({
       icon: "mdi:devices",
       badgeTone,
@@ -1143,7 +1122,7 @@ export class KrautControlActuatorsCard extends KrautWidgetCard<
         <ha-card>
           ${renderCardEmptyState({
             icon: "mdi:devices",
-            message: _trimOrEmpty(data.empty_message) || this._lbl("empty_growbox"),
+            message: cleanString(data.empty_message) || this._lbl("empty_growbox"),
           })}
         </ha-card>
       `;
@@ -1153,11 +1132,11 @@ export class KrautControlActuatorsCard extends KrautWidgetCard<
     const showHeader = this._config.show_header !== false;
     const devices = this._devices();
     const sensors = this._sensors();
-    const excludedCount = _nonNegativeInt(d.excluded_count);
-    const holdCount = _nonNegativeInt(d.manual_hold_count);
+    const excludedCount = safeNonNegativeInt(d.excluded_count);
+    const holdCount = safeNonNegativeInt(d.manual_hold_count);
     const pausedOrHeldCount = excludedCount + holdCount;
     const faultCount = devices.filter(isFaultDevice).length;
-    const operatingMode = _trimOrEmpty(d.operating_mode);
+    const operatingMode = cleanString(d.operating_mode);
     const isAdvisorMode = operatingMode === "advisor";
     const isStandbyMode = operatingMode === "standby";
     const headerBadgeTone = _resolveHeaderBadgeTone(
@@ -1168,8 +1147,8 @@ export class KrautControlActuatorsCard extends KrautWidgetCard<
     );
     const isAdmin = this._isAdmin();
     const canControl = isAdmin && Boolean(this._statusEntityId());
-    const entryId = _trimOrEmpty(d.entry_id);
-    const settingsPath = _trimOrEmpty(d.settings_path);
+    const entryId = cleanString(d.entry_id);
+    const settingsPath = cleanString(d.settings_path);
     const canOpenSettings = isAdmin && Boolean(settingsPath);
     const fieldGuidePath = resolveFieldGuidePath(this._config, d);
     const rowCtx: ActuatorRowRenderContext = {

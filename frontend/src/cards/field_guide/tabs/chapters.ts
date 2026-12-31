@@ -7,6 +7,7 @@ import { html, nothing, type TemplateResult } from "lit";
 export { CHAPTERS_TAB_STYLES as TAB_STYLES } from "./styles_chapters.ts";
 
 import { formatDashSep } from "../../../shared/format.ts";
+import { cleanString as cleanText } from "../../../shared/guards.ts";
 import { filterAndRankBySearch } from "../../../shared/search.ts";
 import {
   extractHandbookChapterNum,
@@ -89,10 +90,6 @@ const CHAPTER_ICONS: Readonly<Record<string, string>> = {
 const SAFE_DOC_FILE_RE =
   /^[A-Za-z0-9][A-Za-z0-9._-]*(?:\/[A-Za-z0-9][A-Za-z0-9._-]*)*(?:#[A-Za-z0-9._-]+)?$/;
 const DOTDOT_SEGMENT_RE = /(?:^|\/)\.\.(?:\/|$|[?#])/;
-
-function cleanText(value: unknown): string {
-  return typeof value === "string" ? value.trim() : "";
-}
 
 function uiText(value: unknown, fallback: string): string {
   return cleanText(value) || fallback;

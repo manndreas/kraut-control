@@ -2,6 +2,14 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
+  buildPhasePlanPayload,
+  buildStartNewServiceData,
+  clampPlanDays,
+  isRunConfirmStillValid,
+  positiveFiniteInt,
+  validPlanItems,
+} from "../src/cards/run/actions.ts";
+import {
   activePlannedDays,
   akfDisplayPercent,
   akfStatusLabelKey,
@@ -901,5 +909,134 @@ describe("cards/run/helpers numeric, currency, drying, and slot-window formatter
     expect(formatSlotWindowLocal(2025 as unknown as string, 2026 as unknown as string, "en")).toBe(
       "",
     );
+  });
+
+  it("covers run/actions.ts start-new lineage, phase-plan payload, clamp/positive helpers, and confirm validation", () => {
+    expect(clampPlanDays(Number.NaN)).toBe(1);
+    expect(clampPlanDays(0)).toBe(1);
+    expect(clampPlanDays(999)).toBe(365);
+    expect(positiveFiniteInt(0)).toBeNull();
+    expect(positiveFiniteInt(Number.NaN)).toBeNull();
+    expect(positiveFiniteInt(4.6)).toBe(5);
+    expect(validPlanItems(null)).toEqual([]);
+    expect(
+      validPlanItems(
+        makePlan({
+          items: [
+            null as unknown as RunPhasePlanPayload["items"][number],
+            {
+              phase: "  ",
+              label: "",
+              planned_days: 10,
+              actual_days: 0,
+              status: "upcoming",
+              is_custom: false,
+              due: false,
+            },
+            {
+              phase: "veg",
+              label: "Veg",
+              planned_days: 28,
+              actual_days: 5,
+              status: "active",
+              is_custom: false,
+              due: false,
+            },
+          ],
+        }),
+      ),
+    ).toEqual([{ phase: "veg", plannedDays: 28 }]);
+
+    // buildStartNewServiceData covers mother mode, matched mother entry, unknown entry, and custom label
+    const baseData = makePayload({
+      available_mothers: [
+        {
+          entry_id: "mom_1",
+          run_id: "run_mom_1",
+          label: "Northern Lights #1",
+          growbox: "Mom Tent",
+          display_name: "Mom Tent — Northern Lights #1",
+        },
+      ],
+    });
+    expect(
+      buildStartNewServiceData(baseData, {
+        runType: "mother",
+        initialPhase: "early_veg",
+        sourceMotherEntryId: "",
+        sourceMotherLabel: "",
+      }),
+    ).toEqual({ initial_phase: "early_veg", run_type: "mother" });
+
+    expect(
+      buildStartNewServiceData(baseData, {
+        runType: "standard",
+        initialPhase: "seedling",
+        sourceMotherEntryId: "mom_1",
+        sourceMotherLabel: "",
+      }),
+    ).toEqual({
+      initial_phase: "seedling",
+      source_mother_entry_id: "mom_1",
+      source_mother_run_id: "run_mom_1",
+      source_mother_label: "Northern Lights #1",
+    });
+
+    expect(
+      buildStartNewServiceData(baseData, {
+        runType: "standard",
+        initialPhase: "seedling",
+        sourceMotherEntryId: "missing_mom",
+        sourceMotherLabel: "Ignored",
+      }),
+    ).toEqual({ initial_phase: "seedling" });
+
+    expect(
+      buildStartNewServiceData(baseData, {
+        runType: "standard",
+        initialPhase: "seedling",
+        sourceMotherEntryId: "__custom__",
+        sourceMotherLabel: "  Cut A  ",
+      }),
+    ).toEqual({ initial_phase: "seedling", source_mother_label: "Cut A" });
+
+    expect(
+      buildStartNewServiceData(makePayload({ available_mothers: [] }), {
+        runType: "standard",
+        initialPhase: "seedling",
+        sourceMotherEntryId: "",
+        sourceMotherLabel: "Seed pack",
+      }),
+    ).toEqual({ initial_phase: "seedling", source_mother_label: "Seed pack" });
+
+    // buildPhasePlanPayload returns null on empty/invalid draft and maps valid items cleanly
+    expect(buildPhasePlanPayload(null, {})).toBeNull();
+    const plan = makePlan({
+      items: [
+        {
+          phase: "veg",
+          label: "Veg",
+          planned_days: 28,
+          actual_days: 4,
+          status: "active",
+          is_custom: false,
+          due: false,
+        },
+      ],
+    });
+    expect(buildPhasePlanPayload(plan, { veg: "invalid" })).toBeNull();
+    expect(buildPhasePlanPayload(plan, { veg: "35" })).toEqual({ veg: 35 });
+    expect(buildPhasePlanPayload(plan, {})).toEqual({ veg: 28 });
+
+    // isRunConfirmStillValid rejects missing target/run-id switch/mother finish_drying
+    expect(isRunConfirmStillValid("start_new", null, "overview", null)).toBe(false);
+    expect(
+      isRunConfirmStillValid(
+        "finish_drying",
+        makePayload({ run_type: "mother", entities: { status: "sensor.st" } }),
+        "overview",
+        null,
+      ),
+    ).toBe(false);
   });
 });

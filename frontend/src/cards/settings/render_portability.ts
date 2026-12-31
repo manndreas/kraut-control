@@ -6,6 +6,7 @@
 import { html, nothing, type TemplateResult } from "lit";
 import { live } from "lit/directives/live.js";
 
+import { safeNonNegativeInt, toDomIdSuffix } from "../../shared/guards.ts";
 import type {
   SettingsExportPayload,
   SettingsGrowboxPayload,
@@ -48,17 +49,8 @@ interface PortabilityDomIds {
   readonly diffCaptionId: string;
 }
 
-// Encode `%`, whitespace, and control chars so DOM IDs remain collision-free single tokens
-// in `for`, `aria-controls`, `aria-labelledby`, and `aria-describedby`.
-// biome-ignore lint/suspicious/noControlCharactersInRegex: explicitly encode ASCII control chars in DOM id tokens
-const _UNSAFE_DOM_ID_CHAR_RE = /[%\s\u0000-\u001f\u007f]/g;
-
 function _toDomIdSuffix(entryId: string): string {
-  const encoded = entryId.replace(
-    _UNSAFE_DOM_ID_CHAR_RE,
-    (ch) => `%${ch.charCodeAt(0).toString(16).padStart(2, "0")}`,
-  );
-  return encoded || "default";
+  return toDomIdSuffix(entryId) || "default";
 }
 
 /** Build the stable, token-safe DOM id for a growbox's portability drawer (`aria-controls` target). */
@@ -80,13 +72,6 @@ function _buildDomIds(entryId: string): PortabilityDomIds {
     confirmReloadId: `sh-import-confirm-reload-${suffix}`,
     diffCaptionId: `sh-import-diff-caption-${suffix}`,
   };
-}
-
-function _safeNonNegativeCount(value: unknown): number {
-  if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) {
-    return 0;
-  }
-  return Math.floor(value);
 }
 
 function _isDiffItem(item: unknown): item is SettingsImportDiffItem {
@@ -128,7 +113,7 @@ function _renderExportBlock(
   portability: PortabilityDrawerController,
   t: SettingsTranslate,
 ): TemplateResult {
-  const exportDiffCount = activeExp ? _safeNonNegativeCount(activeExp.diff_count) : 0;
+  const exportDiffCount = activeExp ? safeNonNegativeInt(activeExp.diff_count) : 0;
 
   return html`
     <div class="sh-drawer-block">

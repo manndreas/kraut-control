@@ -221,11 +221,11 @@ export const JOURNAL_TIMELINE_STYLES = css`
   }
 
   .jr-mini-dot.is-note {
-    background: color-mix(in srgb, #03a9f4 64%, var(--primary-text-color, #212121));
+    background: color-mix(in srgb, var(--primary-color, #03a9f4) 64%, var(--primary-text-color, #212121));
   }
 
   .jr-mini-dot.is-milestone {
-    background: color-mix(in srgb, #f59e0b 64%, var(--primary-text-color, #212121));
+    background: color-mix(in srgb, var(--kc-accent-amber, #f59e0b) 64%, var(--primary-text-color, #212121));
   }
 
   .jr-cal-legend {
@@ -951,7 +951,7 @@ export const JOURNAL_TIMELINE_STYLES = css`
     width: 22px;
     height: 22px;
     border-radius: 999px;
-    background: rgba(10, 14, 20, 0.82);
+    background: var(--kc-scrim-heavy, rgba(0, 0, 0, 0.78));
     color: #fff;
     box-shadow: 0 0 0 1.5px rgba(255, 255, 255, 0.55);
     display: inline-flex;

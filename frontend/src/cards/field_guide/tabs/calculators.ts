@@ -10,6 +10,7 @@ import "../../../components/salt_test_assistant.ts";
 export { CALCULATORS_TAB_STYLES as TAB_STYLES } from "./styles_calculators.ts";
 
 import { formatInteger, isGermanLang } from "../../../shared/format.ts";
+import { cleanString } from "../../../shared/guards.ts";
 import type { HomeAssistant, TentContext } from "../../../types.ts";
 import {
   type CalcHoursPreset,
@@ -81,14 +82,10 @@ const _STATUS_ICONS = _createFrozenMap<BadgeToneClass, string>({
   "badge-soft": "mdi:information-outline",
 });
 
-function _cleanText(value: unknown): string {
-  return typeof value === "string" ? value.trim() : "";
-}
-
 function _calcTabLabel(t: FieldGuideUiStrings, key: CalculatorKey): string {
   const tabs = t.calc_tabs;
   const raw = tabs && Object.hasOwn(tabs, key) ? tabs[key] : undefined;
-  return _cleanText(raw) || _CALC_TAB_FALLBACKS[key];
+  return cleanString(raw) || _CALC_TAB_FALLBACKS[key];
 }
 
 function _clampSlider(key: CalcSliderKey, raw: unknown): number {
@@ -142,7 +139,7 @@ interface SliderGroupOptions {
 
 function _renderSliderGroup(opts: SliderGroupOptions): TemplateResult {
   const spec = CALC_SLIDER_SPECS[opts.sliderKey];
-  const tooltip = _cleanText(opts.tooltip);
+  const tooltip = cleanString(opts.tooltip);
   // Keep <label> scoped to the label text (excluding .slider-val) so aria-valuetext is not read twice.
   return html`
     <div class="calc-slider-group">
@@ -224,7 +221,7 @@ function _renderLiveBar(
 function _renderDliPanel(ctx: CalcPanelContext): TemplateResult {
   const { t, calcCtrl, activeCtx, live, inputs, st, sep, numLocale, tentName, onNumInput } = ctx;
   const { isRev } = st;
-  const luxTip = _cleanText(t.calc_lux_tip);
+  const luxTip = cleanString(t.calc_lux_tip);
   const dliChartSvg = renderDliChartSvg({
     dli: st.dli,
     targetBand: activeCtx?.targets?.dli,
@@ -715,7 +712,7 @@ function _renderCalibrationPanel(args: {
   const sensors = Array.isArray(args.activeCtx?.calibration_sensors)
     ? args.activeCtx.calibration_sensors
     : [];
-  const entryId = _cleanText(args.activeCtx?.entry_id);
+  const entryId = cleanString(args.activeCtx?.entry_id);
   return html`
     <div class="calc-workspace" data-calc-panel="calibration">
       <kc-salt-test-assistant
@@ -749,9 +746,9 @@ export function renderCalculatorsTab({
   const calcDirty = calcCtrl.dirty === true;
   const st = computeCalculatorState(inputs, loc, activeCtx);
   const { sep } = st;
-  const numLocale = _cleanText(loc.number_locale) || (sep === "," ? "de-DE" : "en-GB");
+  const numLocale = cleanString(loc.number_locale) || (sep === "," ? "de-DE" : "en-GB");
   const pct = pctSuffix(sep);
-  const tentName = _cleanText(activeCtx?.name) || null;
+  const tentName = cleanString(activeCtx?.name) || null;
   const activeCalc: CalculatorKey = VALID_CALC_KINDS.includes(calcCtrl.calcKind)
     ? calcCtrl.calcKind
     : "dli";
@@ -781,7 +778,7 @@ export function renderCalculatorsTab({
     onNumInput,
   };
 
-  const effectiveLang = _cleanText(lang) || (sep === "," ? "de" : "en");
+  const effectiveLang = cleanString(lang) || (sep === "," ? "de" : "en");
   const activePanelTpl =
     activeCalc === "dli"
       ? _renderDliPanel(panelCtx)
@@ -801,7 +798,7 @@ export function renderCalculatorsTab({
               })
             : _renderEcPanel(panelCtx);
 
-  const subnavLabel = _cleanText(t.tabs?.calculators) || "Calculators";
+  const subnavLabel = cleanString(t.tabs?.calculators) || "Calculators";
 
   return html`
     <div class="calc-toolbar" data-calc-toolbar>

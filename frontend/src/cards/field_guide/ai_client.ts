@@ -5,6 +5,7 @@
 
 import { extractHaErrorMessage } from "../../errors.ts";
 import { isGermanLang } from "../../shared/format.ts";
+import { cleanString as _trimStr, isPlainRecord } from "../../shared/guards.ts";
 import { unrefTimer } from "../../shared/runtime.ts";
 import type {
   AiUploadPhotoPayload,
@@ -93,17 +94,11 @@ function _nowMs(): number {
 }
 
 function _asRecord(value: unknown): Record<string, unknown> | null {
-  return value !== null && typeof value === "object" && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : null;
+  return isPlainRecord(value) ? value : null;
 }
 
 function _ownProp(record: Record<string, unknown>, key: string): unknown {
   return Object.hasOwn(record, key) ? record[key] : undefined;
-}
-
-function _trimStr(value: unknown): string {
-  return typeof value === "string" ? value.trim() : "";
 }
 
 function _hasControlChars(value: string): boolean {

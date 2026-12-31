@@ -14,7 +14,7 @@ const FRONTEND_SRC_DIR = path.join(REPO_ROOT, "frontend", "src");
 const GENERATED_DIR = path.join(FRONTEND_SRC_DIR, "generated");
 
 const ALLOWED_DOM_SINK_COUNTS: Readonly<Record<string, Readonly<Record<string, number>>>> = {
-  "frontend/src/cards/field_guide/tabs/ai_check.ts": { unsafeHTML: 1 },
+  "frontend/src/cards/field_guide/tabs/ai_check_results.ts": { unsafeHTML: 1 },
   "frontend/src/cards/field_guide/tabs/diagnostics.ts": { unsafeHTML: 6, unsafeSVG: 4 },
   "frontend/src/cards/journal/render_items.ts": { unsafeHTML: 1 },
 };

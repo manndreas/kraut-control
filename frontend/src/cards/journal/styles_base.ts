@@ -196,13 +196,13 @@ export const JOURNAL_BASE_STYLES = css`
 
   .jr-genetics-inline {
     color: var(--primary-text-color, #212121);
-    color: color-mix(in srgb, #10b981 50%, var(--primary-text-color, #212121));
+    color: color-mix(in srgb, var(--kc-accent-emerald, #10b981) 50%, var(--primary-text-color, #212121));
     font-weight: 500;
   }
 
   .jr-genetics-inline.is-auto {
     color: var(--primary-text-color, #212121);
-    color: color-mix(in srgb, #8b5cf6 62%, var(--primary-text-color, #212121));
+    color: color-mix(in srgb, var(--kc-accent-violet, #8b5cf6) 62%, var(--primary-text-color, #212121));
   }
 
   .jr-mother-badge {
@@ -215,7 +215,7 @@ export const JOURNAL_BASE_STYLES = css`
 
   .jr-mother-badge ha-icon {
     color: var(--primary-text-color, #212121);
-    color: color-mix(in srgb, #10b981 70%, var(--primary-text-color, #212121));
+    color: color-mix(in srgb, var(--kc-accent-emerald, #10b981) 70%, var(--primary-text-color, #212121));
   }
 
   .jr-lineage-inline {

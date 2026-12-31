@@ -25,10 +25,8 @@ import { describe, expect, it } from "vitest";
 
 import * as chromeHelpers from "../src/cards/chrome.ts";
 import * as sharedCardHelpers from "../src/cards/shared.ts";
-import { BULLET_GAUGE_STYLES } from "../src/components/bullet_gauge.ts";
 import { KC_MEDIA_LIGHTBOX_STYLES } from "../src/components/media_lightbox.ts";
 import { KC_STATUS_CHIPS_STYLES } from "../src/components/status_chips.ts";
-import { X_AXIS_STYLES } from "../src/components/x_axis.ts";
 import { KC_FIRE_BANNER_STYLES } from "../src/shared/fire_shutdown_banner.ts";
 import { KC_TRICHOME_STYLES } from "../src/shared/trichome.ts";
 import * as tokenStyles from "../src/styles/tokens.ts";
@@ -2017,10 +2015,8 @@ describe("Static CSS-class parity across cards and components", () => {
       }
     }
     for (const [label, sheet] of [
-      ["bullet_gauge.ts:BULLET_GAUGE_STYLES", BULLET_GAUGE_STYLES],
       ["media_lightbox.ts:KC_MEDIA_LIGHTBOX_STYLES", KC_MEDIA_LIGHTBOX_STYLES],
       ["status_chips.ts:KC_STATUS_CHIPS_STYLES", KC_STATUS_CHIPS_STYLES],
-      ["x_axis.ts:X_AXIS_STYLES", X_AXIS_STYLES],
       ["fire_shutdown_banner.ts:KC_FIRE_BANNER_STYLES", KC_FIRE_BANNER_STYLES],
       ["trichome.ts:KC_TRICHOME_STYLES", KC_TRICHOME_STYLES],
     ] as const) {
@@ -2111,10 +2107,8 @@ describe("Static CSS-class parity across cards and components", () => {
     // are validated above on their composed runtime stylesheets; standalone shared sheets must also
     // be self-contained because cards cherry-pick individual sheets from tokens.ts and helpers.
     const standaloneSheetOwners = new Set<string>([
-      "bullet_gauge.ts:BULLET_GAUGE_STYLES",
       "media_lightbox.ts:KC_MEDIA_LIGHTBOX_STYLES",
       "status_chips.ts:KC_STATUS_CHIPS_STYLES",
-      "x_axis.ts:X_AXIS_STYLES",
       "fire_shutdown_banner.ts:KC_FIRE_BANNER_STYLES",
       "trichome.ts:KC_TRICHOME_STYLES",
     ]);

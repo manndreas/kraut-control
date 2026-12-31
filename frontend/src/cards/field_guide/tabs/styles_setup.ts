@@ -24,7 +24,7 @@ export const SETUP_TAB_STYLES = css`
       var(--error-color, #db4437) 80%,
       var(--primary-text-color, #212121)
     );
-    --setup-tier1-dot: color-mix(in srgb, #8b5cf6 78%, var(--primary-text-color, #212121));
+    --setup-tier1-dot: color-mix(in srgb, var(--kc-accent-violet, #8b5cf6) 78%, var(--primary-text-color, #212121));
   }
   .setup-reset-error-region {
     margin-block-end: 10px;
@@ -116,20 +116,20 @@ export const SETUP_TAB_STYLES = css`
   .setup-tier-badge.badge-tier-1,
   .setup-stage-pill.badge-tier-1,
   .setup-tier-dot.badge-tier-1 {
-    --tier-accent: #8b5cf6;
+    --tier-accent: var(--kc-accent-violet, #8b5cf6);
     --tier-dot: var(--setup-tier1-dot);
   }
   .setup-tier-badge.badge-tier-2,
   .setup-stage-pill.badge-tier-2,
   .setup-tier-dot.badge-tier-2 {
-    --tier-accent: #f59e0b;
-    --tier-dot: color-mix(in srgb, #f59e0b 60%, var(--primary-text-color, #212121));
+    --tier-accent: var(--kc-accent-amber, #f59e0b);
+    --tier-dot: color-mix(in srgb, var(--kc-accent-amber, #f59e0b) 60%, var(--primary-text-color, #212121));
   }
   .setup-tier-badge.badge-tier-3,
   .setup-stage-pill.badge-tier-3,
   .setup-tier-dot.badge-tier-3 {
-    --tier-accent: #0ea5e9;
-    --tier-dot: color-mix(in srgb, #0ea5e9 64%, var(--primary-text-color, #212121));
+    --tier-accent: var(--kc-accent-sky, #0ea5e9);
+    --tier-dot: color-mix(in srgb, var(--kc-accent-sky, #0ea5e9) 64%, var(--primary-text-color, #212121));
   }
   .setup-tier-badge.badge-tier-4,
   .setup-stage-pill.badge-tier-4,
@@ -406,7 +406,7 @@ export const SETUP_TAB_STYLES = css`
     color: var(--setup-accent);
   }
   .imp-high .imp-icon {
-    color: color-mix(in srgb, #f59e0b 60%, var(--primary-text-color, #212121));
+    color: color-mix(in srgb, var(--kc-accent-amber, #f59e0b) 60%, var(--primary-text-color, #212121));
   }
   .imp-situational .imp-icon {
     color: color-mix(in srgb, #0d9488 76%, var(--primary-text-color, #212121));

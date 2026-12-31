@@ -7,6 +7,7 @@ import { html, nothing, type TemplateResult } from "lit";
 import { live } from "lit/directives/live.js";
 
 import type { JournalCardLabels } from "../../generated/i18n/journal_card.ts";
+import { optText, toDomIdSuffix } from "../../shared/guards.ts";
 import { isSafeMediaPath, resolveSafeMediaSrc } from "../../shared/media_url.ts";
 import type { JournalSnapshotItem, JournalTagMeta } from "../../types.ts";
 import {
@@ -89,23 +90,6 @@ export interface PhotoPickerOptions {
   onLoadMore: () => void;
 }
 
-// Encode `%`, whitespace, and control chars so IDs remain valid single tokens in `aria-describedby`.
-// biome-ignore lint/suspicious/noControlCharactersInRegex: explicitly encode ASCII control chars in DOM id tokens
-const _UNSAFE_DOM_ID_CHAR_RE = /[%\s\u0000-\u001f\u007f]/g;
-
-function _resolveEditEntryId(entryId: string | null): string | null {
-  if (typeof entryId !== "string") return null;
-  const trimmed = entryId.trim();
-  return trimmed || null;
-}
-
-function _toDomIdSuffix(entryId: string): string {
-  return entryId.replace(
-    _UNSAFE_DOM_ID_CHAR_RE,
-    (ch) => `%${ch.charCodeAt(0).toString(16).padStart(2, "0")}`,
-  );
-}
-
 function _nonEmptyAttr(value: string): string | typeof nothing {
   const trimmed = value.trim();
   return trimmed || nothing;
@@ -178,9 +162,9 @@ function _normalizeVisibleCount(visibleCount: number, total: number): number {
 /** Render preset tag pills, removable custom tags, "+ More tags" toggle, and custom-tag input. */
 export function renderTagPicker(opts: TagPickerOptions): TemplateResult {
   const { draft, presetTags, labels: L } = opts;
-  const editEntryId = _resolveEditEntryId(opts.entryId);
+  const editEntryId = optText(opts.entryId);
   const isEdit = editEntryId !== null;
-  const domId = isEdit ? _toDomIdSuffix(editEntryId) : "";
+  const domId = isEdit ? toDomIdSuffix(editEntryId) : "";
 
   const presetLowerSet = new Set<string>();
   for (const tag of presetTags) {
@@ -329,9 +313,9 @@ export function renderTagPicker(opts: TagPickerOptions): TemplateResult {
 /** Render the optional single-line title input and always-visible Markdown content textarea. */
 export function renderTitleContentFields(opts: TitleContentFieldsOptions): TemplateResult {
   const { title, content, labels: L } = opts;
-  const editEntryId = _resolveEditEntryId(opts.entryId);
+  const editEntryId = optText(opts.entryId);
   const isEdit = editEntryId !== null;
-  const domId = isEdit ? _toDomIdSuffix(editEntryId) : "";
+  const domId = isEdit ? toDomIdSuffix(editEntryId) : "";
   const titleId = isEdit ? `jr-edit-title-${domId}` : "jr-title-input";
   const contentId = isEdit ? `jr-edit-content-${domId}` : "jr-content-input";
   const contentHintId = !isEdit && L.markdown_supported_hint ? "jr-content-md-hint" : "";
@@ -378,9 +362,9 @@ export function renderTitleContentFields(opts: TitleContentFieldsOptions): Templ
 /** Render the 3-column Clear / Cloudy / Amber trichome split inputs with validation feedback. */
 export function renderTrichomeFields(opts: TrichomeFieldsOptions): TemplateResult {
   const { draft, triState, invalid, labels: L } = opts;
-  const editEntryId = _resolveEditEntryId(opts.entryId);
+  const editEntryId = optText(opts.entryId);
   const isEdit = editEntryId !== null;
-  const domId = isEdit ? _toDomIdSuffix(editEntryId) : "";
+  const domId = isEdit ? toDomIdSuffix(editEntryId) : "";
   const errId = isEdit ? `jr-edit-tri-err-${domId}` : "jr-composer-tri-err";
   const hintId = isEdit ? `jr-edit-tri-sum-${domId}` : "jr-composer-tri-sum";
 
@@ -482,9 +466,9 @@ export function renderTrichomeFields(opts: TrichomeFieldsOptions): TemplateResul
 /** Render the contextual cuttings-count integer input (1..500) with live validation feedback. */
 export function renderCuttingsCountField(opts: CuttingsCountFieldOptions): TemplateResult {
   const { value, labels: L } = opts;
-  const editEntryId = _resolveEditEntryId(opts.entryId);
+  const editEntryId = optText(opts.entryId);
   const isEdit = editEntryId !== null;
-  const domId = isEdit ? _toDomIdSuffix(editEntryId) : "";
+  const domId = isEdit ? toDomIdSuffix(editEntryId) : "";
   const inputId = isEdit ? `jr-edit-cuttings-${domId}` : "jr-composer-cuttings";
   const errId = isEdit ? `jr-edit-cuttings-err-${domId}` : "jr-composer-cuttings-err";
   const parsed = parseOptionalCuttingsCount(value);
@@ -541,7 +525,7 @@ export function renderPickedPhotos(opts: PickedPhotosOptions): TemplateResult | 
   if (uniquePaths.length === 0) return nothing;
 
   const { snapshots, mediaUrls, labels: L, mediaTimelapseExclusions, onToggleTimelapse } = opts;
-  const editEntryId = _resolveEditEntryId(opts.entryId);
+  const editEntryId = optText(opts.entryId);
   const isEdit = editEntryId !== null;
   const snapByPath = new Map(snapshots.map((s) => [s.file_path, s]));
 
@@ -633,9 +617,9 @@ export function renderPickedPhotos(opts: PickedPhotosOptions): TemplateResult | 
 export function renderPhotoPicker(opts: PhotoPickerOptions): TemplateResult | typeof nothing {
   if (!opts.open || opts.snapshots.length === 0) return nothing;
   const { snapshots, selectedPaths, visibleCount, mediaUrls, labels: L } = opts;
-  const editEntryId = _resolveEditEntryId(opts.entryId);
+  const editEntryId = optText(opts.entryId);
   const isEdit = editEntryId !== null;
-  const domId = isEdit ? _toDomIdSuffix(editEntryId) : "";
+  const domId = isEdit ? toDomIdSuffix(editEntryId) : "";
   const hintId = isEdit ? `jr-edit-photo-hint-${domId}` : "jr-composer-photo-hint";
 
   const selectedSet = new Set<string>();

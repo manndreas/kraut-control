@@ -7,6 +7,7 @@
 import { html, nothing, type TemplateResult } from "lit";
 import { live } from "lit/directives/live.js";
 
+import { safeNonNegativeInt } from "../../shared/guards.ts";
 import type {
   HomeAssistant,
   LightsOnShiftPayload,
@@ -15,6 +16,7 @@ import type {
   SettingsOptionControl,
   SettingsRowItem,
 } from "../../types.ts";
+import { sanitizeNavigationPath } from "../shared.ts";
 import {
   clampAndRoundNumber,
   DEFAULT_LIGHTS_ON_SHIFT_STEP_MINUTES,
@@ -136,7 +138,6 @@ const _DECIMAL_NUMBER_RE = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/;
 const _HHMM_OPT_SECONDS_RE = /^([01]\d|2[0-3]):([0-5]\d)(?::[0-5]\d)?$/;
 const _HORIZONTAL_TRIM_RE = /^[ \t]+|[ \t]+$/g;
 const _SAFE_DOM_ID_RE = /^[a-zA-Z0-9_-]+$/;
-const _URI_SCHEME_RE = /^[a-z][a-z0-9+.-]*:/i;
 
 const _HINT_TONE_ICONS: Readonly<Record<SettingsHintTone, string>> = {
   info: "mdi:information-outline",
@@ -217,10 +218,6 @@ function _resolveShiftStepMinutes(raw: unknown): number {
     : DEFAULT_LIGHTS_ON_SHIFT_STEP_MINUTES;
 }
 
-function _finiteNonNegativeInt(value: unknown): number {
-  return typeof value === "number" && Number.isFinite(value) && value >= 0 ? Math.trunc(value) : 0;
-}
-
 function _stringifyOptionValue(value: unknown): string {
   if (typeof value === "string") return value;
   if (typeof value === "number") return Number.isFinite(value) ? String(value) : "";
@@ -228,18 +225,7 @@ function _stringifyOptionValue(value: unknown): string {
 }
 
 function _safeDeepLinkHref(raw: string | null | undefined): string | null {
-  if (typeof raw !== "string") return null;
-  const trimmed = raw.trim();
-  if (!trimmed || trimmed.startsWith("//") || _URI_SCHEME_RE.test(trimmed) || /\s/.test(trimmed)) {
-    return null;
-  }
-  for (let i = 0; i < trimmed.length; i += 1) {
-    const code = trimmed.charCodeAt(i);
-    if (code <= 0x1f || (code >= 0x7f && code <= 0x9f) || code === 0x5c) {
-      return null;
-    }
-  }
-  return trimmed;
+  return sanitizeNavigationPath(raw) || null;
 }
 
 function _resolveHintTone(raw: string | null | undefined): SettingsHintTone {
@@ -1133,8 +1119,8 @@ function renderLightsOnShiftSection(
     ? t("lights_on_shift_active_summary", {
         current: activeCurrent ?? effectiveCurrent,
         target: activeTarget ?? defaultTarget,
-        done: _finiteNonNegativeInt(active.completed_steps),
-        total: _finiteNonNegativeInt(active.total_steps),
+        done: safeNonNegativeInt(active.completed_steps),
+        total: safeNonNegativeInt(active.total_steps),
         step: defaultStep,
       })
     : "";

@@ -13,6 +13,7 @@ import {
   type ExportErrorMessages,
 } from "../../export_client.ts";
 import type { JournalCardLabels } from "../../generated/i18n/journal_card.ts";
+import { cleanString } from "../../shared/guards.ts";
 import { showToast } from "../../toast.ts";
 import type {
   HomeAssistant,
@@ -33,10 +34,6 @@ const _EXPORT_ZIP_PREFIX = "/api/kraut_control/export_zip/";
 const _UNSAFE_ZIP_URL_CHARS_RE = /[\s\\#<>'"`\u0000-\u001f\u007f-\u009f]/;
 // biome-ignore lint/suspicious/noControlCharactersInRegex: reject percent-encoded ASCII/C1 control chars
 const _CONTROL_CHARS_RE = /[\u0000-\u001f\u007f-\u009f]/;
-
-function _trimStr(value: unknown): string {
-  return typeof value === "string" ? value.trim() : "";
-}
 
 function _isSafeZipPathSegment(segment: string): boolean {
   if (!segment) return false;
@@ -163,8 +160,8 @@ export class JournalExportController implements ReactiveController {
     if (!hass || !payload || !run || typeof run !== "object") return null;
 
     const isAll = this._scope === "all" && Array.isArray(payload.runs) && payload.runs.length > 1;
-    const cleanRunId = _trimStr(run.run_id);
-    const runSelector = _trimStr(run.selector) || cleanRunId;
+    const cleanRunId = cleanString(run.run_id);
+    const runSelector = cleanString(run.selector) || cleanRunId;
     const actionGen = this._options.getActionGen?.();
     if (
       this._options.isActiveMutationTarget &&
@@ -176,7 +173,7 @@ export class JournalExportController implements ReactiveController {
     const labels = this._options.getLabels();
     const lang = resolveCardLang(hass, this._options.getLang?.());
     const errorMessages = _buildExportErrorMessages(labels);
-    const growboxName = _trimStr(payload.growbox) || "Growbox";
+    const growboxName = cleanString(payload.growbox) || "Growbox";
     const filenameLabel = isAll ? "all" : runDisplayLabel(run);
     const statisticsResolution: StatisticsResolution = this._includeHourly ? "hour" : "day";
     // "all" only applies with multiple runs; backend expects "current" for an active single run.
@@ -203,7 +200,7 @@ export class JournalExportController implements ReactiveController {
       const zipUrl = normalizeExportZipUrl(isAll ? payload.export_zip_all_url : run.export_zip_url);
       if (!zipUrl) {
         const detail =
-          _trimStr(labels.export_missing_url) || extractHaErrorMessage(null, undefined, lang);
+          cleanString(labels.export_missing_url) || extractHaErrorMessage(null, undefined, lang);
         this._options.setFeedback(`${labels.download_error} ${detail}`, "is-error");
         return null;
       }
@@ -211,7 +208,7 @@ export class JournalExportController implements ReactiveController {
     }
 
     const entityId =
-      _trimStr(payload.status_entity_id) || _trimStr(this._options.getFallbackEntity());
+      cleanString(payload.status_entity_id) || cleanString(this._options.getFallbackEntity());
     if (!entityId || !runSelection) return null;
     return { ...base, format, runSelection, entityId };
   }
