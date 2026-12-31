@@ -25,6 +25,8 @@ from custom_components.kraut_control.engine import (
     PriorityTier,
     TickResult,
     TickSnapshot,
+    ZoneEnvironment,
+    ZoneKind,
     evaluate_tick,
     resolve_effective_targets,
 )
@@ -48,6 +50,13 @@ from ._helpers import full_actuators, make_tick
 def _cmd_for_role(result: TickResult, role: ActuatorRole) -> ActuatorCommand:
     """Return the unique actuator command for ``role`` in ``result``."""
     matches = [cmd for cmd in result.commands if cmd.role is role]
+    assert len(matches) == 1, f"Expected 1 command for {role}, got {matches!r}"
+    return matches[0]
+
+
+def _require_cmd(commands: tuple[ActuatorCommand, ...], role: ActuatorRole) -> ActuatorCommand:
+    """Return the unique command for ``role`` in ``commands``."""
+    matches = [cmd for cmd in commands if cmd.role is role]
     assert len(matches) == 1, f"Expected 1 command for {role}, got {matches!r}"
     return matches[0]
 
@@ -1897,3 +1906,745 @@ def test_update_exhaust_saturation_non_finite_and_negative_inputs() -> None:
     )
     assert sec_held == pytest.approx(150.0)
     assert sat_held is False
+
+
+def test_mold_approach_zone_graduated_p1_release_hysteresis_and_bumpless_transfer() -> None:
+    """Verify P3 mold approach, graduated P1 purge, -1.5% hysteresis, fail-closed, and handoff."""
+    now = datetime(2026, 6, 15, 2, 0, tzinfo=UTC)
+    veg_akf = resolve_effective_targets(GrowthPhase.EARLY_VEG, carbon_filter_installed=True)
+    # Early veg with AKF: target_rh=[55, 65], effective_max_rh_pct=68.0, approach floor=65.5.
+    exh = ActuatorStateSnapshot("fan.exh", ActuatorRole.EXHAUST_FAN, True, 10.0)
+    hum = ActuatorStateSnapshot("switch.hum", ActuatorRole.HUMIDIFIER, True)
+    heater = ActuatorStateSnapshot("switch.heat", ActuatorRole.HEATER, False)
+    cfg = ControllerConfig(min_exhaust_pct=10.0, max_exhaust_pct=80.0, lights_on_time=time(6, 0))
+
+    # 1) Live-replay dark spread: CanRH=64.5% (in band) while lower/controller probe=67.5%
+    #    engages smooth P3 mold-approach drying without hitting P1 and blocks humidifying/headroom.
+    res_approach = evaluate_tick(
+        make_tick(
+            now,
+            local_time=time(2, 0),
+            targets=veg_akf,
+            growbox=ZoneEnvironment(
+                ZoneKind.GROWBOX,
+                temperature_c=21.5,
+                relative_humidity_pct=64.5,
+                mold_relative_humidity_pct=67.5,
+            ),
+            lung_room=ZoneEnvironment(
+                ZoneKind.LUNG_ROOM, temperature_c=19.0, relative_humidity_pct=50.0
+            ),
+            actuators=(exh, hum, heater),
+            counters=PersistentCounters(
+                last_tick_utc=now - timedelta(seconds=30),
+                climate_loop=ClimateLoopState(humidifier_latched=True),
+            ),
+            config=cfg,
+        )
+    )
+    app_exh = _require_cmd(res_approach.commands, ActuatorRole.EXHAUST_FAN)
+    app_hum = _require_cmd(res_approach.commands, ActuatorRole.HUMIDIFIER)
+    assert app_exh.priority is PriorityTier.P3_AGRONOMIC_TARGET
+    assert app_exh.reason_key == "passive_exhaust_dehumidifying"
+    assert app_exh.level_pct is not None and app_exh.level_pct > 25.0
+    assert res_approach.counters.climate_loop.pi_integral_error > 0.0
+    assert res_approach.counters.climate_loop.mold_guard_latched is False
+    assert app_hum.turn_on is False
+
+    # 2) In DRYING phase, mold_approach_excess > 0 counts as active passive drying equilibrium.
+    drying = resolve_effective_targets(GrowthPhase.DRYING, carbon_filter_installed=True)
+    res_dry_app = evaluate_tick(
+        make_tick(
+            now,
+            local_time=time(2, 0),
+            targets=drying,
+            growbox=ZoneEnvironment(
+                ZoneKind.GROWBOX,
+                temperature_c=19.0,
+                relative_humidity_pct=60.0,
+                mold_relative_humidity_pct=64.5,
+            ),
+            lung_room=ZoneEnvironment(
+                ZoneKind.LUNG_ROOM, temperature_c=18.0, relative_humidity_pct=45.0
+            ),
+            actuators=(exh,),
+            config=cfg,
+        )
+    )
+    assert res_dry_app.active_moisture_intervention is True
+
+    # 3) Mild P1 RH breach (+0.5 %RH above 68.0%): graduated purge (<80%), no phantom user_max,
+    #    and bumpless transfer keeps pi_integral >= handoff floor even when CanRH is in band.
+    res_mild = evaluate_tick(
+        make_tick(
+            now + timedelta(seconds=30),
+            local_time=time(2, 0, 30),
+            targets=veg_akf,
+            growbox=ZoneEnvironment(
+                ZoneKind.GROWBOX,
+                temperature_c=21.5,
+                relative_humidity_pct=64.5,
+                mold_relative_humidity_pct=68.5,
+            ),
+            lung_room=ZoneEnvironment(
+                ZoneKind.LUNG_ROOM, temperature_c=19.0, relative_humidity_pct=50.0
+            ),
+            actuators=(exh,),
+            counters=PersistentCounters(last_tick_utc=now),
+            config=cfg,
+        )
+    )
+    mild_exh = _require_cmd(res_mild.commands, ActuatorRole.EXHAUST_FAN)
+    assert mild_exh.priority is PriorityTier.P1_CROP_AND_MOLD_GUARD
+    assert mild_exh.reason_key == "mold_guard_purge"
+    # 10 + (0.45 + 0.55 * 0.5/3) * 90 = 58.75 -> 58.8%
+    assert mild_exh.level_pct == pytest.approx(58.8)
+    assert mild_exh.limit is None
+    assert res_mild.counters.climate_loop.mold_guard_latched is True
+    assert res_mild.counters.climate_loop.pi_integral_error >= 9.0
+
+    # Tight user cap (max=45%) on mild P1 emits truthful unconstrained_pct=58.8% (not 100%).
+    res_mild_capped = evaluate_tick(
+        make_tick(
+            now + timedelta(seconds=30),
+            local_time=time(2, 0, 30),
+            targets=veg_akf,
+            growbox=ZoneEnvironment(
+                ZoneKind.GROWBOX,
+                temperature_c=21.5,
+                relative_humidity_pct=64.5,
+                mold_relative_humidity_pct=68.5,
+            ),
+            lung_room=ZoneEnvironment(
+                ZoneKind.LUNG_ROOM, temperature_c=19.0, relative_humidity_pct=50.0
+            ),
+            actuators=(exh,),
+            config=ControllerConfig(
+                min_exhaust_pct=10.0, max_exhaust_pct=45.0, lights_on_time=time(6, 0)
+            ),
+        )
+    )
+    mc_exh = _require_cmd(res_mild_capped.commands, ActuatorRole.EXHAUST_FAN)
+    assert mc_exh.limit == LimitInfo(
+        kind="user_max",
+        unconstrained_pct=58.8,
+        applied_pct=45.0,
+        safety_purge_capped=True,
+    )
+
+    # 4) Release hysteresis holds mold_guard_latched in (66.5, 68.0], releases at <= 66.5,
+    #    unlatches on offline RH probe, and stays stateless in ADVISOR mode.
+    res_hold = evaluate_tick(
+        make_tick(
+            now + timedelta(seconds=60),
+            local_time=time(2, 1),
+            targets=veg_akf,
+            growbox=ZoneEnvironment(
+                ZoneKind.GROWBOX,
+                temperature_c=21.5,
+                relative_humidity_pct=64.5,
+                mold_relative_humidity_pct=67.2,
+            ),
+            lung_room=ZoneEnvironment(
+                ZoneKind.LUNG_ROOM, temperature_c=19.0, relative_humidity_pct=50.0
+            ),
+            actuators=(exh,),
+            counters=res_mild.counters,
+            config=cfg,
+        )
+    )
+    hold_exh = _require_cmd(res_hold.commands, ActuatorRole.EXHAUST_FAN)
+    assert hold_exh.priority is PriorityTier.P1_CROP_AND_MOLD_GUARD
+    assert hold_exh.reason_key == "mold_guard_purge"
+    assert res_hold.counters.climate_loop.mold_guard_latched is True
+
+    res_release = evaluate_tick(
+        make_tick(
+            now + timedelta(seconds=90),
+            local_time=time(2, 1, 30),
+            targets=veg_akf,
+            growbox=ZoneEnvironment(
+                ZoneKind.GROWBOX,
+                temperature_c=21.5,
+                relative_humidity_pct=64.5,
+                mold_relative_humidity_pct=66.5,
+            ),
+            lung_room=ZoneEnvironment(
+                ZoneKind.LUNG_ROOM, temperature_c=19.0, relative_humidity_pct=50.0
+            ),
+            actuators=(exh,),
+            counters=res_hold.counters,
+            config=cfg,
+        )
+    )
+    rel_exh = _require_cmd(res_release.commands, ActuatorRole.EXHAUST_FAN)
+    assert rel_exh.priority is PriorityTier.P3_AGRONOMIC_TARGET
+    assert res_release.counters.climate_loop.mold_guard_latched is False
+    # Bumpless handoff + slew-down avoids collapsing straight to 10%.
+    assert rel_exh.level_pct is not None and rel_exh.level_pct > 25.0
+
+    # Offline RH probe unlatches cleanly.
+    res_offline = evaluate_tick(
+        make_tick(
+            now + timedelta(seconds=90),
+            local_time=time(2, 1, 30),
+            targets=veg_akf,
+            growbox=ZoneEnvironment(
+                ZoneKind.GROWBOX,
+                temperature_c=21.5,
+                relative_humidity_pct=None,
+                mold_relative_humidity_pct=None,
+            ),
+            lung_room=ZoneEnvironment(
+                ZoneKind.LUNG_ROOM, temperature_c=19.0, relative_humidity_pct=50.0
+            ),
+            actuators=(exh,),
+            counters=res_hold.counters,
+            config=cfg,
+        )
+    )
+    assert res_offline.counters.climate_loop.mold_guard_latched is False
+
+    # Advisor ignores frozen mold_guard_latched in release band.
+    res_adv = evaluate_tick(
+        make_tick(
+            now + timedelta(seconds=90),
+            local_time=time(2, 1, 30),
+            operating_mode=OperatingMode.ADVISOR,
+            targets=veg_akf,
+            growbox=ZoneEnvironment(
+                ZoneKind.GROWBOX,
+                temperature_c=21.5,
+                relative_humidity_pct=64.5,
+                mold_relative_humidity_pct=67.2,
+            ),
+            lung_room=ZoneEnvironment(
+                ZoneKind.LUNG_ROOM, temperature_c=19.0, relative_humidity_pct=50.0
+            ),
+            actuators=(exh,),
+            counters=res_hold.counters,
+            config=cfg,
+        )
+    )
+    adv_exh = _require_cmd(res_adv.planned_commands, ActuatorRole.EXHAUST_FAN)
+    assert adv_exh.priority is PriorityTier.P3_AGRONOMIC_TARGET
+
+    # 5) Fail-closed: severe RH breach (>= +3.0%) and direct ClimateNeeds(mold_risk=True) hit cap.
+    res_severe = evaluate_tick(
+        make_tick(
+            now,
+            local_time=time(2, 0),
+            targets=veg_akf,
+            growbox=ZoneEnvironment(
+                ZoneKind.GROWBOX,
+                temperature_c=21.5,
+                relative_humidity_pct=64.5,
+                mold_relative_humidity_pct=71.2,
+            ),
+            lung_room=ZoneEnvironment(
+                ZoneKind.LUNG_ROOM, temperature_c=19.0, relative_humidity_pct=50.0
+            ),
+            actuators=(exh,),
+            config=cfg,
+        )
+    )
+    sev_exh = _require_cmd(res_severe.commands, ActuatorRole.EXHAUST_FAN)
+    assert sev_exh.level_pct == pytest.approx(80.0)
+    assert sev_exh.limit == LimitInfo(
+        kind="user_max",
+        unconstrained_pct=100.0,
+        applied_pct=80.0,
+        safety_purge_capped=True,
+    )
+
+    direct_ctx = _make_exhaust_ctx(
+        make_tick(now, targets=veg_akf, temp_c=21.5, rh_pct=64.5, actuators=(exh,), config=cfg)
+    )
+    direct_mold = compute_exhaust_plan(
+        direct_ctx,
+        replace(
+            _make_cooling_needs(veg_akf, temp_err=0.0, need_cooling=False, can_vent_cool=True),
+            mold_risk=True,
+            need_drying=True,
+            can_vent_dry=True,
+        ),
+        min_exhaust=10.0,
+        max_exhaust=80.0,
+        comfort_max_exhaust=80.0,
+        has_heating_or_dehum=False,
+    )
+    assert direct_mold.desired_exhaust == pytest.approx(80.0)
+    assert direct_mold.commands[0].limit == LimitInfo(
+        kind="user_max",
+        unconstrained_pct=100.0,
+        applied_pct=80.0,
+        safety_purge_capped=True,
+    )
+
+
+def test_pi_cliff_drop_fix_and_out_of_band_frozen_integral_safety() -> None:
+    """In-band recovery coasts down smoothly while out-of-band blocked intake stays at safe_min."""
+    now = datetime(2026, 6, 15, 12, 0, tzinfo=UTC)
+    flower = resolve_effective_targets(GrowthPhase.EARLY_FLOWER)
+    exh = ActuatorStateSnapshot("fan.exh", ActuatorRole.EXHAUST_FAN, True, 40.0)
+    snap = make_tick(
+        now,
+        targets=flower,
+        temp_c=23.0,
+        rh_pct=50.0,
+        actuators=(exh,),
+        counters=PersistentCounters(
+            last_tick_utc=now - timedelta(seconds=30),
+            climate_loop=ClimateLoopState(pi_integral_error=15.0),
+        ),
+    )
+    ctx = _make_exhaust_ctx(snap)
+
+    # 1) True in-band recovery with permissible cool intake coasts down cleanly as odor_baseline.
+    in_band_plan = compute_exhaust_plan(
+        ctx,
+        replace(
+            _make_cooling_needs(
+                flower,
+                t_tent=23.0,
+                temp_err=0.0,
+                need_cooling=False,
+                can_vent_cool=True,
+            ),
+            can_vent_dry=False,
+        ),
+        min_exhaust=10.0,
+        max_exhaust=80.0,
+        comfort_max_exhaust=80.0,
+        has_heating_or_dehum=False,
+    )
+    # 15.0 * 0.6 - 0.5 = 8.5 -> 10.0 + 8.5 * 2.0 = 27.0%
+    assert in_band_plan.desired_exhaust == pytest.approx(27.0)
+    assert in_band_plan.exhaust_reason == "odor_baseline"
+    assert in_band_plan.commands[0].limit is None
+
+    # 2) Out-of-band cooling with blocked hot intake (can_vent_cool=False) stays strictly safe_min.
+    hot_attic_plan = compute_exhaust_plan(
+        ctx,
+        replace(
+            _make_cooling_needs(
+                flower,
+                t_tent=27.0,
+                temp_err=2.0,
+                need_cooling=True,
+                can_vent_cool=False,
+            ),
+            can_vent_dry=False,
+        ),
+        min_exhaust=10.0,
+        max_exhaust=80.0,
+        comfort_max_exhaust=80.0,
+        has_heating_or_dehum=False,
+    )
+    assert hot_attic_plan.desired_exhaust == pytest.approx(10.0)
+    assert hot_attic_plan.exhaust_reason == "odor_baseline"
+
+    # 3) In-band with warm/humid intake: stays at safe_min above midpoint (24.5 °C) and coasts
+    #    down cleanly when at/below midpoint (24.2 °C).
+    warm_intake_above = compute_exhaust_plan(
+        ctx,
+        replace(
+            _make_cooling_needs(
+                flower,
+                t_tent=24.8,
+                temp_err=0.0,
+                need_cooling=False,
+                can_vent_cool=False,
+            ),
+            can_vent_dry=False,
+            can_vent_heat=True,
+        ),
+        min_exhaust=10.0,
+        max_exhaust=80.0,
+        comfort_max_exhaust=80.0,
+        has_heating_or_dehum=False,
+    )
+    assert warm_intake_above.desired_exhaust == pytest.approx(10.0)
+
+    warm_intake_below = compute_exhaust_plan(
+        ctx,
+        replace(
+            _make_cooling_needs(
+                flower,
+                t_tent=24.2,
+                temp_err=0.0,
+                need_cooling=False,
+                can_vent_cool=False,
+            ),
+            can_vent_dry=False,
+            can_vent_heat=True,
+        ),
+        min_exhaust=10.0,
+        max_exhaust=80.0,
+        comfort_max_exhaust=80.0,
+        has_heating_or_dehum=False,
+    )
+    assert warm_intake_below.desired_exhaust == pytest.approx(27.0)
+
+    # 4) Synthetic high_temp_override with proportional==0 still fails closed to max_exhaust.
+    ht_fallback = compute_exhaust_plan(
+        ctx,
+        replace(
+            _make_cooling_needs(
+                flower,
+                t_tent=24.0,
+                temp_err=0.0,
+                need_cooling=True,
+                can_vent_cool=True,
+            ),
+            high_temp_override=True,
+        ),
+        min_exhaust=10.0,
+        max_exhaust=60.0,
+        comfort_max_exhaust=60.0,
+        has_heating_or_dehum=False,
+    )
+    assert ht_fallback.desired_exhaust == pytest.approx(60.0)
+    assert ht_fallback.commands[0].limit == LimitInfo(
+        kind="user_max", unconstrained_pct=100.0, applied_pct=60.0
+    )
+
+
+def test_exhaust_slew_rate_limit_holds_tending_and_limit_suppression() -> None:
+    """Verify P2/P3 slew limits, P0/P1 unthrottled jump, dt edges, holds, tending, and Advisor."""
+    now = datetime(2026, 6, 15, 17, 50, tzinfo=UTC)
+    flower = resolve_effective_targets(GrowthPhase.EARLY_FLOWER)
+    exh = ActuatorStateSnapshot("fan.exh", ActuatorRole.EXHAUST_FAN, True, 10.0)
+    cfg = ControllerConfig(min_exhaust_pct=10.0, max_exhaust_pct=80.0, lights_on_time=time(6, 0))
+
+    # 1) P2 pre_dark_purge ramps +15%/tick (10 -> 25 -> 40) and suppresses upper LimitInfo mid-ramp.
+    base_counters = PersistentCounters(
+        last_tick_utc=now - timedelta(seconds=30),
+        climate_loop=ClimateLoopState(last_exhaust_pct=10.0),
+    )
+    res_up1 = evaluate_tick(
+        make_tick(
+            now,
+            local_time=time(17, 50),
+            targets=flower,
+            temp_c=24.5,
+            rh_pct=55.0,
+            lung_temp_c=20.0,
+            lung_rh_pct=35.0,
+            actuators=(exh,),
+            counters=base_counters,
+            config=ControllerConfig(
+                min_exhaust_pct=10.0, max_exhaust_pct=55.0, lights_on_time=time(6, 0)
+            ),
+        )
+    )
+    up1_exh = _require_cmd(res_up1.commands, ActuatorRole.EXHAUST_FAN)
+    assert up1_exh.reason_key == "pre_dark_purge"
+    assert up1_exh.level_pct == pytest.approx(25.0)
+    assert up1_exh.limit is None
+
+    # 2) dt=0 holds cleanly on P2/P3; dt=0.1s advances last_exhaust_pct at 3 decimals (no stall).
+    res_dt0 = evaluate_tick(
+        make_tick(
+            now,
+            local_time=time(17, 50),
+            targets=flower,
+            temp_c=24.5,
+            rh_pct=55.0,
+            lung_temp_c=20.0,
+            lung_rh_pct=35.0,
+            actuators=(exh,),
+            counters=PersistentCounters(
+                last_tick_utc=now,
+                climate_loop=ClimateLoopState(last_exhaust_pct=25.0),
+            ),
+            config=cfg,
+        )
+    )
+    assert _require_cmd(res_dt0.commands, ActuatorRole.EXHAUST_FAN).level_pct == pytest.approx(25.0)
+
+    res_subsec = evaluate_tick(
+        make_tick(
+            now + timedelta(milliseconds=100),
+            local_time=time(17, 50),
+            targets=flower,
+            temp_c=24.5,
+            rh_pct=55.0,
+            lung_temp_c=20.0,
+            lung_rh_pct=35.0,
+            actuators=(exh,),
+            counters=PersistentCounters(
+                last_tick_utc=now,
+                climate_loop=ClimateLoopState(last_exhaust_pct=25.0),
+            ),
+            config=cfg,
+        )
+    )
+    assert res_subsec.counters.climate_loop.last_exhaust_pct == pytest.approx(25.05)
+
+    # 3) Reboot (dt=600s -> slew_dt_scale=20.0) syncs immediately without capping at 4x.
+    res_reboot = evaluate_tick(
+        make_tick(
+            now + timedelta(seconds=600),
+            local_time=time(17, 55),
+            targets=flower,
+            temp_c=24.5,
+            rh_pct=55.0,
+            lung_temp_c=20.0,
+            lung_rh_pct=35.0,
+            actuators=(exh,),
+            counters=PersistentCounters(
+                last_tick_utc=now,
+                climate_loop=ClimateLoopState(last_exhaust_pct=10.0),
+            ),
+            config=cfg,
+        )
+    )
+    assert _require_cmd(res_reboot.commands, ActuatorRole.EXHAUST_FAN).level_pct == pytest.approx(
+        70.0
+    )
+
+    # 4) Downward slew (-10%/tick) suppresses user_min while coasting above safe_min, and respects
+    #    tighter quiet_hours effective_fan_cap immediately.
+    res_down = evaluate_tick(
+        make_tick(
+            now,
+            local_time=time(12, 0),
+            targets=flower,
+            temp_c=19.0,
+            rh_pct=45.0,
+            lung_temp_c=17.0,
+            lung_rh_pct=45.0,
+            actuators=(exh,),
+            counters=PersistentCounters(
+                last_tick_utc=now - timedelta(seconds=30),
+                climate_loop=ClimateLoopState(last_exhaust_pct=50.0),
+            ),
+            config=cfg,
+        )
+    )
+    down_exh = _require_cmd(res_down.commands, ActuatorRole.EXHAUST_FAN)
+    assert down_exh.reason_key == "retain_heat_or_moisture"
+    assert down_exh.level_pct == pytest.approx(40.0)
+    assert down_exh.limit is None
+
+    # 5) P1 safety override jumps UP unthrottled (even on dt=0) and slews DOWN smoothly.
+    res_p1_up = evaluate_tick(
+        make_tick(
+            now,
+            local_time=time(12, 0),
+            targets=flower,
+            temp_c=23.0,
+            rh_pct=65.0,
+            lung_temp_c=20.0,
+            lung_rh_pct=40.0,
+            actuators=(exh,),
+            counters=PersistentCounters(
+                last_tick_utc=now,
+                climate_loop=ClimateLoopState(last_exhaust_pct=10.0),
+            ),
+            config=cfg,
+        )
+    )
+    assert _require_cmd(res_p1_up.commands, ActuatorRole.EXHAUST_FAN).level_pct == pytest.approx(
+        80.0
+    )
+
+    # 6) Advisor mode ignores last_exhaust_pct (completely stateless).
+    res_adv = evaluate_tick(
+        make_tick(
+            now,
+            local_time=time(17, 50),
+            operating_mode=OperatingMode.ADVISOR,
+            targets=flower,
+            temp_c=24.5,
+            rh_pct=55.0,
+            lung_temp_c=20.0,
+            lung_rh_pct=35.0,
+            actuators=(exh,),
+            counters=base_counters,
+            config=cfg,
+        )
+    )
+    assert _require_cmd(res_adv.planned_commands, ActuatorRole.EXHAUST_FAN).level_pct == (
+        pytest.approx(70.0)
+    )
+
+    # 7) Held exhaust fans: mixed free+held does not pin the unheld fan, while all-held fans
+    # seed last_exhaust_pct and keep hold_constrained=True even on fast sub-2s event ticks.
+    mixed_exh = (
+        ActuatorStateSnapshot("fan.exh_free", ActuatorRole.EXHAUST_FAN, True, 50.0),
+        ActuatorStateSnapshot(
+            "fan.exh_held",
+            ActuatorRole.EXHAUST_FAN,
+            True,
+            22.0,
+            manual_hold_until=now + timedelta(minutes=10),
+        ),
+    )
+    res_mixed = evaluate_tick(
+        make_tick(
+            now,
+            local_time=time(12, 0),
+            targets=flower,
+            temp_c=27.0,
+            rh_pct=50.0,
+            lung_temp_c=20.0,
+            lung_rh_pct=45.0,
+            actuators=mixed_exh,
+            config=cfg,
+        )
+    )
+    assert res_mixed.counters.climate_loop.last_exhaust_pct is not None
+    assert res_mixed.counters.climate_loop.last_exhaust_pct > 25.0
+
+    all_held_exh = (
+        ActuatorStateSnapshot(
+            "fan.exh_held",
+            ActuatorRole.EXHAUST_FAN,
+            True,
+            22.0,
+            manual_hold_until=now + timedelta(minutes=10),
+        ),
+    )
+    res_held = evaluate_tick(
+        make_tick(
+            now,
+            local_time=time(12, 0),
+            targets=flower,
+            temp_c=27.0,
+            rh_pct=50.0,
+            lung_temp_c=20.0,
+            lung_rh_pct=45.0,
+            actuators=all_held_exh,
+            config=cfg,
+        )
+    )
+    assert res_held.counters.climate_loop.last_exhaust_pct == pytest.approx(22.0)
+
+    # Sub-2s event tick while single fan is held at 45% in a warm+humid P3 tent (below P1 mold
+    # ceiling): unslewed_exhaust > 60% keeps hold_constrained=True so heat-trapped dehum stays off.
+    sub2s_held = (
+        ActuatorStateSnapshot(
+            "fan.exh_held",
+            ActuatorRole.EXHAUST_FAN,
+            True,
+            45.0,
+            manual_hold_until=now + timedelta(minutes=10),
+        ),
+        ActuatorStateSnapshot("switch.dehum", ActuatorRole.DEHUMIDIFIER, False),
+    )
+    res_sub2s = evaluate_tick(
+        make_tick(
+            now + timedelta(seconds=1),
+            local_time=time(12, 0, 1),
+            targets=resolve_effective_targets(GrowthPhase.EARLY_VEG),
+            temp_c=26.5,
+            rh_pct=66.5,
+            lung_temp_c=20.0,
+            lung_rh_pct=40.0,
+            actuators=sub2s_held,
+            counters=PersistentCounters(
+                last_tick_utc=now,
+                climate_loop=ClimateLoopState(pi_integral_error=22.0, last_exhaust_pct=45.0),
+            ),
+            config=cfg,
+        )
+    )
+    dehum_cmd = _require_cmd(res_sub2s.commands, ActuatorRole.DEHUMIDIFIER)
+    assert dehum_cmd.turn_on is False
+    assert dehum_cmd.reason_key == "dehumidifier_heat_trap_guard"
+
+    held_off = (
+        ActuatorStateSnapshot(
+            "fan.exh_off",
+            ActuatorRole.EXHAUST_FAN,
+            False,
+            None,
+            manual_hold_until=now + timedelta(minutes=10),
+        ),
+    )
+    res_held_off = evaluate_tick(
+        make_tick(
+            now,
+            local_time=time(12, 0),
+            targets=flower,
+            temp_c=27.0,
+            rh_pct=50.0,
+            lung_temp_c=20.0,
+            lung_rh_pct=45.0,
+            actuators=held_off,
+            config=cfg,
+        )
+    )
+    assert res_held_off.counters.climate_loop.last_exhaust_pct == pytest.approx(0.0)
+
+    held_none = (
+        ActuatorStateSnapshot(
+            "fan.exh_none",
+            ActuatorRole.EXHAUST_FAN,
+            True,
+            None,
+            manual_hold_until=now + timedelta(minutes=10),
+        ),
+    )
+    res_held_none = evaluate_tick(
+        make_tick(
+            now,
+            local_time=time(12, 0),
+            targets=flower,
+            temp_c=27.0,
+            rh_pct=50.0,
+            lung_temp_c=20.0,
+            lung_rh_pct=45.0,
+            actuators=held_none,
+            config=cfg,
+        )
+    )
+    assert res_held_none.counters.climate_loop.last_exhaust_pct is not None
+    assert res_held_none.counters.climate_loop.last_exhaust_pct > 20.0
+
+    # 8) Tending pause seeds last_exhaust_pct to tending_exhaust so post-tending ramps smoothly.
+    res_tend = evaluate_tick(
+        make_tick(
+            now,
+            local_time=time(12, 0),
+            targets=flower,
+            temp_c=27.0,
+            rh_pct=50.0,
+            actuators=(exh,),
+            maintenance_pause_until=now + timedelta(minutes=5),
+            config=cfg,
+        )
+    )
+    assert res_tend.counters.climate_loop.last_exhaust_pct == pytest.approx(10.0)
+
+
+def test_cooling_vs_humidity_share_continuity_across_vpd_edge() -> None:
+    """When VPD is active, cooling_vs_humidity_share varies continuously across vpd_err=0."""
+    now = datetime(2026, 6, 15, 12, 0, tzinfo=UTC)
+    veg = resolve_effective_targets(GrowthPhase.EARLY_VEG)
+    # Day early veg: temp=[22, 26], target_rh=[55, 65], target_leaf_vpd=[0.8, 1.1].
+    # At T=27.0 °C (temp_err=+1.0), RH=52% -> rh_deficit=3% while leaf_vpd is just above 1.1.
+    exh = ActuatorStateSnapshot("fan.exh", ActuatorRole.EXHAUST_FAN, True, 20.0)
+    res_small = evaluate_tick(
+        make_tick(
+            now,
+            targets=veg,
+            growbox=ZoneEnvironment(
+                ZoneKind.GROWBOX,
+                temperature_c=27.0,
+                relative_humidity_pct=52.0,
+                leaf_temperature_c=24.0,
+            ),
+            lung_room=ZoneEnvironment(
+                ZoneKind.LUNG_ROOM, temperature_c=20.0, relative_humidity_pct=35.0
+            ),
+            actuators=(exh,),
+        )
+    )
+    # At T=27, T_leaf=24, RH=52%: es(24)=2.985, ea=3.565*0.52=1.854 -> leaf_vpd=1.131 (err=0.031).
+    # Cool urgency = 1.0 * 10 = 10.0; dry urgency = 0.031 * 25 = 0.775 -> share ~ 0.93 (no jump!).
+    exh_cmd = _require_cmd(res_small.commands, ActuatorRole.EXHAUST_FAN)
+    assert exh_cmd.reason_key == "balanced_exhaust_cooling_vs_humidity"
+    assert exh_cmd.level_pct is not None and exh_cmd.level_pct > 30.0

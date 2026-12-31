@@ -73,6 +73,7 @@ _WEAK_COUPLING_GAIN_THRESHOLD: Final = 0.50
 _COOL_STEP_WINDOW_SECONDS: Final = 600.0
 _MAX_ROOM_HEAT_BOOST_C: Final = 3.0
 _SHADING_MIN_OUTDOOR_TEMP_C: Final = 24.0
+_ROOM_MOLD_RELEASE_HYSTERESIS_RH_PCT: Final = 1.5
 
 
 def _clamp_room_to_tent_gain(gain: float) -> float:
@@ -125,6 +126,7 @@ class LungDemandOutcome:
     cool_baseline_room_temp_c: float | None = None
     cool_baseline_tent_temp_c: float | None = None
     cool_no_benefit: bool = False
+    room_mold_breach_latched: bool = False
 
 
 def _is_cold_outdoor_blocked(
@@ -622,6 +624,7 @@ class _RoomSensorContext:
     outdoor_temp_c: float | None
     max_room_rh_pct: float
     room_mold_breach: bool
+    room_mold_breach_latched: bool
     outdoor_feas: VentilationFeasibility | None
 
 
@@ -941,9 +944,23 @@ def _read_room_sensor_context(
 
     # Decouple pure RH ceiling from full psychrometrics so a missing room temperature probe
     # never blinds P1 room mold protection; dew-point condensation still requires lung_metrics.
-    room_mold_breach = (room_rh_pct is not None and room_rh_pct > max_room_rh_pct) or (
-        lung_metrics is not None and lung_metrics.condensation_risk
+    room_condensation = lung_metrics is not None and lung_metrics.condensation_risk
+    is_active_control = snapshot.operating_mode.is_active_control
+    prev_room_mold_latched = (
+        is_active_control and snapshot.counters.climate_loop.room_mold_breach_latched
     )
+    rh_room_breach_or_hold = room_rh_pct is not None and (
+        room_rh_pct > max_room_rh_pct
+        or (
+            prev_room_mold_latched
+            and room_rh_pct > max_room_rh_pct - _ROOM_MOLD_RELEASE_HYSTERESIS_RH_PCT
+        )
+    )
+    room_mold_breach = room_condensation or rh_room_breach_or_hold
+    # Latch RH-driven room mold breaches in active control independently of condensation so
+    # concurrent high-RH + condensation never drops release hysteresis, while pure low-RH
+    # condensation stays unlatched and offline probes release cleanly.
+    room_mold_breach_latched = rh_room_breach_or_hold and is_active_control
     if room_mold_breach:
         safety_events.append(
             SafetyEvent(
@@ -976,6 +993,7 @@ def _read_room_sensor_context(
         outdoor_temp_c=outdoor_temp_c,
         max_room_rh_pct=max_room_rh_pct,
         room_mold_breach=room_mold_breach,
+        room_mold_breach_latched=room_mold_breach_latched,
         outdoor_feas=outdoor_feas,
     )
 
@@ -1227,6 +1245,7 @@ def build_lung_room_demand(
         cool_baseline_room_temp_c=thermal.cool_baseline_room_temp_c,
         cool_baseline_tent_temp_c=thermal.cool_baseline_tent_temp_c,
         cool_no_benefit=thermal.cool_no_benefit,
+        room_mold_breach_latched=sensors.room_mold_breach_latched,
     )
 
 

@@ -2552,6 +2552,7 @@
     "status": {
       "alert_detail_rh_ceiling": "{rh}% RH > max {max}%",
       "alert_detail_dew_spread": "Dew-point spread {spread} °C < {min} °C",
+      "alert_detail_mold_guard_clearing": "{rh}% RH (mold guard clearing ≤ {release}%)",
       "lung_room_pre_cooling_detail": "Pre-cooling Lung Room ({from_temp} → {target_temp} °C) to assist tent",
       "lung_room_pre_cooling_target": "Pre-cooling Lung Room ({target_temp} °C) to assist tent"
     },

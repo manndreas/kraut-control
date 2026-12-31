@@ -915,6 +915,7 @@ async def test_meltem_inactive_and_manual_hold_release_logbook_wording(
         room_rt.override_tracker.restore_holds({"select.mh_kwl": past_hold}, now_utc=before_past)
         coord.adapters["fan.mh_exh"]._last_write_monotonic = -1000.0
         room_rt.adapters["select.mh_kwl"]._last_write_monotonic = -1000.0
+        freezer.tick(timedelta(seconds=30))
         hass.states.async_set("sensor.mh_t", "30.5")
         hass.states.async_set("sensor.mh_room_h", "68.0")
         captured.clear()

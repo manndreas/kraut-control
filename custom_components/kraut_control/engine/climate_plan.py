@@ -31,6 +31,7 @@ from .climate_needs import ClimateNeeds, evaluate_climate_needs
 from .counters import evaluate_limited_actuators
 from .cycle_guards import guarded_binary_command
 from .exhaust_and_air import (
+    CirculationPlan,
     ExhaustPlan,
     compute_circulation_commands,
     compute_exhaust_plan,
@@ -254,6 +255,7 @@ def _build_tending_plan(
             room_to_tent_gain=prev_loop.room_to_tent_gain,
             lung_cool_no_benefit=prev_loop.lung_cool_no_benefit,
             heat_limited_light_cut_pct=prev_loop.heat_limited_light_cut_pct,
+            last_exhaust_pct=tending_exhaust,
         ),
         # Freeze limit-binding timers (including room_ventilation) across temporary tending pauses.
         limit_binding_seconds=_preserve_positive_timers(
@@ -279,6 +281,7 @@ def _evaluate_limit_relevance(
     exhaust_upper_oob = (
         needs.need_cooling
         or needs.need_drying
+        or needs.mold_approach_excess > 0.0
         or needs.mold_risk
         or needs.high_temp_override
         or needs.passive_heat_allowed
@@ -601,6 +604,7 @@ def _assemble_climate_plan_result(
     ctx: TickContext,
     needs: ClimateNeeds,
     exhaust_plan: ExhaustPlan,
+    circ_plan: CirculationPlan,
     app_plan: TentAppliancePlan,
     lung_outcome: LungDemandOutcome,
     *,
@@ -614,7 +618,6 @@ def _assemble_climate_plan_result(
     heat_limited_light_cut_pct: float,
     effective_light_level_pct: float,
     stratified_now: bool,
-    circ_limit_oob: bool,
     has_cooler: bool,
     has_heater: bool,
     has_dehum: bool,
@@ -623,6 +626,7 @@ def _assemble_climate_plan_result(
 ) -> ClimatePlanResult:
     """Resolve headline status, diagnostics, unmet flags, and final ``ClimatePlanResult``."""
     snapshot = ctx.snapshot
+    circ_limit_oob = circ_plan.limit_oob
     climate_conflict = _derive_climate_conflict(
         ctx,
         needs,
@@ -634,7 +638,7 @@ def _assemble_climate_plan_result(
     # Drying equilibrium requires passive exhaust effort as well as idle appliances.
     exhaust_active_drying = (
         snapshot.targets.phase is GrowthPhase.DRYING
-        and needs.need_drying
+        and (needs.need_drying or needs.mold_approach_excess > 0.0)
         and needs.can_vent_dry
         and exhaust_can_move_air
         and (
@@ -698,6 +702,16 @@ def _assemble_climate_plan_result(
             lung_cool_baseline_tent_temp_c=lung_outcome.cool_baseline_tent_temp_c,
             lung_cool_no_benefit=lung_outcome.cool_no_benefit,
             heat_limited_light_cut_pct=heat_limited_light_cut_pct,
+            mold_guard_latched=needs.mold_guard_latched,
+            high_temp_override_latched=(
+                needs.high_temp_override and snapshot.operating_mode.is_active_control
+            ),
+            circ_heat_boost_latched=circ_plan.heat_boost_latched,
+            circ_rh_boost_latched=circ_plan.rh_boost_latched,
+            circ_stratification_latched=circ_plan.stratification_latched,
+            circ_anti_stagnation_latched=circ_plan.anti_stagnation_latched,
+            room_mold_breach_latched=lung_outcome.room_mold_breach_latched,
+            last_exhaust_pct=exhaust_plan.last_exhaust_pct,
         ),
         effective_light_level_pct=effective_light_level_pct,
         lung_demand=lung_outcome.demand,
@@ -795,16 +809,18 @@ def compute_climate_and_fan_plan(ctx: TickContext) -> ClimatePlanResult:
         heat_limited_light_cut_pct,
     )
     stratified_now = is_zone_stratified(snapshot.growbox)
-    circ_cmds, circ_limit_oob = compute_circulation_commands(
+    circ_plan = compute_circulation_commands(
         snapshot,
         rh_tent=needs.rh_tent,
         mold_risk=needs.mold_risk,
         in_quiet=in_quiet,
-        heat_boost=cooling_authority_used_up,
+        cooling_authority_used_up=cooling_authority_used_up,
+        temp_err=needs.temp_err,
+        mold_rh_breach_pct=needs.mold_rh_breach_pct,
         high_temp_override=(needs.high_temp_override or ctx.light_decision.thermal_shutoff_active),
         stratification_boost=stratified_now,
     )
-    commands.extend(circ_cmds)
+    commands.extend(circ_plan.commands)
 
     app_plan = compute_tent_appliance_plan(
         ctx,
@@ -834,6 +850,7 @@ def compute_climate_and_fan_plan(ctx: TickContext) -> ClimatePlanResult:
         ctx,
         needs,
         exhaust_plan,
+        circ_plan,
         app_plan,
         lung_outcome,
         commands=tuple(commands),
@@ -846,7 +863,6 @@ def compute_climate_and_fan_plan(ctx: TickContext) -> ClimatePlanResult:
         heat_limited_light_cut_pct=heat_limited_light_cut_pct,
         effective_light_level_pct=effective_light_level_pct,
         stratified_now=stratified_now,
-        circ_limit_oob=circ_limit_oob,
         has_cooler=has_cooler,
         has_heater=has_heater,
         has_dehum=has_dehum,

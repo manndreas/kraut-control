@@ -168,6 +168,7 @@ def _mold_risk_attributes(
             condensation_risk=mold.condensation_risk,
             dew_point_spread_c=mold.dew_point_spread_c,
             min_dew_point_spread_c=mold.min_dew_point_spread_c,
+            latched=mold.latched,
         ),
         "relative_humidity_pct": round_finite(mold.rh_pct, 1),
         "max_rh_pct": round_finite(mold.max_rh_pct, 1),

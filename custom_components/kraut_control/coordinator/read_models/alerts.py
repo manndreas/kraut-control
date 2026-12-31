@@ -28,6 +28,7 @@ from ...engine import (
     LIGHT_LEAK_EVENT_CODES,
     ActuatorRole,
     ActuatorStateSnapshot,
+    LungRoomStatus,
     PersistentCounters,
     TickResult,
     compute_psychrometrics,
@@ -210,14 +211,19 @@ class MoldAssessment:
     condensation_risk: bool
     dew_point_spread_c: float
     min_dew_point_spread_c: float
+    latched: bool = False
 
     @property
     def at_risk(self) -> bool:
-        """True on condensation risk or finite RH above the effective ceiling."""
-        return bool(self.condensation_risk) or (
-            is_finite_number(self.rh_pct)
-            and is_finite_number(self.max_rh_pct)
-            and self.rh_pct > self.max_rh_pct
+        """True on condensation risk, active mold hysteresis latch, or finite RH above ceiling."""
+        return (
+            bool(self.condensation_risk)
+            or bool(self.latched)
+            or (
+                is_finite_number(self.rh_pct)
+                and is_finite_number(self.max_rh_pct)
+                and self.rh_pct > self.max_rh_pct
+            )
         )
 
 
@@ -280,12 +286,17 @@ def assess_growbox_mold(data: GrowboxCoordinatorData) -> MoldAssessment | None:
         if mold_spread is not None:
             condensation_risk = condensation_risk or bool(mold_psych.condensation_risk)
             dew_point_spread_c = min(dew_point_spread_c, mold_spread)
+    latched = bool(
+        data.snapshot.operating_mode.is_active_control
+        and data.result.counters.climate_loop.mold_guard_latched
+    )
     return MoldAssessment(
         rh_pct=rh_pct,
         max_rh_pct=max_rh,
         condensation_risk=condensation_risk,
         dew_point_spread_c=dew_point_spread_c,
         min_dew_point_spread_c=min_spread,
+        latched=latched,
     )
 
 
@@ -311,12 +322,25 @@ def assess_lung_room_mold(data: GrowboxCoordinatorData) -> MoldAssessment | None
     min_spread = float(DEFAULT_MIN_DEW_POINT_SPREAD_C)
     if rh_pct is None or dew_point_spread_c is None or max_rh is None:
         return None
+    demand = data.result.lung_room_demand
+    latched = bool(
+        (
+            data.room_arbitration is not None
+            and data.room_arbitration.status is LungRoomStatus.MOLD_GUARD
+        )
+        or (
+            demand is not None
+            and demand.operating_mode.is_active_control
+            and demand.room_mold_breach
+        )
+    )
     return MoldAssessment(
         rh_pct=rh_pct,
         max_rh_pct=max_rh,
         condensation_risk=bool(m.condensation_risk),
         dew_point_spread_c=dew_point_spread_c,
         min_dew_point_spread_c=min_spread,
+        latched=latched,
     )
 
 

@@ -45,6 +45,9 @@ _PRE_DARK_PURGE_COLD_ABORT_MARGIN_C: Final = 0.3
 _VPD_HEADROOM_MIN_BAND_WIDTH_C: Final = 0.4
 _VPD_HEADROOM_ACTIVE_OFFSET_C: Final = 0.25
 _PASSIVE_HEAT_AUTHORITY_MARGIN_C: Final = 0.5
+_MOLD_GUARD_RELEASE_HYSTERESIS_RH_PCT: Final = 1.5
+_MOLD_APPROACH_FLOOR_OFFSET_RH_PCT: Final = 2.5
+_HUMIDIFIER_MOLD_BLOCK_MARGIN_RH_PCT: Final = 2.0
 
 
 @dataclass(frozen=True, slots=True)
@@ -86,6 +89,20 @@ class ClimateNeeds:
     vpd_headroom_warm: bool = False
     vpd_headroom_cool: bool = False
     vpd_headroom_cool_err: float = 0.0
+    mold_rh_breach_pct: float | None = None
+    mold_approach_excess: float = 0.0
+    mold_guard_latched: bool = False
+
+
+@dataclass(frozen=True, slots=True)
+class _MoldEvaluation:
+    """Resolved P1 mold/AKF status, worst-case RH, breach excess, and active-control latch."""
+
+    mold_risk: bool
+    akf_ceiling_hit: bool
+    mold_rh: float | None
+    mold_rh_breach_pct: float | None
+    mold_guard_latched: bool
 
 
 @dataclass(frozen=True, slots=True)
@@ -112,8 +129,8 @@ def _evaluate_mold_risk(
     *,
     rh_tent: float | None,
     safety_events: list[SafetyEvent],
-) -> tuple[bool, bool]:
-    """Evaluate P1 mold/condensation risk and AKF RH ceiling across canopy and lower probes."""
+) -> _MoldEvaluation:
+    """Evaluate P1 mold/condensation risk, release hysteresis, and AKF ceiling across probes."""
     targets = ctx.snapshot.targets
     gb = ctx.snapshot.growbox
     grow_metrics = ctx.grow_metrics
@@ -158,9 +175,20 @@ def _evaluate_mold_risk(
                 )
                 mold_condensation = mold_psych.condensation_risk
 
+    is_active_control = ctx.snapshot.operating_mode.is_active_control
+    prev_latched = is_active_control and ctx.snapshot.counters.climate_loop.mold_guard_latched
     rh_breach = mold_rh is not None and mold_rh > targets.effective_max_rh_pct
-    mold_risk = mold_condensation or rh_breach
+    release_floor = targets.effective_max_rh_pct - _MOLD_GUARD_RELEASE_HYSTERESIS_RH_PCT
+    latch_hold = prev_latched and mold_rh is not None and mold_rh > release_floor
+    mold_risk = mold_condensation or rh_breach or latch_hold
     akf_ceiling_hit = targets.akf_rh_cap_active and rh_breach
+    mold_guard_latched = mold_risk and is_active_control
+    # Fail closed to None on condensation or missing RH so P1 purge stays at full authority.
+    mold_rh_breach_pct = (
+        round(mold_rh - targets.effective_max_rh_pct, 3)
+        if (mold_risk and not mold_condensation and mold_rh is not None)
+        else None
+    )
     if mold_risk and targets.phase in (GrowthPhase.LATE_FLOWER, GrowthPhase.DRYING):
         safety_events.append(
             SafetyEvent(
@@ -169,7 +197,13 @@ def _evaluate_mold_risk(
                 message_key="high_humidity_or_dew_point_mold_guard",
             )
         )
-    return mold_risk, akf_ceiling_hit
+    return _MoldEvaluation(
+        mold_risk=mold_risk,
+        akf_ceiling_hit=akf_ceiling_hit,
+        mold_rh=mold_rh,
+        mold_rh_breach_pct=mold_rh_breach_pct,
+        mold_guard_latched=mold_guard_latched,
+    )
 
 
 def _evaluate_vent_authority(
@@ -428,6 +462,8 @@ def _evaluate_moisture_needs(
     ctx: TickContext,
     *,
     rh_tent: float | None,
+    mold_rh: float | None,
+    mold_approach_excess: float,
     rh_excess: float,
     rh_deficit: float,
     vpd_active: bool,
@@ -447,17 +483,16 @@ def _evaluate_moisture_needs(
         or (vpd_active and vpd_err < 0.0 and not cold_low_vpd_only)
         or (targets.control_rh and rh_excess > 0.0)
     )
-    # Stop humidifying 2 %RH below an active carbon-filter ceiling so P3 moisture demand never
-    # pushes straight into P1 mold protection and causes P3 <-> P1 chattering.
-    near_akf_ceiling = (
-        targets.akf_rh_cap_active
-        and rh_tent is not None
-        and rh_tent >= targets.effective_max_rh_pct - 2.0
+    # Stop humidifying 2 %RH below the mold/AKF ceiling or once the P3 mold-approach ramp activates
+    # so misting never fights passive drying into a P1 mold guard breach.
+    near_mold_ceiling = mold_approach_excess > 0.0 or (
+        mold_rh is not None
+        and mold_rh >= targets.effective_max_rh_pct - _HUMIDIFIER_MOLD_BLOCK_MARGIN_RH_PCT
     )
     need_humidifying = (
         not mold_risk
         and not akf_ceiling_hit
-        and not near_akf_ceiling
+        and not near_mold_ceiling
         and not pre_dark_humidity_risk
         and not need_drying
         and ((vpd_active and vpd_err > 0.0) or (not vpd_active and rh_deficit > 0.0))
@@ -490,9 +525,11 @@ def _evaluate_conflict_urgency_shares(
         and not ctx.light_decision.thermal_shutoff_active
     ):
         cool_urgency = temp_err * STABILITY_TEMP_PENALTY_PER_C
-        dry_urgency = max(
-            vpd_err * STABILITY_VPD_PENALTY_PER_KPA if vpd_active else 0.0,
-            rh_deficit * STABILITY_MOLD_PENALTY_PER_RH,
+        # Match the active moisture trigger axis so crossing vpd_err == 0 never steps on rh_deficit.
+        dry_urgency = (
+            vpd_err * STABILITY_VPD_PENALTY_PER_KPA
+            if vpd_active
+            else rh_deficit * STABILITY_MOLD_PENALTY_PER_RH
         )
         cooling_vs_humidity_share = _urgency_share(cool_urgency, dry_urgency)
 
@@ -519,6 +556,7 @@ def _evaluate_intake_and_headroom(
     vpd_err: float,
     mold_risk: bool,
     akf_ceiling_hit: bool,
+    mold_approach_excess: float,
     high_temp_override: bool,
     pre_dark_humidity_risk: bool,
     need_cooling: bool,
@@ -532,12 +570,13 @@ def _evaluate_intake_and_headroom(
     rh_upper_ref = (
         targets.target_rh_pct.high if targets.control_rh else targets.effective_max_rh_pct
     )
-    # Block VPD headroom whenever pre-dark night-RH risk is active (even if intake cannot dry),
-    # so moist cooling intake or heater-over-dehum deferral never worsens the dark-period RH spike.
+    # Block VPD headroom whenever pre-dark night-RH risk or P3 mold-approach drying is active
+    # so retain_for_heating never pins exhaust at min while a probe climbs toward the mold ceiling.
     headroom_blocked = (
         not targets.control_temperature
         or mold_risk
         or akf_ceiling_hit
+        or mold_approach_excess > 0.0
         or pre_dark_humidity_risk
         or high_temp_override
         or ctx.light_decision.thermal_shutoff_active
@@ -599,11 +638,13 @@ def evaluate_climate_needs(
         t_tent=t_tent,
         rh_tent=rh_tent,
     )
-    mold_risk, akf_ceiling_hit = _evaluate_mold_risk(
+    mold = _evaluate_mold_risk(
         ctx,
         rh_tent=rh_tent,
         safety_events=safety_events,
     )
+    mold_risk = mold.mold_risk
+    akf_ceiling_hit = mold.akf_ceiling_hit
     errors = compute_climate_errors(
         snapshot,
         ctx.grow_metrics,
@@ -631,6 +672,19 @@ def evaluate_climate_needs(
         thermal_temp_c=thermal_temp_c,
         lung_temp_c=lung_temp_c,
     )
+    targets = snapshot.targets
+    mold_approach_floor = min(
+        targets.effective_max_rh_pct - _MOLD_GUARD_RELEASE_HYSTERESIS_RH_PCT,
+        max(
+            targets.target_rh_pct.high if targets.control_rh else 0.0,
+            targets.effective_max_rh_pct - _MOLD_APPROACH_FLOOR_OFFSET_RH_PCT,
+        ),
+    )
+    mold_approach_excess = (
+        round(max(0.0, mold.mold_rh - mold_approach_floor), 3)
+        if (not mold_risk and vent.can_vent_dry and mold.mold_rh is not None)
+        else 0.0
+    )
     pre_dark_humidity_risk, pre_dark_purge_active, pre_dark_purge_rh_excess = (
         evaluate_pre_dark_purge_need(
             ctx,
@@ -647,6 +701,8 @@ def evaluate_climate_needs(
     need_drying, need_humidifying = _evaluate_moisture_needs(
         ctx,
         rh_tent=rh_tent,
+        mold_rh=mold.mold_rh,
+        mold_approach_excess=mold_approach_excess,
         rh_excess=rh_excess,
         rh_deficit=rh_deficit,
         vpd_active=vpd_active,
@@ -667,6 +723,7 @@ def evaluate_climate_needs(
             vpd_err=vpd_err,
             mold_risk=mold_risk,
             akf_ceiling_hit=akf_ceiling_hit,
+            mold_approach_excess=mold_approach_excess,
             high_temp_override=high_temp_override,
             pre_dark_humidity_risk=pre_dark_humidity_risk,
             need_cooling=need_cooling,
@@ -741,4 +798,7 @@ def evaluate_climate_needs(
         vpd_headroom_warm=vpd_headroom_warm,
         vpd_headroom_cool=vpd_headroom_cool,
         vpd_headroom_cool_err=vpd_headroom_cool_err,
+        mold_rh_breach_pct=mold.mold_rh_breach_pct,
+        mold_approach_excess=mold_approach_excess,
+        mold_guard_latched=mold.mold_guard_latched,
     )

@@ -161,6 +161,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   irrigation, and energy sensors to their display precision and suppressed
   redundant attribute-only writes to cut Recorder database growth while keeping
   all dashboard and Grow Report statistics intact.
+- **Smoother Exhaust, Circulation & Stepped-Fan Control:** Eliminated sawtooth
+  fan cycling caused by probe spreads near the carbon-filter or mold humidity
+  limit, PI recovery drops, unlatched circulation or high-temperature boosts,
+  pre-dark purge jumps, Lung-Room mold-threshold chatter, and discrete
+  step-boundary toggling on coarse-stepped fans (such as 10-step AC Infinity
+  controllers) — using proactive pre-limit ramping, graduated mild mold
+  purges, release hysteresis, slew-rate smoothing, and override-safe
+  step-boundary hysteresis while keeping full immediate `P0`/`P1` protection
+  for condensation, thermal cutoffs, and severe humidity breaches.
 - **Polished EN/DE Copy, Terminology & Compatibility:** Completed a
   comprehensive English and German copy and terminology review across the UI,
   blueprints, and Field Guide, alongside Home Assistant `2027.1` compatibility

@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Final
 
-from ..coercion import clamp_pct, finite_or
+from ..coercion import clamp_pct, finite_or, strict_finite_float
 from ..const import (
     DEFAULT_BREEZE_VARIATION_AMPLITUDE_PCT,
     DEFAULT_BREEZE_VARIATION_PERIOD_SECONDS,
@@ -30,6 +30,7 @@ from ..const import (
     MANUAL_RH_BOOST_CEILING_MARGIN_PCT,
 )
 from .climate_needs import PRE_DARK_PURGE_FULL_RH_EXCESS_PCT, ClimateNeeds
+from .fusion import is_zone_stratified
 from .models import (
     ActuatorCommand,
     ActuatorRole,
@@ -48,20 +49,37 @@ from .tick_status import TickContext
 _KP_TEMP: Final = 16.0
 _KP_VPD_LOW: Final = 90.0
 _KP_RH_EXCESS: Final = 4.0
+_KP_MOLD_APPROACH: Final = 8.0
 _VPD_HEADROOM_COOL_GAIN_SCALE: Final = 0.75
 _KI_EXHAUST: Final = 2.0
 _PI_INTEGRATION_STEP: Final = 0.25
 _PI_VPD_ERR_WEIGHT: Final = 3.0
 _PI_RH_EXCESS_WEIGHT: Final = 0.2
+_PI_MOLD_APPROACH_WEIGHT: Final = 0.35
 _PI_MAX_DT_SCALE: Final = 4.0
 _PI_BALANCE_BLEED_SHARE_THRESHOLD: Final = 0.35
 _PI_BALANCE_BLEED_FACTOR: Final = 0.8
 _PI_IDLE_DECAY_FACTOR: Final = 0.6
 _PI_IDLE_LINEAR_DECAY: Final = 0.5
+_MOLD_PURGE_FULL_BREACH_RH_PCT: Final = 3.0
+_MOLD_PURGE_BASE_SPAN_RATIO: Final = 0.45
+_MOLD_PURGE_RAMP_SPAN_RATIO: Final = 0.55
+_MOLD_PURGE_HANDOFF_PCT: Final = 18.0
+_EXHAUST_SLEW_UP_PCT_PER_TICK: Final = 15.0
+_EXHAUST_SLEW_DOWN_PCT_PER_TICK: Final = 10.0
 _CAP_CLAMP_EPSILON_PCT: Final = 0.1
 _PRE_DARK_PURGE_MAX_FLOOR_PCT: Final = 70.0
 _EXHAUST_SATURATION_RELEASE_RATIO: Final = 0.90
+_CIRC_HEAT_BOOST_ENTER_TEMP_ERR_C: Final = 1.0
+_CIRC_HEAT_BOOST_RELEASE_TEMP_ERR_C: Final = 0.5
 _CIRC_RH_BOOST_HYSTERESIS_PCT: Final = 3.0
+_CIRC_RH_BOOST_RELEASE_HYSTERESIS_PCT: Final = 2.0
+_CIRC_STRAT_RELEASE_TEMP_DELTA_C: Final = 2.5
+_CIRC_STRAT_RELEASE_RH_DELTA_PCT: Final = 8.0
+_CIRC_ANTI_STAGNATION_RELEASE_HYSTERESIS_PCT: Final = 1.5
+_CIRC_MOLD_FULL_BREACH_RH_PCT: Final = 2.0
+_CIRC_MOLD_BASE_PCT: Final = 45.0
+_CIRC_MOLD_RAMP_PCT: Final = 55.0
 
 # Flowering phases share Botrytis sensitivity regardless of photoperiod vs. autoflower genetics.
 _FLOWER_PHASES: Final[frozenset[GrowthPhase]] = frozenset(
@@ -81,6 +99,19 @@ class ExhaustPlan:
     dry_cooling_constrained: bool
     hot_intake_drying_constrained: bool
     hold_constrained: bool
+    last_exhaust_pct: float | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class CirculationPlan:
+    """Computed circulation commands, limit-OOB flag, and updated hysteresis latches."""
+
+    commands: list[ActuatorCommand]
+    limit_oob: bool
+    heat_boost_latched: bool = False
+    rh_boost_latched: bool = False
+    stratification_latched: bool = False
+    anti_stagnation_latched: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -103,7 +134,7 @@ def _sanitize_share(share: float | None) -> float | None:
 
 def _passive_exhaust_reason(needs: ClimateNeeds) -> str:
     cooling_active = needs.need_cooling and needs.can_vent_cool
-    drying_active = needs.need_drying and needs.can_vent_dry
+    drying_active = (needs.need_drying or needs.mold_approach_excess > 0.0) and needs.can_vent_dry
     if cooling_active and drying_active:
         return "passive_exhaust_cooling_and_drying"
     if cooling_active:
@@ -125,6 +156,9 @@ def _compute_exhaust_proportional(needs: ClimateNeeds, *, rh_excess: float) -> f
         vpd_err = finite_or(needs.vpd_err, 0.0)
         terms.append(abs(min(0.0, vpd_err)) * _KP_VPD_LOW)
         terms.append(rh_excess * _KP_RH_EXCESS)
+    mold_approach = finite_or(needs.mold_approach_excess, 0.0)
+    if mold_approach > 0.0 and needs.can_vent_dry:
+        terms.append(mold_approach * _KP_MOLD_APPROACH)
     if needs.passive_heat_allowed:
         terms.append(abs(temp_err) * _KP_TEMP)
     if needs.vpd_headroom_cool:
@@ -162,6 +196,7 @@ def _resolve_upper_cap_limit(
 def _compute_exhaust_limit(
     *,
     desired_exhaust: float,
+    unslewed_exhaust: float,
     exhaust_reason: str,
     min_exhaust: float,
     max_exhaust: float,
@@ -176,22 +211,29 @@ def _compute_exhaust_limit(
     proportional: float,
 ) -> LimitInfo | None:
     """Return user-limit metadata when exhaust is clipped by >= 5 pp."""
-    if exhaust_reason in ("emergency_thermal_purge", "mold_guard_purge"):
-        if 100.0 - desired_exhaust >= DEFAULT_LIMIT_MIN_DELTA_PCT:
-            return LimitInfo(
-                kind="user_max",
-                unconstrained_pct=100.0,
-                applied_pct=desired_exhaust,
-                safety_purge_capped=True,
-            )
-        return None
     if exhaust_reason == "retain_heat_or_moisture":
+        # Suppress user_min while downward slew coasting keeps exhaust above min_exhaust.
+        if desired_exhaust > min_exhaust + _CAP_CLAMP_EPSILON_PCT:
+            return None
         return (
             LimitInfo(kind="user_min", unconstrained_pct=0.0, applied_pct=desired_exhaust)
             if desired_exhaust >= DEFAULT_LIMIT_MIN_DELTA_PCT
             else None
         )
     if exhaust_reason == "odor_baseline":
+        return None
+    # Suppress upper-cap LimitInfo while upward slew-rate limiting holds exhaust below target.
+    if desired_exhaust < unslewed_exhaust - _CAP_CLAMP_EPSILON_PCT:
+        return None
+    if exhaust_reason in ("emergency_thermal_purge", "mold_guard_purge"):
+        purge_unconstrained = 100.0 if unconstrained_floor is None else unconstrained_floor
+        if purge_unconstrained - desired_exhaust >= DEFAULT_LIMIT_MIN_DELTA_PCT:
+            return LimitInfo(
+                kind="user_max",
+                unconstrained_pct=round(purge_unconstrained, 1),
+                applied_pct=desired_exhaust,
+                safety_purge_capped=True,
+            )
         return None
 
     quiet_tighter = not is_safety_override and comfort_max_exhaust < max_exhaust
@@ -241,6 +283,28 @@ def _compute_exhaust_limit(
     )
 
 
+def _compute_graduated_mold_purge(
+    needs: ClimateNeeds,
+    *,
+    min_exhaust: float,
+    max_exhaust: float,
+    proportional: float,
+    raw_pi_demand: float,
+) -> tuple[float, float]:
+    """Return ``(p1_target, unconstrained_p1)`` for graduated RH-only or fail-closed P1 purge."""
+    breach = strict_finite_float(needs.mold_rh_breach_pct)
+    if breach is None or breach >= _MOLD_PURGE_FULL_BREACH_RH_PCT:
+        return max_exhaust, 100.0
+    eff_breach = max(0.0, breach)
+    graduated = min_exhaust + (
+        _MOLD_PURGE_BASE_SPAN_RATIO
+        + _MOLD_PURGE_RAMP_SPAN_RATIO * (eff_breach / _MOLD_PURGE_FULL_BREACH_RH_PCT)
+    ) * (100.0 - min_exhaust)
+    base_demand = raw_pi_demand if proportional > 0.0 else min_exhaust
+    unconstrained_p1 = min(100.0, max(base_demand, graduated))
+    return min(max_exhaust, unconstrained_p1), unconstrained_p1
+
+
 def _select_exhaust_setpoint(
     ctx: TickContext,
     needs: ClimateNeeds,
@@ -250,13 +314,21 @@ def _select_exhaust_setpoint(
     effective_fan_cap: float,
     proportional: float,
     proportional_exhaust: float,
+    raw_pi_demand: float,
     retain_heat_or_moisture: bool,
     balance_reason: str | None,
 ) -> tuple[float, PriorityTier, str, float | None]:
     if ctx.light_decision.thermal_shutoff_active:
-        return max_exhaust, PriorityTier.P0_LIFE_AND_FLOOD_SAFETY, "emergency_thermal_purge", None
+        return max_exhaust, PriorityTier.P0_LIFE_AND_FLOOD_SAFETY, "emergency_thermal_purge", 100.0
     if needs.mold_risk and needs.can_vent_dry:
-        return max_exhaust, PriorityTier.P1_CROP_AND_MOLD_GUARD, "mold_guard_purge", None
+        p1_target, unconstrained_p1 = _compute_graduated_mold_purge(
+            needs,
+            min_exhaust=min_exhaust,
+            max_exhaust=max_exhaust,
+            proportional=proportional,
+            raw_pi_demand=raw_pi_demand,
+        )
+        return p1_target, PriorityTier.P1_CROP_AND_MOLD_GUARD, "mold_guard_purge", unconstrained_p1
     if needs.high_temp_override and (proportional > 0.0 or needs.can_vent_cool):
         override_exhaust = proportional_exhaust if proportional > 0.0 else max_exhaust
         override_floor = None if proportional > 0.0 else 100.0
@@ -304,7 +376,7 @@ def _select_exhaust_setpoint(
             balance_reason or _passive_exhaust_reason(needs),
             None,
         )
-    return min_exhaust, PriorityTier.P3_AGRONOMIC_TARGET, "odor_baseline", None
+    return proportional_exhaust, PriorityTier.P3_AGRONOMIC_TARGET, "odor_baseline", None
 
 
 def _classify_exhaust_regime(
@@ -385,12 +457,34 @@ def _resolve_pi_dt_scale(ctx: TickContext) -> float:
     return min(_PI_MAX_DT_SCALE, ctx.dt_seconds / DEFAULT_TICK_INTERVAL_SECONDS)
 
 
+def _compute_pi_raw_error(
+    needs: ClimateNeeds,
+    *,
+    can_integrate_cool: bool,
+    can_integrate_heat: bool,
+    can_integrate_dry: bool,
+    rh_excess: float,
+    mold_approach: float,
+) -> float:
+    """Return weighted peak error feeding exhaust PI integral across active axes."""
+    temp_err = finite_or(needs.temp_err, 0.0)
+    vpd_err = finite_or(needs.vpd_err, 0.0)
+    return max(
+        temp_err if can_integrate_cool else 0.0,
+        abs(temp_err) if can_integrate_heat else 0.0,
+        abs(min(0.0, vpd_err)) * _PI_VPD_ERR_WEIGHT if can_integrate_dry else 0.0,
+        rh_excess * _PI_RH_EXCESS_WEIGHT if can_integrate_dry else 0.0,
+        mold_approach * _PI_MOLD_APPROACH_WEIGHT if can_integrate_dry else 0.0,
+    )
+
+
 def _advance_exhaust_pi_integral(
     ctx: TickContext,
     needs: ClimateNeeds,
     *,
     prev_integral: float,
     min_exhaust: float,
+    comfort_max_exhaust: float,
     balance_cap: float,
     balance_share: float | None,
     retain_heat_or_moisture: bool,
@@ -408,11 +502,12 @@ def _advance_exhaust_pi_integral(
     if dt_scale <= 0.0:
         return pi_integral, clamped_at_cap
 
+    mold_approach = finite_or(needs.mold_approach_excess, 0.0)
     can_integrate_cool = (
         needs.need_cooling and needs.can_vent_cool and not needs.cooling_gradient_exhausted
     )
     can_integrate_dry = (
-        needs.need_drying
+        (needs.need_drying or mold_approach > 0.0)
         and needs.can_vent_dry
         and not needs.drying_gradient_exhausted
         and not needs.vpd_headroom_warm
@@ -428,37 +523,104 @@ def _advance_exhaust_pi_integral(
     clamped_by_balance = (
         balance_share is not None and balance_share < _PI_BALANCE_BLEED_SHARE_THRESHOLD
     )
+    target_cap_integral = max(0.0, (balance_cap - min_exhaust - scaled_proportional) / _KI_EXHAUST)
 
     # Freeze integral when ventilation lacks authority, is held, retains heat, or hits cap;
     # gently bleed integral when conflict strongly favors preserving moisture/temp.
     if clamped_by_balance:
         pi_integral = max(0.0, pi_integral * (_PI_BALANCE_BLEED_FACTOR**dt_scale))
     elif proportional > 0.0 and can_integrate and not exhaust_held and not clamped_at_cap:
-        temp_err = finite_or(needs.temp_err, 0.0)
-        vpd_err = finite_or(needs.vpd_err, 0.0)
-        raw_err = max(
-            temp_err if can_integrate_cool else 0.0,
-            abs(temp_err) if can_integrate_heat else 0.0,
-            abs(min(0.0, vpd_err)) * _PI_VPD_ERR_WEIGHT if can_integrate_dry else 0.0,
-            rh_excess * _PI_RH_EXCESS_WEIGHT if can_integrate_dry else 0.0,
+        raw_err = _compute_pi_raw_error(
+            needs,
+            can_integrate_cool=can_integrate_cool,
+            can_integrate_heat=can_integrate_heat,
+            can_integrate_dry=can_integrate_dry,
+            rh_excess=rh_excess,
+            mold_approach=mold_approach,
         )
         if balance_share is not None:
             raw_err *= balance_share
         # Dynamic headroom cap removes the ~1.2 °C dead zone while preventing windup past cap.
-        target_cap_integral = max(
-            0.0, (balance_cap - min_exhaust - scaled_proportional) / _KI_EXHAUST
-        )
         pi_integral = min(
             target_cap_integral,
             pi_integral + raw_err * _PI_INTEGRATION_STEP * dt_scale,
         )
-    elif not needs.need_cooling and not needs.need_drying and not needs.passive_heat_allowed:
+    elif (
+        not needs.need_cooling
+        and not needs.need_drying
+        and not needs.passive_heat_allowed
+        and mold_approach <= 0.0
+    ):
         pi_integral = max(
             0.0,
             pi_integral * (_PI_IDLE_DECAY_FACTOR**dt_scale) - _PI_IDLE_LINEAR_DECAY * dt_scale,
         )
 
+    # Bumpless transfer during P1 mold_guard_purge: keep a floor on pi_integral so exiting P1
+    # hands off to P3 smoothly instead of collapsing straight to odor baseline.
+    if (
+        not ctx.light_decision.thermal_shutoff_active
+        and needs.mold_risk
+        and needs.can_vent_dry
+        and not needs.drying_gradient_exhausted
+        and not needs.lung_temp_unknown
+        and not exhaust_held
+    ):
+        handoff_floor = min(
+            target_cap_integral,
+            min(_MOLD_PURGE_HANDOFF_PCT, max(0.0, comfort_max_exhaust - min_exhaust)) / _KI_EXHAUST,
+        )
+        pi_integral = max(pi_integral, handoff_floor)
+
     return pi_integral, clamped_at_cap
+
+
+def _apply_exhaust_slew_limit(
+    ctx: TickContext,
+    *,
+    unslewed_exhaust: float,
+    safe_min: float,
+    effective_fan_cap: float,
+    is_safety_override: bool,
+) -> float:
+    """Rate-limit exhaust setpoint changes in active control (P0/P1 upward stays unthrottled)."""
+    snapshot = ctx.snapshot
+    prev_exhaust = strict_finite_float(snapshot.counters.climate_loop.last_exhaust_pct)
+    if (
+        not snapshot.operating_mode.is_active_control
+        or prev_exhaust is None
+        or snapshot.counters.last_tick_utc is None
+    ):
+        return unslewed_exhaust
+    # Do not cap slew_dt_scale at 4.0: ctx.dt_seconds is already capped at 600s, so reboots
+    # synchronize immediately while dt=0 event ticks hold steady.
+    slew_dt_scale = (
+        max(0.0, ctx.dt_seconds / DEFAULT_TICK_INTERVAL_SECONDS)
+        if math.isfinite(ctx.dt_seconds)
+        else 0.0
+    )
+    lower_bound = prev_exhaust - _EXHAUST_SLEW_DOWN_PCT_PER_TICK * slew_dt_scale
+    if is_safety_override:
+        slewed = max(unslewed_exhaust, lower_bound)
+    else:
+        upper_bound = prev_exhaust + _EXHAUST_SLEW_UP_PCT_PER_TICK * slew_dt_scale
+        slewed = min(upper_bound, max(lower_bound, unslewed_exhaust))
+    return min(effective_fan_cap, max(safe_min, slewed))
+
+
+def _resolve_held_exhaust_pct(
+    active_exhaust: tuple[ActuatorStateSnapshot, ...],
+) -> float | None:
+    """Seed post-hold slew ramp from the observed finite speed of manually held exhaust fans."""
+    held_levels: list[float] = []
+    for exh in active_exhaust:
+        if not exh.is_on:
+            held_levels.append(0.0)
+        elif exh.level_pct is not None and math.isfinite(exh.level_pct):
+            held_levels.append(min(100.0, max(0.0, float(exh.level_pct))))
+    if not held_levels:
+        return None
+    return round(max(held_levels), 3)
 
 
 def _is_exhaust_hold_constrained(
@@ -467,11 +629,13 @@ def _is_exhaust_hold_constrained(
     now_utc: datetime,
     exhaust_prio: PriorityTier,
     desired_exhaust: float,
+    unslewed_exhaust: float,
 ) -> bool:
     """Return True when a P2/P3 manual hold caps an active exhaust fan below desired speed."""
     # P0/P1 exhaust commands bypass manual holds in adapters/base.py; P2/P3 holds cap airflow.
     if exhaust_prio.outranks_or_equals(PriorityTier.P1_CROP_AND_MOLD_GUARD):
         return False
+    required_exhaust = max(desired_exhaust, unslewed_exhaust)
     for exh in exhaust_actuators:
         if exh.is_excluded_active(now_utc) or not exh.is_manual_hold_active(now_utc):
             continue
@@ -484,7 +648,7 @@ def _is_exhaust_hold_constrained(
             if exh.is_on
             else 0.0
         )
-        if held_pct < desired_exhaust - DEFAULT_LEVEL_DEADBAND_PCT:
+        if held_pct < required_exhaust - DEFAULT_LEVEL_DEADBAND_PCT:
             return True
     return False
 
@@ -559,6 +723,7 @@ def compute_exhaust_plan(
         needs,
         prev_integral=snapshot.counters.climate_loop.pi_integral_error,
         min_exhaust=safe_min,
+        comfort_max_exhaust=safe_comfort_max,
         balance_cap=balance_cap,
         balance_share=balance_share,
         retain_heat_or_moisture=regime.retain_heat_or_moisture,
@@ -568,12 +733,35 @@ def compute_exhaust_plan(
         exhaust_held=exhaust_held,
     )
 
-    raw_pi_demand = safe_min + scaled_proportional + pi_integral * _KI_EXHAUST
-    proportional_exhaust = (
-        min(balance_cap, max(safe_min, raw_pi_demand)) if proportional > 0.0 else safe_min
+    mold_approach = finite_or(needs.mold_approach_excess, 0.0)
+    # Apply decaying PI integral at P=0 only during true P3 in-band recovery with permissible
+    # intake; safety overrides (e.g. sensor-blind failsafe) and out-of-band frozen integrals
+    # (e.g. hot attic can_vent_cool=False) must stay at safe_min.
+    in_band_pi_decay = (
+        not is_safety_override
+        and not needs.need_cooling
+        and not needs.need_drying
+        and not needs.passive_heat_allowed
+        and mold_approach <= 0.0
+        and not regime.retain_heat_or_moisture
+        and (
+            needs.can_vent_cool
+            or needs.can_vent_dry
+            or (
+                needs.can_vent_heat
+                and (needs.t_tent is None or needs.t_tent <= needs.temp_band.midpoint)
+            )
+        )
     )
+    raw_pi_demand = safe_min + scaled_proportional + pi_integral * _KI_EXHAUST
+    if proportional > 0.0:
+        proportional_exhaust = min(balance_cap, max(safe_min, raw_pi_demand))
+    elif in_band_pi_decay and pi_integral > 0.0:
+        proportional_exhaust = min(balance_cap, max(safe_min, safe_min + pi_integral * _KI_EXHAUST))
+    else:
+        proportional_exhaust = safe_min
 
-    desired_exhaust, exhaust_prio, exhaust_reason, unconstrained_floor = _select_exhaust_setpoint(
+    unslewed_exhaust, exhaust_prio, exhaust_reason, unconstrained_floor = _select_exhaust_setpoint(
         ctx,
         needs,
         min_exhaust=safe_min,
@@ -581,12 +769,35 @@ def compute_exhaust_plan(
         effective_fan_cap=effective_fan_cap,
         proportional=proportional,
         proportional_exhaust=proportional_exhaust,
+        raw_pi_demand=raw_pi_demand,
         retain_heat_or_moisture=regime.retain_heat_or_moisture,
         balance_reason=regime.balance_reason,
     )
-    desired_exhaust = round(desired_exhaust, 1)
+    is_emerg_exhaust = exhaust_prio.outranks_or_equals(PriorityTier.P1_CROP_AND_MOLD_GUARD)
+    slewed_exhaust = _apply_exhaust_slew_limit(
+        ctx,
+        unslewed_exhaust=unslewed_exhaust,
+        safe_min=safe_min,
+        effective_fan_cap=effective_fan_cap,
+        is_safety_override=is_emerg_exhaust,
+    )
+    desired_exhaust = round(slewed_exhaust, 1)
+    all_active_exhaust_held = bool(active_exhaust) and all(
+        a.is_manual_hold_active(now) for a in active_exhaust
+    )
+    held_seed = (
+        _resolve_held_exhaust_pct(active_exhaust)
+        if (all_active_exhaust_held and not is_emerg_exhaust)
+        else None
+    )
+    next_last_exhaust_pct: float | None = (
+        (held_seed if held_seed is not None else round(slewed_exhaust, 3))
+        if snapshot.operating_mode.is_active_control
+        else None
+    )
     exhaust_limit = _compute_exhaust_limit(
         desired_exhaust=desired_exhaust,
+        unslewed_exhaust=unslewed_exhaust,
         exhaust_reason=exhaust_reason,
         min_exhaust=safe_min,
         max_exhaust=safe_max,
@@ -606,6 +817,7 @@ def compute_exhaust_plan(
         now_utc=now,
         exhaust_prio=exhaust_prio,
         desired_exhaust=desired_exhaust,
+        unslewed_exhaust=unslewed_exhaust,
     )
     exhaust_cmds = [
         ActuatorCommand(
@@ -628,6 +840,7 @@ def compute_exhaust_plan(
         dry_cooling_constrained=regime.dry_cooling_balance,
         hot_intake_drying_constrained=regime.hot_intake_drying_balance,
         hold_constrained=hold_constrained,
+        last_exhaust_pct=next_last_exhaust_pct,
     )
 
 
@@ -761,7 +974,7 @@ def _compute_circulation_limit(
                 applied_pct=circ_pct,
             )
         return _resolve_upper_cap_limit(
-            unconstrained=100.0,
+            unconstrained=unconstrained_boost_pct,
             applied=circ_pct,
             quiet_tighter=False,
             max_cap=100.0,
@@ -786,6 +999,8 @@ class _CirculationBounds:
     p1_override: bool
     is_drying_locked: bool
     rh_boost: bool
+    rh_boost_latched: bool
+    anti_stagnation_latched: bool
 
 
 @dataclass(frozen=True, slots=True)
@@ -799,6 +1014,31 @@ class _CirculationRegime:
     breeze_pct: float | None = None
 
 
+def _resolve_p1_mold_circulation(
+    bounds: _CirculationBounds,
+    *,
+    mold_rh_breach_pct: float | None,
+) -> tuple[float, float]:
+    """Return ``(circ_pct, unconstrained_p1_circ)`` for graduated or fail-closed P1 mold boost."""
+    breach = strict_finite_float(mold_rh_breach_pct)
+    if breach is not None and breach < _CIRC_MOLD_FULL_BREACH_RH_PCT:
+        eff_breach = max(0.0, breach)
+        unconstrained_p1_circ = round(
+            max(
+                bounds.effective_min_circ,
+                _CIRC_MOLD_BASE_PCT
+                + _CIRC_MOLD_RAMP_PCT * (eff_breach / _CIRC_MOLD_FULL_BREACH_RH_PCT),
+            ),
+            1,
+        )
+        circ_pct = round(
+            max(bounds.effective_min_circ, min(bounds.raw_max_circ, unconstrained_p1_circ)),
+            1,
+        )
+        return circ_pct, unconstrained_p1_circ
+    return round(max(bounds.effective_min_circ, bounds.raw_max_circ), 1), 100.0
+
+
 def _resolve_circulation_bounds(
     snapshot: TickSnapshot,
     *,
@@ -810,6 +1050,8 @@ def _resolve_circulation_bounds(
     """Normalize circulation bounds, flowering anti-stagnation floor, and drying/RH flags."""
     cfg = snapshot.config
     targets = snapshot.targets
+    is_active_control = snapshot.operating_mode.is_active_control
+    prev_loop = snapshot.counters.climate_loop
     raw_min_circ = clamp_pct(cfg.min_circulation_pct, default=DEFAULT_MIN_CIRCULATION_PCT)
     raw_max_circ = max(
         raw_min_circ, clamp_pct(cfg.max_circulation_pct, default=DEFAULT_MAX_CIRCULATION_PCT)
@@ -822,17 +1064,27 @@ def _resolve_circulation_bounds(
         if targets.control_rh
         else targets.effective_max_rh_pct - MANUAL_RH_BOOST_CEILING_MARGIN_PCT
     )
-    # Apply the 20% anti-stagnation floor across all flowering phases (including autoflowers
-    # where dark_period_light_leak_guard is False) whenever canopy RH reaches the upper band.
-    anti_stagnation_needed = mold_risk or (
-        (
-            targets.phase in _FLOWER_PHASES
-            or targets.dark_period_light_leak_guard
-            or not targets.allow_circulation_humidity_boost
-        )
-        and rh_tent is not None
-        and rh_tent >= anti_stagnation_rh_floor
+    anti_stagnation_eligible = (
+        targets.phase in _FLOWER_PHASES
+        or targets.dark_period_light_leak_guard
+        or not targets.allow_circulation_humidity_boost
     )
+    # Apply the 20% anti-stagnation floor across all flowering phases (including autoflowers
+    # where dark_period_light_leak_guard is False) with -1.5 %RH release hysteresis.
+    anti_stagnation_rh_active = (
+        anti_stagnation_eligible
+        and rh_tent is not None
+        and (
+            rh_tent >= anti_stagnation_rh_floor
+            or (
+                is_active_control
+                and prev_loop.circ_anti_stagnation_latched
+                and rh_tent
+                > anti_stagnation_rh_floor - _CIRC_ANTI_STAGNATION_RELEASE_HYSTERESIS_PCT
+            )
+        )
+    )
+    anti_stagnation_needed = mold_risk or anti_stagnation_rh_active
     effective_min_circ = (
         max(raw_min_circ, DEFAULT_FLOWER_MIN_SAFE_CIRCULATION_PCT)
         if anti_stagnation_needed
@@ -854,7 +1106,14 @@ def _resolve_circulation_bounds(
         if targets.control_rh
         else targets.effective_max_rh_pct - MANUAL_RH_BOOST_CEILING_MARGIN_PCT
     )
-    rh_boost = rh_tent is not None and rh_tent > rh_boost_threshold
+    rh_boost = rh_tent is not None and (
+        rh_tent > rh_boost_threshold
+        or (
+            is_active_control
+            and prev_loop.circ_rh_boost_latched
+            and rh_tent > rh_boost_threshold - _CIRC_RH_BOOST_RELEASE_HYSTERESIS_PCT
+        )
+    )
     raw_drying_cap = min(
         raw_max_circ,
         clamp_pct(cfg.drying_circulation_pct, default=DEFAULT_DRYING_CIRCULATION_PCT),
@@ -868,6 +1127,8 @@ def _resolve_circulation_bounds(
         p1_override=p1_override,
         is_drying_locked=is_drying_locked,
         rh_boost=rh_boost,
+        rh_boost_latched=rh_boost and is_active_control,
+        anti_stagnation_latched=anti_stagnation_rh_active and is_active_control,
     )
 
 
@@ -876,6 +1137,7 @@ def _classify_circulation_regime(
     bounds: _CirculationBounds,
     *,
     mold_risk: bool,
+    mold_rh_breach_pct: float | None,
     in_quiet: bool,
     heat_boost: bool,
     high_temp_override: bool,
@@ -892,6 +1154,11 @@ def _classify_circulation_regime(
             max(DEFAULT_FLOWER_MIN_SAFE_CIRCULATION_PCT, drying_cap) if mold_risk else drying_cap,
             1,
         )
+        _, p1_unconstrained = (
+            _resolve_p1_mold_circulation(bounds, mold_rh_breach_pct=mold_rh_breach_pct)
+            if (mold_risk and not high_temp_override)
+            else (circ_pct, 100.0)
+        )
         return _CirculationRegime(
             circ_pct=circ_pct,
             circ_reason="drying_gentle_anti_case_hardening",
@@ -900,14 +1167,29 @@ def _classify_circulation_regime(
                 if mold_risk
                 else PriorityTier.P3_AGRONOMIC_TARGET
             ),
+            unconstrained_boost_pct=p1_unconstrained,
         )
     if mold_risk or high_temp_override:
-        return _CirculationRegime(
-            circ_pct=round(max(bounds.effective_min_circ, bounds.raw_max_circ), 1),
-            circ_reason="humidity_spike_canopy_boost" if mold_risk else "heat_spike_canopy_boost",
-            circ_prio=PriorityTier.P1_CROP_AND_MOLD_GUARD,
+        if high_temp_override:
+            return _CirculationRegime(
+                circ_pct=round(max(bounds.effective_min_circ, bounds.raw_max_circ), 1),
+                circ_reason=(
+                    "humidity_spike_canopy_boost" if mold_risk else "heat_spike_canopy_boost"
+                ),
+                circ_prio=PriorityTier.P1_CROP_AND_MOLD_GUARD,
+                unconstrained_boost_pct=100.0,
+            )
+        circ_pct, unconstrained_p1_circ = _resolve_p1_mold_circulation(
+            bounds,
+            mold_rh_breach_pct=mold_rh_breach_pct,
         )
-    # +3% RH hysteresis prevents hunting between baseline and canopy boost on sensor noise.
+        return _CirculationRegime(
+            circ_pct=circ_pct,
+            circ_reason="humidity_spike_canopy_boost",
+            circ_prio=PriorityTier.P1_CROP_AND_MOLD_GUARD,
+            unconstrained_boost_pct=unconstrained_p1_circ,
+        )
+    # +3% RH entry / -2% RH release hysteresis prevents hunting between baseline and canopy boost.
     if bounds.rh_boost or heat_boost:
         return _CirculationRegime(
             circ_pct=round(bounds.comfort_max_circ, 1),
@@ -955,11 +1237,33 @@ def compute_circulation_commands(
     rh_tent: float | None,
     mold_risk: bool,
     in_quiet: bool,
-    heat_boost: bool = False,
+    cooling_authority_used_up: bool = False,
+    temp_err: float = 0.0,
+    mold_rh_breach_pct: float | None = None,
     high_temp_override: bool = False,
     stratification_boost: bool = False,
-) -> tuple[list[ActuatorCommand], bool]:
-    """Compute canopy circulation breeze commands and climate-OOB limit relevance flag."""
+) -> CirculationPlan:
+    """Compute canopy circulation commands, OOB limit flag, and updated hysteresis latches."""
+    is_active_control = snapshot.operating_mode.is_active_control
+    prev_loop = snapshot.counters.climate_loop
+    safe_temp_err = finite_or(temp_err, 0.0)
+    heat_boost = cooling_authority_used_up and (
+        safe_temp_err >= _CIRC_HEAT_BOOST_ENTER_TEMP_ERR_C
+        or (
+            is_active_control
+            and prev_loop.circ_heat_boost_latched
+            and safe_temp_err >= _CIRC_HEAT_BOOST_RELEASE_TEMP_ERR_C
+        )
+    )
+    stratification_active = stratification_boost or (
+        is_active_control
+        and prev_loop.circ_stratification_latched
+        and is_zone_stratified(
+            snapshot.growbox,
+            temp_threshold_c=_CIRC_STRAT_RELEASE_TEMP_DELTA_C,
+            rh_threshold_pct=_CIRC_STRAT_RELEASE_RH_DELTA_PCT,
+        )
+    )
     bounds = _resolve_circulation_bounds(
         snapshot,
         rh_tent=rh_tent,
@@ -971,15 +1275,20 @@ def compute_circulation_commands(
         snapshot,
         bounds,
         mold_risk=mold_risk,
+        mold_rh_breach_pct=mold_rh_breach_pct,
         in_quiet=in_quiet,
         heat_boost=heat_boost,
         high_temp_override=high_temp_override,
-        stratification_boost=stratification_boost,
+        stratification_boost=stratification_active,
     )
     circ_limit = _compute_circulation_limit(
         is_drying_locked=bounds.is_drying_locked,
         boost_needed=(
-            mold_risk or high_temp_override or bounds.rh_boost or heat_boost or stratification_boost
+            mold_risk
+            or high_temp_override
+            or bounds.rh_boost
+            or heat_boost
+            or stratification_active
         ),
         unconstrained_boost_pct=regime.unconstrained_boost_pct,
         in_quiet=in_quiet,
@@ -1014,4 +1323,11 @@ def compute_circulation_commands(
         and circ_limit is not None
         and (mold_risk or high_temp_override or heat_boost or bounds.rh_boost)
     )
-    return commands, circ_limit_oob
+    return CirculationPlan(
+        commands=commands,
+        limit_oob=circ_limit_oob,
+        heat_boost_latched=heat_boost and is_active_control,
+        rh_boost_latched=bounds.rh_boost_latched,
+        stratification_latched=stratification_active and is_active_control,
+        anti_stagnation_latched=bounds.anti_stagnation_latched,
+    )

@@ -44,6 +44,7 @@ from custom_components.kraut_control.engine import (
     ZoneEnvironment,
     ZoneKind,
     arbitrate_lung_room,
+    compute_psychrometrics,
     deduplicate_commands,
     evaluate_tick,
     reconcile_lung_room_assist,
@@ -55,6 +56,7 @@ from custom_components.kraut_control.engine.cycle_guards import (
     REASON_MUTUAL_EXCLUSION_GUARD,
 )
 from custom_components.kraut_control.engine.lung_demand import (
+    LungDemandOutcome,
     LungDemandSignals,
     build_lung_room_demand,
     standby_lung_demand,
@@ -5361,3 +5363,86 @@ def test_arbiter_handles_propagation_phase_and_ranks_below_seedling_and_flower()
     solo = arbitrate_lung_room((prop_demand,), targets)
     assert solo.winning_growbox_id == "clone_tent"
     assert solo.status is LungRoomStatus.HUMIDIFYING
+
+
+def test_lung_room_mold_breach_release_hysteresis_and_advisor_statelessness() -> None:
+    """Room mold breach latches at > max RH, clears at <= max - 1.5% or None, and skips Advisor."""
+    now = datetime(2026, 6, 15, 12, 0, tzinfo=UTC)
+    flower = resolve_effective_targets(GrowthPhase.EARLY_FLOWER)
+    cfg = ControllerConfig(lung_room_max_rh_pct=60.0)
+
+    def _run(
+        rh: float | None,
+        *,
+        prev_latched: bool = False,
+        mode: OperatingMode = OperatingMode.AUTOPILOT,
+        condensation: bool = False,
+    ) -> LungDemandOutcome:
+        room_metrics = (
+            compute_psychrometrics(20.0, rh, leaf_temp_c=10.0 if condensation else 19.5)
+            if rh is not None
+            else (compute_psychrometrics(20.0, 96.0, leaf_temp_c=19.0) if condensation else None)
+        )
+        snap = make_tick(
+            now,
+            operating_mode=mode,
+            targets=flower,
+            growbox=ZoneEnvironment(ZoneKind.GROWBOX, 24.0, 50.0),
+            lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, 20.0, rh),
+            counters=PersistentCounters(
+                climate_loop=ClimateLoopState(room_mold_breach_latched=prev_latched)
+            ),
+            config=cfg,
+        )
+        return build_lung_room_demand(
+            snap,
+            LungDemandSignals(
+                growbox_id="box_a",
+                is_lights_on=True,
+                lung_metrics=room_metrics,
+                window_open=False,
+                need_cooling=False,
+                need_heating=False,
+                need_drying=False,
+                need_humidifying=False,
+                mold_risk=False,
+                dehum_heat_blocked=False,
+                cooling_saturated=False,
+                drying_saturated=False,
+            ),
+            [],
+        )
+
+    # 1) Entry at 60.5% > 60.0% sets breach and latch.
+    entered = _run(60.5)
+    assert entered.demand is not None and entered.demand.room_mold_breach is True
+    assert entered.room_mold_breach_latched is True
+
+    # 2) Inside (58.5, 60.0] holds room_mold_breach=True while latched.
+    held = _run(59.0, prev_latched=True)
+    assert held.demand is not None and held.demand.room_mold_breach is True
+    assert held.room_mold_breach_latched is True
+
+    # 3) At <= 58.5% (60.0 - 1.5) or offline RH sensor (None) releases cleanly.
+    released = _run(58.5, prev_latched=True)
+    assert released.demand is not None and released.demand.room_mold_breach is False
+    assert released.room_mold_breach_latched is False
+
+    offline = _run(None, prev_latched=True)
+    assert offline.demand is not None and offline.demand.room_mold_breach is False
+    assert offline.room_mold_breach_latched is False
+
+    # 4) Pure low-RH condensation triggers breach without latching RH hysteresis, while
+    # concurrent high-RH + condensation preserves room_mold_breach_latched=True.
+    cond = _run(59.0, condensation=True)
+    assert cond.demand is not None and cond.demand.room_mold_breach is True
+    assert cond.room_mold_breach_latched is False
+
+    cond_high_rh = _run(96.0, condensation=True)
+    assert cond_high_rh.demand is not None and cond_high_rh.demand.room_mold_breach is True
+    assert cond_high_rh.room_mold_breach_latched is True
+
+    # 5) Advisor mode ignores frozen room_mold_breach_latched=True.
+    adv = _run(59.0, prev_latched=True, mode=OperatingMode.ADVISOR)
+    assert adv.demand is not None and adv.demand.room_mold_breach is False
+    assert adv.room_mold_breach_latched is False

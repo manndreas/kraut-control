@@ -375,6 +375,7 @@ def _build_mold_alerts(
                     condensation_risk=mold.condensation_risk,
                     dew_point_spread_c=mold.dew_point_spread_c,
                     min_dew_point_spread_c=mold.min_dew_point_spread_c,
+                    latched=mold.latched,
                 ),
                 entity_id=ctx.entity_id("condensation_risk"),
             )
@@ -399,6 +400,7 @@ def _build_mold_alerts(
                     condensation_risk=room_mold.condensation_risk,
                     dew_point_spread_c=room_mold.dew_point_spread_c,
                     min_dew_point_spread_c=room_mold.min_dew_point_spread_c,
+                    latched=room_mold.latched,
                 ),
                 entity_id=ctx.entity_id("lung_room_mold_risk", subentry_id=lung_sid),
                 navigation_path=lung_room_path,

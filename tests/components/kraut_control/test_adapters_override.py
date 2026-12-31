@@ -10,6 +10,7 @@ from homeassistant.const import EVENT_HOMEASSISTANT_STARTED, STATE_UNAVAILABLE, 
 from homeassistant.core import Context, CoreState, HomeAssistant, State
 
 from custom_components.kraut_control.adapters import (
+    AcInfinityUisAdapter,
     FanActuatorAdapter,
     ManualOverrideTracker,
     StartupGraceTracker,
@@ -687,5 +688,74 @@ async def test_p0_p1_safety_bypass_and_hold_clearing_semantics(
         assert calls[-1].domain == "switch"
         assert calls[-1].service == "turn_off"
         assert calls[-1].data["entity_id"] == "switch.pump"
+    finally:
+        tracker.async_stop()
+
+
+async def test_manual_override_still_detected_while_step_hysteresis_holds_step(
+    hass: HomeAssistant,
+) -> None:
+    """Manual hardware bumps latch holds immediately even while step_hysteresis holds a boundary step."""
+    now = datetime(2026, 7, 1, 12, 0, tzinfo=UTC)
+    clock = [100.0]
+    register_recording_services(hass, {"number": ("set_value",), "select": ("select_option",)})
+    hass.states.async_set("select.uis_ov_mode", "On", {"options": ["Off", "On", "Auto"]})
+    hass.states.async_set("number.uis_ov_speed", "3", {"min": 0, "max": 10, "step": 1})
+
+    tracker = ManualOverrideTracker(
+        hass,
+        hold_minutes=30.0,
+        echo_suppression_seconds=5.0,
+        monotonic_fn=lambda: clock[0],
+    )
+    uis = AcInfinityUisAdapter(
+        hass,
+        role=ActuatorRole.EXHAUST_FAN,
+        speed_number_entity_id="number.uis_ov_speed",
+        mode_select_entity_id="select.uis_ov_mode",
+        override_tracker=tracker,
+        write_guard=WriteGuardConfig(min_command_interval_s=0.0),
+        monotonic_fn=lambda: clock[0],
+    )
+    tracker.async_start()
+    try:
+        # 1) KrautControl dispatches 10% (step 1) and hardware echoes step 1.
+        cmd_10 = ActuatorCommand(
+            "number.uis_ov_speed", ActuatorRole.EXHAUST_FAN, True, level_pct=10.0
+        )
+        assert (await uis.async_apply(cmd_10, now_utc=now)).dispatched is True
+        hass.states.async_set("number.uis_ov_speed", "1", {"min": 0, "max": 10, "step": 1})
+        await hass.async_block_till_done()
+        assert tracker.is_on_hold("number.uis_ov_speed") is False
+
+        # 2) After echo window, 16% command is held at step 1 via step_hysteresis without
+        #    overwriting _last_applied_command (stays at 10% / step 1).
+        clock[0] = 120.0
+        cmd_16 = ActuatorCommand(
+            "number.uis_ov_speed", ActuatorRole.EXHAUST_FAN, True, level_pct=16.0
+        )
+        res_hyst = await uis.async_apply(cmd_16, now_utc=now)
+        assert res_hyst.coalesced is True
+        assert res_hyst.reason == "step_hysteresis"
+        assert uis._last_applied_command == cmd_10
+
+        # 3) User manually bumps physical controller knob to step 4 (no HA user_id):
+        #    convergence check compares against step 1 -> detects override immediately!
+        hass.states.async_set("number.uis_ov_speed", "4", {"min": 0, "max": 10, "step": 1})
+        await hass.async_block_till_done()
+        assert uis.is_converged_with_last_command() is False
+        assert tracker.is_on_hold("number.uis_ov_speed") is True
+
+        # 4) Even a 1-step manual bump to step 2 (the unsent 16% target) still latches a hold
+        #    because step_hysteresis never overwrote _last_applied_command to 16%!
+        tracker.clear_hold("number.uis_ov_speed")
+        hass.states.async_set("number.uis_ov_speed", "1", {"min": 0, "max": 10, "step": 1})
+        await hass.async_block_till_done()
+        assert tracker.is_on_hold("number.uis_ov_speed") is False
+
+        hass.states.async_set("number.uis_ov_speed", "2", {"min": 0, "max": 10, "step": 1})
+        await hass.async_block_till_done()
+        assert uis.is_converged_with_last_command() is False
+        assert tracker.is_on_hold("number.uis_ov_speed") is True
     finally:
         tracker.async_stop()

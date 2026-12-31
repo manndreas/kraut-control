@@ -175,10 +175,11 @@ def _sync_sibling_adapters(
     apply_res: AdapterWriteResult,
 ) -> None:
     """Propagate applied commands and P0/P1 emergency hold clears to shared-entity siblings."""
-    # Skip failed writes (including coalesced dispatch_backoff) and rate-limited skips where
-    # hardware state and adapter._last_applied_command did not advance to cmd.
+    # Skip failed writes (including coalesced dispatch_backoff) and rate-limited / step-hysteresis
+    # skips where hardware state and adapter._last_applied_command did not advance to cmd.
     if apply_res.failed or not (
-        apply_res.dispatched or (apply_res.coalesced and apply_res.reason != "rate_limited")
+        apply_res.dispatched
+        or (apply_res.coalesced and apply_res.reason not in ("rate_limited", "step_hysteresis"))
     ):
         return
     watched_set = set(_normalized_watched_ids(adapter))

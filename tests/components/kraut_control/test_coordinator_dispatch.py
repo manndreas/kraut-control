@@ -701,14 +701,17 @@ async def test_dispatch_tent_command_sibling_sync_and_backoff_guards(
     assert sibling_bad.synced_commands == [conv_cmd]
     assert sibling_ok.synced_commands == [conv_cmd]
 
-    # 4) Failed coalesced dispatch_backoff, service_call_failed, rate_limited, and skipped results
-    #    must NOT sync to sibling adapters.
+    # 4) Failed coalesced dispatch_backoff, service_call_failed, rate_limited, step_hysteresis,
+    #    and skipped results must NOT sync to sibling adapters.
     for blocked_result in (
         AdapterWriteResult(
             dispatched=False, coalesced=True, failed=True, reason="dispatch_backoff"
         ),
         AdapterWriteResult(dispatched=False, failed=True, reason="service_call_failed"),
         AdapterWriteResult(dispatched=False, coalesced=True, failed=False, reason="rate_limited"),
+        AdapterWriteResult(
+            dispatched=False, coalesced=True, failed=False, reason="step_hysteresis"
+        ),
         AdapterWriteResult(dispatched=False, skipped_manual_hold=True, reason="manual_hold_active"),
         AdapterWriteResult(dispatched=False, skipped_excluded=True, reason="actuator_excluded"),
         AdapterWriteResult(dispatched=False, mode_conflict=True, reason="mode_conflict"),

@@ -3310,3 +3310,86 @@ async def test_mother_lineage_and_cuttings_codec_roundtrip_and_v1_5_compat(
     assert legacy_state.current_run_metadata.source_mother_run_id is None
     assert legacy_state.current_run_metadata.source_mother_label is None
     assert legacy_state.current_run_journal[0].cuttings_count is None
+
+
+def test_climate_loop_smoothing_fields_persistence_and_phase_reset() -> None:
+    """Verify v1.6 backwards-compatible ClimateLoopState fields, bounds, and phase resets."""
+    t0 = datetime(2026, 10, 1, 8, 0, tzinfo=UTC)
+    full_loop = ClimateLoopState(
+        pi_integral_error=4.25,
+        mold_guard_latched=True,
+        high_temp_override_latched=True,
+        circ_heat_boost_latched=True,
+        circ_rh_boost_latched=True,
+        circ_stratification_latched=True,
+        circ_anti_stagnation_latched=True,
+        room_mold_breach_latched=True,
+        last_exhaust_pct=42.3456,
+    )
+    state = StoredGrowboxState(
+        active_phase=GrowthPhase.EARLY_VEG,
+        operating_mode=OperatingMode.AUTOPILOT,
+        counters=PersistentCounters(climate_loop=full_loop),
+    )
+    raw = state.to_dict()
+    loop_raw = raw["counters"]["climate_loop"]
+    assert loop_raw["mold_guard_latched"] is True
+    assert loop_raw["high_temp_override_latched"] is True
+    assert loop_raw["circ_heat_boost_latched"] is True
+    assert loop_raw["circ_rh_boost_latched"] is True
+    assert loop_raw["circ_stratification_latched"] is True
+    assert loop_raw["circ_anti_stagnation_latched"] is True
+    assert loop_raw["room_mold_breach_latched"] is True
+    assert loop_raw["last_exhaust_pct"] == pytest.approx(42.346)
+
+    restored = StoredGrowboxState.from_dict(raw)
+    assert restored.counters.climate_loop == replace(full_loop, last_exhaust_pct=42.346)
+
+    # Legacy v1.6 climate_loop dict missing all 8 new fields loads safely with False / None.
+    legacy_raw = {
+        "active_phase": "early_veg",
+        "operating_mode": "autopilot",
+        "counters": {"climate_loop": {"pi_integral_error": 2.0}},
+    }
+    legacy_loop = StoredGrowboxState.from_dict(legacy_raw).counters.climate_loop
+    assert legacy_loop.pi_integral_error == pytest.approx(2.0)
+    assert legacy_loop.mold_guard_latched is False
+    assert legacy_loop.high_temp_override_latched is False
+    assert legacy_loop.circ_heat_boost_latched is False
+    assert legacy_loop.circ_rh_boost_latched is False
+    assert legacy_loop.circ_stratification_latched is False
+    assert legacy_loop.circ_anti_stagnation_latched is False
+    assert legacy_loop.room_mold_breach_latched is False
+    assert legacy_loop.last_exhaust_pct is None
+
+    # Out-of-bounds / non-finite last_exhaust_pct clamps cleanly into [0.0, 100.0] or None.
+    assert (
+        StoredGrowboxState.from_dict(
+            {"counters": {"climate_loop": {"last_exhaust_pct": -15.0}}}
+        ).counters.climate_loop.last_exhaust_pct
+        == 0.0
+    )
+    assert (
+        StoredGrowboxState.from_dict(
+            {"counters": {"climate_loop": {"last_exhaust_pct": 140.0}}}
+        ).counters.climate_loop.last_exhaust_pct
+        == 100.0
+    )
+    assert (
+        StoredGrowboxState.from_dict(
+            {"counters": {"climate_loop": {"last_exhaust_pct": float("nan")}}}
+        ).counters.climate_loop.last_exhaust_pct
+        is None
+    )
+
+    # apply_phase_change preserves last_exhaust_pct and room_mold_breach_latched, resets tent latches.
+    apply_phase_change(state, now=t0, next_phase=GrowthPhase.LATE_VEG)
+    post_phase = state.counters.climate_loop
+    assert post_phase.last_exhaust_pct == pytest.approx(42.3456)
+    assert post_phase.room_mold_breach_latched is True
+    assert post_phase.mold_guard_latched is False
+    assert post_phase.high_temp_override_latched is False
+    assert post_phase.circ_heat_boost_latched is False
+    assert post_phase.circ_rh_boost_latched is False
+    assert post_phase.circ_stratification_latched is False
+    assert post_phase.circ_anti_stagnation_latched is False

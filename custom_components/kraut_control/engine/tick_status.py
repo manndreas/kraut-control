@@ -42,6 +42,7 @@ from .photoperiod import PhotoperiodWindow, evaluate_effective_photoperiod
 from .psychrometrics import compute_psychrometrics, effective_leaf_temperature_c
 
 _MAX_INTEGRATION_DT_SECONDS: Final = 600.0
+_HIGH_TEMP_OVERRIDE_RELEASE_HYSTERESIS_C: Final = 0.5
 _STABILITY_MOLD_CEILING_PENALTY_PER_RH: Final = 5.0
 _STABILITY_CONDENSATION_PENALTY: Final = 35.0
 _STABILITY_SECONDARY_PENALTY_WEIGHT: Final = 0.35
@@ -183,6 +184,46 @@ def resolve_result_temp_band(snapshot: TickSnapshot, result: TickResult) -> Rang
     return targets.day_temp_c if result.is_lights_on else targets.night_temp_c
 
 
+def _resolve_thermal_override(
+    snapshot: TickSnapshot,
+    *,
+    thermal_temp_c: float | None,
+    temp_band: RangeBand,
+    thermal_dimming_active: bool,
+    thermal_shutoff_active: bool,
+) -> tuple[bool, bool, float]:
+    """Return ``(high_temp_override, thermal_emergency, thermal_over_band)`` with 0.5 °C hysteresis."""
+    cfg = snapshot.config
+    targets = snapshot.targets
+    # Match lighting.py defaults on corrupt config thresholds so P1 protection never blinds.
+    dim_start_c = finite_or(cfg.thermal_dim_start_c, DEFAULT_THERMAL_DIM_START_TEMP_C)
+    shutoff_c = finite_or(cfg.thermal_critical_shutoff_c, DEFAULT_THERMAL_CRITICAL_SHUTOFF_TEMP_C)
+    release_c = dim_start_c - _HIGH_TEMP_OVERRIDE_RELEASE_HYSTERESIS_C
+    # Hysteresis latch applies only in active control so Advisor mode stays stateless.
+    prev_latched = (
+        snapshot.operating_mode.is_active_control
+        and snapshot.counters.climate_loop.high_temp_override_latched
+    )
+    high_temp_override = thermal_dimming_active or (
+        thermal_temp_c is not None
+        and not thermal_shutoff_active
+        and shutoff_c > dim_start_c
+        and (thermal_temp_c > dim_start_c or (prev_latched and thermal_temp_c > release_c))
+    )
+    thermal_emergency = high_temp_override or thermal_shutoff_active
+    if not thermal_emergency or thermal_temp_c is None:
+        return high_temp_override, thermal_emergency, 0.0
+    # Anchor cooldown error to release_c while high_temp_override holds so exhaust tapers smoothly
+    # toward 0 at dim_start_c - 0.5 °C instead of spiking to 100% when cooling below dim_start_c.
+    if high_temp_override:
+        thermal_ref_high = (
+            min(temp_band.high, release_c) if targets.control_temperature else release_c
+        )
+    else:
+        thermal_ref_high = temp_band.high if targets.control_temperature else dim_start_c
+    return high_temp_override, thermal_emergency, max(0.0, thermal_temp_c - thermal_ref_high)
+
+
 def compute_climate_errors(
     snapshot: TickSnapshot,
     grow_metrics: PsychrometricMetrics | None,
@@ -198,7 +239,6 @@ def compute_climate_errors(
     Keeps P1 thermal-dimming and mold/AKF ceiling overshoots visible even when P3
     ``control_temperature`` or ``control_rh`` is disabled.
     """
-    cfg = snapshot.config
     targets = snapshot.targets
     air_temp_c = strict_finite_float(
         grow_metrics.air_temp_c
@@ -218,30 +258,20 @@ def compute_climate_errors(
         if ((use_raw_growbox_fallback or grow_metrics is not None) and raw_thermal_c is not None)
         else air_temp_c
     )
-    # Match lighting.py defaults on corrupt config thresholds so P1 protection never blinds.
-    dim_start_c = finite_or(cfg.thermal_dim_start_c, DEFAULT_THERMAL_DIM_START_TEMP_C)
-    shutoff_c = finite_or(cfg.thermal_critical_shutoff_c, DEFAULT_THERMAL_CRITICAL_SHUTOFF_TEMP_C)
-    high_temp_override = thermal_dimming_active or (
-        thermal_temp_c is not None
-        and not thermal_shutoff_active
-        and thermal_temp_c > dim_start_c
-        and shutoff_c > dim_start_c
+    high_temp_override, thermal_emergency, thermal_over_band = _resolve_thermal_override(
+        snapshot,
+        thermal_temp_c=thermal_temp_c,
+        temp_band=temp_band,
+        thermal_dimming_active=thermal_dimming_active,
+        thermal_shutoff_active=thermal_shutoff_active,
     )
-    thermal_emergency = high_temp_override or thermal_shutoff_active
 
     base_temp_err = (
         temp_band.signed_error(air_temp_c)
         if (air_temp_c is not None and targets.control_temperature)
         else 0.0
     )
-    if thermal_emergency:
-        thermal_ref_high = temp_band.high if targets.control_temperature else dim_start_c
-        thermal_over_band = (
-            max(0.0, thermal_temp_c - thermal_ref_high) if thermal_temp_c is not None else 0.0
-        )
-        temp_err = max(base_temp_err, thermal_over_band)
-    else:
-        temp_err = base_temp_err
+    temp_err = max(base_temp_err, thermal_over_band) if thermal_emergency else base_temp_err
 
     rh_upper_ref = (
         targets.target_rh_pct.high

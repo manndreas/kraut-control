@@ -1394,3 +1394,92 @@ async def test_effective_off_rate_limit_backoff_bypass_and_context_reuse(
     assert res_ctx.dispatched is True
     assert len(recorded_ctxs) == 2
     assert recorded_ctxs[0] == recorded_ctxs[1]
+
+
+async def test_switched_power_uis_chain_step_hysteresis_and_safety_bypasses(
+    hass: HomeAssistant,
+) -> None:
+    """Verify full SwitchedPowerAdapter -> AcInfinityUisAdapter -> NumberActuatorAdapter hysteresis."""
+    calls = register_recording_services(
+        hass,
+        {
+            "switch": ("turn_on", "turn_off"),
+            "select": ("select_option",),
+            "number": ("set_value",),
+        },
+    )
+    hass.states.async_set("switch.uis_relay", STATE_ON)
+    hass.states.async_set("select.uis_mode", "On", {"options": list(_UIS_MODE_OPTIONS)})
+    hass.states.async_set("number.uis_speed", "1", {"min": 0, "max": 10, "step": 1})
+
+    uis = AcInfinityUisAdapter(
+        hass,
+        role=ActuatorRole.EXHAUST_FAN,
+        speed_number_entity_id="number.uis_speed",
+        mode_select_entity_id="select.uis_mode",
+        write_guard=_NO_GUARD,
+    )
+    chained = SwitchedPowerAdapter(
+        hass,
+        actuator_id="number.uis_speed",
+        role=ActuatorRole.EXHAUST_FAN,
+        power_switch_entity_id="switch.uis_relay",
+        control_adapter=uis,
+        write_guard=_NO_GUARD,
+    )
+
+    # 1) Relay ON + Mode On + speed 1 -> 16% coalesces via step_hysteresis with zero service calls.
+    cmd_16 = ActuatorCommand("number.uis_speed", ActuatorRole.EXHAUST_FAN, True, level_pct=16.0)
+    res_hyst = await chained.async_apply(cmd_16, now_utc=_NOW)
+    assert res_hyst.dispatched is False
+    assert res_hyst.coalesced is True
+    assert res_hyst.reason == "step_hysteresis"
+    assert calls == []
+
+    # 2) Mode=Off bypasses step hysteresis so Mode is restored to On and speed is applied.
+    hass.states.async_set("select.uis_mode", "Off", {"options": list(_UIS_MODE_OPTIONS)})
+    res_mode_off = await chained.async_apply(cmd_16, now_utc=_NOW)
+    assert res_mode_off.dispatched is True
+    assert ("select", "select_option", {"entity_id": "select.uis_mode", "option": "On"}) in [
+        (c.domain, c.service, c.data) for c in calls
+    ]
+
+    # 3) Mode=Auto / VPD bypasses step hysteresis and surfaces mode_conflict honestly.
+    calls.clear()
+    chained._last_applied_command = None
+    hass.states.async_set("select.uis_mode", "VPD", {"options": list(_UIS_MODE_OPTIONS)})
+    res_vpd = await chained.async_apply(cmd_16, now_utc=_NOW)
+    assert res_vpd.mode_conflict is True
+    assert res_vpd.reason == "ac_infinity_autonomous_mode_conflict"
+    assert calls == []
+
+    # 4) Unavailable mode_select bypasses step hysteresis.
+    hass.states.async_set("select.uis_mode", STATE_UNAVAILABLE)
+    assert chained._is_within_step_hysteresis(cmd_16) is False
+
+    # 5) Relay switch=off or unavailable bypasses step hysteresis.
+    hass.states.async_set("select.uis_mode", "On", {"options": list(_UIS_MODE_OPTIONS)})
+    hass.states.async_set("switch.uis_relay", STATE_OFF)
+    calls.clear()
+    res_sw_off = await chained.async_apply(cmd_16, now_utc=_NOW)
+    assert res_sw_off.dispatched is True
+    assert ("switch", "turn_on", {"entity_id": "switch.uis_relay"}) in [
+        (c.domain, c.service, c.data) for c in calls
+    ]
+
+    hass.states.async_set("switch.uis_relay", STATE_UNAVAILABLE)
+    assert chained._is_within_step_hysteresis(cmd_16) is False
+
+    # 6) Direct OFF checks and speed-only UIS adapter (mode_select_entity_id=None) delegation.
+    cmd_off = ActuatorCommand("number.uis_speed", ActuatorRole.EXHAUST_FAN, False, level_pct=0.0)
+    assert chained._is_within_step_hysteresis(cmd_off) is False
+    assert uis._is_within_step_hysteresis(cmd_off) is False
+
+    uis_no_mode = AcInfinityUisAdapter(
+        hass,
+        role=ActuatorRole.EXHAUST_FAN,
+        speed_number_entity_id="number.uis_speed",
+        mode_select_entity_id=None,
+        write_guard=_NO_GUARD,
+    )
+    assert uis_no_mode._is_within_step_hysteresis(cmd_16) is True

@@ -40,6 +40,23 @@ from ..entity_state import is_state_unavailable
 from ._helpers import attr_float, command_wants_off, match_option, supported_features
 from .base import AdapterWriteResult, SingleEntityAdapter, UiCapabilityKind, variable_if_feature
 
+_STEP_HYST_MIN_STEP_PCT: Final = 5.0
+_STEP_HYST_MAX_STEP_PCT: Final = 50.0
+_STEP_HYST_ENDPOINT_LOW_PCT: Final = 1.5
+_STEP_HYST_ENDPOINT_HIGH_PCT: Final = 99.5
+_STEP_HYST_MAX_EXTRA_STEPS: Final = 0.20
+_STEP_HYST_MAX_EXTRA_PCT: Final = 3.0
+_STEP_HYST_FLOAT_EPSILON: Final = 1e-9
+
+
+def _step_hysteresis_steps(step_pct: float) -> float | None:
+    """Return Schmitt hysteresis radius in step units for coarse-stepped actuators, else None."""
+    if not (_STEP_HYST_MIN_STEP_PCT <= step_pct <= _STEP_HYST_MAX_STEP_PCT):
+        return None
+    # Cap extra margin to ±3% absolute so 2-/3-/4-step fans never starve top speed at 80% caps.
+    extra_steps = min(_STEP_HYST_MAX_EXTRA_STEPS, _STEP_HYST_MAX_EXTRA_PCT / step_pct)
+    return 0.5 + extra_steps
+
 
 def apply_min_dim_floor(level_pct: float | None, *, min_dim_percent: float) -> float:
     """Clamp active dimmer output into ``[min_dim_percent, 100.0]%`` above driver cutoff."""
@@ -135,6 +152,36 @@ class FanActuatorAdapter(SingleEntityAdapter):
             # Require raw_pct > 0 so an ON fan reporting 0% never converges to an active low speed.
             return raw_pct is not None and raw_pct > 0.0 and abs(raw_pct - target_pct) <= deadband
         return True
+
+    def _is_within_step_hysteresis(self, command: ActuatorCommand) -> bool:
+        if command_wants_off(command):
+            return False
+        state = self._live_state()
+        if state is None or state.state != STATE_ON:
+            return False
+        level = strict_finite_float(command.level_pct)
+        features = supported_features(state)
+        if level is None or not (features & FanEntityFeature.SET_SPEED):
+            return False
+        if (
+            command.preset_mode is not None
+            and (features & FanEntityFeature.PRESET_MODE)
+            and match_option(state, "preset_modes", command.preset_mode) is not None
+        ):
+            return False
+        raw_pct = attr_float(state, "percentage")
+        if raw_pct is None or raw_pct <= 0.0:
+            return False
+        step_pct = attr_float(state, "percentage_step")
+        if step_pct is None or (hyst_steps := _step_hysteresis_steps(step_pct)) is None:
+            return False
+        clamped_pct = min(100.0, max(1.0, level))
+        if (
+            clamped_pct >= _STEP_HYST_ENDPOINT_HIGH_PCT
+            or clamped_pct <= _STEP_HYST_ENDPOINT_LOW_PCT
+        ):
+            return False
+        return abs(clamped_pct - raw_pct) <= (step_pct * hyst_steps) + _STEP_HYST_FLOAT_EPSILON
 
     async def _async_dispatch_command(
         self,
@@ -338,16 +385,34 @@ class NumberActuatorAdapter(SingleEntityAdapter):
             return min_v, raw_max, min(step, raw_max - min_v)
         return min_v, min_v + 1e-6, step
 
-    def _read_hardware_state(self) -> tuple[bool, float | None, datetime | None]:
+    def _read_live_numeric_state(self) -> tuple[State, float] | None:
         state = self._live_state()
         if state is None:
-            return False, None, None
+            return None
         try:
             raw_val = float(state.state)
         except ValueError:
-            return False, None, None
+            return None
         if not math.isfinite(raw_val):
+            return None
+        return state, raw_val
+
+    def _effective_level_pct(self, command: ActuatorCommand) -> float:
+        level = strict_finite_float(command.level_pct)
+        if self._integer_steps:
+            raw_pct = 100.0 if level is None else min(100.0, max(1.0, level))
+            return max(self._min_dim_percent, raw_pct)
+        return (
+            apply_min_dim_floor(level, min_dim_percent=self._min_dim_percent)
+            if self._min_dim_percent > 0.0
+            else (100.0 if level is None else min(100.0, max(0.0, level)))
+        )
+
+    def _read_hardware_state(self) -> tuple[bool, float | None, datetime | None]:
+        live = self._read_live_numeric_state()
+        if live is None:
             return False, None, None
+        state, raw_val = live
         min_v, max_v, _ = self._bounds(state)
         pct = round(((raw_val - min_v) / (max_v - min_v)) * 100.0, 1)
         pct = min(100.0, max(0.0, pct))
@@ -357,20 +422,13 @@ class NumberActuatorAdapter(SingleEntityAdapter):
         min_v, max_v, step = self._bounds(state)
         if command_wants_off(command):
             return round(min_v) if self._integer_steps else (min_v + 0.0)
-        level = strict_finite_float(command.level_pct)
+        effective_pct = self._effective_level_pct(command)
         if self._integer_steps:
-            raw_pct = 100.0 if level is None else min(100.0, max(1.0, level))
-            pct = max(self._min_dim_percent, raw_pct)
             # Floor ON requests at min_v + 1 so low percentages never round down to step 0 (off).
             return max(
                 round(min_v) + 1,
-                min(round(max_v), round(min_v + (pct / 100.0) * (max_v - min_v))),
+                min(round(max_v), round(min_v + (effective_pct / 100.0) * (max_v - min_v))),
             )
-        effective_pct = (
-            apply_min_dim_floor(level, min_dim_percent=self._min_dim_percent)
-            if self._min_dim_percent > 0.0
-            else (100.0 if level is None else min(100.0, max(0.0, level)))
-        )
         raw_target = min_v + (effective_pct / 100.0) * (max_v - min_v)
         steps = round((raw_target - min_v) / step)
         # Active commands must not snap down to min_v (off) if at least one step fits.
@@ -379,20 +437,46 @@ class NumberActuatorAdapter(SingleEntityAdapter):
         return min(max_v, max(min_v, round(min_v + steps * step, 4))) + 0.0
 
     def _is_already_converged(self, command: ActuatorCommand) -> bool:
-        state = self._live_state()
-        if state is None:
+        live = self._read_live_numeric_state()
+        if live is None:
             return False
-        try:
-            raw_val = float(state.state)
-        except ValueError:
-            return False
-        if not math.isfinite(raw_val):
-            return False
+        state, raw_val = live
         _, _, step = self._bounds(state)
         target_val = self._compute_target_value(state, command)
         if self._integer_steps:
             return round(raw_val) == target_val
         return abs(raw_val - target_val) <= max(step * 0.5, 1e-6)
+
+    def _is_within_step_hysteresis(self, command: ActuatorCommand) -> bool:
+        if command_wants_off(command):
+            return False
+        live = self._read_live_numeric_state()
+        if live is None:
+            return False
+        state, raw_val = live
+        min_v, max_v, step = self._bounds(state)
+        span = max_v - min_v
+        if not math.isfinite(span) or span <= 0.0:
+            return False
+        # Never coalesce while hardware sits at OFF (min_v, including non-zero min_v ranges).
+        cur_steps = (
+            round(raw_val) - round(min_v)
+            if self._integer_steps
+            else round((raw_val - min_v) / step)
+        )
+        if cur_steps < 1:
+            return False
+        hyst_steps = _step_hysteresis_steps((step / span) * 100.0)
+        if hyst_steps is None:
+            return False
+        effective_pct = self._effective_level_pct(command)
+        if (
+            effective_pct >= _STEP_HYST_ENDPOINT_HIGH_PCT
+            or effective_pct <= _STEP_HYST_ENDPOINT_LOW_PCT
+        ):
+            return False
+        target_val = min_v + (effective_pct / 100.0) * span
+        return abs(target_val - raw_val) <= (step * hyst_steps) + _STEP_HYST_FLOAT_EPSILON
 
     async def _async_dispatch_command(self, command: ActuatorCommand) -> AdapterWriteResult:
         state = self._hass.states.get(self._entity_id)

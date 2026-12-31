@@ -576,7 +576,7 @@ async def test_sync_reconfigured_state_loaded_and_unloaded_modes_and_shift(
     assert after_advisor.counters.climate_loop.pi_integral_error == pytest.approx(1.75)
     assert after_advisor.counters.climate_loop.cooler_latched is True
 
-    # Unloaded switch INTO Manual resets PI/latches while preserving learned gain/no-benefit
+    # Unloaded switch ADVISOR -> MANUAL clears frozen pre-Advisor smoothing latches and slew anchor
     assert (
         await async_sync_reconfigured_state_for_entry(
             hass,
@@ -593,11 +593,19 @@ async def test_sync_reconfigured_state_loaded_and_unloaded_modes_and_shift(
     assert after_manual.counters.climate_loop.pi_integral_error == 0.0
     assert after_manual.counters.climate_loop.cooler_latched is False
     assert after_manual.counters.climate_loop.heater_latched is False
+    assert after_manual.counters.climate_loop.room_mold_breach_latched is False
+    assert after_manual.counters.climate_loop.last_exhaust_pct is None
     assert after_manual.counters.climate_loop.room_to_tent_gain == pytest.approx(0.65)
     assert after_manual.counters.climate_loop.lung_cool_no_benefit is True
 
-    # Unloaded switch OUT OF Manual also resets PI/latches while preserving learned gain
-    after_manual.counters = replace(after_manual.counters, climate_loop=seeded_loop)
+    # Unloaded switch OUT OF Manual -> Autopilot resets PI/tent latches while preserving smoothing
+    seeded_active_loop = replace(
+        seeded_loop,
+        room_mold_breach_latched=True,
+        last_exhaust_pct=42.5,
+        mold_guard_latched=True,
+    )
+    after_manual.counters = replace(after_manual.counters, climate_loop=seeded_active_loop)
     await store.async_save(after_manual)
     assert (
         await async_sync_reconfigured_state_for_entry(
@@ -614,8 +622,33 @@ async def test_sync_reconfigured_state_loaded_and_unloaded_modes_and_shift(
     assert after_auto.operating_mode is OperatingMode.AUTOPILOT
     assert after_auto.counters.climate_loop.pi_integral_error == 0.0
     assert after_auto.counters.climate_loop.cooler_latched is False
+    assert after_auto.counters.climate_loop.mold_guard_latched is False
+    assert after_auto.counters.climate_loop.room_mold_breach_latched is True
+    assert after_auto.counters.climate_loop.last_exhaust_pct == pytest.approx(42.5)
     assert after_auto.counters.climate_loop.room_to_tent_gain == pytest.approx(0.65)
     assert after_auto.counters.climate_loop.lung_cool_no_benefit is True
+
+    # Unloaded switch ADVISOR -> AUTOPILOT clears frozen pre-Advisor smoothing latches & slew anchor
+    after_auto.operating_mode = OperatingMode.ADVISOR
+    after_auto.counters = replace(after_auto.counters, climate_loop=seeded_active_loop)
+    await store.async_save(after_auto)
+    assert (
+        await async_sync_reconfigured_state_for_entry(
+            hass,
+            entry,
+            new_mode=OperatingMode.AUTOPILOT,
+            new_phase=GrowthPhase.EARLY_VEG,
+            phase_day=1,
+            baseline=(OperatingMode.ADVISOR.value, GrowthPhase.EARLY_VEG.value, 1),
+        )
+        is True
+    )
+    after_adv_to_auto = await store.async_load()
+    assert after_adv_to_auto.operating_mode is OperatingMode.AUTOPILOT
+    assert after_adv_to_auto.counters.climate_loop.mold_guard_latched is False
+    assert after_adv_to_auto.counters.climate_loop.room_mold_breach_latched is False
+    assert after_adv_to_auto.counters.climate_loop.last_exhaust_pct is None
+    assert after_adv_to_auto.counters.climate_loop.pi_integral_error == pytest.approx(1.75)
 
 
 async def test_sync_reconfigured_state_unloaded_evicted_snapshot_cleanup_resilience(
@@ -757,3 +790,37 @@ async def test_sync_reconfigured_state_unloaded_evicted_snapshot_cleanup_resilie
         )
     assert changed_again is True
     assert (await store.async_load()).active_phase is GrowthPhase.LATE_FLOWER
+
+    # Unloaded mode switch to MANUAL resets tent latches while preserving last_exhaust_pct and
+    # room_mold_breach_latched (matching loaded _reset_climate_loop_for_target_switch).
+    from custom_components.kraut_control.engine import ClimateLoopState
+
+    st_before = await store.async_load()
+    st_before.counters = replace(
+        st_before.counters,
+        climate_loop=ClimateLoopState(
+            pi_integral_error=5.0,
+            mold_guard_latched=True,
+            circ_rh_boost_latched=True,
+            room_mold_breach_latched=True,
+            last_exhaust_pct=38.5,
+        ),
+    )
+    await store.async_save(st_before)
+    assert (
+        await async_sync_reconfigured_state_for_entry(
+            hass,
+            entry,
+            new_mode=OperatingMode.MANUAL,
+            new_phase=GrowthPhase.LATE_FLOWER,
+            phase_day=1,
+            baseline=(OperatingMode.AUTOPILOT.value, GrowthPhase.LATE_FLOWER.value, 1),
+        )
+        is True
+    )
+    st_after = await store.async_load()
+    assert st_after.counters.climate_loop.pi_integral_error == pytest.approx(0.0)
+    assert st_after.counters.climate_loop.mold_guard_latched is False
+    assert st_after.counters.climate_loop.circ_rh_boost_latched is False
+    assert st_after.counters.climate_loop.room_mold_breach_latched is True
+    assert st_after.counters.climate_loop.last_exhaust_pct == pytest.approx(38.5)

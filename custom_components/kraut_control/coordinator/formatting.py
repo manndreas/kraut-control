@@ -25,6 +25,7 @@ __all__ = [
 ]
 
 _DETAIL_SEPARATOR: Final = " · "
+_MOLD_GUARD_RELEASE_HYSTERESIS_RH_PCT: Final = 1.5
 _ADVISOR_HEADER_RE: Final = re.compile(r"\A([a-z0-9_]+)\s+\(([^()]+)\)(?:\s+·\s+(.+))?\Z")
 _ADVISOR_CMD_RE: Final = re.compile(r"\A([a-z0-9_]+)=(.+)\Z")
 _VALID_CONTROLLER_STATUSES: Final[frozenset[str]] = frozenset(s.value for s in ControllerStatus)
@@ -77,6 +78,7 @@ def format_mold_alert_detail(
     condensation_risk: bool,
     dew_point_spread_c: float,
     min_dew_point_spread_c: float,
+    latched: bool = False,
 ) -> str:
     """Format localized RH ceiling / dew-point spread detail shared by sensors and overview."""
     resolved_lang = normalize_language(lang)
@@ -115,6 +117,26 @@ def format_mold_alert_detail(
             )
         ):
             parts.append(dew_detail)
+
+    if (
+        latched
+        and not parts
+        and rh_val is not None
+        and max_rh_val is not None
+        and (
+            clearing_detail := _format_template(
+                resolved_lang,
+                "backend_widgets.status.alert_detail_mold_guard_clearing",
+                rh=format_number(rh_val, resolved_lang, decimals=1),
+                release=format_number(
+                    max(0.0, max_rh_val - _MOLD_GUARD_RELEASE_HYSTERESIS_RH_PCT),
+                    resolved_lang,
+                    decimals=1,
+                ),
+            )
+        )
+    ):
+        parts.append(clearing_detail)
 
     return _DETAIL_SEPARATOR.join(parts)
 
