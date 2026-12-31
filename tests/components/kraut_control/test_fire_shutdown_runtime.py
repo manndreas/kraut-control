@@ -6,7 +6,7 @@ import shutil
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, patch
 
 import pytest
 from freezegun.api import FrozenDateTimeFactory
@@ -1408,12 +1408,11 @@ async def test_fire_shutdown_cold_boot_button_and_arbiter_edge_branches(
     arbiter = coord.domain_arbiter
     assert arbiter.room_fire_latch(None) is None
     assert arbiter.room_fire_latch("unknown_room") is None
-    assert arbiter.set_room_fire_latch(None, None) is None
     assert arbiter.restore_room_fire_latch(None, None) is None
     arbiter.clear_room_fire_latch(None)
     arbiter.notify_room_members(None)
 
-    # set_room_fire_latch with notify=True and _on_room_external_state_change edge guards.
+    # Active production fire latch path and _on_room_external_state_change edge guards.
     latch = FireShutdownLatch(
         active=True,
         triggered_at_utc=dt_util.utcnow(),
@@ -1422,9 +1421,15 @@ async def test_fire_shutdown_cold_boot_button_and_arbiter_edge_branches(
     )
     arbiter._on_room_external_state_change("unknown_room", "fan.room_vent")
     arbiter._on_room_external_state_change(coord.room_key or "", "fan.room_vent")
-    merged = arbiter.set_room_fire_latch(
-        coord.room_key, latch, notify=True, exclude_entry_id=entry.entry_id
+    assert coord.room_key is not None
+    await arbiter.async_update_demand(
+        coord.room_key,
+        entry.entry_id,
+        None,
+        now_utc=dt_util.utcnow(),
+        fire_shutdown_latch=latch,
     )
+    merged = arbiter.room_fire_latch(coord.room_key)
     assert merged is not None and merged.active is True
     assert coord.is_fire_shutdown_active() is True
     # External change on unrelated entity or failed adapter is cleanly ignored.
@@ -1726,7 +1731,7 @@ async def test_cross_sibling_unavailable_ack_blocked_for_loaded_and_unloaded_sib
     )
     coord_a.stored_state.fire_shutdown = latch_a
     await coord_a.store.async_save(coord_a.stored_state)
-    coord_a.domain_arbiter.set_room_fire_latch(coord_a.room_key, latch_a)
+    coord_a.domain_arbiter.restore_room_fire_latch(coord_a.room_key, latch_a)
 
     # First verify loaded sibling Tent B blocks allow_unavailable=False on Tent A and direct clear.
     if entry_b.state.name != "LOADED":
@@ -1783,3 +1788,33 @@ async def test_cross_sibling_unavailable_ack_blocked_for_loaded_and_unloaded_sib
         await KrautControlStore(hass, entry_a.entry_id).async_load(persist_migration=False)
     ).fire_shutdown is None
     assert (await store_b.async_load(persist_migration=False)).fire_shutdown is None
+
+
+async def test_acknowledge_fire_shutdown_rolls_back_latch_on_save_error(
+    hass: HomeAssistant,
+) -> None:
+    """Preserve in-memory fire shutdown latch if persisting the clear fails."""
+    _register_actuator_services(hass)
+    _seed_full_hardware_states(hass)
+    entry = _make_full_fire_entry(
+        entry_id="fire_rollback", include_lung_room=False, include_irrigation=False
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+    coord = entry.runtime_data.coordinator
+    latch = FireShutdownLatch(
+        active=True,
+        triggered_at_utc=dt_util.utcnow(),
+        triggered_by_entities=("binary_sensor.tent_smoke",),
+        origin_zone="growbox",
+        source_growbox_id=entry.entry_id,
+    )
+    coord.stored_state.fire_shutdown = latch
+    with (
+        patch.object(coord.store, "async_save", side_effect=OSError("disk full")),
+        pytest.raises(OSError, match="disk full"),
+    ):
+        await coord.async_acknowledge_fire_shutdown()
+    assert coord.stored_state.fire_shutdown == latch

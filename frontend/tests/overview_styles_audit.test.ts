@@ -7,7 +7,7 @@ import { describe, expect, it } from "vitest";
 
 import { KrautControlOverviewCard } from "../src/cards/overview/overview-card.ts";
 import { OVERVIEW_CARD_STYLES } from "../src/cards/overview/styles.ts";
-import { KC_STATUS_TONE_STYLES, KC_TOKENS } from "../src/styles/tokens.ts";
+import { KC_TOKENS } from "../src/styles/tokens.ts";
 
 type Rgb = [number, number, number];
 type Rgba = [number, number, number, number];
@@ -299,9 +299,6 @@ describe("overview/styles.ts structural, typography, and modern Web Component gu
   it("loads KC_TOKENS first on KrautControlOverviewCard, retires outer 3px stripe, and keeps balanced valid syntax", () => {
     expect(Array.isArray(KrautControlOverviewCard.styles)).toBe(true);
     expect((KrautControlOverviewCard.styles as readonly unknown[])[0]).toBe(KC_TOKENS);
-    expect(KrautControlOverviewCard.styles as readonly unknown[]).not.toContain(
-      KC_STATUS_TONE_STYLES,
-    );
     expect(cleanCss).not.toContain("ha-card::before");
     expect(cleanCss).toContain("@media (forced-colors: active)");
 

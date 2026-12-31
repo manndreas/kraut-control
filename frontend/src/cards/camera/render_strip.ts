@@ -4,8 +4,8 @@
  */
 
 import { html, nothing, type TemplateResult } from "lit";
-
 import { renderMediaLightbox } from "../../components/media_lightbox.ts";
+import { resolveSafeMediaSrc } from "../../shared/media_url.ts";
 import type { CameraCardCameraItem, CameraCardSnapshotItem } from "../../types.ts";
 import { renderDismissibleAlert } from "../shared.ts";
 import { type CameraLightboxState, formatJournalTimestamp } from "./helpers.ts";
@@ -21,14 +21,6 @@ export interface RecentStripRenderArgs {
   onOpenSnapshot: (snap: CameraCardSnapshotItem, index: number) => void;
   onMediaError: (path: string | null | undefined) => void;
 }
-
-// Forbid whitespace, backslashes, HTML-breaking chars, and ASCII control chars so
-// WHATWG URL stripping (\t/\n/\r) or slash normalization (\) cannot forge an external host or scheme.
-// biome-ignore lint/suspicious/noControlCharactersInRegex: explicitly reject ASCII control chars including NUL and CRLF
-const _UNSAFE_MEDIA_SRC_RE = /[\s\\<>"'`\u0000-\u001f\u007f]/;
-// biome-ignore lint/suspicious/noControlCharactersInRegex: reject percent-encoded ASCII control chars after path decoding
-const _CONTROL_CHARS_RE = /[\u0000-\u001f\u007f]/;
-const _UNSAFE_BLOB_SCHEME_RE = /^blob:(?:javascript|data|vbscript|file):/i;
 
 interface ResolvedMediaEntry {
   path: string | null;
@@ -49,43 +41,6 @@ function _normalizeRunDay(value: unknown): number | null {
   if (typeof value !== "number" || !Number.isFinite(value)) return null;
   const rounded = Math.round(value);
   return rounded >= 1 ? rounded : null;
-}
-
-function _hasUnsafePath(rawPath: string): boolean {
-  for (const segment of rawPath.split("/")) {
-    let decoded: string;
-    try {
-      decoded = decodeURIComponent(segment);
-    } catch {
-      return true;
-    }
-    if (
-      _CONTROL_CHARS_RE.test(decoded) ||
-      decoded.split(/[/\\]/).some((part) => part === "." || part === "..")
-    ) {
-      return true;
-    }
-  }
-  return false;
-}
-
-function _resolveSafeMediaSrc(trimmed: string): string | null {
-  if (_UNSAFE_MEDIA_SRC_RE.test(trimmed)) return null;
-
-  // Strip and lightbox media comes exclusively from MediaLoaderController (blob: or same-origin / paths),
-  // so external origins, data:, javascript:, and dot-segment traversals are rejected outright.
-  if (trimmed.startsWith("/")) {
-    if (trimmed.startsWith("//")) return null;
-    const qIdx = trimmed.search(/[?#]/);
-    const rawPath = qIdx === -1 ? trimmed : trimmed.slice(0, qIdx);
-    return rawPath.length >= 2 && !_hasUnsafePath(rawPath) ? trimmed : null;
-  }
-
-  if (/^blob:/i.test(trimmed)) {
-    return trimmed.length > 5 && !_UNSAFE_BLOB_SCHEME_RE.test(trimmed) ? trimmed : null;
-  }
-
-  return null;
 }
 
 function _resolveMediaEntry(
@@ -111,7 +66,10 @@ function _resolveMediaEntry(
   if (!trimmedUrl) {
     return { path: rawPath, url: null, failed: false };
   }
-  const safeUrl = _resolveSafeMediaSrc(trimmedUrl);
+  const safeUrl = resolveSafeMediaSrc(trimmedUrl, {
+    allowExternalHttp: false,
+    allowRasterData: false,
+  });
   if (!safeUrl) {
     return { path: rawPath, url: null, failed: true };
   }

@@ -6,6 +6,7 @@
 import { html, nothing, type TemplateResult } from "lit";
 
 import type { CameraCardI18nKey } from "../../generated/i18n/camera_card.ts";
+import { resolveSafeMediaSrc } from "../../shared/media_url.ts";
 import type {
   CameraCaptureBlockReason,
   CameraCardCameraItem,
@@ -63,19 +64,6 @@ const _DEFAULT_COMPARE_DAYS_APART = 7;
 
 // Match ASCII HA `camera.<object_id>` without `/u` so non-ASCII case folds cannot pass.
 const _CAMERA_ENTITY_RE = /^camera\.[a-z0-9_]+$/i;
-
-// Forbid whitespace, backslashes, HTML-breaking chars, and ASCII control chars so
-// WHATWG URL stripping (\t/\n/\r) or slash normalization (\) cannot forge an external host or scheme.
-// biome-ignore lint/suspicious/noControlCharactersInRegex: explicitly reject ASCII control chars including NUL and CRLF
-const _UNSAFE_MEDIA_SRC_RE = /[\s\\<>"'`\u0000-\u001f\u007f]/;
-// biome-ignore lint/suspicious/noControlCharactersInRegex: reject percent-encoded ASCII control chars after path decoding
-const _CONTROL_CHARS_RE = /[\u0000-\u001f\u007f]/;
-// Require http(s):// with a non-empty, userinfo-free authority to block credential URLs.
-const _ABSOLUTE_HTTP_URL_RE = /^https?:\/\/[^/?#@]+(?:[/?#]|$)/i;
-// Allow raster data URLs only; exclude image/svg+xml and text/html active content.
-const _SAFE_RASTER_DATA_URL_RE =
-  /^data:image\/(?:png|jpeg|jpg|gif|webp|avif);base64,[A-Za-z0-9+/=]+$/i;
-const _UNSAFE_BLOB_SCHEME_RE = /^blob:(?:javascript|data|vbscript):/i;
 
 interface ResolvedSnapshotMedia {
   path: string | null;
@@ -138,61 +126,6 @@ function _lookupEntityState(
   return undefined;
 }
 
-function _hasUnsafePath(rawPath: string): boolean {
-  for (const segment of rawPath.split("/")) {
-    let decoded: string;
-    try {
-      decoded = decodeURIComponent(segment);
-    } catch {
-      return true;
-    }
-    if (
-      _CONTROL_CHARS_RE.test(decoded) ||
-      decoded.split(/[/\\]/).some((part) => part === "." || part === "..")
-    ) {
-      return true;
-    }
-  }
-  return false;
-}
-
-function _resolveSafeMediaSrc(raw: unknown): string | null {
-  if (typeof raw !== "string") return null;
-  const trimmed = raw.trim();
-  if (!trimmed || _UNSAFE_MEDIA_SRC_RE.test(trimmed)) return null;
-
-  if (trimmed.startsWith("/")) {
-    if (trimmed.startsWith("//")) return null;
-    const qIdx = trimmed.search(/[?#]/);
-    const rawPath = qIdx === -1 ? trimmed : trimmed.slice(0, qIdx);
-    return rawPath.length >= 2 && !_hasUnsafePath(rawPath) ? trimmed : null;
-  }
-
-  if (/^blob:/i.test(trimmed)) {
-    return trimmed.length > 5 && !_UNSAFE_BLOB_SCHEME_RE.test(trimmed) ? trimmed : null;
-  }
-
-  if (_ABSOLUTE_HTTP_URL_RE.test(trimmed)) {
-    const qIdx = trimmed.search(/[?#]/);
-    const beforeQuery = qIdx === -1 ? trimmed : trimmed.slice(0, qIdx);
-    const pathStart = beforeQuery.indexOf("/", beforeQuery.indexOf("://") + 3);
-    const rawPath = pathStart === -1 ? "" : beforeQuery.slice(pathStart);
-    if (_hasUnsafePath(rawPath)) return null;
-    try {
-      new URL(trimmed);
-      return trimmed;
-    } catch {
-      return null;
-    }
-  }
-
-  if (_SAFE_RASTER_DATA_URL_RE.test(trimmed)) {
-    return trimmed;
-  }
-
-  return null;
-}
-
 function _resolveSnapshotMedia(
   snap: CameraCardSnapshotItem | null | undefined,
   mediaUrls: Readonly<Record<string, string>> | null | undefined,
@@ -215,7 +148,7 @@ function _resolveSnapshotMedia(
   if (!trimmedUrl) {
     return { path: rawPath, url: null, failed: false };
   }
-  const safeUrl = _resolveSafeMediaSrc(trimmedUrl);
+  const safeUrl = resolveSafeMediaSrc(trimmedUrl, { trim: true });
   if (!safeUrl) {
     return { path: rawPath, url: null, failed: true };
   }
@@ -602,7 +535,7 @@ export function renderCameraLiveStage(args: LiveStageRenderArgs): TemplateResult
 
   const liveUrl = resolveCameraPreviewUrl(stateObj, camTick);
   const failedCurrent = Boolean(liveUrl && camErrorUrl === liveUrl);
-  const safeFallbackUrl = _resolveSafeMediaSrc(camLoadedUrl);
+  const safeFallbackUrl = resolveSafeMediaSrc(camLoadedUrl, { trim: true });
   const hasFallback = Boolean(
     safeFallbackUrl && _normalizeEntityId(camLoadedEntityId) === normalizedCamId,
   );

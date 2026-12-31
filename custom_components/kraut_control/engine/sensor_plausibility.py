@@ -7,7 +7,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import datetime
 from types import MappingProxyType
-from typing import Literal
+from typing import Final, Literal
 
 from ..coercion import ensure_utc, is_finite_number
 from ..const import (
@@ -38,7 +38,9 @@ from .models import (
 )
 
 __all__ = (
+    "PlausibilityConfig",
     "PlausibilityEvaluation",
+    "PlausibilityInputs",
     "ProbePlausibilityEntry",
     "SensorPlausibilityState",
     "collect_probe_disagreement_faults",
@@ -89,19 +91,40 @@ class PlausibilityEvaluation:
 
 
 @dataclass(frozen=True, slots=True)
-class _PlausibilityThresholds:
-    """Resolved immutable threshold configuration for a single plausibility pass."""
+class PlausibilityConfig:
+    """Immutable threshold configuration for sensor plausibility detection."""
 
-    saturated_rh_threshold_pct: float
-    saturated_rh_clear_pct: float
-    saturated_rh_hold_seconds: float
-    flatline_hold_seconds: float
-    flatline_epsilon: float
-    max_temp_jump_c: float
-    max_rh_jump_pct: float
-    jump_max_window_seconds: float
-    jump_rebaseline_seconds: float
-    door_jump_cooldown_seconds: float
+    saturated_rh_threshold_pct: float = DEFAULT_SATURATED_RH_THRESHOLD_PCT
+    saturated_rh_clear_pct: float = DEFAULT_SATURATED_RH_CLEAR_PCT
+    saturated_rh_hold_seconds: float = DEFAULT_SATURATED_RH_HOLD_SECONDS
+    flatline_hold_seconds: float = DEFAULT_FLATLINE_HOLD_SECONDS
+    flatline_epsilon: float = DEFAULT_FLATLINE_EPSILON
+    max_temp_jump_c: float = DEFAULT_MAX_TEMP_JUMP_C
+    max_rh_jump_pct: float = DEFAULT_MAX_RH_JUMP_PCT
+    jump_max_window_seconds: float = DEFAULT_JUMP_MAX_WINDOW_SECONDS
+    jump_rebaseline_seconds: float = DEFAULT_JUMP_REBASELINE_SECONDS
+    door_jump_cooldown_seconds: float = DEFAULT_DOOR_JUMP_COOLDOWN_SECONDS
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class PlausibilityInputs:
+    """Per-tick probe samples and zone context for plausibility evaluation."""
+
+    temperature_samples: Sequence[SensorSample]
+    humidity_samples: Sequence[SensorSample]
+    now_utc: datetime
+    zone: ZoneKind = ZoneKind.GROWBOX
+    phase: GrowthPhase | None = None
+    propagation_dome_used: bool = False
+    operating_mode: OperatingMode = OperatingMode.AUTOPILOT
+    is_lights_on: bool | None = None
+    contact_open: bool = False
+    suppress_jumps: bool = False
+    dehumidification_active: bool = False
+    climate_activity_active: bool = False
+
+
+_DEFAULT_PLAUSIBILITY_CONFIG: Final = PlausibilityConfig()
 
 
 def _probe_key(metric: _MetricKind, sensor_id: str) -> str:
@@ -156,7 +179,7 @@ def _evaluate_jump_detector(
     now: datetime,
     zone: ZoneKind,
     door_suppressed: bool,
-    thresholds: _PlausibilityThresholds,
+    thresholds: PlausibilityConfig,
 ) -> tuple[SensorSample, ProbePlausibilityEntry, SensorPlausibilityFault | None] | None:
     """Evaluate single-tick spike absorption, Tick-2+ jump confirmation, and plateau re-baseline."""
     jump_limit = thresholds.max_temp_jump_c if metric == "temp" else thresholds.max_rh_jump_pct
@@ -266,7 +289,7 @@ def _evaluate_saturated_rh(
     now: datetime,
     dome_suppressed: bool,
     dehumidification_active: bool,
-    thresholds: _PlausibilityThresholds,
+    thresholds: PlausibilityConfig,
 ) -> tuple[datetime | None, bool]:
     """Evaluate condensation-saturated RH state with latch and clear hysteresis."""
     if dome_suppressed or raw < thresholds.saturated_rh_clear_pct:
@@ -311,7 +334,7 @@ def _evaluate_probe_sample(
     dehumidification_active: bool,
     passive_monitoring: bool,
     activity_now: bool,
-    thresholds: _PlausibilityThresholds,
+    thresholds: PlausibilityConfig,
 ) -> tuple[SensorSample, ProbePlausibilityEntry | None, SensorPlausibilityFault | None]:
     """Evaluate one temperature or humidity sample against jump, saturation, and flatline rules."""
     if (
@@ -464,71 +487,41 @@ def _is_usable_control_rh(sample: SensorSample) -> bool:
 
 def evaluate_sensor_plausibility(
     prev_state: SensorPlausibilityState,
+    inputs: PlausibilityInputs,
     *,
-    temperature_samples: Sequence[SensorSample],
-    humidity_samples: Sequence[SensorSample],
-    now_utc: datetime,
-    zone: ZoneKind = ZoneKind.GROWBOX,
-    phase: GrowthPhase | None = None,
-    propagation_dome_used: bool = False,
-    operating_mode: OperatingMode = OperatingMode.AUTOPILOT,
-    is_lights_on: bool | None = None,
-    contact_open: bool = False,
-    suppress_jumps: bool = False,
-    dehumidification_active: bool = False,
-    climate_activity_active: bool = False,
-    saturated_rh_threshold_pct: float = DEFAULT_SATURATED_RH_THRESHOLD_PCT,
-    saturated_rh_clear_pct: float = DEFAULT_SATURATED_RH_CLEAR_PCT,
-    saturated_rh_hold_seconds: float = DEFAULT_SATURATED_RH_HOLD_SECONDS,
-    flatline_hold_seconds: float = DEFAULT_FLATLINE_HOLD_SECONDS,
-    flatline_epsilon: float = DEFAULT_FLATLINE_EPSILON,
-    max_temp_jump_c: float = DEFAULT_MAX_TEMP_JUMP_C,
-    max_rh_jump_pct: float = DEFAULT_MAX_RH_JUMP_PCT,
-    jump_max_window_seconds: float = DEFAULT_JUMP_MAX_WINDOW_SECONDS,
-    jump_rebaseline_seconds: float = DEFAULT_JUMP_REBASELINE_SECONDS,
-    door_jump_cooldown_seconds: float = DEFAULT_DOOR_JUMP_COOLDOWN_SECONDS,
+    config: PlausibilityConfig = _DEFAULT_PLAUSIBILITY_CONFIG,
 ) -> PlausibilityEvaluation:
     """Evaluate temperature and humidity probes for saturation, flatline, and implausible jumps."""
-    now = ensure_utc(now_utc)
-    thresholds = _PlausibilityThresholds(
-        saturated_rh_threshold_pct=saturated_rh_threshold_pct,
-        saturated_rh_clear_pct=saturated_rh_clear_pct,
-        saturated_rh_hold_seconds=saturated_rh_hold_seconds,
-        flatline_hold_seconds=flatline_hold_seconds,
-        flatline_epsilon=flatline_epsilon,
-        max_temp_jump_c=max_temp_jump_c,
-        max_rh_jump_pct=max_rh_jump_pct,
-        jump_max_window_seconds=jump_max_window_seconds,
-        jump_rebaseline_seconds=jump_rebaseline_seconds,
-        door_jump_cooldown_seconds=door_jump_cooldown_seconds,
-    )
+    now = ensure_utc(inputs.now_utc)
     next_last_door_open, door_suppressed = _resolve_door_suppression(
         prev_state.last_door_open_utc,
-        contact_open=contact_open,
+        contact_open=inputs.contact_open,
         now=now,
-        cooldown_seconds=thresholds.door_jump_cooldown_seconds,
+        cooldown_seconds=config.door_jump_cooldown_seconds,
     )
-    jump_suppressed = door_suppressed or suppress_jumps
+    jump_suppressed = door_suppressed or inputs.suppress_jumps
     # High humidity under a propagation dome (Propagation or Seedling) is physically expected,
     # so skip saturated_rh lockout while P1 mold ceilings and jump/flatline guards remain active.
     # Undomed carbon-filter-capped clone tents still catch wet/saturated RH probes.
     dome_suppressed = (
-        zone is ZoneKind.GROWBOX
-        and propagation_dome_used
-        and phase in (GrowthPhase.PROPAGATION, GrowthPhase.SEEDLING)
+        inputs.zone is ZoneKind.GROWBOX
+        and inputs.propagation_dome_used
+        and inputs.phase in (GrowthPhase.PROPAGATION, GrowthPhase.SEEDLING)
     )
     light_transition = (
         prev_state.last_lights_on is not None
-        and is_lights_on is not None
-        and is_lights_on != prev_state.last_lights_on
+        and inputs.is_lights_on is not None
+        and inputs.is_lights_on != prev_state.last_lights_on
     )
     passive_monitoring = (
-        operating_mode is OperatingMode.STANDBY
-        if phase is None
-        else is_standby_tick(operating_mode, phase)
+        inputs.operating_mode is OperatingMode.STANDBY
+        if inputs.phase is None
+        else is_standby_tick(inputs.operating_mode, inputs.phase)
     )
-    activity_now = not passive_monitoring and (climate_activity_active or light_transition)
-    next_lights_on = is_lights_on if is_lights_on is not None else prev_state.last_lights_on
+    activity_now = not passive_monitoring and (inputs.climate_activity_active or light_transition)
+    next_lights_on = (
+        inputs.is_lights_on if inputs.is_lights_on is not None else prev_state.last_lights_on
+    )
 
     next_probes: dict[str, ProbePlausibilityEntry] = {}
     out_temp: list[SensorSample] = []
@@ -540,8 +533,8 @@ def evaluate_sensor_plausibility(
     metric_batches: tuple[
         tuple[_MetricKind, Sequence[SensorSample], list[SensorSample], list[str]], ...
     ] = (
-        ("temp", temperature_samples, out_temp, implausible_temp_ids),
-        ("rh", humidity_samples, out_rh, implausible_rh_ids),
+        ("temp", inputs.temperature_samples, out_temp, implausible_temp_ids),
+        ("rh", inputs.humidity_samples, out_rh, implausible_rh_ids),
     )
     for metric, samples, out_samples, implausible_ids in metric_batches:
         for sample in samples:
@@ -551,13 +544,13 @@ def evaluate_sensor_plausibility(
                 metric=metric,
                 prev=prev_state.probes.get(key),
                 now=now,
-                zone=zone,
+                zone=inputs.zone,
                 door_suppressed=jump_suppressed,
                 dome_suppressed=dome_suppressed,
-                dehumidification_active=dehumidification_active,
+                dehumidification_active=inputs.dehumidification_active,
                 passive_monitoring=passive_monitoring,
                 activity_now=activity_now,
-                thresholds=thresholds,
+                thresholds=config,
             )
             out_samples.append(updated)
             if next_entry is not None:

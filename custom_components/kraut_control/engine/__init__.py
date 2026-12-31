@@ -14,6 +14,7 @@ from .arbiter import (
 )
 from .controller import evaluate_tick
 from .energy_forecast import (
+    EnergyForecastInputs,
     ProjectedRunCost,
     default_phase_plan_days,
     estimate_remaining_run_days,
@@ -21,9 +22,15 @@ from .energy_forecast import (
     project_run_electricity_cost,
     resolve_phase_plan_days,
 )
-from .fusion import fuse_sensor_samples, fuse_zone_environment
+from .fusion import (
+    FusionConfig,
+    ZoneFusionInputs,
+    fuse_sensor_samples,
+    fuse_zone_environment,
+)
 from .harvest import (
     HarvestReadinessEvaluation,
+    HarvestReadinessInputs,
     TrichomeSample,
     evaluate_harvest_readiness,
 )
@@ -114,6 +121,8 @@ from .psychrometrics import (
     saturation_vapor_pressure_kpa,
 )
 from .sensor_plausibility import (
+    PlausibilityConfig,
+    PlausibilityInputs,
     SensorPlausibilityState,
     collect_probe_disagreement_faults,
     evaluate_sensor_plausibility,
@@ -135,13 +144,16 @@ __all__ = [
     "CuringContainerSnapshot",
     "EffectivePhaseTargets",
     "EnergyCounters",
+    "EnergyForecastInputs",
     "FireShutdownLatch",
     "FireShutdownOriginZone",
     "FusedChannelResult",
+    "FusionConfig",
     "FusionStrategy",
     "GeneticsType",
     "GrowthPhase",
     "HarvestReadinessEvaluation",
+    "HarvestReadinessInputs",
     "HeatWaveAdvisory",
     "IrrigationHintZone",
     "IrrigationMode",
@@ -163,6 +175,8 @@ __all__ = [
     "PersistentCounters",
     "PhaseProfile",
     "PhotoperiodWindow",
+    "PlausibilityConfig",
+    "PlausibilityInputs",
     "PriorityTier",
     "ProjectedRunCost",
     "RangeBand",
@@ -181,6 +195,7 @@ __all__ = [
     "VentilationRecoveryType",
     "WeatherForecastDay",
     "ZoneEnvironment",
+    "ZoneFusionInputs",
     "ZoneKind",
     "absolute_humidity_g_m3",
     "advance_lights_on_shift",

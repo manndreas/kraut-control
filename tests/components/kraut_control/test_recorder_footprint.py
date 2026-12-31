@@ -103,7 +103,10 @@ from custom_components.kraut_control.engine import (
     evaluate_tick,
     resolve_effective_targets,
 )
-from custom_components.kraut_control.engine.energy_forecast import project_run_electricity_cost
+from custom_components.kraut_control.engine.energy_forecast import (
+    EnergyForecastInputs,
+    project_run_electricity_cost,
+)
 from custom_components.kraut_control.engine.models import (
     ActionHint,
     LimitedActuatorSummary,
@@ -1288,15 +1291,17 @@ class TestRecorderWriteBudgets:
             assert counters.run_started_at is not None
             elapsed_h = (now_utc - counters.run_started_at).total_seconds() / 3600.0
             proj = project_run_electricity_cost(
-                current_energy_kwh=counters.energy.energy_kwh_current_run,
-                elapsed_hours=elapsed_h,
-                price_per_kwh=0.35,
-                phase=GrowthPhase.EARLY_FLOWER,
-                genetics=GeneticsType.PHOTOPERIOD,
-                phase_day=11,
-                phase_energy_kwh=counters.energy.phase_energy_kwh,
-                phase_energy_hours=counters.energy.phase_energy_hours,
-                role_energy_kwh=counters.energy.role_energy_kwh,
+                EnergyForecastInputs(
+                    current_energy_kwh=counters.energy.energy_kwh_current_run,
+                    elapsed_hours=elapsed_h,
+                    price_per_kwh=0.35,
+                    phase=GrowthPhase.EARLY_FLOWER,
+                    genetics=GeneticsType.PHOTOPERIOD,
+                    phase_day=11,
+                    phase_energy_kwh=counters.energy.phase_energy_kwh,
+                    phase_energy_hours=counters.energy.phase_energy_hours,
+                    role_energy_kwh=counters.energy.role_energy_kwh,
+                )
             )
             proj_sig = (
                 (

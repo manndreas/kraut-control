@@ -40,6 +40,7 @@ from custom_components.kraut_control.engine import (
     ClimateLoopState,
     ControllerConfig,
     EnergyCounters,
+    EnergyForecastInputs,
     GeneticsType,
     GrowthPhase,
     LungRoomDemand,
@@ -125,15 +126,17 @@ def test_multiphase_forecast_beats_flat_average_at_day_3_30_and_70() -> None:
             elapsed_hours = total_day * 24.0
 
             proj = project_run_electricity_cost(
-                current_energy_kwh=cumulative_kwh,
-                elapsed_hours=elapsed_hours,
-                price_per_kwh=0.32,
-                phase=phase,
-                genetics=GeneticsType.PHOTOPERIOD,
-                phase_day=p_day,
-                phase_energy_kwh=phase_kwh,
-                phase_energy_hours=p_day * 24.0,
-                completed_phase_rates=completed_rates or None,
+                EnergyForecastInputs(
+                    current_energy_kwh=cumulative_kwh,
+                    elapsed_hours=elapsed_hours,
+                    price_per_kwh=0.32,
+                    phase=phase,
+                    genetics=GeneticsType.PHOTOPERIOD,
+                    phase_day=p_day,
+                    phase_energy_kwh=phase_kwh,
+                    phase_energy_hours=p_day * 24.0,
+                    completed_phase_rates=completed_rates or None,
+                )
             )
             assert proj is not None
             rem = estimate_remaining_run_days(phase, GeneticsType.PHOTOPERIOD, phase_day=p_day)
@@ -312,16 +315,18 @@ def test_dim_curve_interpolation_prior_history_and_edge_cases() -> None:
     # run_avg = 8/3 = 2.6667 kWh/d, light_share = 5.5/8 = 0.6875 -> dim_baseline = 0.8333 kWh/d.
     # early_flower (12 h @ 100% -> 320 W): 0.8333 + 320*12/1000 = 4.673 kWh/d.
     proj_dim = project_run_electricity_cost(
-        current_energy_kwh=8.0,
-        elapsed_hours=72.0,
-        price_per_kwh=0.35,
-        phase=GrowthPhase.SEEDLING,
-        genetics=GeneticsType.PHOTOPERIOD,
-        phase_day=3,
-        phase_energy_kwh=8.0,
-        phase_energy_hours=72.0,
-        role_energy_kwh=(("grow_light", 5.5), ("exhaust_fan", 2.5)),
-        light_dim_curve=((30, 90.0), (100, 320.0)),
+        EnergyForecastInputs(
+            current_energy_kwh=8.0,
+            elapsed_hours=72.0,
+            price_per_kwh=0.35,
+            phase=GrowthPhase.SEEDLING,
+            genetics=GeneticsType.PHOTOPERIOD,
+            phase_day=3,
+            phase_energy_kwh=8.0,
+            phase_energy_hours=72.0,
+            role_energy_kwh=(("grow_light", 5.5), ("exhaust_fan", 2.5)),
+            light_dim_curve=((30, 90.0), (100, 320.0)),
+        )
     )
     assert proj_dim is not None
     assert proj_dim.forecast_method == "dim_curve"
@@ -385,13 +390,15 @@ def test_dim_curve_interpolation_prior_history_and_edge_cases() -> None:
     )
 
     proj_prior = project_run_electricity_cost(
-        current_energy_kwh=6.0,
-        elapsed_hours=72.0,
-        price_per_kwh=0.30,
-        phase=GrowthPhase.SEEDLING,
-        genetics=GeneticsType.PHOTOPERIOD,
-        phase_day=3,
-        prior_phase_rates=prior_photo,
+        EnergyForecastInputs(
+            current_energy_kwh=6.0,
+            elapsed_hours=72.0,
+            price_per_kwh=0.30,
+            phase=GrowthPhase.SEEDLING,
+            genetics=GeneticsType.PHOTOPERIOD,
+            phase_day=3,
+            prior_phase_rates=prior_photo,
+        )
     )
     assert proj_prior is not None
     assert proj_prior.forecast_method == "phase_history"
@@ -406,25 +413,29 @@ def test_dim_curve_interpolation_prior_history_and_edge_cases() -> None:
     # Drying phase without direct rate blends prior drying rate (0.75*0.9 + 0.25*0.48 = 0.795)
     # or falls back to 20% of run average (2.4 * 0.20 = 0.48 kWh/d).
     proj_dry_prior = project_run_electricity_cost(
-        current_energy_kwh=200.0,
-        elapsed_hours=2000.0,
-        price_per_kwh=0.30,
-        phase=GrowthPhase.DRYING,
-        genetics=GeneticsType.PHOTOPERIOD,
-        phase_day=1,
-        prior_phase_rates={"drying": 0.9},
+        EnergyForecastInputs(
+            current_energy_kwh=200.0,
+            elapsed_hours=2000.0,
+            price_per_kwh=0.30,
+            phase=GrowthPhase.DRYING,
+            genetics=GeneticsType.PHOTOPERIOD,
+            phase_day=1,
+            prior_phase_rates={"drying": 0.9},
+        )
     )
     assert proj_dry_prior is not None
     assert proj_dry_prior.phase_breakdown[0].source == "prior_history"
     assert proj_dry_prior.phase_breakdown[0].projected_daily_kwh == pytest.approx(0.795)
 
     proj_dry_fallback = project_run_electricity_cost(
-        current_energy_kwh=200.0,
-        elapsed_hours=2000.0,
-        price_per_kwh=0.30,
-        phase=GrowthPhase.DRYING,
-        genetics=GeneticsType.PHOTOPERIOD,
-        phase_day=2,
+        EnergyForecastInputs(
+            current_energy_kwh=200.0,
+            elapsed_hours=2000.0,
+            price_per_kwh=0.30,
+            phase=GrowthPhase.DRYING,
+            genetics=GeneticsType.PHOTOPERIOD,
+            phase_day=2,
+        )
     )
     assert proj_dry_fallback is not None
     assert proj_dry_fallback.phase_breakdown[0].source == "light_index"
@@ -1210,12 +1221,14 @@ def test_phase_plan_defaults_overrides_due_and_remaining_days() -> None:
         == expected_after_seedling
     )
     proj_overrun = project_run_electricity_cost(
-        current_energy_kwh=25.0,
-        elapsed_hours=480.0,
-        price_per_kwh=0.30,
-        phase=GrowthPhase.SEEDLING,
-        genetics=GeneticsType.PHOTOPERIOD,
-        phase_day=20,
+        EnergyForecastInputs(
+            current_energy_kwh=25.0,
+            elapsed_hours=480.0,
+            price_per_kwh=0.30,
+            phase=GrowthPhase.SEEDLING,
+            genetics=GeneticsType.PHOTOPERIOD,
+            phase_day=20,
+        )
     )
     assert proj_overrun is not None
     assert proj_overrun.assumed_remaining_days == expected_after_seedling
@@ -1241,42 +1254,50 @@ def test_project_run_electricity_cost_warmup_non_finite_and_tariff_guards() -> N
     for bad in (math.nan, math.inf, -math.inf):
         assert (
             project_run_electricity_cost(
-                current_energy_kwh=bad,
-                elapsed_hours=48.0,
-                price_per_kwh=0.30,
-                phase=GrowthPhase.EARLY_FLOWER,
-                genetics=GeneticsType.PHOTOPERIOD,
+                EnergyForecastInputs(
+                    current_energy_kwh=bad,
+                    elapsed_hours=48.0,
+                    price_per_kwh=0.30,
+                    phase=GrowthPhase.EARLY_FLOWER,
+                    genetics=GeneticsType.PHOTOPERIOD,
+                )
             )
             is None
         )
         assert (
             project_run_electricity_cost(
-                current_energy_kwh=10.0,
-                elapsed_hours=bad,
-                price_per_kwh=0.30,
-                phase=GrowthPhase.EARLY_FLOWER,
-                genetics=GeneticsType.PHOTOPERIOD,
+                EnergyForecastInputs(
+                    current_energy_kwh=10.0,
+                    elapsed_hours=bad,
+                    price_per_kwh=0.30,
+                    phase=GrowthPhase.EARLY_FLOWER,
+                    genetics=GeneticsType.PHOTOPERIOD,
+                )
             )
             is None
         )
         assert (
             project_run_electricity_cost(
-                current_energy_kwh=10.0,
-                elapsed_hours=48.0,
-                price_per_kwh=bad,
-                phase=GrowthPhase.EARLY_FLOWER,
-                genetics=GeneticsType.PHOTOPERIOD,
+                EnergyForecastInputs(
+                    current_energy_kwh=10.0,
+                    elapsed_hours=48.0,
+                    price_per_kwh=bad,
+                    phase=GrowthPhase.EARLY_FLOWER,
+                    genetics=GeneticsType.PHOTOPERIOD,
+                )
             )
             is None
         )
         assert (
             project_run_electricity_cost(
-                current_energy_kwh=10.0,
-                elapsed_hours=48.0,
-                price_per_kwh=0.30,
-                phase=GrowthPhase.EARLY_FLOWER,
-                genetics=GeneticsType.PHOTOPERIOD,
-                min_warmup_hours=bad,
+                EnergyForecastInputs(
+                    current_energy_kwh=10.0,
+                    elapsed_hours=48.0,
+                    price_per_kwh=0.30,
+                    phase=GrowthPhase.EARLY_FLOWER,
+                    genetics=GeneticsType.PHOTOPERIOD,
+                    min_warmup_hours=bad,
+                )
             )
             is None
         )
@@ -1284,54 +1305,64 @@ def test_project_run_electricity_cost_warmup_non_finite_and_tariff_guards() -> N
     # Warmup gate: < min_warmup_hours or <= 0 kWh returns None; 1 h floor still holds at 0 warmup.
     assert (
         project_run_electricity_cost(
-            current_energy_kwh=10.0,
-            elapsed_hours=23.99,
-            price_per_kwh=0.30,
-            phase=GrowthPhase.EARLY_FLOWER,
-            genetics=GeneticsType.PHOTOPERIOD,
+            EnergyForecastInputs(
+                current_energy_kwh=10.0,
+                elapsed_hours=23.99,
+                price_per_kwh=0.30,
+                phase=GrowthPhase.EARLY_FLOWER,
+                genetics=GeneticsType.PHOTOPERIOD,
+            )
         )
         is None
     )
     assert (
         project_run_electricity_cost(
-            current_energy_kwh=10.0,
-            elapsed_hours=24.0,
-            price_per_kwh=0.30,
-            phase=GrowthPhase.EARLY_FLOWER,
-            genetics=GeneticsType.PHOTOPERIOD,
+            EnergyForecastInputs(
+                current_energy_kwh=10.0,
+                elapsed_hours=24.0,
+                price_per_kwh=0.30,
+                phase=GrowthPhase.EARLY_FLOWER,
+                genetics=GeneticsType.PHOTOPERIOD,
+            )
         )
         is not None
     )
     assert (
         project_run_electricity_cost(
-            current_energy_kwh=1.0,
-            elapsed_hours=0.5,
-            min_warmup_hours=0.0,
-            price_per_kwh=0.30,
-            phase=GrowthPhase.EARLY_FLOWER,
-            genetics=GeneticsType.PHOTOPERIOD,
+            EnergyForecastInputs(
+                current_energy_kwh=1.0,
+                elapsed_hours=0.5,
+                min_warmup_hours=0.0,
+                price_per_kwh=0.30,
+                phase=GrowthPhase.EARLY_FLOWER,
+                genetics=GeneticsType.PHOTOPERIOD,
+            )
         )
         is None
     )
     assert (
         project_run_electricity_cost(
-            current_energy_kwh=1.0,
-            elapsed_hours=1.0,
-            min_warmup_hours=0.0,
-            price_per_kwh=0.30,
-            phase=GrowthPhase.EARLY_FLOWER,
-            genetics=GeneticsType.PHOTOPERIOD,
+            EnergyForecastInputs(
+                current_energy_kwh=1.0,
+                elapsed_hours=1.0,
+                min_warmup_hours=0.0,
+                price_per_kwh=0.30,
+                phase=GrowthPhase.EARLY_FLOWER,
+                genetics=GeneticsType.PHOTOPERIOD,
+            )
         )
         is not None
     )
     for non_positive_kwh in (0.0, -5.0):
         assert (
             project_run_electricity_cost(
-                current_energy_kwh=non_positive_kwh,
-                elapsed_hours=48.0,
-                price_per_kwh=0.30,
-                phase=GrowthPhase.EARLY_FLOWER,
-                genetics=GeneticsType.PHOTOPERIOD,
+                EnergyForecastInputs(
+                    current_energy_kwh=non_positive_kwh,
+                    elapsed_hours=48.0,
+                    price_per_kwh=0.30,
+                    phase=GrowthPhase.EARLY_FLOWER,
+                    genetics=GeneticsType.PHOTOPERIOD,
+                )
             )
             is None
         )
@@ -1339,11 +1370,13 @@ def test_project_run_electricity_cost_warmup_non_finite_and_tariff_guards() -> N
     # Zero and negative tariffs clamp cost to +0.0 while keeping positive kWh projections.
     for tariff in (0.0, -0.0, -0.45):
         proj_free = project_run_electricity_cost(
-            current_energy_kwh=20.0,
-            elapsed_hours=48.0,
-            price_per_kwh=tariff,
-            phase=GrowthPhase.EARLY_FLOWER,
-            genetics=GeneticsType.PHOTOPERIOD,
+            EnergyForecastInputs(
+                current_energy_kwh=20.0,
+                elapsed_hours=48.0,
+                price_per_kwh=tariff,
+                phase=GrowthPhase.EARLY_FLOWER,
+                genetics=GeneticsType.PHOTOPERIOD,
+            )
         )
         assert proj_free is not None
         assert proj_free.projected_total_cost == 0.0
@@ -1356,11 +1389,13 @@ def test_project_run_electricity_cost_warmup_non_finite_and_tariff_guards() -> N
     # CURING returns actual_final even before 1 h elapsed (avg_daily == 0.0 to avoid exploding rate)
     # and computes exact daily averages once >= 1 h has elapsed.
     proj_curing_fresh = project_run_electricity_cost(
-        current_energy_kwh=24.0,
-        elapsed_hours=0.5,
-        price_per_kwh=0.30,
-        phase=GrowthPhase.CURING,
-        genetics=GeneticsType.PHOTOPERIOD,
+        EnergyForecastInputs(
+            current_energy_kwh=24.0,
+            elapsed_hours=0.5,
+            price_per_kwh=0.30,
+            phase=GrowthPhase.CURING,
+            genetics=GeneticsType.PHOTOPERIOD,
+        )
     )
     assert proj_curing_fresh is not None
     assert proj_curing_fresh.forecast_method == "actual_final"
@@ -1373,11 +1408,13 @@ def test_project_run_electricity_cost_warmup_non_finite_and_tariff_guards() -> N
     assert proj_curing_fresh.phase_breakdown == ()
 
     proj_curing_48h = project_run_electricity_cost(
-        current_energy_kwh=24.0,
-        elapsed_hours=48.0,
-        price_per_kwh=0.30,
-        phase=GrowthPhase.CURING,
-        genetics=GeneticsType.PHOTOPERIOD,
+        EnergyForecastInputs(
+            current_energy_kwh=24.0,
+            elapsed_hours=48.0,
+            price_per_kwh=0.30,
+            phase=GrowthPhase.CURING,
+            genetics=GeneticsType.PHOTOPERIOD,
+        )
     )
     assert proj_curing_48h is not None
     assert proj_curing_48h.forecast_method == "actual_final"
@@ -1463,22 +1500,26 @@ def test_dim_curve_ols_direct_rate_and_uncertainty_sigma_hierarchy() -> None:
 
     # 2) Direct phase-rate 12 h gate and DRYING direct-rate precedence over prior history
     proj_under_12h = project_run_electricity_cost(
-        current_energy_kwh=20.0,
-        elapsed_hours=48.0,
-        price_per_kwh=0.30,
-        phase=GrowthPhase.EARLY_FLOWER,
-        genetics=GeneticsType.PHOTOPERIOD,
-        phase_energy_kwh=4.0,
-        phase_energy_hours=11.9,
+        EnergyForecastInputs(
+            current_energy_kwh=20.0,
+            elapsed_hours=48.0,
+            price_per_kwh=0.30,
+            phase=GrowthPhase.EARLY_FLOWER,
+            genetics=GeneticsType.PHOTOPERIOD,
+            phase_energy_kwh=4.0,
+            phase_energy_hours=11.9,
+        )
     )
     proj_at_12h = project_run_electricity_cost(
-        current_energy_kwh=20.0,
-        elapsed_hours=48.0,
-        price_per_kwh=0.30,
-        phase=GrowthPhase.EARLY_FLOWER,
-        genetics=GeneticsType.PHOTOPERIOD,
-        phase_energy_kwh=4.0,
-        phase_energy_hours=12.0,
+        EnergyForecastInputs(
+            current_energy_kwh=20.0,
+            elapsed_hours=48.0,
+            price_per_kwh=0.30,
+            phase=GrowthPhase.EARLY_FLOWER,
+            genetics=GeneticsType.PHOTOPERIOD,
+            phase_energy_kwh=4.0,
+            phase_energy_hours=12.0,
+        )
     )
     assert proj_under_12h is not None and proj_at_12h is not None
     assert proj_under_12h.phase_breakdown[0].source == "light_index"
@@ -1487,14 +1528,16 @@ def test_dim_curve_ols_direct_rate_and_uncertainty_sigma_hierarchy() -> None:
     assert proj_at_12h.phase_breakdown[0].projected_daily_kwh == pytest.approx(8.0)
 
     proj_dry_under_12h = project_run_electricity_cost(
-        current_energy_kwh=120.0,
-        elapsed_hours=480.0,
-        price_per_kwh=0.30,
-        phase=GrowthPhase.DRYING,
-        genetics=GeneticsType.PHOTOPERIOD,
-        phase_day=1,
-        phase_energy_kwh=1.0,
-        phase_energy_hours=4.0,  # < 12 h -> falls back to run_avg (6.0) * 0.20 = 1.2 kWh/d
+        EnergyForecastInputs(
+            current_energy_kwh=120.0,
+            elapsed_hours=480.0,
+            price_per_kwh=0.30,
+            phase=GrowthPhase.DRYING,
+            genetics=GeneticsType.PHOTOPERIOD,
+            phase_day=1,
+            phase_energy_kwh=1.0,
+            phase_energy_hours=4.0,
+        )
     )
     assert proj_dry_under_12h is not None
     assert proj_dry_under_12h.assumed_remaining_days == 14
@@ -1502,15 +1545,17 @@ def test_dim_curve_ols_direct_rate_and_uncertainty_sigma_hierarchy() -> None:
     assert proj_dry_under_12h.phase_breakdown[0].projected_daily_kwh == pytest.approx(1.2)
 
     proj_dry_direct = project_run_electricity_cost(
-        current_energy_kwh=120.0,
-        elapsed_hours=480.0,
-        price_per_kwh=0.30,
-        phase=GrowthPhase.DRYING,
-        genetics=GeneticsType.PHOTOPERIOD,
-        phase_day=2,
-        phase_energy_kwh=1.5,
-        phase_energy_hours=24.0,
-        prior_phase_rates={"drying": 4.0},
+        EnergyForecastInputs(
+            current_energy_kwh=120.0,
+            elapsed_hours=480.0,
+            price_per_kwh=0.30,
+            phase=GrowthPhase.DRYING,
+            genetics=GeneticsType.PHOTOPERIOD,
+            phase_day=2,
+            phase_energy_kwh=1.5,
+            phase_energy_hours=24.0,
+            prior_phase_rates={"drying": 4.0},
+        )
     )
     assert proj_dry_direct is not None
     assert proj_dry_direct.phase_breakdown[0].source == "current_measured"
@@ -1519,19 +1564,21 @@ def test_dim_curve_ols_direct_rate_and_uncertainty_sigma_hierarchy() -> None:
     # 3) OLS edge cases: steep rates (min_base 5% floor), single-point (< 2), flat var_x == 0,
     #    and negative slope clamped to 0.0.
     proj_steep = project_run_electricity_cost(
-        current_energy_kwh=100.0,
-        elapsed_hours=240.0,
-        price_per_kwh=0.35,
-        phase=GrowthPhase.EARLY_FLOWER,
-        genetics=GeneticsType.PHOTOPERIOD,
-        phase_day=3,
-        phase_energy_kwh=20.0,
-        phase_energy_hours=48.0,  # direct_daily = 10.0 kWh/d at L=12.0
-        completed_phase_rates={
-            "seedling": 0.5,  # low rate at L=9.0 -> negative raw intercept -> clamped to min_base
-            "unknown_phase": 4.0,
-            "early_veg": -1.0,
-        },
+        EnergyForecastInputs(
+            current_energy_kwh=100.0,
+            elapsed_hours=240.0,
+            price_per_kwh=0.35,
+            phase=GrowthPhase.EARLY_FLOWER,
+            genetics=GeneticsType.PHOTOPERIOD,
+            phase_day=3,
+            phase_energy_kwh=20.0,
+            phase_energy_hours=48.0,
+            completed_phase_rates={
+                "seedling": 0.5,  # low rate at L=9.0 -> negative raw intercept -> clamped to min_base
+                "unknown_phase": 4.0,
+                "early_veg": -1.0,
+            },
+        )
     )
     assert proj_steep is not None
     assert proj_steep.forecast_method == "phase_history"
@@ -1541,13 +1588,15 @@ def test_dim_curve_ols_direct_rate_and_uncertainty_sigma_hierarchy() -> None:
 
     # Single completed-phase observation (no direct rate -> len(valid) == 1 < 2) falls back cleanly.
     proj_single_pt = project_run_electricity_cost(
-        current_energy_kwh=30.0,
-        elapsed_hours=120.0,
-        price_per_kwh=0.30,
-        phase=GrowthPhase.EARLY_VEG,
-        genetics=GeneticsType.PHOTOPERIOD,
-        phase_day=2,
-        completed_phase_rates={"early_veg": 6.0},
+        EnergyForecastInputs(
+            current_energy_kwh=30.0,
+            elapsed_hours=120.0,
+            price_per_kwh=0.30,
+            phase=GrowthPhase.EARLY_VEG,
+            genetics=GeneticsType.PHOTOPERIOD,
+            phase_day=2,
+            completed_phase_rates={"early_veg": 6.0},
+        )
     )
     assert proj_single_pt is not None
     assert proj_single_pt.forecast_method == "phase_history"
@@ -1555,15 +1604,17 @@ def test_dim_curve_ols_direct_rate_and_uncertainty_sigma_hierarchy() -> None:
 
     # >= 2 OLS points with identical light index (var_x == 0 < 0.5) fall back to light-share split.
     proj_flat_two_points = project_run_electricity_cost(
-        current_energy_kwh=30.0,
-        elapsed_hours=120.0,
-        price_per_kwh=0.30,
-        phase=GrowthPhase.EARLY_VEG,
-        genetics=GeneticsType.PHOTOPERIOD,
-        phase_day=2,
-        phase_energy_kwh=12.0,
-        phase_energy_hours=48.0,
-        completed_phase_rates={"early_veg": 6.0},
+        EnergyForecastInputs(
+            current_energy_kwh=30.0,
+            elapsed_hours=120.0,
+            price_per_kwh=0.30,
+            phase=GrowthPhase.EARLY_VEG,
+            genetics=GeneticsType.PHOTOPERIOD,
+            phase_day=2,
+            phase_energy_kwh=12.0,
+            phase_energy_hours=48.0,
+            completed_phase_rates={"early_veg": 6.0},
+        )
     )
     assert proj_flat_two_points is not None
     assert proj_flat_two_points.forecast_method == "phase_history"
@@ -1571,15 +1622,17 @@ def test_dim_curve_ols_direct_rate_and_uncertainty_sigma_hierarchy() -> None:
 
     # Negative OLS slope (e.g., heavy winter heating in seedling) clamps slope to 0.0 -> mean_y.
     proj_neg_slope = project_run_electricity_cost(
-        current_energy_kwh=100.0,
-        elapsed_hours=240.0,
-        price_per_kwh=0.30,
-        phase=GrowthPhase.EARLY_FLOWER,
-        genetics=GeneticsType.PHOTOPERIOD,
-        phase_day=3,
-        phase_energy_kwh=8.0,
-        phase_energy_hours=48.0,  # 4.0 kWh/d at L=12.0
-        completed_phase_rates={"seedling": 10.0},  # 10.0 kWh/d at L=9.0 -> negative slope -> 0
+        EnergyForecastInputs(
+            current_energy_kwh=100.0,
+            elapsed_hours=240.0,
+            price_per_kwh=0.30,
+            phase=GrowthPhase.EARLY_FLOWER,
+            genetics=GeneticsType.PHOTOPERIOD,
+            phase_day=3,
+            phase_energy_kwh=8.0,
+            phase_energy_hours=48.0,
+            completed_phase_rates={"seedling": 10.0},
+        )
     )
     assert proj_neg_slope is not None
     late_flower_seg = next(s for s in proj_neg_slope.phase_breakdown if s.phase == "late_flower")
@@ -1590,13 +1643,15 @@ def test_dim_curve_ols_direct_rate_and_uncertainty_sigma_hierarchy() -> None:
     #    cur_daily = 12/3 = 4.0 kWh/d -> inferred baseline = 2.11 kWh/d.
     #    early_flower (12 h @ 100% -> 300 W -> 3.6 kWh/d): 2.11 + 3.6 = 5.71 kWh/d.
     proj_dim_inferred = project_run_electricity_cost(
-        current_energy_kwh=12.0,
-        elapsed_hours=72.0,
-        price_per_kwh=0.30,
-        phase=GrowthPhase.SEEDLING,
-        genetics=GeneticsType.PHOTOPERIOD,
-        phase_day=3,
-        light_dim_curve=((30, 90.0), (100, 300.0)),
+        EnergyForecastInputs(
+            current_energy_kwh=12.0,
+            elapsed_hours=72.0,
+            price_per_kwh=0.30,
+            phase=GrowthPhase.SEEDLING,
+            genetics=GeneticsType.PHOTOPERIOD,
+            phase_day=3,
+            light_dim_curve=((30, 90.0), (100, 300.0)),
+        )
     )
     assert proj_dim_inferred is not None
     assert proj_dim_inferred.forecast_method == "dim_curve"
@@ -1613,41 +1668,49 @@ def test_dim_curve_ols_direct_rate_and_uncertainty_sigma_hierarchy() -> None:
         return half_band_cost / (remaining_kwh * 0.30)
 
     proj_uncal = project_run_electricity_cost(
-        current_energy_kwh=20.0,
-        elapsed_hours=240.0,
-        price_per_kwh=0.30,
-        phase=GrowthPhase.EARLY_FLOWER,
-        genetics=GeneticsType.PHOTOPERIOD,
+        EnergyForecastInputs(
+            current_energy_kwh=20.0,
+            elapsed_hours=240.0,
+            price_per_kwh=0.30,
+            phase=GrowthPhase.EARLY_FLOWER,
+            genetics=GeneticsType.PHOTOPERIOD,
+        )
     )
     proj_role_split = project_run_electricity_cost(
-        current_energy_kwh=20.0,
-        elapsed_hours=240.0,
-        price_per_kwh=0.30,
-        phase=GrowthPhase.EARLY_FLOWER,
-        genetics=GeneticsType.PHOTOPERIOD,
-        role_energy_kwh=(
-            ("grow_light", 15.0),
-            ("exhaust_fan", 5.0),
-            ("", 9.0),
-            ("other", -1.0),
-            ("heater", math.nan),
-        ),
+        EnergyForecastInputs(
+            current_energy_kwh=20.0,
+            elapsed_hours=240.0,
+            price_per_kwh=0.30,
+            phase=GrowthPhase.EARLY_FLOWER,
+            genetics=GeneticsType.PHOTOPERIOD,
+            role_energy_kwh=(
+                ("grow_light", 15.0),
+                ("exhaust_fan", 5.0),
+                ("", 9.0),
+                ("other", -1.0),
+                ("heater", math.nan),
+            ),
+        )
     )
     proj_dim_sigma = project_run_electricity_cost(
-        current_energy_kwh=20.0,
-        elapsed_hours=240.0,
-        price_per_kwh=0.30,
-        phase=GrowthPhase.EARLY_FLOWER,
-        genetics=GeneticsType.PHOTOPERIOD,
-        light_dim_curve=((50, 150.0), (100, 300.0)),
+        EnergyForecastInputs(
+            current_energy_kwh=20.0,
+            elapsed_hours=240.0,
+            price_per_kwh=0.30,
+            phase=GrowthPhase.EARLY_FLOWER,
+            genetics=GeneticsType.PHOTOPERIOD,
+            light_dim_curve=((50, 150.0), (100, 300.0)),
+        )
     )
     proj_hist_sigma = project_run_electricity_cost(
-        current_energy_kwh=20.0,
-        elapsed_hours=240.0,
-        price_per_kwh=0.30,
-        phase=GrowthPhase.EARLY_FLOWER,
-        genetics=GeneticsType.PHOTOPERIOD,
-        prior_phase_rates={"late_flower": 3.0, "drying": 0.6},
+        EnergyForecastInputs(
+            current_energy_kwh=20.0,
+            elapsed_hours=240.0,
+            price_per_kwh=0.30,
+            phase=GrowthPhase.EARLY_FLOWER,
+            genetics=GeneticsType.PHOTOPERIOD,
+            prior_phase_rates={"late_flower": 3.0, "drying": 0.6},
+        )
     )
     assert proj_uncal is not None and proj_role_split is not None
     assert proj_dim_sigma is not None and proj_hist_sigma is not None
@@ -1666,11 +1729,13 @@ def test_energy_forecast_overflow_and_non_finite_guards() -> None:
     # CURING cost overflow -> None
     assert (
         project_run_electricity_cost(
-            current_energy_kwh=1e308,
-            elapsed_hours=48.0,
-            price_per_kwh=10.0,
-            phase=GrowthPhase.CURING,
-            genetics=GeneticsType.PHOTOPERIOD,
+            EnergyForecastInputs(
+                current_energy_kwh=1e308,
+                elapsed_hours=48.0,
+                price_per_kwh=10.0,
+                phase=GrowthPhase.CURING,
+                genetics=GeneticsType.PHOTOPERIOD,
+            )
         )
         is None
     )
@@ -1678,12 +1743,14 @@ def test_energy_forecast_overflow_and_non_finite_guards() -> None:
     # Active run_avg_daily_kwh overflow (1e308 over 1h) -> None
     assert (
         project_run_electricity_cost(
-            current_energy_kwh=1e308,
-            elapsed_hours=1.0,
-            min_warmup_hours=1.0,
-            price_per_kwh=0.30,
-            phase=GrowthPhase.SEEDLING,
-            genetics=GeneticsType.PHOTOPERIOD,
+            EnergyForecastInputs(
+                current_energy_kwh=1e308,
+                elapsed_hours=1.0,
+                min_warmup_hours=1.0,
+                price_per_kwh=0.30,
+                phase=GrowthPhase.SEEDLING,
+                genetics=GeneticsType.PHOTOPERIOD,
+            )
         )
         is None
     )
@@ -1691,24 +1758,28 @@ def test_energy_forecast_overflow_and_non_finite_guards() -> None:
     # Segment / total overflow (including price == 0.0 where inf * 0.0 would be NaN) -> None
     assert (
         project_run_electricity_cost(
-            current_energy_kwh=10.0,
-            elapsed_hours=48.0,
-            price_per_kwh=0.0,
-            phase=GrowthPhase.SEEDLING,
-            genetics=GeneticsType.PHOTOPERIOD,
-            prior_phase_rates={"early_flower": 1e308},
+            EnergyForecastInputs(
+                current_energy_kwh=10.0,
+                elapsed_hours=48.0,
+                price_per_kwh=0.0,
+                phase=GrowthPhase.SEEDLING,
+                genetics=GeneticsType.PHOTOPERIOD,
+                prior_phase_rates={"early_flower": 1e308},
+            )
         )
         is None
     )
 
     # OLS cov_xy / slope overflow falls back cleanly to light-share split
     proj_ols_overflow = project_run_electricity_cost(
-        current_energy_kwh=20.0,
-        elapsed_hours=48.0,
-        price_per_kwh=0.30,
-        phase=GrowthPhase.EARLY_FLOWER,
-        genetics=GeneticsType.PHOTOPERIOD,
-        completed_phase_rates={"seedling": 1e307, "early_veg": 1e308},
+        EnergyForecastInputs(
+            current_energy_kwh=20.0,
+            elapsed_hours=48.0,
+            price_per_kwh=0.30,
+            phase=GrowthPhase.EARLY_FLOWER,
+            genetics=GeneticsType.PHOTOPERIOD,
+            completed_phase_rates={"seedling": 1e307, "early_veg": 1e308},
+        )
     )
     assert proj_ols_overflow is not None
     assert math.isfinite(proj_ols_overflow.projected_total_kwh)
@@ -1716,40 +1787,46 @@ def test_energy_forecast_overflow_and_non_finite_guards() -> None:
 
     # Huge daily kWh with tiny light index triggers light-share slope overflow fallback safely
     proj_slope_overflow = project_run_electricity_cost(
-        current_energy_kwh=1e307,
-        elapsed_hours=24.0,
-        price_per_kwh=0.0,
-        phase=GrowthPhase.DRYING,
-        genetics=GeneticsType.PHOTOPERIOD,
-        phase_day=14,
-        phase_plan={"drying": 14},
+        EnergyForecastInputs(
+            current_energy_kwh=1e307,
+            elapsed_hours=24.0,
+            price_per_kwh=0.0,
+            phase=GrowthPhase.DRYING,
+            genetics=GeneticsType.PHOTOPERIOD,
+            phase_day=14,
+            phase_plan={"drying": 14},
+        )
     )
     assert proj_slope_overflow is not None
     assert math.isfinite(proj_slope_overflow.projected_total_kwh)
 
     proj_tiny_li_slope = project_run_electricity_cost(
-        current_energy_kwh=1e305,
-        elapsed_hours=24.0,
-        price_per_kwh=0.0,
-        phase=GrowthPhase.LATE_FLOWER,
-        genetics=GeneticsType.PHOTOPERIOD,
-        phase_day=7,
-        phase_plan={"late_flower": 7, "drying": 1},
-        active_hours_on=0.01,
-        active_light_intensity_pct=1.0,  # cur_light_index = 0.0001 -> slope overflows to inf
-        role_energy_kwh=(("grow_light", 1e308), ("exhaust_fan", 1e308)),
+        EnergyForecastInputs(
+            current_energy_kwh=1e305,
+            elapsed_hours=24.0,
+            price_per_kwh=0.0,
+            phase=GrowthPhase.LATE_FLOWER,
+            genetics=GeneticsType.PHOTOPERIOD,
+            phase_day=7,
+            phase_plan={"late_flower": 7, "drying": 1},
+            active_hours_on=0.01,
+            active_light_intensity_pct=1.0,
+            role_energy_kwh=(("grow_light", 1e308), ("exhaust_fan", 1e308)),
+        )
     )
     assert proj_tiny_li_slope is not None
     assert math.isfinite(proj_tiny_li_slope.projected_total_kwh)
 
     # Dim-curve upward extrapolation overflow falls back cleanly without inf
     proj_dim_overflow = project_run_electricity_cost(
-        current_energy_kwh=10.0,
-        elapsed_hours=48.0,
-        price_per_kwh=0.30,
-        phase=GrowthPhase.SEEDLING,
-        genetics=GeneticsType.PHOTOPERIOD,
-        light_dim_curve={1: 1e308},
+        EnergyForecastInputs(
+            current_energy_kwh=10.0,
+            elapsed_hours=48.0,
+            price_per_kwh=0.30,
+            phase=GrowthPhase.SEEDLING,
+            genetics=GeneticsType.PHOTOPERIOD,
+            light_dim_curve={1: 1e308},
+        )
     )
     assert proj_dim_overflow is not None
     assert proj_dim_overflow.forecast_method == "light_index"
@@ -1758,13 +1835,15 @@ def test_energy_forecast_overflow_and_non_finite_guards() -> None:
 
     # Overflowing direct phase rate falls back cleanly to run average (10 kWh / 2 d = 5.0 kWh/d)
     proj_direct_overflow = project_run_electricity_cost(
-        current_energy_kwh=10.0,
-        elapsed_hours=48.0,
-        price_per_kwh=0.30,
-        phase=GrowthPhase.EARLY_FLOWER,
-        genetics=GeneticsType.PHOTOPERIOD,
-        phase_energy_kwh=1e308,
-        phase_energy_hours=12.0,
+        EnergyForecastInputs(
+            current_energy_kwh=10.0,
+            elapsed_hours=48.0,
+            price_per_kwh=0.30,
+            phase=GrowthPhase.EARLY_FLOWER,
+            genetics=GeneticsType.PHOTOPERIOD,
+            phase_energy_kwh=1e308,
+            phase_energy_hours=12.0,
+        )
     )
     assert proj_direct_overflow is not None
     assert proj_direct_overflow.phase_breakdown[0].source == "light_index"
@@ -1793,37 +1872,43 @@ def test_mother_run_type_suppresses_phase_plan_and_uses_rolling_30d_forecast() -
     # Warmup gate and zero-energy gate still apply in mother mode.
     assert (
         project_run_electricity_cost(
-            current_energy_kwh=2.0,
-            elapsed_hours=12.0,
-            price_per_kwh=0.35,
-            phase=GrowthPhase.LATE_VEG,
-            genetics=GeneticsType.PHOTOPERIOD,
-            run_type=RunType.MOTHER,
+            EnergyForecastInputs(
+                current_energy_kwh=2.0,
+                elapsed_hours=12.0,
+                price_per_kwh=0.35,
+                phase=GrowthPhase.LATE_VEG,
+                genetics=GeneticsType.PHOTOPERIOD,
+                run_type=RunType.MOTHER,
+            )
         )
         is None
     )
     assert (
         project_run_electricity_cost(
-            current_energy_kwh=0.0,
-            elapsed_hours=48.0,
-            price_per_kwh=0.35,
-            phase=GrowthPhase.LATE_VEG,
-            genetics=GeneticsType.PHOTOPERIOD,
-            run_type=RunType.MOTHER,
+            EnergyForecastInputs(
+                current_energy_kwh=0.0,
+                elapsed_hours=48.0,
+                price_per_kwh=0.35,
+                phase=GrowthPhase.LATE_VEG,
+                genetics=GeneticsType.PHOTOPERIOD,
+                run_type=RunType.MOTHER,
+            )
         )
         is None
     )
 
     # Direct phase energy rate (>= 12 h) overrides run average for rolling 30-day cost.
     proj_direct = project_run_electricity_cost(
-        current_energy_kwh=120.0,
-        elapsed_hours=480.0,  # 20d -> 6.0 kWh/d run avg
-        price_per_kwh=0.30,
-        phase=GrowthPhase.EARLY_VEG,
-        genetics=GeneticsType.PHOTOPERIOD,
-        phase_energy_kwh=2.5,
-        phase_energy_hours=24.0,  # 2.5 kWh/d current phase rate
-        run_type=RunType.MOTHER,
+        EnergyForecastInputs(
+            current_energy_kwh=120.0,
+            elapsed_hours=480.0,
+            price_per_kwh=0.30,
+            phase=GrowthPhase.EARLY_VEG,
+            genetics=GeneticsType.PHOTOPERIOD,
+            phase_energy_kwh=2.5,
+            phase_energy_hours=24.0,
+            run_type=RunType.MOTHER,
+        )
     )
     assert proj_direct is not None
     assert proj_direct.forecast_method == "rolling_30d"
@@ -1839,14 +1924,16 @@ def test_mother_run_type_suppresses_phase_plan_and_uses_rolling_30d_forecast() -
 
     # Without direct phase rate (< 12 h), falls back to run average (30 kWh / 10d = 3.0 kWh/d).
     proj_fallback = project_run_electricity_cost(
-        current_energy_kwh=30.0,
-        elapsed_hours=240.0,
-        price_per_kwh=0.40,
-        phase=GrowthPhase.EARLY_VEG,
-        genetics=GeneticsType.PHOTOPERIOD,
-        phase_energy_kwh=1.0,
-        phase_energy_hours=6.0,
-        run_type=RunType.MOTHER,
+        EnergyForecastInputs(
+            current_energy_kwh=30.0,
+            elapsed_hours=240.0,
+            price_per_kwh=0.40,
+            phase=GrowthPhase.EARLY_VEG,
+            genetics=GeneticsType.PHOTOPERIOD,
+            phase_energy_kwh=1.0,
+            phase_energy_hours=6.0,
+            run_type=RunType.MOTHER,
+        )
     )
     assert proj_fallback is not None
     assert proj_fallback.forecast_method == "rolling_30d"
@@ -1857,24 +1944,28 @@ def test_mother_run_type_suppresses_phase_plan_and_uses_rolling_30d_forecast() -
     # Overflowing tariff/energy values fail closed to None.
     assert (
         project_run_electricity_cost(
-            current_energy_kwh=1e308,
-            elapsed_hours=48.0,
-            price_per_kwh=100.0,
-            phase=GrowthPhase.EARLY_VEG,
-            genetics=GeneticsType.PHOTOPERIOD,
-            run_type=RunType.MOTHER,
+            EnergyForecastInputs(
+                current_energy_kwh=1e308,
+                elapsed_hours=48.0,
+                price_per_kwh=100.0,
+                phase=GrowthPhase.EARLY_VEG,
+                genetics=GeneticsType.PHOTOPERIOD,
+                run_type=RunType.MOTHER,
+            )
         )
         is None
     )
 
     # Curing returns actual_final even if run_type is MOTHER.
     proj_mother_curing = project_run_electricity_cost(
-        current_energy_kwh=18.0,
-        elapsed_hours=72.0,
-        price_per_kwh=0.30,
-        phase=GrowthPhase.CURING,
-        genetics=GeneticsType.PHOTOPERIOD,
-        run_type=RunType.MOTHER,
+        EnergyForecastInputs(
+            current_energy_kwh=18.0,
+            elapsed_hours=72.0,
+            price_per_kwh=0.30,
+            phase=GrowthPhase.CURING,
+            genetics=GeneticsType.PHOTOPERIOD,
+            run_type=RunType.MOTHER,
+        )
     )
     assert proj_mother_curing is not None
     assert proj_mother_curing.forecast_method == "actual_final"
@@ -1883,14 +1974,16 @@ def test_mother_run_type_suppresses_phase_plan_and_uses_rolling_30d_forecast() -
 
     # Full >= 24h zero-draw phase window (e.g. standby) projects 0.0 kWh/d instead of stale veg load.
     proj_zero_draw = project_run_electricity_cost(
-        current_energy_kwh=60.0,
-        elapsed_hours=240.0,
-        price_per_kwh=0.35,
-        phase=GrowthPhase.EARLY_VEG,
-        genetics=GeneticsType.PHOTOPERIOD,
-        phase_energy_kwh=0.0,
-        phase_energy_hours=24.0,
-        run_type=RunType.MOTHER,
+        EnergyForecastInputs(
+            current_energy_kwh=60.0,
+            elapsed_hours=240.0,
+            price_per_kwh=0.35,
+            phase=GrowthPhase.EARLY_VEG,
+            genetics=GeneticsType.PHOTOPERIOD,
+            phase_energy_kwh=0.0,
+            phase_energy_hours=24.0,
+            run_type=RunType.MOTHER,
+        )
     )
     assert proj_zero_draw is not None
     assert proj_zero_draw.forecast_method == "rolling_30d"

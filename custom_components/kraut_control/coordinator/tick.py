@@ -37,6 +37,7 @@ from ..engine import (
     OperatingMode,
     OutdoorWeatherForecast,
     PhotoperiodWindow,
+    PlausibilityInputs,
     SensorPlausibilityFault,
     SensorPlausibilityState,
     TickResult,
@@ -349,6 +350,173 @@ def _effective_input_fire_latch(
     return merged
 
 
+@dataclass(frozen=True, slots=True)
+class _GrowboxZoneInputs:
+    """Fused growbox telemetry and plausibility outputs for one tick."""
+
+    env: ZoneEnvironment
+    temp_res: FusedChannelResult
+    rh_res: FusedChannelResult
+    rh_sensor_implausible: bool
+    plausibility_faults: tuple[SensorPlausibilityFault, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class _LungRoomZoneInputs:
+    """Fused optional Lung-Room telemetry and plausibility outputs for one tick."""
+
+    env: ZoneEnvironment | None
+    temp_res: FusedChannelResult | None
+    rh_res: FusedChannelResult | None
+    plausibility_faults: tuple[SensorPlausibilityFault, ...]
+
+
+def _read_growbox_zone_inputs(
+    coord: KrautControlCoordinator,
+    *,
+    now_utc: datetime,
+    targets: EffectivePhaseTargets,
+    photo_win: PhotoperiodWindow,
+    actuator_snaps: tuple[ActuatorStateSnapshot, ...],
+    in_startup_grace: bool,
+) -> _GrowboxZoneInputs:
+    """Read, plausibility-check, and fuse growbox zone sensors for one tick."""
+    gb_dehum_active, gb_climate_active = _climate_activity_signals(actuator_snaps)
+    raw_dome = coord.entry.options.get(CONF_PROPAGATION_DOME_USED)
+    propagation_dome_used = raw_dome if isinstance(raw_dome, bool) else False
+    gb_raw = read_growbox_raw_inputs(
+        coord.hass,
+        data=coord.entry.data,
+        options=coord.entry.options,
+        now_utc=now_utc,
+    )
+    prev_gb_plausibility = getattr(coord, "plausibility_state", SensorPlausibilityState())
+    gb_plausibility = evaluate_sensor_plausibility(
+        prev_gb_plausibility,
+        PlausibilityInputs(
+            temperature_samples=gb_raw.temp_samples,
+            humidity_samples=gb_raw.rh_samples,
+            now_utc=now_utc,
+            zone=ZoneKind.GROWBOX,
+            phase=targets.phase,
+            propagation_dome_used=propagation_dome_used,
+            operating_mode=coord.stored_state.operating_mode,
+            is_lights_on=photo_win.is_lights_on,
+            contact_open=gb_raw.door_open,
+            suppress_jumps=in_startup_grace,
+            dehumidification_active=gb_dehum_active,
+            climate_activity_active=gb_climate_active,
+        ),
+    )
+    if not coord.is_unloading and hasattr(coord, "plausibility_state"):
+        coord.plausibility_state = gb_plausibility.state
+
+    growbox_env, temp_res, rh_res = fuse_growbox_raw_inputs(
+        gb_raw,
+        is_lights_on=photo_win.is_lights_on,
+        minutes_into_period=photo_win.minutes_into_period,
+        temperature_samples=gb_plausibility.temperature_samples,
+        humidity_samples=gb_plausibility.humidity_samples,
+    )
+    faults = (
+        *gb_plausibility.faults,
+        *collect_probe_disagreement_faults(temp_res, rh_res, zone=ZoneKind.GROWBOX),
+    )
+    return _GrowboxZoneInputs(
+        env=growbox_env,
+        temp_res=temp_res,
+        rh_res=rh_res,
+        rh_sensor_implausible=gb_plausibility.all_control_rh_implausible,
+        plausibility_faults=faults,
+    )
+
+
+def _read_lung_room_zone_inputs(
+    coord: KrautControlCoordinator,
+    *,
+    now_utc: datetime,
+    calibrations: Mapping[str, object] | None,
+    in_startup_grace: bool,
+) -> _LungRoomZoneInputs:
+    """Read, plausibility-check, and fuse optional Lung-Room sensors for one tick."""
+    lung_sub = coord.lung_room_subentry
+    if lung_sub is None:
+        return _LungRoomZoneInputs(env=None, temp_res=None, rh_res=None, plausibility_faults=())
+
+    raw_room_adapters = getattr(coord, "room_adapters", None)
+    room_snaps = (
+        tuple(adapter.read_snapshot(now_utc=now_utc) for adapter in raw_room_adapters.values())
+        if isinstance(raw_room_adapters, Mapping)
+        else ()
+    )
+    room_dehum_active, room_climate_active = _climate_activity_signals(
+        room_snaps,
+        is_lung_room=True,
+    )
+    lung_raw = read_lung_room_raw_inputs(
+        coord.hass,
+        lung_sub,
+        now_utc=now_utc,
+        sensor_calibrations=calibrations,
+    )
+    prev_lung_plausibility = getattr(coord, "lung_plausibility_state", SensorPlausibilityState())
+    lung_plausibility = evaluate_sensor_plausibility(
+        prev_lung_plausibility,
+        PlausibilityInputs(
+            temperature_samples=lung_raw.temp_samples,
+            humidity_samples=lung_raw.rh_samples,
+            now_utc=now_utc,
+            zone=ZoneKind.LUNG_ROOM,
+            operating_mode=coord.stored_state.operating_mode,
+            contact_open=lung_raw.win_open,
+            suppress_jumps=in_startup_grace,
+            dehumidification_active=room_dehum_active,
+            climate_activity_active=room_climate_active,
+        ),
+    )
+    if not coord.is_unloading and hasattr(coord, "lung_plausibility_state"):
+        coord.lung_plausibility_state = lung_plausibility.state
+    lung_env, lung_temp_res, lung_rh_res = fuse_lung_room_raw_inputs(
+        lung_raw,
+        temperature_samples=lung_plausibility.temperature_samples,
+        humidity_samples=lung_plausibility.humidity_samples,
+    )
+    faults = (
+        *lung_plausibility.faults,
+        *collect_probe_disagreement_faults(lung_temp_res, lung_rh_res, zone=ZoneKind.LUNG_ROOM),
+    )
+    return _LungRoomZoneInputs(
+        env=lung_env,
+        temp_res=lung_temp_res,
+        rh_res=lung_rh_res,
+        plausibility_faults=faults,
+    )
+
+
+def _lung_room_has_available_cooler(
+    coord: KrautControlCoordinator,
+    *,
+    now_utc: datetime,
+) -> bool:
+    """Return True when the coupled Lung Room has an active, non-blocked cooler actuator."""
+    room_targets = (
+        coord.domain_arbiter.room_targets(coord.room_key) if coord.room_key is not None else None
+    )
+    blocked_room_ids: frozenset[str] = (
+        frozenset(coord.domain_arbiter.active_room_exclusions(coord.room_key, now_utc=now_utc))
+        | coord.domain_arbiter.unavailable_room_actuator_ids(coord.room_key)
+        if coord.room_key is not None
+        else frozenset()
+    )
+    if room_targets is not None:
+        return room_targets.cooler_id is not None and room_targets.cooler_id not in blocked_room_ids
+    raw_room_adapters = getattr(coord, "room_adapters", None)
+    return isinstance(raw_room_adapters, Mapping) and any(
+        getattr(adapter, "role", None) is ActuatorRole.COOLER and aid not in blocked_room_ids
+        for aid, adapter in raw_room_adapters.items()
+    )
+
+
 def read_tick_inputs(
     coord: KrautControlCoordinator,
     *,
@@ -373,113 +541,30 @@ def read_tick_inputs(
     actuator_snaps = tuple(
         adapter.read_snapshot(now_utc=safe_now_utc) for adapter in coord.adapters.values()
     )
-    gb_dehum_active, gb_climate_active = _climate_activity_signals(actuator_snaps)
-    raw_dome = coord.entry.options.get(CONF_PROPAGATION_DOME_USED)
-    propagation_dome_used = raw_dome if isinstance(raw_dome, bool) else False
-
-    gb_raw = read_growbox_raw_inputs(
-        coord.hass,
-        data=coord.entry.data,
-        options=coord.entry.options,
-        now_utc=safe_now_utc,
-    )
     startup_grace = getattr(coord, "startup_grace", None)
     in_startup_grace = bool(
         startup_grace is not None
         and callable(getattr(startup_grace, "in_grace_period", None))
         and startup_grace.in_grace_period()
     )
-    prev_gb_plausibility = getattr(coord, "plausibility_state", SensorPlausibilityState())
-    gb_plausibility = evaluate_sensor_plausibility(
-        prev_gb_plausibility,
-        temperature_samples=gb_raw.temp_samples,
-        humidity_samples=gb_raw.rh_samples,
-        now_utc=safe_now_utc,
-        zone=ZoneKind.GROWBOX,
-        phase=targets.phase,
-        propagation_dome_used=propagation_dome_used,
-        operating_mode=coord.stored_state.operating_mode,
-        is_lights_on=photo_win.is_lights_on,
-        contact_open=gb_raw.door_open,
-        suppress_jumps=in_startup_grace,
-        dehumidification_active=gb_dehum_active,
-        climate_activity_active=gb_climate_active,
-    )
-    if not coord.is_unloading and hasattr(coord, "plausibility_state"):
-        coord.plausibility_state = gb_plausibility.state
 
-    growbox_env, temp_res, rh_res = fuse_growbox_raw_inputs(
-        gb_raw,
-        is_lights_on=photo_win.is_lights_on,
-        minutes_into_period=photo_win.minutes_into_period,
-        temperature_samples=gb_plausibility.temperature_samples,
-        humidity_samples=gb_plausibility.humidity_samples,
+    gb_inputs = _read_growbox_zone_inputs(
+        coord,
+        now_utc=safe_now_utc,
+        targets=targets,
+        photo_win=photo_win,
+        actuator_snaps=actuator_snaps,
+        in_startup_grace=in_startup_grace,
     )
     raw_calibrations = coord.entry.options.get(CONF_SENSOR_CALIBRATIONS)
     calibrations: Mapping[str, object] | None = (
         raw_calibrations if isinstance(raw_calibrations, Mapping) else None
     )
-
-    lung_env: ZoneEnvironment | None = None
-    lung_temp_res: FusedChannelResult | None = None
-    lung_rh_res: FusedChannelResult | None = None
-    lung_plausibility_faults: tuple[SensorPlausibilityFault, ...] = ()
-    lung_sub = coord.lung_room_subentry
-    if lung_sub is not None:
-        raw_room_adapters = getattr(coord, "room_adapters", None)
-        room_snaps = (
-            tuple(
-                adapter.read_snapshot(now_utc=safe_now_utc)
-                for adapter in raw_room_adapters.values()
-            )
-            if isinstance(raw_room_adapters, Mapping)
-            else ()
-        )
-        room_dehum_active, room_climate_active = _climate_activity_signals(
-            room_snaps,
-            is_lung_room=True,
-        )
-        lung_raw = read_lung_room_raw_inputs(
-            coord.hass,
-            lung_sub,
-            now_utc=safe_now_utc,
-            sensor_calibrations=calibrations,
-        )
-        prev_lung_plausibility = getattr(
-            coord, "lung_plausibility_state", SensorPlausibilityState()
-        )
-        lung_plausibility = evaluate_sensor_plausibility(
-            prev_lung_plausibility,
-            temperature_samples=lung_raw.temp_samples,
-            humidity_samples=lung_raw.rh_samples,
-            now_utc=safe_now_utc,
-            zone=ZoneKind.LUNG_ROOM,
-            operating_mode=coord.stored_state.operating_mode,
-            contact_open=lung_raw.win_open,
-            suppress_jumps=in_startup_grace,
-            dehumidification_active=room_dehum_active,
-            climate_activity_active=room_climate_active,
-        )
-        if not coord.is_unloading and hasattr(coord, "lung_plausibility_state"):
-            coord.lung_plausibility_state = lung_plausibility.state
-        lung_env, lung_temp_res, lung_rh_res = fuse_lung_room_raw_inputs(
-            lung_raw,
-            temperature_samples=lung_plausibility.temperature_samples,
-            humidity_samples=lung_plausibility.humidity_samples,
-        )
-        lung_plausibility_faults = (
-            *lung_plausibility.faults,
-            *collect_probe_disagreement_faults(
-                lung_temp_res,
-                lung_rh_res,
-                zone=ZoneKind.LUNG_ROOM,
-            ),
-        )
-
-    plausibility_faults: tuple[SensorPlausibilityFault, ...] = (
-        *gb_plausibility.faults,
-        *collect_probe_disagreement_faults(temp_res, rh_res, zone=ZoneKind.GROWBOX),
-        *lung_plausibility_faults,
+    lung_inputs = _read_lung_room_zone_inputs(
+        coord,
+        now_utc=safe_now_utc,
+        calibrations=calibrations,
+        in_startup_grace=in_startup_grace,
     )
 
     outdoor_env = read_outdoor_zone(coord.hass, coord.entry.options, now_utc=safe_now_utc)
@@ -489,34 +574,16 @@ def read_tick_inputs(
         now_utc=safe_now_utc,
         sensor_calibrations=calibrations,
     )
-
     effective_fire_latch = _effective_input_fire_latch(coord, now_utc=safe_now_utc)
-    room_targets = (
-        coord.domain_arbiter.room_targets(coord.room_key) if coord.room_key is not None else None
-    )
-    blocked_room_ids: frozenset[str] = (
-        frozenset(coord.domain_arbiter.active_room_exclusions(coord.room_key, now_utc=safe_now_utc))
-        | coord.domain_arbiter.unavailable_room_actuator_ids(coord.room_key)
-        if coord.room_key is not None
-        else frozenset()
-    )
-    raw_room_adapters_for_cool = getattr(coord, "room_adapters", None)
-    if room_targets is not None:
-        lung_room_has_cooler = (
-            room_targets.cooler_id is not None and room_targets.cooler_id not in blocked_room_ids
-        )
-    else:
-        lung_room_has_cooler = isinstance(raw_room_adapters_for_cool, Mapping) and any(
-            getattr(adapter, "role", None) is ActuatorRole.COOLER and aid not in blocked_room_ids
-            for aid, adapter in raw_room_adapters_for_cool.items()
-        )
+    lung_room_has_cooler = _lung_room_has_available_cooler(coord, now_utc=safe_now_utc)
+
     snapshot = TickSnapshot(
         now_utc=safe_now_utc,
         local_time=local_dt.time(),
         operating_mode=coord.stored_state.operating_mode,
         targets=targets,
-        growbox=growbox_env,
-        lung_room=lung_env,
+        growbox=gb_inputs.env,
+        lung_room=lung_inputs.env,
         outdoor=outdoor_env,
         actuators=actuator_snaps,
         counters=coord.stored_state.counters,
@@ -537,15 +604,18 @@ def read_tick_inputs(
         cfg=cfg,
         targets=targets,
         photo_win=photo_win,
-        growbox_env=growbox_env,
-        lung_env=lung_env,
-        temp_res=temp_res,
-        rh_res=rh_res,
+        growbox_env=gb_inputs.env,
+        lung_env=lung_inputs.env,
+        temp_res=gb_inputs.temp_res,
+        rh_res=gb_inputs.rh_res,
         snapshot=snapshot,
-        rh_sensor_implausible=gb_plausibility.all_control_rh_implausible,
-        sensor_plausibility_faults=plausibility_faults,
-        lung_temp_res=lung_temp_res,
-        lung_rh_res=lung_rh_res,
+        rh_sensor_implausible=gb_inputs.rh_sensor_implausible,
+        sensor_plausibility_faults=(
+            *gb_inputs.plausibility_faults,
+            *lung_inputs.plausibility_faults,
+        ),
+        lung_temp_res=lung_inputs.temp_res,
+        lung_rh_res=lung_inputs.rh_res,
     )
 
 

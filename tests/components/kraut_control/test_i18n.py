@@ -338,19 +338,7 @@ def test_field_guide_locale_catalogs_parity_and_terminology() -> None:
                 assert isinstance(g_loc[field], str) and g_loc[field].strip()
             assert (guide_root / docs_lang / g_loc["file"]).is_file()
 
-        # Settings Finder quick-reference parity
-        en_settings_map = en_fg["settings_map"]
-        loc_settings_map = data["settings_map"]
-        assert len(loc_settings_map) == len(en_settings_map) >= 12
-        assert [item["id"] for item in loc_settings_map] == [item["id"] for item in en_settings_map]
-        assert [item["source"] for item in loc_settings_map] == [
-            item["source"] for item in en_settings_map
-        ]
-        valid_sources = set(data["ui"]["setup_where_sources"])
-        for item in loc_settings_map:
-            assert item["source"] in valid_sources
-            for field in ("topic", "path", "examples", "keywords", "effect"):
-                assert isinstance(item[field], str) and item[field].strip()
+        assert "settings_map" not in data
 
     # Settings Hub menu breadcrumbs stay aligned with the real HA options/subentry labels
     comp_dir = _LOCALE_DIR.parent
@@ -368,10 +356,11 @@ def test_field_guide_locale_catalogs_parity_and_terminology() -> None:
         curing_type = ha_strings["config_subentries"]["curing_container"]["entry_type"]
         assert curing_type in menus["subentry_curing"]
 
-    # German Field Guide uses unified "Geräte-Verknüpfung" terminology matching translations/de.json
+    # German catalogs use unified "Geräte-Verknüpfung" terminology matching translations/de.json
     de_fg_raw = (fg_dir / "de.json").read_text(encoding="utf-8")
+    de_runtime_raw = (_LOCALE_DIR / "de.json").read_text(encoding="utf-8")
     assert "Geräte-Kopplung" not in de_fg_raw
-    assert "Geräte-Verknüpfung" in de_fg_raw
+    assert "Geräte-Verknüpfung" in de_runtime_raw
 
 
 def test_sync_translations_tool_checks_lists_hassfest_terminology_and_card_i18n(

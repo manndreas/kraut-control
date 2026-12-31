@@ -29,6 +29,7 @@ from custom_components.kraut_control.engine import (
     ActuatorRole,
     ActuatorStateSnapshot,
     ControllerStatus,
+    EnergyForecastInputs,
     GeneticsType,
     GrowthPhase,
     ManualTargetMode,
@@ -683,11 +684,13 @@ def test_projected_run_electricity_cost_model() -> None:
     # Under 24 h warmup in active cultivation -> None (avoids noisy early extrapolation)
     assert (
         project_run_electricity_cost(
-            current_energy_kwh=1.5,
-            elapsed_hours=12.0,
-            price_per_kwh=0.35,
-            phase=GrowthPhase.EARLY_VEG,
-            genetics=GeneticsType.PHOTOPERIOD,
+            EnergyForecastInputs(
+                current_energy_kwh=1.5,
+                elapsed_hours=12.0,
+                price_per_kwh=0.35,
+                phase=GrowthPhase.EARLY_VEG,
+                genetics=GeneticsType.PHOTOPERIOD,
+            )
         )
         is None
     )
@@ -696,11 +699,13 @@ def test_projected_run_electricity_cost_model() -> None:
     # 7d late_flower @ 95%, 14d drying @ 0% lights) @ 0.30/kWh: phase-aware light-index scaling
     # accounts for late-flower taper & lights-off drying (strictly below flat 104.0 kWh).
     proj = project_run_electricity_cost(
-        current_energy_kwh=20.0,
-        elapsed_hours=240.0,
-        price_per_kwh=0.30,
-        phase=GrowthPhase.EARLY_FLOWER,
-        genetics=GeneticsType.PHOTOPERIOD,
+        EnergyForecastInputs(
+            current_energy_kwh=20.0,
+            elapsed_hours=240.0,
+            price_per_kwh=0.30,
+            phase=GrowthPhase.EARLY_FLOWER,
+            genetics=GeneticsType.PHOTOPERIOD,
+        )
     )
     assert proj is not None
     assert proj.assumed_remaining_days == 42
@@ -720,11 +725,13 @@ def test_projected_run_electricity_cost_model() -> None:
 
     # Autoflower uses shorter remaining days (33 vs 42 in EARLY_FLOWER)
     proj_auto = project_run_electricity_cost(
-        current_energy_kwh=20.0,
-        elapsed_hours=240.0,
-        price_per_kwh=0.30,
-        phase=GrowthPhase.EARLY_FLOWER,
-        genetics=GeneticsType.AUTOFLOWER,
+        EnergyForecastInputs(
+            current_energy_kwh=20.0,
+            elapsed_hours=240.0,
+            price_per_kwh=0.30,
+            phase=GrowthPhase.EARLY_FLOWER,
+            genetics=GeneticsType.AUTOFLOWER,
+        )
     )
     assert proj_auto is not None
     assert proj_auto.assumed_remaining_days == 33
@@ -732,11 +739,13 @@ def test_projected_run_electricity_cost_model() -> None:
 
     # CURING always has 0 remaining days and returns actual accrued cost immediately
     proj_curing = project_run_electricity_cost(
-        current_energy_kwh=120.0,
-        elapsed_hours=0.5,
-        price_per_kwh=0.32,
-        phase=GrowthPhase.CURING,
-        genetics=GeneticsType.PHOTOPERIOD,
+        EnergyForecastInputs(
+            current_energy_kwh=120.0,
+            elapsed_hours=0.5,
+            price_per_kwh=0.32,
+            phase=GrowthPhase.CURING,
+            genetics=GeneticsType.PHOTOPERIOD,
+        )
     )
     assert proj_curing is not None
     assert proj_curing.assumed_remaining_days == 0
@@ -755,21 +764,25 @@ def test_non_finite_guards_and_immutable_fault_policy_table() -> None:
     assert ppfd_from_dli(35.0, math.inf) == 0.0
     assert (
         project_run_electricity_cost(
-            current_energy_kwh=math.nan,
-            elapsed_hours=48.0,
-            price_per_kwh=0.30,
-            phase=GrowthPhase.EARLY_VEG,
-            genetics=GeneticsType.PHOTOPERIOD,
+            EnergyForecastInputs(
+                current_energy_kwh=math.nan,
+                elapsed_hours=48.0,
+                price_per_kwh=0.30,
+                phase=GrowthPhase.EARLY_VEG,
+                genetics=GeneticsType.PHOTOPERIOD,
+            )
         )
         is None
     )
     assert (
         project_run_electricity_cost(
-            current_energy_kwh=10.0,
-            elapsed_hours=48.0,
-            price_per_kwh=math.inf,
-            phase=GrowthPhase.CURING,
-            genetics=GeneticsType.PHOTOPERIOD,
+            EnergyForecastInputs(
+                current_energy_kwh=10.0,
+                elapsed_hours=48.0,
+                price_per_kwh=math.inf,
+                phase=GrowthPhase.CURING,
+                genetics=GeneticsType.PHOTOPERIOD,
+            )
         )
         is None
     )

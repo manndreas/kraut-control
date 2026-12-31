@@ -34,6 +34,8 @@ from custom_components.kraut_control.const import (
     LATE_FLOWER_MIN_DEW_POINT_SPREAD_C,
 )
 from custom_components.kraut_control.engine.fusion import (
+    FusionConfig,
+    ZoneFusionInputs,
     fuse_zone_environment,
     is_zone_stratified,
 )
@@ -374,26 +376,30 @@ def test_demo_response_telemetry_and_psychrometrics_match_engine_and_demo_config
     co2 = initials["tent_1_co2_sim"]
 
     env, _, _ = fuse_zone_environment(
-        ZoneKind.GROWBOX,
-        temperature_samples=(
-            SensorSample("sensor.tent_1_temperature", canopy_temp, SensorPlacement.CANOPY, True),
-            SensorSample(
-                "sensor.tent_1_lower_temperature", lower_temp, SensorPlacement.LOWER, True
+        ZoneFusionInputs(
+            zone=ZoneKind.GROWBOX,
+            temperature_samples=(
+                SensorSample(
+                    "sensor.tent_1_temperature", canopy_temp, SensorPlacement.CANOPY, True
+                ),
+                SensorSample(
+                    "sensor.tent_1_lower_temperature", lower_temp, SensorPlacement.LOWER, True
+                ),
             ),
-        ),
-        humidity_samples=(
-            SensorSample("sensor.tent_1_humidity", canopy_rh, SensorPlacement.CANOPY, True),
-            SensorSample("sensor.tent_1_lower_humidity", lower_rh, SensorPlacement.LOWER, True),
-        ),
-        strategy=FusionStrategy.AVERAGE,
-        is_lights_on=True,
-        ir_leaf_samples=(
-            SensorSample(
-                "sensor.tent_1_leaf_temperature", leaf_ir_temp, SensorPlacement.CANOPY, True
+            humidity_samples=(
+                SensorSample("sensor.tent_1_humidity", canopy_rh, SensorPlacement.CANOPY, True),
+                SensorSample("sensor.tent_1_lower_humidity", lower_rh, SensorPlacement.LOWER, True),
             ),
+            is_lights_on=True,
+            ir_leaf_samples=(
+                SensorSample(
+                    "sensor.tent_1_leaf_temperature", leaf_ir_temp, SensorPlacement.CANOPY, True
+                ),
+            ),
+            co2_ppm=co2,
+            ppfd_umol=ppfd,
         ),
-        co2_ppm=co2,
-        ppfd_umol=ppfd,
+        config=FusionConfig(strategy=FusionStrategy.AVERAGE),
     )
     assert env.temperature_c is not None
     assert env.relative_humidity_pct is not None

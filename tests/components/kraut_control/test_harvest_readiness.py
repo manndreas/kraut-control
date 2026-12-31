@@ -42,6 +42,7 @@ from custom_components.kraut_control.coordinator.read_models import (
 from custom_components.kraut_control.engine import (
     GeneticsType,
     GrowthPhase,
+    HarvestReadinessInputs,
     LightsOnShiftState,
     RunType,
     TrichomeSample,
@@ -117,23 +118,25 @@ def _eval_harvest(
 ) -> HarvestReadinessEvaluation:
     """Call ``evaluate_harvest_readiness`` with deterministic late-flower defaults."""
     return evaluate_harvest_readiness(
-        active_phase=active_phase,
-        genetics=genetics,
-        run_day=run_day,
-        flower_day=flower_day,
-        expected_harvest_day=expected_harvest_day,
-        harvest_slot_preference=harvest_slot_preference,
-        harvest_ready_marked=harvest_ready_marked,
-        trichome_samples=trichome_samples,
-        now_utc=now_utc,
-        local_dt=now_utc if local_dt is None else local_dt,
-        lights_on_time=lights_on_time,
-        hours_on=hours_on,
-        lock_light_off=lock_light_off,
-        has_lung_room=has_lung_room,
-        lung_room_temp_c=lung_room_temp_c,
-        lung_room_rh_pct=lung_room_rh_pct,
-        next_light_transition_utc=next_light_transition_utc,
+        HarvestReadinessInputs(
+            active_phase=active_phase,
+            genetics=genetics,
+            run_day=run_day,
+            flower_day=flower_day,
+            expected_harvest_day=expected_harvest_day,
+            harvest_slot_preference=harvest_slot_preference,
+            harvest_ready_marked=harvest_ready_marked,
+            trichome_samples=trichome_samples,
+            now_utc=now_utc,
+            local_dt=now_utc if local_dt is None else local_dt,
+            lights_on_time=lights_on_time,
+            hours_on=hours_on,
+            lock_light_off=lock_light_off,
+            has_lung_room=has_lung_room,
+            lung_room_temp_c=lung_room_temp_c,
+            lung_room_rh_pct=lung_room_rh_pct,
+            next_light_transition_utc=next_light_transition_utc,
+        )
     )
 
 
@@ -1634,45 +1637,49 @@ async def test_coordinator_harvest_readiness_uses_projected_later_shift_transiti
 def test_mother_run_type_suppresses_harvest_readiness_and_slot_trigger() -> None:
     """Mother-plant runs force harvest relevance and slot trigger eligibility to False."""
     standard = evaluate_harvest_readiness(
-        active_phase=GrowthPhase.LATE_FLOWER,
-        genetics=GeneticsType.PHOTOPERIOD,
-        run_day=90,
-        flower_day=62,
-        expected_harvest_day=65,
-        harvest_slot_preference=HARVEST_SLOT_END_OF_DARK,
-        harvest_ready_marked=True,
-        trichome_samples=(TrichomeSample(_BASE_TS, 62, 10, 75, 15),),
-        now_utc=_EVAL_NOW_UTC,
-        local_dt=_EVAL_NOW_UTC,
-        lights_on_time=time(6, 0),
-        hours_on=12.0,
-        lock_light_off=False,
-        has_lung_room=False,
-        lung_room_temp_c=None,
-        lung_room_rh_pct=None,
-        run_type=RunType.STANDARD,
+        HarvestReadinessInputs(
+            active_phase=GrowthPhase.LATE_FLOWER,
+            genetics=GeneticsType.PHOTOPERIOD,
+            run_day=90,
+            flower_day=62,
+            expected_harvest_day=65,
+            harvest_slot_preference=HARVEST_SLOT_END_OF_DARK,
+            harvest_ready_marked=True,
+            trichome_samples=(TrichomeSample(_BASE_TS, 62, 10, 75, 15),),
+            now_utc=_EVAL_NOW_UTC,
+            local_dt=_EVAL_NOW_UTC,
+            lights_on_time=time(6, 0),
+            hours_on=12.0,
+            lock_light_off=False,
+            has_lung_room=False,
+            lung_room_temp_c=None,
+            lung_room_rh_pct=None,
+            run_type=RunType.STANDARD,
+        )
     )
     assert standard.is_relevant is True
     assert standard.slot_trigger_eligible is True
 
     mother = evaluate_harvest_readiness(
-        active_phase=GrowthPhase.LATE_FLOWER,
-        genetics=GeneticsType.PHOTOPERIOD,
-        run_day=90,
-        flower_day=62,
-        expected_harvest_day=65,
-        harvest_slot_preference=HARVEST_SLOT_END_OF_DARK,
-        harvest_ready_marked=True,
-        trichome_samples=(TrichomeSample(_BASE_TS, 62, 10, 75, 15),),
-        now_utc=_EVAL_NOW_UTC,
-        local_dt=_EVAL_NOW_UTC,
-        lights_on_time=time(6, 0),
-        hours_on=12.0,
-        lock_light_off=False,
-        has_lung_room=False,
-        lung_room_temp_c=None,
-        lung_room_rh_pct=None,
-        run_type=RunType.MOTHER,
+        HarvestReadinessInputs(
+            active_phase=GrowthPhase.LATE_FLOWER,
+            genetics=GeneticsType.PHOTOPERIOD,
+            run_day=90,
+            flower_day=62,
+            expected_harvest_day=65,
+            harvest_slot_preference=HARVEST_SLOT_END_OF_DARK,
+            harvest_ready_marked=True,
+            trichome_samples=(TrichomeSample(_BASE_TS, 62, 10, 75, 15),),
+            now_utc=_EVAL_NOW_UTC,
+            local_dt=_EVAL_NOW_UTC,
+            lights_on_time=time(6, 0),
+            hours_on=12.0,
+            lock_light_off=False,
+            has_lung_room=False,
+            lung_room_temp_c=None,
+            lung_room_rh_pct=None,
+            run_type=RunType.MOTHER,
+        )
     )
     assert mother.is_relevant is False
     assert mother.slot_trigger_eligible is False

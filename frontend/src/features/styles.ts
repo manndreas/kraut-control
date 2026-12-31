@@ -11,6 +11,8 @@
 
 import { css } from "lit";
 
+import { KC_SR_ONLY_STYLES } from "../styles/tokens_core.ts";
+
 export const TILE_FEATURE_STYLES = css`
   :host {
     display: block;
@@ -43,17 +45,7 @@ export const TILE_FEATURE_STYLES = css`
     box-sizing: border-box;
   }
 
-  .kc-sr-only {
-    position: absolute;
-    inline-size: 1px;
-    block-size: 1px;
-    padding: 0;
-    margin: -1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
-    border: 0;
-  }
+  ${KC_SR_ONLY_STYLES}
 
   .kcf-stack {
     display: flex;

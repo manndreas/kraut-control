@@ -13,14 +13,12 @@ export const SALT_TEMP_MIN_C = 0;
 export const SALT_TEMP_MAX_C = 50;
 export const DEFAULT_SALT_AMBIENT_TEMP_C = 22;
 
-export const TEMP_OFFSET_MIN_C = -5;
-export const TEMP_OFFSET_MAX_C = 5;
-export const RH_OFFSET_MIN_PCT = -15;
-export const RH_OFFSET_MAX_PCT = 15;
+const _RH_OFFSET_MIN_PCT = -15;
+const _RH_OFFSET_MAX_PCT = 15;
 
 export const CUSTOM_REF_MIN_RH_PCT = 10;
 export const CUSTOM_REF_MAX_RH_PCT = 99;
-export const LINEARITY_MAX_SPREAD_PCT = 3.0;
+const _LINEARITY_MAX_SPREAD_PCT = 3.0;
 
 // Exact Greenspan (1977) NIST equilibrium RH polynomials over 0..50 °C (mirrors calibration.py).
 const _NACL_COEFFS: readonly [number, number, number, number] = Object.freeze([
@@ -135,7 +133,7 @@ export function evaluateSaltTestPoint(input: SaltTestPointInput): SaltTestPointR
   }
 
   const offset = _roundTo(referenceRh - measured, 1);
-  const inBounds = offset >= RH_OFFSET_MIN_PCT && offset <= RH_OFFSET_MAX_PCT;
+  const inBounds = offset >= _RH_OFFSET_MIN_PCT && offset <= _RH_OFFSET_MAX_PCT;
   const correctedRh = _roundTo(Math.min(100, Math.max(0, measured + offset)), 1);
 
   return {
@@ -169,7 +167,7 @@ export function evaluateLinearityCheck(
   const spreadPct = _roundTo(Math.abs(primaryOffset - secondOffset), 1);
   return {
     spreadPct,
-    isLinear: spreadPct <= LINEARITY_MAX_SPREAD_PCT,
+    isLinear: spreadPct <= _LINEARITY_MAX_SPREAD_PCT,
   };
 }
 
@@ -324,7 +322,7 @@ const _DEFAULT_LABELS_DE: SaltTestLabels = Object.freeze({
   calc_cal_reminder_tip:
     "Tipp: Kapazitive rF-Sensoren driften bei hoher Luftfeuchte ~1–2\u00a0% pro Jahr. KrautControl erinnert nach 365 Tagen an die Nachprüfung.",
   calc_cal_shared_room_note:
-    "Geteilter Lungenraum ({tents}): Übernahme gilt für alle verknüpften Growboxen.",
+    "Geteilter Lung Room ({tents}): Übernahme gilt für alle verknüpften Growboxen.",
   calc_cal_current_offset: "Aktueller Offset: {offset} (kalibriert {date})",
 });
 

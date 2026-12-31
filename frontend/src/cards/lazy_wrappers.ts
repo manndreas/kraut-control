@@ -305,7 +305,7 @@ export function createLazyCardClass(spec: LazyCardSpec): LazyCardConstructor {
   return LazyClass;
 }
 
-export function registerLazyCard(spec: LazyCardSpec): void {
+function _registerLazyCard(spec: LazyCardSpec): void {
   const registry = globalThis.customElements;
   if (typeof registry?.get === "function" && !registry.get(spec.tagName)) {
     defineElementOnce(spec.tagName, createLazyCardClass(spec));
@@ -345,7 +345,7 @@ const _LOADERS: Readonly<Record<CardTagName, () => Promise<CustomElementConstruc
 
 export function registerAllLazyCards(): void {
   for (const meta of CARD_METAS) {
-    registerLazyCard({
+    _registerLazyCard({
       ...meta,
       load: _LOADERS[meta.tagName],
     });

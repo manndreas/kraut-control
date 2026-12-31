@@ -53,14 +53,6 @@ def _symptom_by_id(catalog: dict[str, Any], symptom_id: str) -> dict[str, Any]:
     raise AssertionError(f"Symptom {symptom_id!r} not found")
 
 
-def _settings_item_by_id(catalog: dict[str, Any], item_id: str) -> dict[str, Any]:
-    for item in catalog["settings_map"]:
-        if item["id"] == item_id:
-            assert isinstance(item, dict)
-            return item
-    raise AssertionError(f"Settings map entry {item_id!r} not found")
-
-
 def test_field_guide_locale_ai_sources_and_triage_live_groups_match_code() -> None:
     """Ensure AI context source labels and triage symptom IDs match backend/frontend registries."""
     en_fg = _load_json(_FG_LOCALE_DIR / "en.json")
@@ -134,41 +126,13 @@ def test_field_guide_locale_chapters_glossary_and_entity_names_stay_synced() -> 
     assert en_cat_counts == de_cat_counts
 
 
-def test_field_guide_locale_settings_map_alignment_and_string_hygiene() -> None:
-    """Verify Settings Finder group references, reload accuracy, keyword parity, and text hygiene."""
+def test_field_guide_locale_string_hygiene() -> None:
+    """Verify Field Guide locale string hygiene across EN and DE catalogs."""
     en_fg = _load_json(_FG_LOCALE_DIR / "en.json")
     de_fg = _load_json(_FG_LOCALE_DIR / "de.json")
 
-    for lang, fg_data, hub_prefix in (
-        ("en", en_fg, "Settings Hub → "),
-        ("de", de_fg, "Einstellungs-Hub → "),
-    ):
-        runtime_locale = _load_json(_COMPONENT_DIR / "locale" / f"{lang}.json")
-        valid_groups = set(runtime_locale["settings_hub"]["groups"].values()) | {
-            runtime_locale["settings_card"]["scope_global"]
-        }
-
-        ids = [item["id"] for item in fg_data["settings_map"]]
-        assert len(ids) == len(set(ids)), f"Duplicate settings_map IDs in {lang}"
-
-        for item in fg_data["settings_map"]:
-            path_text: str = item["path"]
-            if path_text.startswith(hub_prefix):
-                segment = path_text.removeprefix(hub_prefix).split(" · ", 1)[0]
-                primary_group = segment.split(" (", 1)[0].strip()
-                assert primary_group in valid_groups, (
-                    f"{lang} settings_map[{item['id']}] references unknown group {primary_group!r}"
-                )
-
-        # Reload-effect accuracy guards against settings_catalog/specs.py metadata.
-        assert "Hub" in _settings_item_by_id(fg_data, "sensors_placement")["effect"]
-        assert "Sub-entry" in _settings_item_by_id(en_fg, "climate_offsets")["effect"]
-        assert "Untereintrag" in _settings_item_by_id(de_fg, "climate_offsets")["effect"]
-        assert "Min dim" in _settings_item_by_id(en_fg, "light_photoperiod")["effect"]
-        assert "Mindestdimmwert" in _settings_item_by_id(de_fg, "light_photoperiod")["effect"]
-        assert "Manual hold" in _settings_item_by_id(en_fg, "auxiliary_energy_ai")["effect"]
-        assert "Haltezeit" in _settings_item_by_id(de_fg, "auxiliary_energy_ai")["effect"]
-        assert "Schalter" in _settings_item_by_id(de_fg, "quiet_hours")["effect"]
+    for lang, fg_data in (("en", en_fg), ("de", de_fg)):
+        assert "settings_map" not in fg_data
 
         # String hygiene: no raw whitespace defects, ASCII ellipses, or unrendered bold Markdown.
         for dotted, value in _iter_leaf_strings(fg_data):
@@ -180,9 +144,3 @@ def test_field_guide_locale_settings_map_alignment_and_string_hygiene() -> None:
                 assert _BOLD_ALLOWED_RE.match(dotted), (
                     f"{lang} {dotted} contains '**' in a plain-text field not rendered as Markdown"
                 )
-
-    # Bilingual search keywords in settings_map stay identical in token coverage across EN & DE.
-    for en_item, de_item in zip(en_fg["settings_map"], de_fg["settings_map"], strict=True):
-        assert set(en_item["keywords"].split()) == set(de_item["keywords"].split()), (
-            f"settings_map[{en_item['id']}] bilingual keyword drift"
-        )

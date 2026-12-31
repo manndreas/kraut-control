@@ -419,37 +419,41 @@ def evaluate_drying_readiness(
     return DryingReadinessAssessment(status=status, temp_c=clean_t, rh_pct=clean_rh)
 
 
-def evaluate_harvest_readiness(
-    *,
-    active_phase: GrowthPhase,
-    genetics: GeneticsType,
-    run_day: int,
-    flower_day: int,
-    expected_harvest_day: int | None,
-    harvest_slot_preference: str,
-    harvest_ready_marked: bool,
-    trichome_samples: Sequence[TrichomeSample],
-    now_utc: datetime,
-    local_dt: datetime | None,
-    lights_on_time: time,
-    hours_on: float,
-    lock_light_off: bool,
-    has_lung_room: bool,
-    lung_room_temp_c: float | None,
-    lung_room_rh_pct: float | None,
-    next_light_transition_utc: datetime | None = None,
-    run_type: RunType = RunType.STANDARD,
-) -> HarvestReadinessEvaluation:
+@dataclass(frozen=True, slots=True, kw_only=True)
+class HarvestReadinessInputs:
+    """All pure inputs required to evaluate advisory harvest readiness."""
+
+    active_phase: GrowthPhase
+    genetics: GeneticsType
+    run_day: int
+    flower_day: int
+    now_utc: datetime
+    lights_on_time: time
+    hours_on: float
+    expected_harvest_day: int | None = None
+    harvest_slot_preference: str = HARVEST_SLOT_ANY_TIME
+    harvest_ready_marked: bool = False
+    trichome_samples: Sequence[TrichomeSample] = ()
+    local_dt: datetime | None = None
+    lock_light_off: bool = False
+    has_lung_room: bool = False
+    lung_room_temp_c: float | None = None
+    lung_room_rh_pct: float | None = None
+    next_light_transition_utc: datetime | None = None
+    run_type: RunType = RunType.STANDARD
+
+
+def evaluate_harvest_readiness(inputs: HarvestReadinessInputs) -> HarvestReadinessEvaluation:
     """Evaluate complete advisory harvest readiness for the active run."""
     effective_expected_day = (
-        expected_harvest_day
-        if expected_harvest_day is not None and expected_harvest_day > 0
+        inputs.expected_harvest_day
+        if inputs.expected_harvest_day is not None and inputs.expected_harvest_day > 0
         else None
     )
     basis, start_day, end_day = default_harvest_reference_window(
-        genetics, expected_harvest_day=effective_expected_day
+        inputs.genetics, expected_harvest_day=effective_expected_day
     )
-    current_day = max(1, run_day) if basis == "total_day" else max(1, flower_day)
+    current_day = max(1, inputs.run_day) if basis == "total_day" else max(1, inputs.flower_day)
     if current_day < start_day:
         window_status: HarvestWindowStatus = "early"
     elif current_day <= end_day:
@@ -460,35 +464,35 @@ def evaluate_harvest_readiness(
     target_ref = effective_expected_day if effective_expected_day is not None else end_day
     progress_pct = round(min(100.0, max(0.0, (current_day / max(1, target_ref)) * 100.0)), 1)
 
-    trichome_trend = evaluate_trichome_trend(trichome_samples)
+    trichome_trend = evaluate_trichome_trend(inputs.trichome_samples)
     slot_window = evaluate_harvest_slot_window(
-        preference=harvest_slot_preference,
-        now_utc=now_utc,
-        local_dt=local_dt,
-        lights_on_time=lights_on_time,
-        hours_on=hours_on,
-        lock_light_off=lock_light_off,
-        next_lights_on_utc=next_light_transition_utc,
+        preference=inputs.harvest_slot_preference,
+        now_utc=inputs.now_utc,
+        local_dt=inputs.local_dt,
+        lights_on_time=inputs.lights_on_time,
+        hours_on=inputs.hours_on,
+        lock_light_off=inputs.lock_light_off,
+        next_lights_on_utc=inputs.next_light_transition_utc,
     )
     drying_readiness = evaluate_drying_readiness(
-        has_lung_room=has_lung_room,
-        room_temp_c=lung_room_temp_c,
-        room_rh_pct=lung_room_rh_pct,
+        has_lung_room=inputs.has_lung_room,
+        room_temp_c=inputs.lung_room_temp_c,
+        room_rh_pct=inputs.lung_room_rh_pct,
     )
 
-    in_flower = active_phase in HARVEST_ADVISORY_PHASES
-    if run_type is RunType.MOTHER:
+    in_flower = inputs.active_phase in HARVEST_ADVISORY_PHASES
+    if inputs.run_type is RunType.MOTHER:
         # Mother plants stay vegetative indefinitely and have no planned harvest window or slot.
         is_relevant = False
         slot_trigger_eligible = False
     else:
         is_relevant = in_flower or (
-            active_phase not in _POST_HARVEST_PHASES
-            and (harvest_ready_marked or trichome_trend.sample_count > 0)
+            inputs.active_phase not in _POST_HARVEST_PHASES
+            and (inputs.harvest_ready_marked or trichome_trend.sample_count > 0)
         )
         slot_trigger_eligible = (
             in_flower
-            and harvest_ready_marked
+            and inputs.harvest_ready_marked
             and slot_window.is_available
             and slot_window.is_open_now
         )
@@ -505,6 +509,6 @@ def evaluate_harvest_readiness(
         trichome_trend=trichome_trend,
         slot_window=slot_window,
         drying_readiness=drying_readiness,
-        harvest_ready_marked=harvest_ready_marked,
+        harvest_ready_marked=inputs.harvest_ready_marked,
         slot_trigger_eligible=slot_trigger_eligible,
     )

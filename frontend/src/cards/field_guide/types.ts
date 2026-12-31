@@ -56,18 +56,6 @@ export interface GlossaryItem {
   readonly file: string;
 }
 
-export type SettingsFinderSource = keyof FieldGuideUiStrings["setup_where_sources"];
-
-export interface SettingsFinderItem {
-  readonly id: string;
-  readonly topic: string;
-  readonly source: SettingsFinderSource;
-  readonly path: string;
-  readonly examples: string;
-  readonly keywords?: string;
-  readonly effect: string;
-}
-
 export interface FieldGuideLocale {
   readonly docs_lang?: string;
   readonly decimal_sep?: string;
@@ -77,7 +65,6 @@ export interface FieldGuideLocale {
   readonly triage_zones: TriageZone[];
   readonly chapters: HandbookChapter[];
   readonly glossary: GlossaryItem[];
-  readonly settings_map?: SettingsFinderItem[];
 }
 
 export interface LiveZoneReading {

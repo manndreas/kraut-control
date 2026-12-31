@@ -1,4 +1,4 @@
-import { html, nothing, render } from "lit";
+import { html, render } from "lit";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   buildStandardWsParams,
@@ -14,13 +14,13 @@ import {
   quantizePowerState,
   renderCardEmptyState,
   renderCardErrorBox,
-  renderCardHeader,
   renderDismissibleAlert,
   resolveCardLabels,
   resolveCardLang,
   resolveFieldGuidePath,
   resolveNavigationPath,
   resolveNextTabIndex,
+  sanitizeNavigationPath,
   tCard,
 } from "../src/cards/shared.ts";
 import type { CardI18nCatalog } from "../src/generated/i18n/locales.ts";
@@ -488,38 +488,21 @@ describe("cards/shared focus and roving-tabindex helpers", () => {
 });
 
 describe("cards/shared UI chrome template renderers", () => {
-  it("renders renderCardHeader with badge precedence, nothing fallback, and whitespace trimming", () => {
-    const host = document.createElement("div");
-
-    // `badges: nothing` must still fall back to `growboxBadge` instead of rendering an empty container
-    render(
-      renderCardHeader({
-        icon: "mdi:sprout",
-        title: "Tent",
-        badges: nothing,
-        growboxBadge: "  Tent A  ",
-      }),
-      host,
-    );
-    expect(host.querySelector(".kc-card-title ha-icon")?.getAttribute("aria-hidden")).toBe("true");
-    expect(host.querySelector(".kc-card-header-badges .kc-badge")?.textContent).toBe("Tent A");
-
-    // Whitespace-only growboxBadge omits badge container completely
-    render(renderCardHeader({ icon: "mdi:sprout", title: "Tent", growboxBadge: "   " }), host);
-    expect(host.querySelector(".kc-card-header-badges")).toBeNull();
-
-    // Custom badges take precedence over growboxBadge
-    render(
-      renderCardHeader({
-        icon: "mdi:sprout",
-        title: "Tent",
-        growboxBadge: "Ignored",
-        badges: html`<span class="custom-badge">Custom</span>`,
-      }),
-      host,
-    );
-    expect(host.querySelector(".custom-badge")?.textContent).toBe("Custom");
-    expect(host.querySelector(".kc-badge")).toBeNull();
+  it("sanitizes Lovelace navigation paths and fails closed on unsafe targets", () => {
+    expect(sanitizeNavigationPath("field-guide")).toBe("field-guide");
+    expect(sanitizeNavigationPath("  /kraut-control/journal  ")).toBe("/kraut-control/journal");
+    expect(sanitizeNavigationPath(null)).toBe("");
+    expect(sanitizeNavigationPath(undefined)).toBe("");
+    expect(sanitizeNavigationPath(42)).toBe("");
+    expect(sanitizeNavigationPath("   ")).toBe("");
+    expect(sanitizeNavigationPath("//evil.example/path")).toBe("");
+    expect(sanitizeNavigationPath("javascript:alert(1)")).toBe("");
+    expect(sanitizeNavigationPath("https://evil.example/x")).toBe("");
+    expect(sanitizeNavigationPath("/bad path")).toBe("");
+    expect(sanitizeNavigationPath("/bad\\path")).toBe("");
+    expect(sanitizeNavigationPath("/bad\npath")).toBe("");
+    expect(sanitizeNavigationPath("/bad\u007fpath")).toBe("");
+    expect(sanitizeNavigationPath("/bad\u0085path")).toBe("");
   });
 
   it("renders renderDismissibleAlert with proper ARIA roles, optional wrappers, and data attributes", () => {

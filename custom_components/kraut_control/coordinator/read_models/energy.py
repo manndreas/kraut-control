@@ -17,6 +17,7 @@ from ...coercion import (
 )
 from ...const import DEFAULT_AUTOFLOWER_HOURS_ON
 from ...engine import (
+    EnergyForecastInputs,
     GeneticsType,
     GrowthPhase,
     PersistentCounters,
@@ -487,23 +488,25 @@ def compute_run_energy_projection(
             prior_key=lookup.prior_key if lookup is not None else None,
         )
         projection = project_run_electricity_cost(
-            current_energy_kwh=safe_current_kwh,
-            elapsed_hours=elapsed_hours,
-            price_per_kwh=safe_price,
-            phase=active_phase,
-            genetics=genetics,
-            phase_day=phase_day,
-            phase_plan=phase_plan,
-            autoflower_hours_on=safe_autoflower_hours,
-            active_hours_on=safe_active_hours,
-            active_light_intensity_pct=safe_active_intensity,
-            phase_energy_kwh=energy.phase_energy_kwh,
-            phase_energy_hours=energy.phase_energy_hours,
-            role_energy_kwh=energy.role_energy_kwh,
-            completed_phase_rates=completed_rates or None,
-            prior_phase_rates=prior_rates or None,
-            light_dim_curve=energy.light_dim_curve or None,
-            run_type=resolved_run_type,
+            EnergyForecastInputs(
+                current_energy_kwh=safe_current_kwh,
+                elapsed_hours=elapsed_hours,
+                price_per_kwh=safe_price,
+                phase=active_phase,
+                genetics=genetics,
+                phase_day=phase_day,
+                phase_plan=phase_plan,
+                autoflower_hours_on=safe_autoflower_hours,
+                active_hours_on=safe_active_hours,
+                active_light_intensity_pct=safe_active_intensity,
+                phase_energy_kwh=energy.phase_energy_kwh,
+                phase_energy_hours=energy.phase_energy_hours,
+                role_energy_kwh=energy.role_energy_kwh,
+                completed_phase_rates=completed_rates or None,
+                prior_phase_rates=prior_rates or None,
+                light_dim_curve=energy.light_dim_curve or None,
+                run_type=resolved_run_type,
+            )
         )
 
     remaining = (

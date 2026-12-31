@@ -37,6 +37,7 @@ from ...engine import (
     GeneticsType,
     GrowthPhase,
     HarvestReadinessEvaluation,
+    HarvestReadinessInputs,
     PersistentCounters,
     RunType,
     TrichomeSample,
@@ -386,24 +387,26 @@ def evaluate_coordinator_harvest_readiness(
     )
 
     evaluation = evaluate_harvest_readiness(
-        active_phase=stored.active_phase,
-        genetics=ctx.genetics,
-        run_day=view.total_days,
-        flower_day=view.flower_days,
-        expected_harvest_day=ctx.expected_harvest_day,
-        harvest_slot_preference=ctx.slot_preference,
-        harvest_ready_marked=ctx.harvest_ready_marked,
-        trichome_samples=ctx.samples,
-        now_utc=ctx.now_utc,
-        local_dt=local_dt,
-        lights_on_time=resolved_photo.effective_lights_on_time,
-        hours_on=effective_hours_on,
-        lock_light_off=ctx.lock_light_off,
-        next_light_transition_utc=projected_next_lights_on_utc,
-        has_lung_room=ctx.has_lung_room,
-        lung_room_temp_c=ctx.room_temp,
-        lung_room_rh_pct=ctx.room_rh,
-        run_type=ctx.run_type,
+        HarvestReadinessInputs(
+            active_phase=stored.active_phase,
+            genetics=ctx.genetics,
+            run_day=view.total_days,
+            flower_day=view.flower_days,
+            expected_harvest_day=ctx.expected_harvest_day,
+            harvest_slot_preference=ctx.slot_preference,
+            harvest_ready_marked=ctx.harvest_ready_marked,
+            trichome_samples=ctx.samples,
+            now_utc=ctx.now_utc,
+            local_dt=local_dt,
+            lights_on_time=resolved_photo.effective_lights_on_time,
+            hours_on=effective_hours_on,
+            lock_light_off=ctx.lock_light_off,
+            next_light_transition_utc=projected_next_lights_on_utc,
+            has_lung_room=ctx.has_lung_room,
+            lung_room_temp_c=ctx.room_temp,
+            lung_room_rh_pct=ctx.room_rh,
+            run_type=ctx.run_type,
+        )
     )
     cache.harvest_key = ctx.cache_key
     cache.harvest_value = evaluation

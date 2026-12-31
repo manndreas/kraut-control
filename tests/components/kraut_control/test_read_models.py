@@ -103,6 +103,7 @@ from custom_components.kraut_control.engine import (
     ControllerStatus,
     CuringContainerSnapshot,
     EnergyCounters,
+    EnergyForecastInputs,
     GeneticsType,
     GrowthPhase,
     IrrigationZoneConfig,
@@ -1385,12 +1386,14 @@ def test_run_energy_projection_warmup_and_entry_genetics() -> None:
     """Warmup remaining hours clamp safely and entry_genetics normalizes enum/string inputs."""
     complete = RunEnergyProjection(
         projection=project_run_electricity_cost(
-            current_energy_kwh=20.0,
-            elapsed_hours=48.0,
-            price_per_kwh=0.30,
-            phase=GrowthPhase.EARLY_VEG,
-            genetics=GeneticsType.PHOTOPERIOD,
-            phase_day=2,
+            EnergyForecastInputs(
+                current_energy_kwh=20.0,
+                elapsed_hours=48.0,
+                price_per_kwh=0.30,
+                phase=GrowthPhase.EARLY_VEG,
+                genetics=GeneticsType.PHOTOPERIOD,
+                phase_day=2,
+            )
         ),
         elapsed_hours=48.0,
         phase_day=2,

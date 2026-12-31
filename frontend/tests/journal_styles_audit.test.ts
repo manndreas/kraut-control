@@ -489,9 +489,7 @@ describe("journal/styles.ts composed cross-chunk cascade & specificity invariant
     }
     const keyframeSet = new Set(keyframeNames);
     expect(keyframeSet.size).toBe(keyframeNames.length);
-    expect(keyframeSet).toEqual(
-      new Set(["kc-panel-in", "kc-confirm-in", "kc-pulse", "kc-lb-spin", "jr-spin"]),
-    );
+    expect(keyframeSet).toEqual(new Set(["kc-panel-in", "kc-pulse", "kc-lb-spin", "jr-spin"]));
 
     for (const rule of composedRules) {
       const anim = rule.declarations.get("animation");

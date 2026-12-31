@@ -10,51 +10,10 @@
 import { css, html, nothing, type TemplateResult } from "lit";
 
 /**
- * Material 3 bullet-gauge polish layered over `KC_BULLET_GAUGE_STYLES`:
- * borderless recessed track, WCAG AA target-band boundaries in Light & Dark
- * modes, Forced Colors visibility, and smooth `--kc-dur-normal` motion.
+ * Empty compatibility sheet: Material 3 bullet-gauge rules now live directly
+ * inside `KC_BULLET_GAUGE_STYLES` (`styles/layout.ts`).
  */
-export const BULLET_GAUGE_STYLES = css`
-  .kc-gauge-track {
-    background: var(--kc-surface-recessed);
-    border: none;
-    box-shadow: none;
-  }
-
-  .kc-gauge-band {
-    background: color-mix(in srgb, var(--success-color, #10b981) 28%, transparent);
-    border-inline: 1.5px solid var(--kc-ok-accent);
-  }
-
-  .kc-gauge-needle {
-    border: 2px solid var(--kc-surface-card);
-    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.32);
-    transition: left var(--kc-dur-normal, 160ms)
-      var(--kc-ease-standard, cubic-bezier(0.2, 0, 0, 1));
-  }
-
-  @media (forced-colors: active) {
-    .kc-gauge-track {
-      border: 1px solid CanvasText;
-    }
-
-    .kc-gauge-band {
-      border-inline: 2px solid Highlight;
-    }
-
-    .kc-gauge-needle {
-      background: CanvasText;
-      border-color: Canvas;
-      box-shadow: none;
-    }
-  }
-
-  @media (prefers-reduced-motion: reduce) {
-    .kc-gauge-needle {
-      transition: none;
-    }
-  }
-`;
+export const BULLET_GAUGE_STYLES = css``;
 
 export interface BulletGaugeZone {
   /** Left offset in `%` (defaults to `0`). */
