@@ -40,7 +40,6 @@ from custom_components.kraut_control.const import (
     OPT_MIN_EXHAUST_PCT,
     SUBENTRY_TYPE_LUNG_ROOM,
 )
-from custom_components.kraut_control.coordinator import KrautControlCoordinator
 from custom_components.kraut_control.entity import always_supported
 from custom_components.kraut_control.identifiers import entity_unique_id
 from custom_components.kraut_control.models import KrautControlConfigEntry
@@ -62,6 +61,8 @@ from custom_components.kraut_control.settings_catalog import (
     get_numeric_bounds,
     get_setting_spec,
 )
+
+from ._stubs import as_coordinator
 
 
 def _desc_by_key(
@@ -122,10 +123,6 @@ def _make_stub_coordinator(
         async_update_option_value=AsyncMock(),
         async_update_lung_room_setting=AsyncMock(),
     )
-
-
-def _as_coordinator(stub: SimpleNamespace) -> KrautControlCoordinator:
-    return cast(KrautControlCoordinator, stub)
 
 
 def test_module_exports_and_catalog_unit_mapping_immutability() -> None:
@@ -243,7 +240,7 @@ def test_descriptions_preserve_catalog_parity_and_capability_identity() -> None:
 
 def test_always_supported_default_gate() -> None:
     """Default capability gate returns True for unconditional descriptions."""
-    coord = _as_coordinator(_make_stub_coordinator())
+    coord = as_coordinator(_make_stub_coordinator())
     assert always_supported(coord) is True
     custom = KrautControlNumberDescription(
         key="custom_num",
@@ -357,19 +354,19 @@ def test_validate_and_clamp_number_accepts_finite_values_and_clamps() -> None:
 )
 def test_has_lung_room_ventilation_gate(vent_raw: object, expected: bool) -> None:
     """Lung-room ventilation gate requires an attached subentry with a non-empty entity string."""
-    coord_no_sub = _as_coordinator(_make_stub_coordinator(lung_room_subentry=None))
+    coord_no_sub = as_coordinator(_make_stub_coordinator(lung_room_subentry=None))
     assert _has_lung_room_ventilation(coord_no_sub) is False
 
     sub_missing_key = _make_lung_subentry(data={})
     assert (
         _has_lung_room_ventilation(
-            _as_coordinator(_make_stub_coordinator(lung_room_subentry=sub_missing_key))
+            as_coordinator(_make_stub_coordinator(lung_room_subentry=sub_missing_key))
         )
         is False
     )
 
     sub = _make_lung_subentry(data={CONF_ROOM_VENTILATION_ENTITY: vent_raw})
-    coord = _as_coordinator(_make_stub_coordinator(lung_room_subentry=sub))
+    coord = as_coordinator(_make_stub_coordinator(lung_room_subentry=sub))
     assert _has_lung_room_ventilation(coord) is expected
 
 
@@ -408,7 +405,7 @@ def test_native_value_coerces_clamps_and_normalizes_stored_values(
     """``native_value`` safely coerces corrupt stored values, clamps bounds, and drops ``-0.0``."""
     desc = _desc_by_key(NUMBER_DESCRIPTIONS, "day_temp_offset")
     stub = _make_stub_coordinator(options={OPT_DAY_TEMP_OFFSET_C: stored_raw})
-    entity = KrautControlConfigNumber(_as_coordinator(stub), desc)
+    entity = KrautControlConfigNumber(as_coordinator(stub), desc)
 
     val = entity.native_value
     assert val == pytest.approx(expected)
@@ -421,7 +418,7 @@ def test_native_value_reflects_live_option_updates_without_stale_cache() -> None
     """Reading ``native_value`` observes subsequent in-place option mutations immediately."""
     desc = _desc_by_key(NUMBER_DESCRIPTIONS, "min_exhaust_speed")
     stub = _make_stub_coordinator(options={})
-    entity = KrautControlConfigNumber(_as_coordinator(stub), desc)
+    entity = KrautControlConfigNumber(as_coordinator(stub), desc)
 
     assert entity.native_value == 25.0
     stub.entry.options[OPT_MIN_EXHAUST_PCT] = 40.0
@@ -435,7 +432,7 @@ async def test_async_set_native_value_growbox_validation_clamping_and_write() ->
     """Growbox number writes validate, clamp, canonicalize ``-0.0``, and delegate to options."""
     desc = _desc_by_key(NUMBER_DESCRIPTIONS, "day_temp_offset")
     stub = _make_stub_coordinator()
-    entity = KrautControlConfigNumber(_as_coordinator(stub), desc)
+    entity = KrautControlConfigNumber(as_coordinator(stub), desc)
 
     assert entity.unique_id == entity_unique_id("entry_num_1", "day_temp_offset")
     assert entity.has_entity_name is True
@@ -471,7 +468,7 @@ async def test_lung_room_number_lifecycle_active_removed_and_replaced() -> None:
     desc = _desc_by_key(LUNG_ROOM_NUMBER_DESCRIPTIONS, "lung_room_max_rh")
     lung_sub = _make_lung_subentry("sub_lung_a", data={CONF_MAX_ROOM_RH_PCT: 58.0})
     stub = _make_stub_coordinator(lung_room_subentry=lung_sub)
-    entity = KrautControlConfigNumber(_as_coordinator(stub), desc, subentry=lung_sub)
+    entity = KrautControlConfigNumber(as_coordinator(stub), desc, subentry=lung_sub)
 
     assert entity.unique_id == entity_unique_id(
         "entry_num_1",
@@ -522,7 +519,7 @@ async def test_lung_room_temperature_clamping_with_corrupt_stored_values() -> No
     desc = _desc_by_key(LUNG_ROOM_NUMBER_DESCRIPTIONS, "lung_room_min_temp")
     lung_sub = _make_lung_subentry("sub_temp", data={CONF_MIN_ROOM_TEMP_C: "18.5"})
     stub = _make_stub_coordinator(lung_room_subentry=lung_sub)
-    entity = KrautControlConfigNumber(_as_coordinator(stub), desc, subentry=lung_sub)
+    entity = KrautControlConfigNumber(as_coordinator(stub), desc, subentry=lung_sub)
     assert entity.native_value == 18.5
 
     corrupt_sub = _make_lung_subentry("sub_temp", data={CONF_MIN_ROOM_TEMP_C: 99.0})

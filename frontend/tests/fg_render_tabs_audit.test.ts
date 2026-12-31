@@ -6,7 +6,15 @@
  */
 
 import { type CSSResult, css, html, nothing, render } from "lit";
-import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  onTestFinished as registerCleanup,
+  test,
+  vi,
+} from "vitest";
 
 import type { FieldGuideAiController } from "../src/cards/field_guide/ai_controller.ts";
 import type { FieldGuideCalcController } from "../src/cards/field_guide/calc_controller.ts";
@@ -59,12 +67,6 @@ const ALL_TAB_KEYS: readonly FieldGuideTabKey[] = [
   "setup",
   "chapters",
 ];
-
-const cleanups: Array<() => void> = [];
-
-function registerCleanup(fn: () => void): void {
-  cleanups.push(fn);
-}
 
 function renderToDiv(tpl: unknown): HTMLDivElement {
   const host = document.createElement("div");
@@ -355,9 +357,6 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  while (cleanups.length > 0) {
-    cleanups.pop()?.();
-  }
   vi.restoreAllMocks();
   document.documentElement.removeAttribute("dir");
   document.documentElement.style.direction = "";

@@ -6,6 +6,7 @@ import {
   type ConfirmActionHost,
   MAX_CONFIRM_TIMEOUT_MS,
 } from "../src/controllers/confirm_action.ts";
+import { flushMicrotasks } from "./helpers/async.ts";
 
 class DeferredHost implements ConfirmActionHost {
   public readonly controllers: ReactiveController[] = [];
@@ -59,11 +60,6 @@ class DeferredHost implements ConfirmActionHost {
       this._pendingUpdates.push({ resolve, reject });
     });
   }
-}
-
-async function flushMicrotasks(): Promise<void> {
-  await Promise.resolve();
-  await Promise.resolve();
 }
 
 function createShadowFixture(): {

@@ -69,7 +69,7 @@ from custom_components.kraut_control.runs.snapshots import (
     unique_run_media,
 )
 
-from ._helpers import make_growbox_entry, make_jpeg_bytes, patch_camera_fetch
+from ._helpers import make_jpeg_bytes, patch_camera_fetch, setup_tent
 
 _BASE_NOW = datetime(2026, 8, 10, 12, 0, tzinfo=UTC)
 
@@ -200,25 +200,23 @@ async def _setup_tent(
     phase: str = GrowthPhase.EARLY_VEG.value,
 ) -> KrautControlCoordinator:
     hass.config.config_dir = str(tmp_path)
-    hass.states.async_set("sensor.ss_temp", "24.0")
-    hass.states.async_set("sensor.ss_rh", "55.0")
+    extra_states: dict[str, tuple[str, None]] = {}
     options: dict[str, object] = {}
     if cameras is not None:
         for cam in cameras:
-            hass.states.async_set(cam["entity_id"], "idle")
+            extra_states[cam["entity_id"]] = ("idle", None)
         options[CONF_TENT_CAMERAS] = cameras
     if snapshots_per_day is not None:
         options[CONF_CAMERA_SNAPSHOTS_PER_DAY] = snapshots_per_day
-    entry = make_growbox_entry(
+    entry = await setup_tent(
+        hass,
         name=name,
-        temp_sensors=("sensor.ss_temp",),
-        humidity_sensors=("sensor.ss_rh",),
+        temp_sensor="sensor.ss_temp",
+        humidity_sensor="sensor.ss_rh",
+        extra_states=extra_states or None,
         initial_phase=phase,
         options=options,
     )
-    entry.add_to_hass(hass)
-    assert await hass.config_entries.async_setup(entry.entry_id)
-    await hass.async_block_till_done()
     coord: KrautControlCoordinator = entry.runtime_data.coordinator
     return coord
 

@@ -35,7 +35,6 @@ from custom_components.kraut_control.const import (
     SUBENTRY_TYPE_IRRIGATION_ZONE,
     SUBENTRY_TYPE_LUNG_ROOM,
 )
-from custom_components.kraut_control.engine.models import GrowthPhase
 from custom_components.kraut_control.frontend.const import (
     DASHBOARD_URL_PATH,
     FIELD_GUIDE_VIEW_PATH,
@@ -70,38 +69,13 @@ from custom_components.kraut_control.frontend.dashboard.views import (
 from custom_components.kraut_control.i18n import t_section
 from custom_components.kraut_control.models import (
     KrautControlConfigEntry,
-    KrautControlRuntimeData,
 )
 
 from ._helpers import make_growbox_entry
+from ._stubs import make_runtime_data
 
 _EN_LABELS: Mapping[str, str] = t_section("en", "dashboard")
 _DE_LABELS: Mapping[str, str] = t_section("de", "dashboard")
-
-
-def _make_runtime_data(
-    *,
-    is_unloading: bool = False,
-    active_phase: GrowthPhase = GrowthPhase.EARLY_FLOWER,
-    lung_room_subentry: ConfigSubentry | None = None,
-) -> KrautControlRuntimeData:
-    """Create a ``KrautControlRuntimeData`` backed by a minimal coordinator stub."""
-    fake_coord = SimpleNamespace(
-        is_unloading=is_unloading,
-        stored_state=SimpleNamespace(active_phase=active_phase),
-        lung_room_subentry=lung_room_subentry,
-        irrigation_zone_subentries=(),
-        curing_container_subentries=(),
-        room_key=None,
-    )
-    return KrautControlRuntimeData(
-        store=cast(Any, SimpleNamespace()),
-        state=cast(Any, SimpleNamespace()),
-        startup_grace=cast(Any, SimpleNamespace()),
-        override_tracker=cast(Any, SimpleNamespace()),
-        adapters={},
-        coordinator=cast(Any, fake_coord),
-    )
 
 
 def _make_stub_entry(
@@ -303,13 +277,13 @@ def test_coordinator_guards_and_strict_field_guide_option(hass: HomeAssistant) -
         hass,
         entry_id="01GUARD_NOTLOADED01",
         state=ConfigEntryState.NOT_LOADED,
-        runtime_data=_make_runtime_data(lung_room_subentry=lung_sub),
+        runtime_data=make_runtime_data(lung_room_subentry=lung_sub),
     )
     disabled = _make_stub_entry(
         hass,
         entry_id="01GUARD_DISABLED002",
         disabled_by=ConfigEntryDisabler.USER,
-        runtime_data=_make_runtime_data(lung_room_subentry=lung_sub),
+        runtime_data=make_runtime_data(lung_room_subentry=lung_sub),
     )
     no_runtime = _make_stub_entry(hass, entry_id="01GUARD_NORUNTIME03", runtime_data=None)
     wrong_runtime = _make_stub_entry(
@@ -320,17 +294,17 @@ def test_coordinator_guards_and_strict_field_guide_option(hass: HomeAssistant) -
     unloading = _make_stub_entry(
         hass,
         entry_id="01GUARD_UNLOADING05",
-        runtime_data=_make_runtime_data(is_unloading=True, lung_room_subentry=lung_sub),
+        runtime_data=make_runtime_data(is_unloading=True, lung_room_subentry=lung_sub),
     )
     active_no_lr = _make_stub_entry(
         hass,
         entry_id="01GUARD_ACTIVE_NLR6",
-        runtime_data=_make_runtime_data(lung_room_subentry=None),
+        runtime_data=make_runtime_data(lung_room_subentry=None),
     )
     active_lr = _make_stub_entry(
         hass,
         entry_id="01GUARD_ACTIVE_LR07",
-        runtime_data=_make_runtime_data(lung_room_subentry=lung_sub),
+        runtime_data=make_runtime_data(lung_room_subentry=lung_sub),
     )
 
     for inactive in (not_loaded, disabled, no_runtime, wrong_runtime, unloading):
@@ -698,7 +672,7 @@ def test_direct_growbox_view_devices_and_guide_guard_inactive_entries(
         hass,
         name="Teardown Tent",
         entry_id="01TEARDOWN00000001",
-        runtime_data=_make_runtime_data(is_unloading=True),
+        runtime_data=make_runtime_data(is_unloading=True),
     )
     no_runtime = _make_stub_entry(
         hass,
@@ -859,12 +833,12 @@ async def test_build_dashboard_config_empty_inactive_and_whitespace_language(
         hass,
         entry_id="01DASH_NOTLOADED1",
         state=ConfigEntryState.NOT_LOADED,
-        runtime_data=_make_runtime_data(),
+        runtime_data=make_runtime_data(),
     )
     _make_stub_entry(
         hass,
         entry_id="01DASH_UNLOADING2",
-        runtime_data=_make_runtime_data(is_unloading=True),
+        runtime_data=make_runtime_data(is_unloading=True),
     )
 
     empty = build_dashboard_config(hass, language="   ")

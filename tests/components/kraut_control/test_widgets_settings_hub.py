@@ -12,7 +12,6 @@ import pytest
 from homeassistant.config_entries import ConfigEntryDisabler, ConfigSubentry
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
-from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.kraut_control.const import (
     CONF_REGISTER_SIDEBAR_DASHBOARD,
@@ -52,7 +51,7 @@ from custom_components.kraut_control.settings_catalog import (
     VALID_GROUP_KEYS,
 )
 
-from ._helpers import assert_matches_typeddict, make_growbox_entry
+from ._helpers import assert_matches_typeddict, make_growbox_entry, setup_tent
 
 
 def _assert_catalog_contract(payload: SettingsCatalogPayload, *, label: str) -> None:
@@ -104,39 +103,6 @@ def _make_lung_subentry(
         unique_id=subentry_id,
         data=MappingProxyType(data),
     )
-
-
-async def _setup_tent(
-    hass: HomeAssistant,
-    *,
-    name: str,
-    temp_eid: str,
-    rh_eid: str,
-    light_eid: str | None = None,
-    options: dict[str, object] | None = None,
-    subentries_data: list[dict[str, object]] | None = None,
-) -> MockConfigEntry:
-    """Register sensor states and set up a loaded growbox config entry."""
-    hass.states.async_set(temp_eid, "24.0")
-    hass.states.async_set(rh_eid, "55.0")
-    if light_eid is not None:
-        hass.states.async_set(
-            light_eid,
-            "on",
-            {"brightness": 180, "supported_color_modes": ["brightness"]},
-        )
-    entry = make_growbox_entry(
-        name=name,
-        temp_sensors=(temp_eid,),
-        humidity_sensors=(rh_eid,),
-        grow_light=light_eid,
-        options=options,
-        subentries_data=subentries_data,
-    )
-    entry.add_to_hass(hass)
-    assert await hass.config_entries.async_setup(entry.entry_id)
-    await hass.async_block_till_done()
-    return entry
 
 
 def test_group_builders_match_canonical_growbox_group_specs() -> None:
@@ -611,23 +577,23 @@ async def test_build_settings_catalog_excludes_unloading_disabled_and_unloaded_e
     hass: HomeAssistant,
 ) -> None:
     """Unloading, disabled, not-loaded, and missing-runtime entries are excluded safely."""
-    active = await _setup_tent(
+    active = await setup_tent(
         hass,
         name="Active Tent",
-        temp_eid="sensor.hub_act_t",
-        rh_eid="sensor.hub_act_h",
+        temp_sensor="sensor.hub_act_t",
+        humidity_sensor="sensor.hub_act_h",
     )
-    unloading = await _setup_tent(
+    unloading = await setup_tent(
         hass,
         name="Unloading Tent",
-        temp_eid="sensor.hub_unl_t",
-        rh_eid="sensor.hub_unl_h",
+        temp_sensor="sensor.hub_unl_t",
+        humidity_sensor="sensor.hub_unl_h",
     )
-    disabled = await _setup_tent(
+    disabled = await setup_tent(
         hass,
         name="Disabled Tent",
-        temp_eid="sensor.hub_dis_t",
-        rh_eid="sensor.hub_dis_h",
+        temp_sensor="sensor.hub_dis_t",
+        humidity_sensor="sensor.hub_dis_h",
     )
     await hass.config_entries.async_set_disabled_by(disabled.entry_id, ConfigEntryDisabler.USER)
     await hass.async_block_till_done()
@@ -662,12 +628,13 @@ async def test_build_settings_catalog_cold_boot_disabled_status_and_naive_utc(
     hass: HomeAssistant,
 ) -> None:
     """Cold boot (coord.data=None), disabled status entity, and naive utcnow all work cleanly."""
-    entry = await _setup_tent(
+    entry = await setup_tent(
         hass,
         name="Cold Boot Tent",
-        temp_eid="sensor.hub_cold_t",
-        rh_eid="sensor.hub_cold_h",
-        light_eid="light.hub_cold_led",
+        temp_sensor="sensor.hub_cold_t",
+        humidity_sensor="sensor.hub_cold_h",
+        grow_light="light.hub_cold_led",
+        grow_light_attrs={"brightness": 180, "supported_color_modes": ["brightness"]},
     )
     coord = entry.runtime_data.coordinator
     coord.data = None
@@ -709,12 +676,13 @@ async def test_build_settings_catalog_scopes_ordering_shift_and_room_none_fallba
     hass.states.async_set("sensor.hub_lr_t", "21.0")
     hass.states.async_set("sensor.hub_lr_h", "48.0")
 
-    alpha = await _setup_tent(
+    alpha = await setup_tent(
         hass,
         name="Tent Alpha",
-        temp_eid="sensor.hub_a_t",
-        rh_eid="sensor.hub_a_h",
-        light_eid="light.hub_a_led",
+        temp_sensor="sensor.hub_a_t",
+        humidity_sensor="sensor.hub_a_h",
+        grow_light="light.hub_a_led",
+        grow_light_attrs={"brightness": 180, "supported_color_modes": ["brightness"]},
         subentries_data=[
             {
                 "subentry_id": "sub_lr_alpha",
@@ -731,11 +699,11 @@ async def test_build_settings_catalog_scopes_ordering_shift_and_room_none_fallba
             }
         ],
     )
-    beta = await _setup_tent(
+    beta = await setup_tent(
         hass,
         name="Tent Beta",
-        temp_eid="sensor.hub_b_t",
-        rh_eid="sensor.hub_b_h",
+        temp_sensor="sensor.hub_b_t",
+        humidity_sensor="sensor.hub_b_h",
         options={CONF_REGISTER_SIDEBAR_DASHBOARD: False},
     )
 

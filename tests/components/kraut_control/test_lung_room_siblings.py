@@ -3,11 +3,11 @@
 from __future__ import annotations
 
 from collections.abc import Collection
-from types import MappingProxyType, SimpleNamespace
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
-from homeassistant.config_entries import ConfigEntryState, ConfigSubentry
+from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant
 from pytest_homeassistant.common import MockConfigEntry
 
@@ -27,22 +27,7 @@ from custom_components.kraut_control.lung_room_siblings import (
     normalize_lung_room_name,
 )
 
-
-def _make_subentry(
-    subentry_id: str,
-    *,
-    data: dict[str, Any] | None = None,
-    title: str = "",
-    subentry_type: str = SUBENTRY_TYPE_LUNG_ROOM,
-) -> ConfigSubentry:
-    """Create a ``ConfigSubentry`` with immutable data for unit tests."""
-    return ConfigSubentry(
-        data=MappingProxyType(data or {}),
-        subentry_id=subentry_id,
-        subentry_type=subentry_type,
-        title=title,
-        unique_id=f"{subentry_type}:{subentry_id}",
-    )
+from ._stubs import make_subentry
 
 
 def test_module_exports() -> None:
@@ -152,7 +137,9 @@ def test_lung_room_key_precedence_and_fallbacks(
     expected: str,
 ) -> None:
     """Resolve room keys with CONF_ROOM_NAME > title > immutable subentry_id precedence."""
-    subentry = _make_subentry(subentry_id, data=data, title=title)
+    subentry = make_subentry(
+        subentry_id=subentry_id, data=data, title=title, subentry_type=SUBENTRY_TYPE_LUNG_ROOM
+    )
     key = lung_room_key(subentry)
     assert key == expected
     # Repeated calls stay strictly deterministic.
@@ -161,11 +148,34 @@ def test_lung_room_key_precedence_and_fallbacks(
 
 def test_lung_room_key_prevents_collisions_between_sentinel_and_unknown_rooms() -> None:
     """Keep emoji/punctuation rooms distinct from each other and from a literal 'Unknown' room."""
-    unknown_a = _make_subentry("sub_u1", data={CONF_ROOM_NAME: "Unknown"})
-    unknown_b = _make_subentry("sub_u2", data={CONF_ROOM_NAME: "Unknown!"})
-    emoji_a = _make_subentry("01KRAUTEMOJI000001", data={CONF_ROOM_NAME: "🌿"}, title="Lung Room")
-    emoji_b = _make_subentry("01KRAUTEMOJI000002", data={CONF_ROOM_NAME: "🔥"}, title="Lung Room")
-    punct = _make_subentry("01KRAUTPUNCT000003", data={CONF_ROOM_NAME: "!!!"}, title="Lung Room")
+    unknown_a = make_subentry(
+        subentry_id="sub_u1",
+        data={CONF_ROOM_NAME: "Unknown"},
+        subentry_type=SUBENTRY_TYPE_LUNG_ROOM,
+    )
+    unknown_b = make_subentry(
+        subentry_id="sub_u2",
+        data={CONF_ROOM_NAME: "Unknown!"},
+        subentry_type=SUBENTRY_TYPE_LUNG_ROOM,
+    )
+    emoji_a = make_subentry(
+        subentry_id="01KRAUTEMOJI000001",
+        data={CONF_ROOM_NAME: "🌿"},
+        title="Lung Room",
+        subentry_type=SUBENTRY_TYPE_LUNG_ROOM,
+    )
+    emoji_b = make_subentry(
+        subentry_id="01KRAUTEMOJI000002",
+        data={CONF_ROOM_NAME: "🔥"},
+        title="Lung Room",
+        subentry_type=SUBENTRY_TYPE_LUNG_ROOM,
+    )
+    punct = make_subentry(
+        subentry_id="01KRAUTPUNCT000003",
+        data={CONF_ROOM_NAME: "!!!"},
+        title="Lung Room",
+        subentry_type=SUBENTRY_TYPE_LUNG_ROOM,
+    )
 
     assert lung_room_key(unknown_a) == lung_room_key(unknown_b) == "unknown"
     keys = {
@@ -431,7 +441,9 @@ def test_iter_lung_room_siblings_guards_bare_strings_and_empty_collections() -> 
 
 def test_iter_lung_room_siblings_skips_missing_or_malformed_subentries() -> None:
     """Skip entries with missing/non-mapping subentries and non-ConfigSubentry values safely."""
-    valid_sub = _make_subentry("sub_ok", data={CONF_ROOM_NAME: "Cellar"})
+    valid_sub = make_subentry(
+        subentry_id="sub_ok", data={CONF_ROOM_NAME: "Cellar"}, subentry_type=SUBENTRY_TYPE_LUNG_ROOM
+    )
     entry_missing_attr: Any = SimpleNamespace(entry_id="e1", state=ConfigEntryState.LOADED)
     entry_none_subs: Any = SimpleNamespace(
         entry_id="e2",

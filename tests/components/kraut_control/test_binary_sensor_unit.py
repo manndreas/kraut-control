@@ -3,10 +3,10 @@
 from __future__ import annotations
 
 import math
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from types import MappingProxyType, SimpleNamespace
+from types import SimpleNamespace
 from typing import cast
 from unittest.mock import MagicMock, patch
 
@@ -55,7 +55,6 @@ from custom_components.kraut_control.coordinator import (
 from custom_components.kraut_control.coordinator.read_models import (
     MoldAssessment,
     PhasePlanStatus,
-    ReadModelCache,
 )
 from custom_components.kraut_control.engine import (
     ActuatorRole,
@@ -97,6 +96,8 @@ from custom_components.kraut_control.i18n import resolve_hass_language
 from custom_components.kraut_control.models import KrautControlConfigEntry
 from custom_components.kraut_control.persistence import StoredGrowboxState
 
+from ._stubs import FakeEntityCoordinator, as_coordinator, make_subentry
+
 
 @dataclass(frozen=True, slots=True)
 class _FakeRuntimeData:
@@ -105,81 +106,9 @@ class _FakeRuntimeData:
     coordinator: KrautControlCoordinator
 
 
-class _FakeCoordinator:
-    """Minimal typed stand-in for ``KrautControlCoordinator`` used by binary sensor unit tests."""
-
-    def __init__(
-        self,
-        hass: HomeAssistant,
-        entry: MockConfigEntry,
-        *,
-        data: GrowboxCoordinatorData | None = None,
-        stored_state: StoredGrowboxState | None = None,
-        last_update_success: bool = True,
-        is_unloading: bool = False,
-    ) -> None:
-        self.hass = hass
-        self.entry = entry
-        self.data = data
-        self.stored_state = stored_state if stored_state is not None else StoredGrowboxState()
-        self.last_update_success = last_update_success
-        self.is_unloading = is_unloading
-        self.read_model_cache = ReadModelCache()
-        self.state_revision = 1
-
-    @property
-    def lung_room_subentry(self) -> ConfigSubentry | None:
-        """Mirror ``KrautControlCoordinator.lung_room_subentry``."""
-        subentries: Mapping[str, ConfigSubentry] = self.entry.subentries
-        for sub in subentries.values():
-            if sub.subentry_type == SUBENTRY_TYPE_LUNG_ROOM:
-                return sub
-        return None
-
-    @property
-    def curing_container_subentries(self) -> tuple[ConfigSubentry, ...]:
-        """Mirror ``KrautControlCoordinator.curing_container_subentries``."""
-        return tuple(
-            sub
-            for sub in self.entry.subentries.values()
-            if sub.subentry_type == SUBENTRY_TYPE_CURING_CONTAINER
-        )
-
-    @property
-    def irrigation_zone_subentries(self) -> tuple[ConfigSubentry, ...]:
-        """Mirror ``KrautControlCoordinator.irrigation_zone_subentries``."""
-        return tuple(
-            sub
-            for sub in self.entry.subentries.values()
-            if sub.subentry_type == SUBENTRY_TYPE_IRRIGATION_ZONE
-        )
-
-
-def _as_coordinator(fake: _FakeCoordinator) -> KrautControlCoordinator:
-    """Cast the lightweight test double to ``KrautControlCoordinator`` for strict typing."""
-    return cast(KrautControlCoordinator, fake)
-
-
 def _as_config_entry(entry: MockConfigEntry) -> KrautControlConfigEntry:
     """Cast ``MockConfigEntry`` to ``KrautControlConfigEntry`` for strict typing."""
     return cast(KrautControlConfigEntry, entry)
-
-
-def _make_subentry(
-    *,
-    subentry_id: str,
-    subentry_type: str,
-    title: str,
-    data: Mapping[str, object] | None = None,
-) -> ConfigSubentry:
-    """Build an immutable ``ConfigSubentry`` fixture."""
-    return ConfigSubentry(
-        data=MappingProxyType(dict(data) if data is not None else {}),
-        subentry_id=subentry_id,
-        subentry_type=subentry_type,
-        title=title,
-        unique_id=f"{subentry_type}:{subentry_id}",
-    )
 
 
 def _attach_subentries(entry: MockConfigEntry, *subentries: ConfigSubentry) -> None:
@@ -420,7 +349,7 @@ def test_module_exports_descriptions_and_invariants(hass: HomeAssistant) -> None
         )
 
     entry = MockConfigEntry(domain=DOMAIN, entry_id="entry_default_cap", data={})
-    coord = _as_coordinator(_FakeCoordinator(hass, entry))
+    coord = as_coordinator(FakeEntityCoordinator(hass, entry))
     assert _growbox_desc("condensation_risk").capability_fn(coord) is True
 
 
@@ -440,7 +369,7 @@ def test_capability_gates_for_light_leak_and_reservoir_sensors(hass: HomeAssista
             },
             options={CONF_TENT_DOOR_SENSOR: bad_door},
         )
-        assert leak_desc.capability_fn(_as_coordinator(_FakeCoordinator(hass, entry))) is False
+        assert leak_desc.capability_fn(as_coordinator(FakeEntityCoordinator(hass, entry))) is False
 
     # Valid (including whitespace-padded) door sensor enables the guard sensor without a grow light.
     door_entry = MockConfigEntry(
@@ -449,7 +378,7 @@ def test_capability_gates_for_light_leak_and_reservoir_sensors(hass: HomeAssista
         data={},
         options={CONF_TENT_DOOR_SENSOR: "  binary_sensor.tent_door  "},
     )
-    assert leak_desc.capability_fn(_as_coordinator(_FakeCoordinator(hass, door_entry))) is True
+    assert leak_desc.capability_fn(as_coordinator(FakeEntityCoordinator(hass, door_entry))) is True
 
     # Grow-light binding alone enables the guard sensor without a door sensor.
     light_entry = MockConfigEntry(
@@ -462,7 +391,7 @@ def test_capability_gates_for_light_leak_and_reservoir_sensors(hass: HomeAssista
         },
         options={},
     )
-    assert leak_desc.capability_fn(_as_coordinator(_FakeCoordinator(hass, light_entry))) is True
+    assert leak_desc.capability_fn(as_coordinator(FakeEntityCoordinator(hass, light_entry))) is True
 
     # Reservoir sensor helper rejects blank and non-string values across all three keys.
     for invalid_data in (
@@ -494,28 +423,28 @@ async def test_async_setup_entry_growbox_and_subentry_registration(hass: HomeAss
         },
         options={CONF_FIRE_DETECTORS: ["binary_sensor.tent_smoke"]},
     )
-    lung_sub = _make_subentry(
+    lung_sub = make_subentry(
         subentry_id="sub_lung_1",
         subentry_type=SUBENTRY_TYPE_LUNG_ROOM,
         title="Basement Room",
     )
-    jar_a = _make_subentry(
+    jar_a = make_subentry(
         subentry_id="sub_jar_a",
         subentry_type=SUBENTRY_TYPE_CURING_CONTAINER,
         title="Jar A",
     )
-    jar_b = _make_subentry(
+    jar_b = make_subentry(
         subentry_id="sub_jar_b",
         subentry_type=SUBENTRY_TYPE_CURING_CONTAINER,
         title="Jar B",
     )
-    zone_plain = _make_subentry(
+    zone_plain = make_subentry(
         subentry_id="sub_irr_plain",
         subentry_type=SUBENTRY_TYPE_IRRIGATION_ZONE,
         title="Plain Bed",
         data={CONF_EC_SENSOR: "   ", CONF_PH_SENSOR: True},
     )
-    zone_res = _make_subentry(
+    zone_res = make_subentry(
         subentry_id="sub_irr_res",
         subentry_type=SUBENTRY_TYPE_IRRIGATION_ZONE,
         title="Hydro Bed",
@@ -524,7 +453,7 @@ async def test_async_setup_entry_growbox_and_subentry_registration(hass: HomeAss
     _attach_subentries(entry, lung_sub, jar_a, jar_b, zone_plain, zone_res)
     entry.add_to_hass(hass)
     entry.runtime_data = _FakeRuntimeData(
-        coordinator=_as_coordinator(_FakeCoordinator(hass, entry))
+        coordinator=as_coordinator(FakeEntityCoordinator(hass, entry))
     )
 
     recorded: list[tuple[list[Entity], str | None]] = []
@@ -591,7 +520,7 @@ async def test_async_setup_entry_growbox_and_subentry_registration(hass: HomeAss
     )
     min_entry.add_to_hass(hass)
     min_entry.runtime_data = _FakeRuntimeData(
-        coordinator=_as_coordinator(_FakeCoordinator(hass, min_entry))
+        coordinator=as_coordinator(FakeEntityCoordinator(hass, min_entry))
     )
     recorded_min: list[tuple[list[Entity], str | None]] = []
 
@@ -615,17 +544,17 @@ async def test_async_setup_entry_growbox_and_subentry_registration(hass: HomeAss
 def test_cold_boot_none_data_safety_for_all_entities_and_helpers(hass: HomeAssistant) -> None:
     """Return None on cold boot (coordinator.data is None) across every entity and helper."""
     entry = MockConfigEntry(domain=DOMAIN, entry_id="entry_cold", title="Cold Tent", data={})
-    lung_sub = _make_subentry(
+    lung_sub = make_subentry(
         subentry_id="sub_lung_cold",
         subentry_type=SUBENTRY_TYPE_LUNG_ROOM,
         title="Cold Room",
     )
-    jar_sub = _make_subentry(
+    jar_sub = make_subentry(
         subentry_id="sub_jar_cold",
         subentry_type=SUBENTRY_TYPE_CURING_CONTAINER,
         title="Cold Jar",
     )
-    irr_sub = _make_subentry(
+    irr_sub = make_subentry(
         subentry_id="sub_irr_cold",
         subentry_type=SUBENTRY_TYPE_IRRIGATION_ZONE,
         title="Cold Bed",
@@ -633,7 +562,7 @@ def test_cold_boot_none_data_safety_for_all_entities_and_helpers(hass: HomeAssis
     _attach_subentries(entry, lung_sub, jar_sub, irr_sub)
     entry.add_to_hass(hass)
 
-    coord = _as_coordinator(_FakeCoordinator(hass, entry, data=None))
+    coord = as_coordinator(FakeEntityCoordinator(hass, entry, data=None))
 
     for desc in GROWBOX_BINARY_SENSOR_DESCRIPTIONS:
         entity = KrautControlBinarySensor(coord, desc)
@@ -702,8 +631,8 @@ def test_growbox_binary_sensors_states_and_attributes(
     """Exercise every growbox binary sensor across active, inactive, unknown, and edge states."""
     entry = MockConfigEntry(domain=DOMAIN, entry_id="entry_gb_all", title="Tent", data={})
     entry.add_to_hass(hass)
-    fake_coord = _FakeCoordinator(hass, entry)
-    coord = _as_coordinator(fake_coord)
+    fake_coord = FakeEntityCoordinator(hass, entry)
+    coord = as_coordinator(fake_coord)
 
     # 1) condensation_risk: missing metrics -> None/{}; healthy -> False; high RH in DE -> True.
     cond_sensor = KrautControlBinarySensor(coord, _growbox_desc("condensation_risk"))
@@ -847,8 +776,8 @@ def test_phase_plan_due_and_harvest_slot_open_binary_sensors(
     entry = MockConfigEntry(domain=DOMAIN, entry_id="entry_coord_cb", title="Tent", data={})
     entry.add_to_hass(hass)
     stored = StoredGrowboxState(active_phase=GrowthPhase.LATE_FLOWER)
-    fake_coord = _FakeCoordinator(hass, entry, stored_state=stored)
-    coord = _as_coordinator(fake_coord)
+    fake_coord = FakeEntityCoordinator(hass, entry, stored_state=stored)
+    coord = as_coordinator(fake_coord)
 
     # 1) phase_plan_due
     plan_sensor = KrautControlBinarySensor(coord, _growbox_desc("phase_plan_due"))
@@ -949,17 +878,17 @@ def test_subentry_binary_sensors_states_attributes_and_non_finite_guards(
 ) -> None:
     """Cover Lung Room, Curing Container, and Irrigation Zone binary sensors including NaN RH."""
     entry = MockConfigEntry(domain=DOMAIN, entry_id="entry_sub_all", title="Tent", data={})
-    lung_sub = _make_subentry(
+    lung_sub = make_subentry(
         subentry_id="sub_lung_1",
         subentry_type=SUBENTRY_TYPE_LUNG_ROOM,
         title="Grow Room",
     )
-    jar_sub = _make_subentry(
+    jar_sub = make_subentry(
         subentry_id="sub_jar_2",
         subentry_type=SUBENTRY_TYPE_CURING_CONTAINER,
         title="Jar 2",
     )
-    irr_sub = _make_subentry(
+    irr_sub = make_subentry(
         subentry_id="sub_irr_1",
         subentry_type=SUBENTRY_TYPE_IRRIGATION_ZONE,
         title="Bed 1",
@@ -967,8 +896,8 @@ def test_subentry_binary_sensors_states_attributes_and_non_finite_guards(
     _attach_subentries(entry, lung_sub, jar_sub, irr_sub)
     entry.add_to_hass(hass)
 
-    fake_coord = _FakeCoordinator(hass, entry)
-    coord = _as_coordinator(fake_coord)
+    fake_coord = FakeEntityCoordinator(hass, entry)
+    coord = as_coordinator(fake_coord)
 
     lung_sensor = KrautControlSubentryBinarySensor(coord, LUNG_ROOM_MOLD_RISK_DESCRIPTION, lung_sub)
     jar_sensor = KrautControlSubentryBinarySensor(coord, CURING_BURP_DESCRIPTION, jar_sub)
@@ -1096,7 +1025,7 @@ def test_availability_unloading_detachment_and_subentry_type_validation(
 ) -> None:
     """Enforce unload/refresh availability, detached subentry isolation, and type validation."""
     entry = MockConfigEntry(domain=DOMAIN, entry_id="entry_avail", title="Avail Tent", data={})
-    lung_sub = _make_subentry(
+    lung_sub = make_subentry(
         subentry_id="sub_lr_avail",
         subentry_type=SUBENTRY_TYPE_LUNG_ROOM,
         title="Room",
@@ -1105,12 +1034,12 @@ def test_availability_unloading_detachment_and_subentry_type_validation(
     entry.add_to_hass(hass)
 
     room_wet = compute_psychrometrics(21.0, 72.0, leaf_temp_c=21.0, min_dew_point_spread_c=2.5)
-    fake_coord = _FakeCoordinator(
+    fake_coord = FakeEntityCoordinator(
         hass,
         entry,
         data=_make_tick_data(lung_room_metrics=room_wet, drying_equilibrium_reached=True),
     )
-    coord = _as_coordinator(fake_coord)
+    coord = as_coordinator(fake_coord)
 
     gb_sensor = KrautControlBinarySensor(coord, _growbox_desc("drying_equilibrium_ready"))
     lr_sensor = KrautControlSubentryBinarySensor(coord, LUNG_ROOM_MOLD_RISK_DESCRIPTION, lung_sub)
@@ -1142,7 +1071,7 @@ def test_availability_unloading_detachment_and_subentry_type_validation(
 
     # Reusing the same subentry_id with a different subentry_type stays isolated.
     entry.subentries = {
-        "sub_lr_avail": _make_subentry(
+        "sub_lr_avail": make_subentry(
             subentry_id="sub_lr_avail",
             subentry_type=SUBENTRY_TYPE_IRRIGATION_ZONE,
             title="Wrong Type",
@@ -1160,10 +1089,10 @@ def test_availability_unloading_detachment_and_subentry_type_validation(
         data={CONF_NAME: "Guard Tent"},
     )
     guard_entry.add_to_hass(hass)
-    guard_coord = _as_coordinator(_FakeCoordinator(hass, guard_entry))
+    guard_coord = as_coordinator(FakeEntityCoordinator(hass, guard_entry))
     dev_reg = dr.async_get(hass)
 
-    jar_sub = _make_subentry(
+    jar_sub = make_subentry(
         subentry_id="sub_jar_guard",
         subentry_type=SUBENTRY_TYPE_CURING_CONTAINER,
         title="Jar Guard",
@@ -1184,9 +1113,9 @@ def test_availability_unloading_detachment_and_subentry_type_validation(
         is_on_fn=lambda _d, _sid: True,
     )
     _attach_subentries(guard_entry, jar_sub)
-    custom_fake = _FakeCoordinator(hass, guard_entry, data=_make_tick_data())
+    custom_fake = FakeEntityCoordinator(hass, guard_entry, data=_make_tick_data())
     custom_sensor = KrautControlSubentryBinarySensor(
-        _as_coordinator(custom_fake),
+        as_coordinator(custom_fake),
         custom_desc,
         jar_sub,
     )
@@ -1200,7 +1129,7 @@ def test_availability_unloading_detachment_and_subentry_type_validation(
 def test_mold_risk_write_signature_gating(hass: HomeAssistant) -> None:
     """Suppress redundant off-state writes on healthy RH/spread drift while alerting immediately."""
     entry = MockConfigEntry(domain=DOMAIN, entry_id="entry_gate_bs", title="Gate Tent", data={})
-    lung_sub = _make_subentry(
+    lung_sub = make_subentry(
         subentry_id="sub_lr_gate",
         subentry_type=SUBENTRY_TYPE_LUNG_ROOM,
         title="Room",
@@ -1240,12 +1169,12 @@ def test_mold_risk_write_signature_gating(hass: HomeAssistant) -> None:
     wet_1 = compute_psychrometrics(24.0, 68.0, leaf_temp_c=22.0, min_dew_point_spread_c=2.5)
     wet_2 = compute_psychrometrics(24.0, 72.0, leaf_temp_c=22.0, min_dew_point_spread_c=2.5)
 
-    fake = _FakeCoordinator(
+    fake = FakeEntityCoordinator(
         hass,
         entry,
         data=_make_tick_data(growbox_metrics=ok_1, lung_room_metrics=ok_1),
     )
-    coord = _as_coordinator(fake)
+    coord = as_coordinator(fake)
     tent_mold = KrautControlBinarySensor(coord, _growbox_desc("condensation_risk"))
     room_mold = KrautControlSubentryBinarySensor(coord, LUNG_ROOM_MOLD_RISK_DESCRIPTION, lung_sub)
     plain = KrautControlBinarySensor(coord, _growbox_desc("sensor_degraded"))

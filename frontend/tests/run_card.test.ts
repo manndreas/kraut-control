@@ -51,7 +51,12 @@ import type {
   RunOverviewPayload,
   RunPhasePlanPayload,
 } from "../src/types.ts";
-import { createMockHass, mountCard, settle } from "./dom_helper.ts";
+import {
+  createMockHass,
+  mountCard,
+  shadowRootOf as requireShadowRoot,
+  settle,
+} from "./dom_helper.ts";
 import {
   makeRunCarbonFilter as makeAkf,
   makeRunEnergy as makeEnergy,
@@ -86,12 +91,6 @@ afterEach(() => {
   window.sessionStorage.clear();
   vi.restoreAllMocks();
 });
-
-function requireShadowRoot(card: KrautControlRunCard): ShadowRoot {
-  const root = card.shadowRoot;
-  assert.ok(root !== null, "Expected card.shadowRoot to be attached");
-  return root;
-}
 
 function requireEl(root: ParentNode, selector: string): HTMLElement {
   const el = root.querySelector(selector);

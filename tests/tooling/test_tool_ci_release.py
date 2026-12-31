@@ -25,21 +25,36 @@ _PINNED_SHA_RE = re.compile(r"^[^@]+@[0-9a-f]{40}$")
 _UPLOAD_ARTIFACT_PIN = "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9"
 
 
-def _assert_stdlib_only(script_path: Path) -> None:
-    """Assert that a helper module imports exclusively from the Python standard library."""
-    tree = ast.parse(script_path.read_text(encoding="utf-8"), filename=str(script_path))
+def _assert_stdlib_only(script_path: Path, *, _seen: set[Path] | None = None) -> None:
+    """Assert that a helper module (and any internal ``tools.*`` helpers) imports only stdlib."""
+    resolved = script_path.resolve()
+    seen = set() if _seen is None else _seen
+    if resolved in seen:
+        return
+    seen.add(resolved)
+
+    tree = ast.parse(resolved.read_text(encoding="utf-8"), filename=str(resolved))
     allowed = sys.stdlib_module_names | {"__future__"}
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
             for alias in node.names:
                 root_pkg = alias.name.split(".", 1)[0]
-                assert root_pkg in allowed, f"Non-stdlib import in {script_path.name}: {alias.name}"
+                assert root_pkg in allowed, f"Non-stdlib import in {resolved.name}: {alias.name}"
         elif isinstance(node, ast.ImportFrom):
             assert node.level == 0 and node.module is not None, (
-                f"Relative import in {script_path.name}"
+                f"Relative import in {resolved.name}"
             )
             root_pkg = node.module.split(".", 1)[0]
-            assert root_pkg in allowed, f"Non-stdlib import in {script_path.name}: {node.module}"
+            if node.module.startswith("tools."):
+                helper_path = ci_helpers.REPO_ROOT / Path(*node.module.split(".")).with_suffix(
+                    ".py"
+                )
+                assert helper_path.is_file(), (
+                    f"Missing internal helper for {resolved.name}: {node.module}"
+                )
+                _assert_stdlib_only(helper_path, _seen=seen)
+                continue
+            assert root_pkg in allowed, f"Non-stdlib import in {resolved.name}: {node.module}"
 
 
 def _make_release_repo(root: Path, *, version: str = "0.14.0") -> Path:
@@ -386,6 +401,34 @@ class TestCIHelpers:
 
     def test_visual_regression_workflows_and_change_classification(self) -> None:
         workflows_dir = ci_helpers.REPO_ROOT / ".github" / "workflows"
+        playwright_action_uses = "./.github/actions/setup-playwright-chromium"
+
+        # 0. Shared composite action pins external actions, sets shell: bash, and installs fonts.
+        action_path = (
+            ci_helpers.REPO_ROOT
+            / ".github"
+            / "actions"
+            / "setup-playwright-chromium"
+            / "action.yml"
+        )
+        action_cfg = load_yaml_dict(str(action_path))
+        assert action_cfg["runs"]["using"] == "composite"
+        action_steps = action_cfg["runs"]["steps"]
+        assert isinstance(action_steps, list) and action_steps
+        for step in action_steps:
+            assert isinstance(step, dict)
+            uses = step.get("uses")
+            if isinstance(uses, str):
+                assert _PINNED_SHA_RE.fullmatch(uses), f"Unpinned composite action step: {uses}"
+            run_script = step.get("run")
+            if isinstance(run_script, str):
+                assert step.get("shell") == "bash"
+                assert "${{" not in run_script
+        action_runs = [str(step.get("run") or "") for step in action_steps]
+        assert any(
+            "fonts-liberation" in cmd and "fonts-noto-core" in cmd and "fc-cache -f" in cmd
+            for cmd in action_runs
+        ), "setup-playwright-chromium composite action must install deterministic Linux fonts"
 
         # 1. update-visual-baselines.yml security, font pinning, and artifact upload invariants.
         update_wf = load_yaml_dict(str(workflows_dir / "update-visual-baselines.yml"))
@@ -411,7 +454,8 @@ class TestCIHelpers:
             assert isinstance(step, dict)
             uses = step.get("uses")
             if isinstance(uses, str):
-                assert _PINNED_SHA_RE.fullmatch(uses), f"Unpinned action: {uses}"
+                if not uses.startswith("./.github/actions/"):
+                    assert _PINNED_SHA_RE.fullmatch(uses), f"Unpinned action: {uses}"
                 if uses.startswith("actions/checkout@"):
                     checkout_with = step.get("with", {})
                     assert checkout_with.get("persist-credentials") is False
@@ -423,8 +467,8 @@ class TestCIHelpers:
         update_runs = [str(step.get("run") or "") for step in update_steps]
         font_step_idx = next(
             idx
-            for idx, cmd in enumerate(update_runs)
-            if "fonts-liberation" in cmd and "fonts-noto-core" in cmd and "fc-cache -f" in cmd
+            for idx, step in enumerate(update_steps)
+            if step.get("uses") == playwright_action_uses
         )
         gen_step_idx = next(
             idx
@@ -447,11 +491,10 @@ class TestCIHelpers:
         # 2. ci.yml frontend-browser installs deterministic Linux fonts and uploads failure diffs.
         ci_wf = load_yaml_dict(str(workflows_dir / "ci.yml"))
         ci_browser_steps = ci_wf["jobs"]["frontend-browser"]["steps"]
-        ci_browser_runs = [str(step.get("run") or "") for step in ci_browser_steps]
         ci_font_idx = next(
             idx
-            for idx, cmd in enumerate(ci_browser_runs)
-            if "fonts-liberation" in cmd and "fonts-noto-core" in cmd and "fc-cache -f" in cmd
+            for idx, step in enumerate(ci_browser_steps)
+            if step.get("uses") == playwright_action_uses
         )
         ci_test_idx = next(
             idx
@@ -483,8 +526,8 @@ class TestCIHelpers:
         compat_browser_runs = [str(step.get("run") or "") for step in compat_browser_steps]
         compat_font_idx = next(
             idx
-            for idx, cmd in enumerate(compat_browser_runs)
-            if "fonts-liberation" in cmd and "fonts-noto-core" in cmd and "fc-cache -f" in cmd
+            for idx, step in enumerate(compat_browser_steps)
+            if step.get("uses") == playwright_action_uses
         )
         compat_test_idx = next(
             idx

@@ -2,9 +2,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable
 from dataclasses import dataclass
-from types import MappingProxyType
 from typing import cast
 from unittest.mock import AsyncMock
 
@@ -44,6 +43,8 @@ from custom_components.kraut_control.engine.irrigation import (
 from custom_components.kraut_control.engine.models import ActuatorRole
 from custom_components.kraut_control.models import KrautControlConfigEntry
 
+from ._stubs import FakeEntityCoordinator, as_coordinator, make_subentry
+
 
 @dataclass(frozen=True, slots=True)
 class _FakeZoneResult:
@@ -73,8 +74,8 @@ class _FakeRuntimeData:
     coordinator: KrautControlCoordinator
 
 
-class _FakeCoordinator:
-    """Minimal typed stand-in for ``KrautControlCoordinator`` used by button unit tests."""
+class _FakeCoordinator(FakeEntityCoordinator):
+    """Typed stand-in adding button action mocks for button unit tests."""
 
     def __init__(
         self,
@@ -85,52 +86,23 @@ class _FakeCoordinator:
         is_unloading: bool = False,
         data: _FakeCoordinatorData | None = None,
     ) -> None:
-        self.hass = hass
-        self.entry = entry
-        self.last_update_success = last_update_success
-        self.is_unloading = is_unloading
-        self.data = data
+        super().__init__(
+            hass,
+            entry,
+            data=data,
+            last_update_success=last_update_success,
+            is_unloading=is_unloading,
+        )
         self.async_start_maintenance_pause = AsyncMock()
         self.async_resume_autopilot = AsyncMock()
         self.async_trigger_inspection_light = AsyncMock()
         self.async_water_zone_now = AsyncMock()
         self.async_clear_zone_lockout = AsyncMock()
 
-    @property
-    def irrigation_zone_subentries(self) -> tuple[ConfigSubentry, ...]:
-        """Mirror ``KrautControlCoordinator.irrigation_zone_subentries``."""
-        return tuple(
-            sub
-            for sub in self.entry.subentries.values()
-            if sub.subentry_type == SUBENTRY_TYPE_IRRIGATION_ZONE
-        )
-
-
-def _as_coordinator(fake: _FakeCoordinator) -> KrautControlCoordinator:
-    """Cast the lightweight test double to ``KrautControlCoordinator`` for strict typing."""
-    return cast(KrautControlCoordinator, fake)
-
 
 def _as_config_entry(entry: MockConfigEntry) -> KrautControlConfigEntry:
     """Cast ``MockConfigEntry`` to ``KrautControlConfigEntry`` for strict typing."""
     return cast(KrautControlConfigEntry, entry)
-
-
-def _make_subentry(
-    *,
-    subentry_id: str = "sub_irr_1",
-    subentry_type: str = SUBENTRY_TYPE_IRRIGATION_ZONE,
-    title: str = "Bed 1",
-    data: Mapping[str, object] | None = None,
-) -> ConfigSubentry:
-    """Build an immutable ``ConfigSubentry`` fixture."""
-    return ConfigSubentry(
-        data=MappingProxyType(dict(data) if data is not None else {}),
-        subentry_id=subentry_id,
-        subentry_type=subentry_type,
-        title=title,
-        unique_id=f"{subentry_type}:{subentry_id}",
-    )
 
 
 def _attach_subentries(entry: MockConfigEntry, *subentries: ConfigSubentry) -> None:
@@ -200,7 +172,7 @@ def test_module_exports_and_description_metadata(hass: HomeAssistant) -> None:
     assert reset_lockout.available_fn is not None
 
     empty_entry = MockConfigEntry(domain=DOMAIN, entry_id="entry_meta", data={})
-    coord = _as_coordinator(_FakeCoordinator(hass, empty_entry))
+    coord = as_coordinator(_FakeCoordinator(hass, empty_entry))
     assert _growbox_desc("maintenance_pause").capability_fn(coord) is True
     assert _growbox_desc("resume_autopilot").capability_fn(coord) is True
 
@@ -211,7 +183,7 @@ def test_inspection_light_capability_gating_for_grow_light_bindings(hass: HomeAs
 
     empty_entry = MockConfigEntry(domain=DOMAIN, entry_id="entry_empty", data={})
     assert (
-        inspection_desc.capability_fn(_as_coordinator(_FakeCoordinator(hass, empty_entry))) is False
+        inspection_desc.capability_fn(as_coordinator(_FakeCoordinator(hass, empty_entry))) is False
     )
 
     exhaust_only_entry = MockConfigEntry(
@@ -224,7 +196,7 @@ def test_inspection_light_capability_gating_for_grow_light_bindings(hass: HomeAs
         },
     )
     assert (
-        inspection_desc.capability_fn(_as_coordinator(_FakeCoordinator(hass, exhaust_only_entry)))
+        inspection_desc.capability_fn(as_coordinator(_FakeCoordinator(hass, exhaust_only_entry)))
         is False
     )
 
@@ -238,7 +210,7 @@ def test_inspection_light_capability_gating_for_grow_light_bindings(hass: HomeAs
         },
     )
     assert (
-        inspection_desc.capability_fn(_as_coordinator(_FakeCoordinator(hass, grow_light_entry)))
+        inspection_desc.capability_fn(as_coordinator(_FakeCoordinator(hass, grow_light_entry)))
         is True
     )
 
@@ -258,18 +230,20 @@ async def test_async_setup_entry_registers_growbox_and_multiple_irrigation_zone_
             ],
         },
     )
-    zone_a = _make_subentry(subentry_id="sub_zone_a", title="Bed A")
-    zone_b = _make_subentry(subentry_id="sub_zone_b", title="Bed B")
-    lung_sub = _make_subentry(
-        subentry_id="sub_lung_1",
-        subentry_type=SUBENTRY_TYPE_LUNG_ROOM,
-        title="Grow Room",
+    zone_a = make_subentry(
+        subentry_id="sub_zone_a", title="Bed A", subentry_type=SUBENTRY_TYPE_IRRIGATION_ZONE
+    )
+    zone_b = make_subentry(
+        subentry_id="sub_zone_b", title="Bed B", subentry_type=SUBENTRY_TYPE_IRRIGATION_ZONE
+    )
+    lung_sub = make_subentry(
+        subentry_id="sub_lung_1", subentry_type=SUBENTRY_TYPE_LUNG_ROOM, title="Grow Room"
     )
     _attach_subentries(entry, zone_a, lung_sub, zone_b)
     entry.add_to_hass(hass)
 
     fake_coord = _FakeCoordinator(hass, entry)
-    entry.runtime_data = _FakeRuntimeData(coordinator=_as_coordinator(fake_coord))
+    entry.runtime_data = _FakeRuntimeData(coordinator=as_coordinator(fake_coord))
 
     recorded: list[tuple[list[Entity], str | None]] = []
 
@@ -336,7 +310,7 @@ async def test_async_setup_entry_without_grow_light_or_irrigation_zones(
     )
     entry.add_to_hass(hass)
     fake_coord = _FakeCoordinator(hass, entry)
-    entry.runtime_data = _FakeRuntimeData(coordinator=_as_coordinator(fake_coord))
+    entry.runtime_data = _FakeRuntimeData(coordinator=as_coordinator(fake_coord))
 
     recorded: list[tuple[list[Entity], str | None]] = []
 
@@ -375,7 +349,7 @@ async def test_growbox_button_press_availability_unloading_and_exceptions(
     )
     entry.add_to_hass(hass)
     fake_coord = _FakeCoordinator(hass, entry)
-    coord = _as_coordinator(fake_coord)
+    coord = as_coordinator(fake_coord)
 
     maint_btn = KrautControlButton(coord, _growbox_desc("maintenance_pause"))
     resume_btn = KrautControlButton(coord, _growbox_desc("resume_autopilot"))
@@ -439,12 +413,14 @@ async def test_irrigation_water_now_button_availability_press_detachment_and_err
         title="Irr Tent",
         data={CONF_NAME: "Irr Tent"},
     )
-    irr_sub = _make_subentry(subentry_id="sub_bed_1", title="Bed 1")
+    irr_sub = make_subentry(
+        subentry_id="sub_bed_1", title="Bed 1", subentry_type=SUBENTRY_TYPE_IRRIGATION_ZONE
+    )
     _attach_subentries(entry, irr_sub)
     entry.add_to_hass(hass)
 
     fake_coord = _FakeCoordinator(hass, entry)
-    coord = _as_coordinator(fake_coord)
+    coord = as_coordinator(fake_coord)
     water_btn = KrautControlSubentryButton(coord, _irrigation_desc("water_now"), irr_sub)
 
     assert water_btn.unique_id == "entry_water_1_sub_bed_1_water_now"
@@ -475,10 +451,8 @@ async def test_irrigation_water_now_button_availability_press_detachment_and_err
 
     # Reusing the same subentry_id with a different subentry_type keeps the button detached.
     entry.subentries = {
-        "sub_bed_1": _make_subentry(
-            subentry_id="sub_bed_1",
-            subentry_type=SUBENTRY_TYPE_LUNG_ROOM,
-            title="Wrong Type",
+        "sub_bed_1": make_subentry(
+            subentry_id="sub_bed_1", subentry_type=SUBENTRY_TYPE_LUNG_ROOM, title="Wrong Type"
         )
     }
     assert water_btn.available is False
@@ -507,12 +481,14 @@ async def test_irrigation_lockout_reset_button_predicate_and_watchdog_protection
         title="Lockout Tent",
         data={CONF_NAME: "Lockout Tent"},
     )
-    irr_sub = _make_subentry(subentry_id="sub_lock_zone", title="Main Bed")
+    irr_sub = make_subentry(
+        subentry_id="sub_lock_zone", title="Main Bed", subentry_type=SUBENTRY_TYPE_IRRIGATION_ZONE
+    )
     _attach_subentries(entry, irr_sub)
     entry.add_to_hass(hass)
 
     fake_coord = _FakeCoordinator(hass, entry, data=None)
-    coord = _as_coordinator(fake_coord)
+    coord = as_coordinator(fake_coord)
     reset_btn = KrautControlSubentryButton(
         coord,
         _irrigation_desc("reset_irrigation_lockout"),
@@ -592,13 +568,11 @@ async def test_subentry_button_validation_guards_and_untyped_custom_description(
     )
     entry.add_to_hass(hass)
     fake_coord = _FakeCoordinator(hass, entry)
-    coord = _as_coordinator(fake_coord)
+    coord = as_coordinator(fake_coord)
     dev_reg = dr.async_get(hass)
 
-    wrong_sub = _make_subentry(
-        subentry_id="sub_jar_1",
-        subentry_type=SUBENTRY_TYPE_CURING_CONTAINER,
-        title="Cure Jar 1",
+    wrong_sub = make_subentry(
+        subentry_id="sub_jar_1", subentry_type=SUBENTRY_TYPE_CURING_CONTAINER, title="Cure Jar 1"
     )
     with pytest.raises(ValueError, match=SUBENTRY_TYPE_IRRIGATION_ZONE):
         KrautControlSubentryButton(coord, _irrigation_desc("water_now"), wrong_sub)

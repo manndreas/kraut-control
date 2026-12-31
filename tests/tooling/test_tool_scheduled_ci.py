@@ -92,16 +92,27 @@ class TestResolveHATarget:
     """Tests for resolving Home Assistant beta and dev compatibility targets."""
 
     def test_scheduled_ci_helpers_is_pure_stdlib(self) -> None:
-        script_path = _REPO_ROOT / "tools" / "scheduled_ci_helpers.py"
-        tree = ast.parse(script_path.read_text(encoding="utf-8"), filename=str(script_path))
         allowed = sys.stdlib_module_names | {"__future__"}
-        for node in ast.walk(tree):
-            if isinstance(node, ast.Import):
-                for alias in node.names:
-                    assert alias.name.split(".", 1)[0] in allowed
-            elif isinstance(node, ast.ImportFrom):
-                assert node.level == 0 and node.module is not None
-                assert node.module.split(".", 1)[0] in allowed
+        pending = [_REPO_ROOT / "tools" / "scheduled_ci_helpers.py"]
+        seen: set[Path] = set()
+        while pending:
+            script_path = pending.pop().resolve()
+            if script_path in seen:
+                continue
+            seen.add(script_path)
+            tree = ast.parse(script_path.read_text(encoding="utf-8"), filename=str(script_path))
+            for node in ast.walk(tree):
+                if isinstance(node, ast.Import):
+                    for alias in node.names:
+                        assert alias.name.split(".", 1)[0] in allowed
+                elif isinstance(node, ast.ImportFrom):
+                    assert node.level == 0 and node.module is not None
+                    if node.module.startswith("tools."):
+                        helper_path = _REPO_ROOT / Path(*node.module.split(".")).with_suffix(".py")
+                        assert helper_path.is_file()
+                        pending.append(helper_path)
+                        continue
+                    assert node.module.split(".", 1)[0] in allowed
 
     def test_resolve_beta_prefers_newer_prerelease_and_ignores_dev_and_yanked(
         self, tmp_path: Path
@@ -932,9 +943,38 @@ class TestWorkflowAndLycheeConfig:
                 assert isinstance(step, dict)
                 uses = step.get("uses")
                 if isinstance(uses, str):
-                    assert _PINNED_SHA_RE.fullmatch(uses), (
-                        f"Unpinned action in {workflow_path.name}:{job_name}: {uses}"
-                    )
+                    if uses.startswith("./.github/actions/"):
+                        action_yaml = _REPO_ROOT / uses[2:] / "action.yml"
+                        assert action_yaml.is_file(), (
+                            f"Missing local composite action {uses} referenced by "
+                            f"{workflow_path.name}:{job_name}"
+                        )
+                        action_raw = load_yaml_dict(str(action_yaml))
+                        assert action_raw.get("runs", {}).get("using") == "composite"
+                        action_steps = action_raw["runs"]["steps"]
+                        assert isinstance(action_steps, list) and action_steps
+                        for sub in action_steps:
+                            assert isinstance(sub, dict)
+                            sub_uses = sub.get("uses")
+                            if isinstance(sub_uses, str):
+                                assert _PINNED_SHA_RE.fullmatch(sub_uses), (
+                                    f"Unpinned action in {uses}: {sub_uses}"
+                                )
+                            sub_run = sub.get("run")
+                            if isinstance(sub_run, str):
+                                assert sub.get("shell") == "bash", (
+                                    f"Composite action {uses} run: step missing shell: bash"
+                                )
+                                assert "${{" not in sub_run, (
+                                    f"Direct GitHub expression interpolation in {uses} run: block"
+                                )
+                                assert "< <(" not in sub_run, (
+                                    f"Avoid Bash process substitution in {uses} run: block"
+                                )
+                    else:
+                        assert _PINNED_SHA_RE.fullmatch(uses), (
+                            f"Unpinned action in {workflow_path.name}:{job_name}: {uses}"
+                        )
                     if uses.startswith("actions/checkout@"):
                         assert step.get("with", {}).get("persist-credentials") is False, (
                             f"Missing persist-credentials: false in {workflow_path.name}:{job_name}"

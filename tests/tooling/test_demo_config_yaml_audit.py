@@ -39,7 +39,7 @@ from custom_components.kraut_control.engine import (
     fuse_zone_environment,
 )
 from tests._paths import TOOLS_DIR
-from tools import capture_screenshots as cs
+from tools._screenshots import seeding as ss_seeding
 
 DEMO_CONFIG_DIR: Final[Path] = TOOLS_DIR / "demo_config"
 DEMO_CONFIG_YAML: Final[Path] = DEMO_CONFIG_DIR / "configuration.yaml"
@@ -182,12 +182,12 @@ def test_demo_config_ha_schemas_loopback_http_and_core_metadata() -> None:
 
     core = CORE_CONFIG_SCHEMA(cfg["homeassistant"])
     assert core["unit_system"] == "metric"
-    assert core["time_zone"] == cs.DEMO_TIMEZONE
+    assert core["time_zone"] == ss_seeding.DEMO_TIMEZONE
     assert core["currency"] == "EUR"
     assert core.get("country") == "DE"
 
     validated_http = http.CONFIG_SCHEMA({"http": cfg["http"]})["http"]
-    expected_port = urlsplit(cs.BASE_URL).port
+    expected_port = urlsplit(ss_seeding.BASE_URL).port
     assert validated_http["server_port"] == expected_port
     hosts = validated_http.get("server_host")
     assert hosts, "Demo HTTP config must explicitly bind to loopback via server_host"
@@ -368,7 +368,7 @@ def test_demo_psychrometrics_sync_with_recorder_curves_and_ai_fixture() -> None:
 
     assert lung_psy.absolute_humidity_g_m3 < tent1_psy.absolute_humidity_g_m3
 
-    curves = cs._build_recorder_curves(49)
+    curves = ss_seeding._build_recorder_curves(49)
     assert curves["sensor.flower_tent_1_canopy_temperature"](48) == round(
         tent1_env.temperature_c, 1
     )

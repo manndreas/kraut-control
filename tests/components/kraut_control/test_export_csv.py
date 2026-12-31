@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import csv
 import io
-from datetime import UTC, datetime, timedelta, timezone, tzinfo
+from datetime import UTC, timedelta, timezone
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -14,6 +14,8 @@ from custom_components.kraut_control.runs.export.csv_export import (
     _sanitize_csv_text,
     format_climate_csv,
 )
+
+from ._stubs import NullOffsetTz
 
 EXPECTED_HEADERS = [
     "timestamp_utc",
@@ -26,19 +28,6 @@ EXPECTED_HEADERS = [
     "max",
     "change",
 ]
-
-
-class _NullOffsetTz(tzinfo):
-    """Minimal tzinfo returning None offsets to exercise astimezone ValueError fallback."""
-
-    def utcoffset(self, dt: datetime | None) -> timedelta | None:
-        return None
-
-    def dst(self, dt: datetime | None) -> timedelta | None:
-        return None
-
-    def tzname(self, dt: datetime | None) -> str | None:
-        return "NULL"
 
 
 class _HostileInt(int):
@@ -402,7 +391,7 @@ def test_format_climate_csv_timezone_dst_and_overflow_protection() -> None:
     # Null-offset tzinfo raises ValueError in astimezone; falls back to UTC date cleanly.
     null_tz_csv = format_climate_csv(
         {"statistics": {"temp": {"hourly": [{"t": "2026-07-01T12:00:00+00:00", "mean": 22.0}]}}},
-        local_tz=_NullOffsetTz(),
+        local_tz=NullOffsetTz(),
     )
     assert null_tz_csv is not None
     _, null_tz_rows = _parse_csv(null_tz_csv)

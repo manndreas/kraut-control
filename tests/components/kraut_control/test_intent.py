@@ -72,7 +72,7 @@ from custom_components.kraut_control.intent import (
     _format_phase_speech,
 )
 
-from ._helpers import async_noop_service, make_growbox_entry
+from ._helpers import async_noop_service, make_growbox_entry, setup_tent
 
 _FROZEN_DAY_UTC: Final = "2026-12-09T12:00:00+00:00"
 _FROZEN_NIGHT_UTC: Final = "2026-12-09T02:00:00+00:00"
@@ -107,40 +107,25 @@ async def _setup_growbox(
     """Set up a loaded KrautControl config entry and return its coordinator."""
     await hass.config.async_set_time_zone("UTC")
     _register_noop_services(hass)
-    temp_eid = f"sensor.{unique_id}_temp"
-    rh_eid = f"sensor.{unique_id}_rh"
-    light_eid = f"light.{unique_id}_led"
-    exhaust_eid = f"fan.{unique_id}_exhaust"
-
-    hass.states.async_set(temp_eid, temp)
-    hass.states.async_set(rh_eid, humidity)
-    hass.states.async_set(exhaust_eid, "on", {"percentage": 35, "supported_features": 1})
-    if with_light:
-        hass.states.async_set(
-            light_eid,
-            "on",
-            {"brightness": 200, "supported_color_modes": ["brightness"]},
-        )
-
-    entry = make_growbox_entry(
+    entry = await setup_tent(
+        hass,
         entry_id=entry_id,
         unique_id=unique_id,
         name=name,
-        temp_sensors=(temp_eid,),
-        humidity_sensors=(rh_eid,),
-        genetics_type="photoperiod",
+        temp_sensor=f"sensor.{unique_id}_temp",
+        humidity_sensor=f"sensor.{unique_id}_rh",
+        temp_state=temp,
+        humidity_state=humidity,
+        grow_light=f"light.{unique_id}_led" if with_light else None,
+        grow_light_attrs={"brightness": 200, "supported_color_modes": ["brightness"]},
+        exhaust_fan=f"fan.{unique_id}_exhaust",
+        exhaust_fan_attrs={"percentage": 35, "supported_features": 1},
         initial_phase=initial_phase,
         phase_day=5,
-        grow_light=light_eid if with_light else None,
-        lights_on_time="06:00:00",
-        exhaust_fan=exhaust_eid,
         operating_mode=operating_mode,
         options=options or {},
         subentries_data=subentries_data or [],
     )
-    entry.add_to_hass(hass)
-    assert await hass.config_entries.async_setup(entry.entry_id)
-    await hass.async_block_till_done()
     coord: KrautControlCoordinator = entry.runtime_data.coordinator
     return coord
 

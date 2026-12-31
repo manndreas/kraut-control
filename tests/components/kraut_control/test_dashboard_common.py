@@ -2,17 +2,15 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
 from types import MappingProxyType, SimpleNamespace
 from typing import Any, cast
 from unittest.mock import patch
 
 import pytest
-from homeassistant.config_entries import ConfigEntryDisabler, ConfigEntryState, ConfigSubentry
+from homeassistant.config_entries import ConfigEntryDisabler, ConfigEntryState
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 from homeassistant.util.yaml import dump as yaml_dump
-from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.kraut_control.const import (
     CARBON_FILTER_WEAR_RECOMMENDED_HOURS,
@@ -77,55 +75,12 @@ from custom_components.kraut_control.frontend.dashboard.common import (
     _with_alert_context,
 )
 from custom_components.kraut_control.frontend.schemas import StatusAlertConfigPayload
-from custom_components.kraut_control.identifiers import entity_unique_id
-from custom_components.kraut_control.models import KrautControlConfigEntry, KrautControlRuntimeData
+from custom_components.kraut_control.models import KrautControlConfigEntry
 
 from ._helpers import assert_matches_typeddict, make_growbox_entry
+from ._stubs import make_runtime_data, make_subentry, register_entity
 
 _DEFAULT_RUNTIME_SENTINEL: object = object()
-
-
-def _make_subentry(
-    subentry_type: str,
-    *,
-    subentry_id: str,
-    title: str = "",
-    data: Mapping[str, object] | None = None,
-) -> ConfigSubentry:
-    """Create a typed ``ConfigSubentry`` stub for dashboard common tests."""
-    return ConfigSubentry(
-        data=MappingProxyType(dict(data or {})),
-        subentry_type=subentry_type,
-        title=title,
-        unique_id=subentry_id or None,
-        subentry_id=subentry_id,
-    )
-
-
-def _make_runtime_data(
-    *,
-    is_unloading: bool = False,
-    lung_room_subentry: ConfigSubentry | None = None,
-    room_key: str | None = None,
-    irrigation_zones: tuple[ConfigSubentry, ...] = (),
-    curing_containers: tuple[ConfigSubentry, ...] = (),
-) -> KrautControlRuntimeData:
-    """Build a ``KrautControlRuntimeData`` backed by a minimal coordinator stub."""
-    coord = SimpleNamespace(
-        is_unloading=is_unloading,
-        lung_room_subentry=lung_room_subentry,
-        room_key=room_key,
-        irrigation_zone_subentries=irrigation_zones,
-        curing_container_subentries=curing_containers,
-    )
-    return KrautControlRuntimeData(
-        store=cast(Any, SimpleNamespace()),
-        state=cast(Any, SimpleNamespace()),
-        startup_grace=cast(Any, SimpleNamespace()),
-        override_tracker=cast(Any, SimpleNamespace()),
-        adapters={},
-        coordinator=cast(Any, coord),
-    )
 
 
 def _make_entry(
@@ -152,7 +107,7 @@ def _make_entry(
         object.__setattr__(entry, "state", state)
     object.__setattr__(entry, "disabled_by", disabled_by)
     if runtime_data is _DEFAULT_RUNTIME_SENTINEL:
-        entry.runtime_data = _make_runtime_data()
+        entry.runtime_data = make_runtime_data()
     elif runtime_data is not None:
         entry.runtime_data = cast(Any, runtime_data)
     return cast(KrautControlConfigEntry, entry)
@@ -170,31 +125,6 @@ def _make_fake_hass(
         async_entries=lambda domain: list(entries) if domain == DOMAIN else []
     )
     return cast(HomeAssistant, SimpleNamespace(config=config, config_entries=config_entries))
-
-
-def _register_entity(
-    entity_reg: er.EntityRegistry,
-    *,
-    entry: KrautControlConfigEntry,
-    domain: str,
-    key: str,
-    subentry_id: str | None = None,
-    disabled_by: er.RegistryEntryDisabler | None = None,
-    name: str | None = None,
-    original_name: str | None = None,
-) -> er.RegistryEntry:
-    """Register one KrautControl entity in HA's ``EntityRegistry``."""
-    reg_entry = entity_reg.async_get_or_create(
-        domain,
-        DOMAIN,
-        entity_unique_id(entry.entry_id, key, subentry_id=subentry_id),
-        config_entry=cast(MockConfigEntry, entry),
-        disabled_by=disabled_by,
-        original_name=original_name,
-    )
-    if name is not None:
-        reg_entry = entity_reg.async_update_entity(reg_entry.entity_id, name=name)
-    return reg_entry
 
 
 # ---------------------------------------------------------------------------
@@ -236,7 +166,7 @@ def test_loaded_entries_filters_inactive_disabled_foreign_and_unloading() -> Non
         "e_foreign",
         runtime_data=SimpleNamespace(coordinator=SimpleNamespace(is_unloading=False)),
     )
-    unloading = _make_entry("e_unloading", runtime_data=_make_runtime_data(is_unloading=True))
+    unloading = _make_entry("e_unloading", runtime_data=make_runtime_data(is_unloading=True))
     active_a = _make_entry("e_active_a", name="Alpha")
     active_b = _make_entry("e_active_b", name="Beta")
 
@@ -278,8 +208,8 @@ async def test_resolve_entry_in_list_precedence_fail_closed_entry_id_and_entity_
     foreign = _make_entry("01FOREIGN9999", name="Foreign", hass=hass)
 
     entity_reg = er.async_get(hass)
-    space_ent = _register_entity(entity_reg, entry=e_space, domain="sensor", key="status")
-    foreign_ent = _register_entity(entity_reg, entry=foreign, domain="sensor", key="status")
+    space_ent = register_entity(entity_reg, entry=e_space, domain="sensor", key="status")
+    foreign_ent = register_entity(entity_reg, entry=foreign, domain="sensor", key="status")
     loaded = [e_dash, e_space, e_german, e_unknown, e_emoji]
 
     # Explicit entry_id: exact, whitespace-trimmed, missing, and fail-closed on blank string.
@@ -349,7 +279,7 @@ async def test_resolve_entry_for_widget_registry_short_circuit_and_unloading(
     entry_a = _make_entry("01DCWIDGETA01", name="Alpha Box", hass=hass)
     entry_b = _make_entry("01DCWIDGETB02", name="Beta Box", hass=hass)
     entity_reg = er.async_get(hass)
-    b_status = _register_entity(entity_reg, entry=entry_b, domain="sensor", key="status")
+    b_status = register_entity(entity_reg, entry=entry_b, domain="sensor", key="status")
 
     # Blank entity_id or explicit entry_id avoids touching er.async_get.
     with patch(
@@ -522,58 +452,58 @@ async def test_build_shared_room_status_eids_groups_and_guards_blank_keys(
     hass: HomeAssistant,
 ) -> None:
     """Group enabled lung_room_status entities by room key and skip missing/blank ones."""
-    lr_sub_a = _make_subentry(
-        SUBENTRY_TYPE_LUNG_ROOM,
+    lr_sub_a = make_subentry(
+        subentry_type=SUBENTRY_TYPE_LUNG_ROOM,
         subentry_id="lr_sub_a",
         title="Basement",
         data={CONF_ROOM_NAME: "Basement"},
     )
-    lr_sub_b = _make_subentry(
-        SUBENTRY_TYPE_LUNG_ROOM,
+    lr_sub_b = make_subentry(
+        subentry_type=SUBENTRY_TYPE_LUNG_ROOM,
         subentry_id="lr_sub_b",
         title="Basement",
         data={CONF_ROOM_NAME: "Basement"},
     )
-    lr_sub_blank = _make_subentry(
-        SUBENTRY_TYPE_LUNG_ROOM,
+    lr_sub_blank = make_subentry(
+        subentry_type=SUBENTRY_TYPE_LUNG_ROOM,
         subentry_id="   ",
         title="   ",
         data={CONF_ROOM_NAME: "   "},
     )
-    lr_sub_no_ent = _make_subentry(
-        SUBENTRY_TYPE_LUNG_ROOM,
+    lr_sub_no_ent = make_subentry(
+        subentry_type=SUBENTRY_TYPE_LUNG_ROOM,
         subentry_id="lr_sub_missing",
         title="Attic",
         data={CONF_ROOM_NAME: "Attic"},
     )
 
-    e_no_lr = _make_entry("e_no_lr", runtime_data=_make_runtime_data(), hass=hass)
+    e_no_lr = _make_entry("e_no_lr", runtime_data=make_runtime_data(), hass=hass)
     e_blank_key = _make_entry(
         "e_blank_key",
-        runtime_data=_make_runtime_data(lung_room_subentry=lr_sub_blank, room_key="   "),
+        runtime_data=make_runtime_data(lung_room_subentry=lr_sub_blank, room_key="   "),
         hass=hass,
     )
     e_a = _make_entry(
         "e_lr_a",
-        runtime_data=_make_runtime_data(lung_room_subentry=lr_sub_a, room_key="basement"),
+        runtime_data=make_runtime_data(lung_room_subentry=lr_sub_a, room_key="basement"),
         hass=hass,
     )
     e_b = _make_entry(
         "e_lr_b",
-        runtime_data=_make_runtime_data(lung_room_subentry=lr_sub_b, room_key="   "),
+        runtime_data=make_runtime_data(lung_room_subentry=lr_sub_b, room_key="   "),
         hass=hass,
     )
     e_missing = _make_entry(
         "e_lr_missing",
-        runtime_data=_make_runtime_data(lung_room_subentry=lr_sub_no_ent, room_key="attic"),
+        runtime_data=make_runtime_data(lung_room_subentry=lr_sub_no_ent, room_key="attic"),
         hass=hass,
     )
 
     entity_reg = er.async_get(hass)
-    ent_a = _register_entity(
+    ent_a = register_entity(
         entity_reg, entry=e_a, domain="sensor", key="lung_room_status", subentry_id="lr_sub_a"
     )
-    ent_b = _register_entity(
+    ent_b = register_entity(
         entity_reg, entry=e_b, domain="sensor", key="lung_room_status", subentry_id="lr_sub_b"
     )
 
@@ -589,15 +519,15 @@ async def test_entity_registry_cache_blank_id_guards_and_disabled_filtering(
     """Guard blank IDs against ValueError, exclude disabled entities, and isolate scoped caches."""
     entry = _make_entry("01CACHEENTRY1", name="Cache Tent", hass=hass)
     entity_reg = er.async_get(hass)
-    enabled_ent = _register_entity(entity_reg, entry=entry, domain="sensor", key="status")
-    _register_entity(
+    enabled_ent = register_entity(entity_reg, entry=entry, domain="sensor", key="status")
+    register_entity(
         entity_reg,
         entry=entry,
         domain="sensor",
         key="disabled_key",
         disabled_by=er.RegistryEntryDisabler.USER,
     )
-    sub_ent = _register_entity(
+    sub_ent = register_entity(
         entity_reg,
         entry=entry,
         domain="sensor",
@@ -746,21 +676,21 @@ async def test_tile_button_badge_external_and_camera_builders_without_yaml_alias
     )
     entry_no_cam = _make_entry("01NOCAM000002", name="No Cam Tent", options={}, hass=hass)
     entity_reg = er.async_get(hass)
-    temp_ent = _register_entity(
+    temp_ent = register_entity(
         entity_reg,
         entry=entry,
         domain="sensor",
         key="canopy_temperature",
         original_name="Canopy Temp",
     )
-    nameless_ent = _register_entity(
+    nameless_ent = register_entity(
         entity_reg,
         entry=entry,
         domain="sensor",
         key="nameless_metric",
         original_name=None,
     )
-    btn_ent = _register_entity(
+    btn_ent = register_entity(
         entity_reg,
         entry=entry,
         domain="button",
@@ -950,33 +880,35 @@ async def test_status_alert_configs_full_matrix_and_schema_compliance(
     hass: HomeAssistant,
 ) -> None:
     """Cover core, lung-room, irrigation, curing, and carbon-filter alerts and edge cases."""
-    lr_sub = _make_subentry(SUBENTRY_TYPE_LUNG_ROOM, subentry_id="lr_1", title="Room 1")
-    irr_named = _make_subentry(
-        SUBENTRY_TYPE_IRRIGATION_ZONE,
+    lr_sub = make_subentry(
+        subentry_type=SUBENTRY_TYPE_LUNG_ROOM, subentry_id="lr_1", title="Room 1"
+    )
+    irr_named = make_subentry(
+        subentry_type=SUBENTRY_TYPE_IRRIGATION_ZONE,
         subentry_id="zone_1",
         title="Fallback Title",
         data={CONF_ZONE_NAME: "  Main Pots  "},
     )
-    irr_none_name = _make_subentry(
-        SUBENTRY_TYPE_IRRIGATION_ZONE,
+    irr_none_name = make_subentry(
+        subentry_type=SUBENTRY_TYPE_IRRIGATION_ZONE,
         subentry_id="zone_2",
         title="  Zone Two Title  ",
         data={CONF_ZONE_NAME: None},
     )
-    irr_blank = _make_subentry(
-        SUBENTRY_TYPE_IRRIGATION_ZONE,
+    irr_blank = make_subentry(
+        subentry_type=SUBENTRY_TYPE_IRRIGATION_ZONE,
         subentry_id="   ",
         title="   ",
         data={CONF_ZONE_NAME: "   "},
     )
-    jar_named = _make_subentry(
-        SUBENTRY_TYPE_CURING_CONTAINER,
+    jar_named = make_subentry(
+        subentry_type=SUBENTRY_TYPE_CURING_CONTAINER,
         subentry_id="jar_1",
         title="Jar Title",
         data={CONF_CONTAINER_NAME: None},
     )
-    jar_no_ent = _make_subentry(
-        SUBENTRY_TYPE_CURING_CONTAINER,
+    jar_no_ent = make_subentry(
+        subentry_type=SUBENTRY_TYPE_CURING_CONTAINER,
         subentry_id="jar_missing",
         title="Missing Jar",
         data={CONF_CONTAINER_NAME: "Missing Jar"},
@@ -986,7 +918,7 @@ async def test_status_alert_configs_full_matrix_and_schema_compliance(
         "01ALERTENTRY1",
         name="Alert Tent",
         options={CONF_LEAK_SENSOR: "binary_sensor.tent_leak"},
-        runtime_data=_make_runtime_data(
+        runtime_data=make_runtime_data(
             lung_room_subentry=lr_sub,
             irrigation_zones=(irr_named, irr_none_name, irr_blank),
             curing_containers=(jar_named, jar_no_ent),
@@ -996,18 +928,18 @@ async def test_status_alert_configs_full_matrix_and_schema_compliance(
     entity_reg = er.async_get(hass)
 
     # Core alerts
-    e_light_leak = _register_entity(
+    e_light_leak = register_entity(
         entity_reg, entry=entry, domain="binary_sensor", key="dark_period_light_leak"
     )
-    e_fault = _register_entity(entity_reg, entry=entry, domain="binary_sensor", key="device_fault")
-    e_degraded = _register_entity(
+    e_fault = register_entity(entity_reg, entry=entry, domain="binary_sensor", key="device_fault")
+    e_degraded = register_entity(
         entity_reg, entry=entry, domain="binary_sensor", key="sensor_degraded"
     )
-    e_cond = _register_entity(
+    e_cond = register_entity(
         entity_reg, entry=entry, domain="binary_sensor", key="condensation_risk"
     )
     # Lung room mold alert
-    e_lr_mold = _register_entity(
+    e_lr_mold = register_entity(
         entity_reg,
         entry=entry,
         domain="binary_sensor",
@@ -1015,28 +947,28 @@ async def test_status_alert_configs_full_matrix_and_schema_compliance(
         subentry_id="lr_1",
     )
     # Irrigation alerts (zone_1 has all 3; zone_2 has only lockout to cover missing-entity branches)
-    e_lock_1 = _register_entity(
+    e_lock_1 = register_entity(
         entity_reg,
         entry=entry,
         domain="binary_sensor",
         key="irrigation_lockout",
         subentry_id="zone_1",
     )
-    e_irr_stat_1 = _register_entity(
+    e_irr_stat_1 = register_entity(
         entity_reg,
         entry=entry,
         domain="sensor",
         key="irrigation_status",
         subentry_id="zone_1",
     )
-    e_drift_1 = _register_entity(
+    e_drift_1 = register_entity(
         entity_reg,
         entry=entry,
         domain="binary_sensor",
         key="reservoir_nutrient_drift",
         subentry_id="zone_1",
     )
-    e_lock_2 = _register_entity(
+    e_lock_2 = register_entity(
         entity_reg,
         entry=entry,
         domain="binary_sensor",
@@ -1044,7 +976,7 @@ async def test_status_alert_configs_full_matrix_and_schema_compliance(
         subentry_id="zone_2",
     )
     # Curing jar burp alert
-    e_burp_1 = _register_entity(
+    e_burp_1 = register_entity(
         entity_reg,
         entry=entry,
         domain="binary_sensor",
@@ -1052,7 +984,7 @@ async def test_status_alert_configs_full_matrix_and_schema_compliance(
         subentry_id="jar_1",
     )
     # Carbon filter wear sensor
-    e_akf = _register_entity(
+    e_akf = register_entity(
         entity_reg, entry=entry, domain="sensor", key="carbon_filter_wear_hours"
     )
 
@@ -1159,13 +1091,13 @@ async def test_status_alert_configs_full_matrix_and_schema_compliance(
         "01BLANKLEAK02",
         name="Blank Leak Tent",
         options={CONF_LEAK_SENSOR: "   "},
-        runtime_data=_make_runtime_data(
+        runtime_data=make_runtime_data(
             lung_room_subentry=lr_sub,
             irrigation_zones=(irr_named,),
         ),
         hass=hass,
     )
-    _register_entity(
+    register_entity(
         entity_reg,
         entry=entry_blank_leak,
         domain="sensor",
@@ -1203,7 +1135,7 @@ async def test_build_status_tiles_minimal_full_and_missing_status(hass: HomeAssi
     assert _build_status_tiles(entity_reg, entry) == []
 
     # Minimal card: no telemetry, blank language, None field_guide_path, no optional entities/alerts.
-    e_status = _register_entity(entity_reg, entry=entry, domain="sensor", key="status")
+    e_status = register_entity(entity_reg, entry=entry, domain="sensor", key="status")
     minimal = _build_status_tiles(
         entity_reg,
         entry,
@@ -1221,12 +1153,12 @@ async def test_build_status_tiles_minimal_full_and_missing_status(hass: HomeAssi
     ]
 
     # Full card: telemetry, normalized language, optional timers/resume, and integrated alerts.
-    e_resume = _register_entity(entity_reg, entry=entry, domain="button", key="resume_autopilot")
-    e_maint = _register_entity(
+    e_resume = register_entity(entity_reg, entry=entry, domain="button", key="resume_autopilot")
+    e_maint = register_entity(
         entity_reg, entry=entry, domain="sensor", key="maintenance_pause_ends_at"
     )
-    e_hold = _register_entity(entity_reg, entry=entry, domain="sensor", key="manual_hold_ends_at")
-    e_fault = _register_entity(entity_reg, entry=entry, domain="binary_sensor", key="device_fault")
+    e_hold = register_entity(entity_reg, entry=entry, domain="sensor", key="manual_hold_ends_at")
+    e_fault = register_entity(entity_reg, entry=entry, domain="binary_sensor", key="device_fault")
 
     full = _build_status_tiles(
         entity_reg,

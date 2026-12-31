@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import math
 from dataclasses import replace
 from datetime import UTC, datetime, time, timedelta, timezone
 from types import MappingProxyType
@@ -85,11 +84,7 @@ from custom_components.kraut_control.runs.entry_runs import (
 )
 
 from ._helpers import assert_matches_typeddict, make_growbox_entry
-
-
-def _is_positive_zero(value: float) -> bool:
-    """Return True when ``value`` is ``0.0`` and not IEEE-754 ``-0.0``."""
-    return value == 0.0 and math.copysign(1.0, value) == 1.0
+from ._stubs import is_positive_zero
 
 
 def _assert_strict_json_contract(payload: IrrigationOverviewPayload, *, label: str) -> None:
@@ -225,16 +220,16 @@ def test_numeric_sanitization_and_timestamp_helpers() -> None:
     """Verify finite-number coercion, -0.0 normalization, bounds, and UTC formatting."""
     assert _finite_float(12) == 12.0
     neg_zero = _finite_float(-0.0)
-    assert neg_zero is not None and _is_positive_zero(neg_zero)
+    assert neg_zero is not None and is_positive_zero(neg_zero)
     for bad in (None, True, False, "12.0", float("nan"), float("inf"), float("-inf")):
         assert _finite_float(bad) is None
 
     assert _non_negative_finite(5.5) == 5.5
     for non_pos in (-5.0, -0.0, 0.0, None, True, float("nan"), float("inf"), float("-inf")):
         res = _non_negative_finite(non_pos)
-        assert _is_positive_zero(res)
+        assert is_positive_zero(res)
 
-    assert _is_positive_zero(_round1(-0.04))
+    assert is_positive_zero(_round1(-0.04))
     assert _round1(12.36) == 12.4
 
     assert _safe_non_negative_int(3) == 3
@@ -245,7 +240,7 @@ def test_numeric_sanitization_and_timestamp_helpers() -> None:
 
     assert _sanitize_vwc_pct(45.56) == 45.6
     vwc_zero = _sanitize_vwc_pct(-0.0)
-    assert vwc_zero is not None and _is_positive_zero(vwc_zero)
+    assert vwc_zero is not None and is_positive_zero(vwc_zero)
     assert _sanitize_vwc_pct(100.0) == 100.0
     for invalid_vwc in (None, True, -0.1, 100.1, float("nan"), float("inf"), float("-inf")):
         assert _sanitize_vwc_pct(invalid_vwc) is None
@@ -255,15 +250,15 @@ def test_numeric_sanitization_and_timestamp_helpers() -> None:
     assert _normalize_band(float("nan"), 2.5, fallback_low=0.4, fallback_high=3.2) == (0.4, 2.5)
     assert _normalize_band(0.8, float("inf"), fallback_low=0.4, fallback_high=3.2) == (0.8, 3.2)
     neg_band = _normalize_band(-0.0, -0.0, fallback_low=0.4, fallback_high=3.2)
-    assert _is_positive_zero(neg_band[0]) and _is_positive_zero(neg_band[1])
+    assert is_positive_zero(neg_band[0]) and is_positive_zero(neg_band[1])
 
     assert _format_utc_iso(None) is None
     assert _format_utc_iso(datetime(2026, 6, 15, 10, 0, 0)) == "2026-06-15T10:00:00+00:00"
     plus_two = datetime(2026, 6, 15, 12, 0, 0, tzinfo=timezone(timedelta(hours=2)))
     assert _format_utc_iso(plus_two) == "2026-06-15T10:00:00+00:00"
 
-    assert _is_positive_zero(_compute_daily_budget_pct(0.0, 180.0))
-    assert _is_positive_zero(_compute_daily_budget_pct(20.0, 0.0))
+    assert is_positive_zero(_compute_daily_budget_pct(0.0, 180.0))
+    assert is_positive_zero(_compute_daily_budget_pct(20.0, 0.0))
     assert _compute_daily_budget_pct(90.0, 180.0) == 50.0
     assert _compute_daily_budget_pct(225.0, 180.0) == 125.0
     assert _compute_daily_budget_pct(1e308, 0.1) == 100.0
@@ -316,7 +311,7 @@ def test_metric_reading_advisor_mode_label_and_pulse_end_edge_cases() -> None:
         decimals=2,
     )
     assert neg_zero_metric is not None
-    assert neg_zero_metric["value"] is not None and _is_positive_zero(neg_zero_metric["value"])
+    assert neg_zero_metric["value"] is not None and is_positive_zero(neg_zero_metric["value"])
     assert neg_zero_metric["status"] == "ok"
     assert neg_zero_metric["entity_id"] == "sensor.kc_ec"
 
@@ -1025,10 +1020,10 @@ async def test_non_finite_corrupt_runtime_and_soak_pulsing_contract(
     assert z["name"] == "Coco Zone"  # falls back from blank cfg.name to sub.title
     assert z["vwc_pct"] is None
     assert z["vwc_unavailable"] is True
-    assert _is_positive_zero(z["target_vwc_band"][0]) and _is_positive_zero(z["target_vwc_band"][1])
+    assert is_positive_zero(z["target_vwc_band"][0]) and is_positive_zero(z["target_vwc_band"][1])
     assert z["custom_vwc_override"] is False
-    assert _is_positive_zero(z["pulse_seconds"])
-    assert _is_positive_zero(z["effective_pulse_seconds"])
+    assert is_positive_zero(z["pulse_seconds"])
+    assert is_positive_zero(z["effective_pulse_seconds"])
     assert z["daily_budget_pct"] == 100.0
     assert z["pulses_in_cycle"] == 0
     assert z["advisor_recommendation"] is None
@@ -1037,7 +1032,7 @@ async def test_non_finite_corrupt_runtime_and_soak_pulsing_contract(
     assert z["can_water_now"] is False
     assert z["ec"] is not None and z["ec"]["status"] == "unavailable"
     assert z["ph"] is not None and z["ph"]["min"] == 5.5 and z["ph"]["max"] == 7.0
-    assert z["ph"]["value"] is not None and _is_positive_zero(z["ph"]["value"])
+    assert z["ph"]["value"] is not None and is_positive_zero(z["ph"]["value"])
     assert z["water_temp"] is not None and z["water_temp"]["status"] == "unavailable"
 
     # 2) Soaking with explicit next_transition_utc and Pulsing without start/transition

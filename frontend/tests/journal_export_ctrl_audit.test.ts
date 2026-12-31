@@ -19,6 +19,7 @@ import { dismissFallbackToast } from "../src/toast.ts";
 import type { HomeAssistant, JournalPayload, JournalRunSummary } from "../src/types.ts";
 import { stubObjectUrls } from "./dom_helper.ts";
 import { makeJournalPayload, makeJournalRunSummary } from "./fixtures/payloads.ts";
+import { flushMicrotasks } from "./helpers/async.ts";
 
 class MockExportHost extends EventTarget implements JournalExportHost {
   public readonly controllers: ReactiveController[] = [];
@@ -100,12 +101,6 @@ function attachToggleButton(host: MockExportHost): {
   document.body.appendChild(container);
   host.shadowRoot = shadow;
   return { container, toggleBtn, focusSpy };
-}
-
-async function flushMicrotasks(): Promise<void> {
-  for (let i = 0; i < 4; i += 1) {
-    await Promise.resolve();
-  }
 }
 
 function makeZipResponse(opts?: {

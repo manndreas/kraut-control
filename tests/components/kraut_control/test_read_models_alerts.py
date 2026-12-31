@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import math
 from dataclasses import FrozenInstanceError, replace
-from datetime import UTC, datetime, time, timedelta, timezone, tzinfo
-from types import MappingProxyType, SimpleNamespace
+from datetime import UTC, datetime, time, timedelta, timezone
+from types import SimpleNamespace
 from typing import cast
 
 import pytest
@@ -90,24 +90,9 @@ from custom_components.kraut_control.engine.models import (
     StabilityBreakdown,
 )
 
+from ._stubs import NullOffsetTz, is_positive_zero, make_subentry
+
 NOW_UTC = datetime(2026, 6, 15, 12, 0, tzinfo=UTC)
-
-
-class _NullOffsetTz(tzinfo):
-    """Custom tzinfo returning ``None`` from ``utcoffset()`` (treated as naive by Python)."""
-
-    def utcoffset(self, dt: datetime | None) -> timedelta | None:
-        return None
-
-    def dst(self, dt: datetime | None) -> timedelta | None:
-        return None
-
-    def tzname(self, dt: datetime | None) -> str | None:
-        return None
-
-
-def _is_positive_zero(value: float) -> bool:
-    return value == 0.0 and math.copysign(1.0, value) > 0.0
 
 
 def _make_targets(
@@ -235,22 +220,6 @@ def _make_irrigation_runtime(
         nutrient_drift_detected=nutrient_drift_detected,
     )
     return IrrigationZoneRuntime(config=cfg, telemetry=telemetry, result=result)
-
-
-def _make_subentry(
-    subentry_id: str,
-    subentry_type: str,
-    *,
-    title: str = "",
-    data: dict[str, object] | None = None,
-) -> ConfigSubentry:
-    return ConfigSubentry(
-        data=MappingProxyType({} if data is None else data),
-        subentry_id=subentry_id,
-        subentry_type=subentry_type,
-        title=title,
-        unique_id=f"{subentry_type}:{subentry_id}",
-    )
 
 
 def _make_coord_stub(
@@ -499,10 +468,10 @@ def test_resolve_stability_summary_clamping_and_signed_zero_normalization() -> N
             run_stability_sum_hours=0.0,
         ),
     )
-    assert neg_zero.current_pct is not None and _is_positive_zero(neg_zero.current_pct)
-    assert neg_zero.run_avg_pct is not None and _is_positive_zero(neg_zero.run_avg_pct)
-    assert _is_positive_zero(neg_zero.run_avg_score)
-    assert neg_zero.instant_score is not None and _is_positive_zero(neg_zero.instant_score)
+    assert neg_zero.current_pct is not None and is_positive_zero(neg_zero.current_pct)
+    assert neg_zero.run_avg_pct is not None and is_positive_zero(neg_zero.run_avg_pct)
+    assert is_positive_zero(neg_zero.run_avg_score)
+    assert neg_zero.instant_score is not None and is_positive_zero(neg_zero.instant_score)
     assert neg_zero.level == "poor"
 
     bad_instant = resolve_stability_summary(
@@ -793,7 +762,7 @@ def test_collect_override_summary_exclusions_holds_dedup_and_timezones() -> None
     naive_past = datetime(2026, 6, 15, 11, 59)  # 11:59 UTC
     aware_plus2_future = datetime(2026, 6, 15, 14, 45, tzinfo=tz_plus2)  # 12:45 UTC
     aware_plus2_earlier = datetime(2026, 6, 15, 14, 15, tzinfo=tz_plus2)  # 12:15 UTC
-    null_tz_future = datetime(2026, 6, 15, 12, 20, tzinfo=_NullOffsetTz())  # 12:20 UTC
+    null_tz_future = datetime(2026, 6, 15, 12, 20, tzinfo=NullOffsetTz())  # 12:20 UTC
 
     actuators = (
         # Blank actuator ID with future hold must be skipped completely.
@@ -1074,8 +1043,8 @@ def test_compute_carbon_filter_wear_enablement_boundaries_and_sanitization() -> 
             akf_entry, PersistentCounters(carbon_filter_wear_hours=bad_hours)
         )
         assert sanitized is not None
-        assert _is_positive_zero(sanitized.wear_hours)
-        assert _is_positive_zero(sanitized.wear_pct)
+        assert is_positive_zero(sanitized.wear_hours)
+        assert is_positive_zero(sanitized.wear_pct)
         assert sanitized.status == "ok"
 
     # Boundary guards keep sub-threshold hours below 80 / 95 / 100 after 1-decimal rounding.
@@ -1127,7 +1096,9 @@ def test_evaluate_growbox_alerts_cold_start_none_data() -> None:
 
 def test_evaluate_growbox_alerts_clean_tick_no_active_alerts() -> None:
     """Healthy metrics below risk ceilings produce an empty alert snapshot."""
-    lung_sub = _make_subentry("lr_1", SUBENTRY_TYPE_LUNG_ROOM, title="Room")
+    lung_sub = make_subentry(
+        subentry_id="lr_1", subentry_type=SUBENTRY_TYPE_LUNG_ROOM, title="Room"
+    )
     coord = _make_coord_stub(
         entry_data={
             CONF_DEVICE_BINDINGS: [{"role": "exhaust_fan", "control": "fan.ex"}],
@@ -1155,42 +1126,48 @@ def test_evaluate_growbox_alerts_clean_tick_no_active_alerts() -> None:
 
 def test_evaluate_growbox_alerts_all_alert_channels_and_name_fallbacks() -> None:
     """Populates every P0/P1/maintenance channel with safe name and RH sanitization."""
-    lung_sub = _make_subentry("lr_main", SUBENTRY_TYPE_LUNG_ROOM, title="Basement")
-    irr_missing = _make_subentry("z_missing", SUBENTRY_TYPE_IRRIGATION_ZONE, title="Missing")
-    irr_locked = _make_subentry(
-        "z_locked",
-        SUBENTRY_TYPE_IRRIGATION_ZONE,
+    lung_sub = make_subentry(
+        subentry_id="lr_main", subentry_type=SUBENTRY_TYPE_LUNG_ROOM, title="Basement"
+    )
+    irr_missing = make_subentry(
+        subentry_id="z_missing", subentry_type=SUBENTRY_TYPE_IRRIGATION_ZONE, title="Missing"
+    )
+    irr_locked = make_subentry(
+        subentry_id="z_locked",
+        subentry_type=SUBENTRY_TYPE_IRRIGATION_ZONE,
         title="Locked Title",
-        data={CONF_ZONE_NAME: None},  # Falls back to title instead of "None"
+        data={CONF_ZONE_NAME: None},
     )
-    irr_unavail = _make_subentry(
-        "z_unavail",
-        SUBENTRY_TYPE_IRRIGATION_ZONE,
+    irr_unavail = make_subentry(
+        subentry_id="z_unavail",
+        subentry_type=SUBENTRY_TYPE_IRRIGATION_ZONE,
         title="Fallback Title",
-        data={CONF_ZONE_NAME: "   "},  # Whitespace falls back to title
+        data={CONF_ZONE_NAME: "   "},
     )
-    irr_clean = _make_subentry(
-        "z_clean",
-        SUBENTRY_TYPE_IRRIGATION_ZONE,
+    irr_clean = make_subentry(
+        subentry_id="z_clean",
+        subentry_type=SUBENTRY_TYPE_IRRIGATION_ZONE,
         title="",
         data={CONF_ZONE_NAME: "  Pot 3  "},
     )
-    jar_ok = _make_subentry("j_ok", SUBENTRY_TYPE_CURING_CONTAINER, title="Dry Jar")
-    jar_burp_valid = _make_subentry(
-        "j_valid",
-        SUBENTRY_TYPE_CURING_CONTAINER,
+    jar_ok = make_subentry(
+        subentry_id="j_ok", subentry_type=SUBENTRY_TYPE_CURING_CONTAINER, title="Dry Jar"
+    )
+    jar_burp_valid = make_subentry(
+        subentry_id="j_valid",
+        subentry_type=SUBENTRY_TYPE_CURING_CONTAINER,
         title="Title Jar",
         data={CONF_CONTAINER_NAME: None, CONF_BURP_ALERT_RH_PCT: 63.0},
     )
-    jar_burp_bad_rh = _make_subentry(
-        "j_bad_rh",
-        SUBENTRY_TYPE_CURING_CONTAINER,
+    jar_burp_bad_rh = make_subentry(
+        subentry_id="j_bad_rh",
+        subentry_type=SUBENTRY_TYPE_CURING_CONTAINER,
         title="",
         data={CONF_CONTAINER_NAME: "   ", CONF_BURP_ALERT_RH_PCT: "invalid"},
     )
-    jar_burp_missing_snap = _make_subentry(
-        "j_missing_snap",
-        SUBENTRY_TYPE_CURING_CONTAINER,
+    jar_burp_missing_snap = make_subentry(
+        subentry_id="j_missing_snap",
+        subentry_type=SUBENTRY_TYPE_CURING_CONTAINER,
         title="Ghost Jar",
         data={CONF_BURP_ALERT_RH_PCT: -0.0},
     )
@@ -1275,6 +1252,6 @@ def test_evaluate_growbox_alerts_all_alert_channels_and_name_fallbacks() -> None
         CuringBurpAlertJar("j_bad_rh", "", None, DEFAULT_CURING_JAR_BURP_RH_PCT),
         CuringBurpAlertJar("j_missing_snap", "Ghost Jar", None, 0.0),
     )
-    assert _is_positive_zero(snap.curing_burp_jars[2].threshold_rh_pct)
+    assert is_positive_zero(snap.curing_burp_jars[2].threshold_rh_pct)
     assert snap.carbon_filter_replace is not None
     assert snap.carbon_filter_replace.alert_severity == "error"

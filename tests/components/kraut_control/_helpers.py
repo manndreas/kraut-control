@@ -19,6 +19,7 @@ from unittest.mock import AsyncMock, patch
 
 from aiohttp import web
 from homeassistant import config_entries
+from homeassistant.components import websocket_api
 from homeassistant.components.http import KEY_HASS
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import CONF_NAME, EVENT_CALL_SERVICE
@@ -489,6 +490,11 @@ class FakeWsConnection:
                 await self.message_event.wait()
 
 
+def as_ws_conn(conn: FakeWsConnection) -> websocket_api.ActiveConnection:
+    """Cast a ``FakeWsConnection`` test double to ``ActiveConnection`` for strict typing."""
+    return cast(websocket_api.ActiveConnection, conn)
+
+
 def make_jpeg_bytes(
     *,
     size: tuple[int, int] = (64, 48),
@@ -513,6 +519,69 @@ def status_entity_id(hass: HomeAssistant, entry_id: str) -> str:
     )
     assert eid is not None, f"Missing status sensor for entry {entry_id}"
     return eid
+
+
+async def setup_tent(
+    hass: HomeAssistant,
+    *,
+    name: str = "Test Growbox",
+    entry_id: str | None = None,
+    unique_id: str | None = None,
+    temp_sensor: str = "sensor.t1",
+    humidity_sensor: str = "sensor.h1",
+    temp_state: str = "24.0",
+    humidity_state: str = "55.0",
+    grow_light: str | None = None,
+    grow_light_state: str = "on",
+    grow_light_attrs: Mapping[str, Any] | None = None,
+    exhaust_fan: str | None = None,
+    exhaust_fan_state: str = "on",
+    exhaust_fan_attrs: Mapping[str, Any] | None = None,
+    heater: str | None = None,
+    cooler: str | None = None,
+    extra_states: Mapping[str, tuple[str, Mapping[str, Any] | None]] | None = None,
+    genetics_type: str = "photoperiod",
+    initial_phase: str = "early_veg",
+    phase_day: int = 1,
+    lights_on_time: str = "06:00:00",
+    carbon_filter_installed: bool = True,
+    operating_mode: str = "autopilot",
+    options: Mapping[str, Any] | None = None,
+    subentries_data: Sequence[Mapping[str, Any]] | None = None,
+) -> MockConfigEntry:
+    """Seed sensor/actuator states, add a growbox entry, and set it up cleanly."""
+    hass.states.async_set(temp_sensor, temp_state)
+    hass.states.async_set(humidity_sensor, humidity_state)
+    if grow_light is not None:
+        hass.states.async_set(grow_light, grow_light_state, grow_light_attrs)
+    if exhaust_fan is not None:
+        hass.states.async_set(exhaust_fan, exhaust_fan_state, exhaust_fan_attrs)
+    if extra_states is not None:
+        for eid, (state_val, attrs) in extra_states.items():
+            hass.states.async_set(eid, state_val, attrs)
+    entry = make_growbox_entry(
+        entry_id=entry_id,
+        unique_id=unique_id,
+        name=name,
+        temp_sensors=(temp_sensor,),
+        humidity_sensors=(humidity_sensor,),
+        genetics_type=genetics_type,
+        initial_phase=initial_phase,
+        phase_day=phase_day,
+        grow_light=grow_light,
+        lights_on_time=lights_on_time,
+        exhaust_fan=exhaust_fan,
+        heater=heater,
+        cooler=cooler,
+        carbon_filter_installed=carbon_filter_installed,
+        operating_mode=operating_mode,
+        options=options,
+        subentries_data=subentries_data,
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    return entry
 
 
 async def setup_journal_tent(

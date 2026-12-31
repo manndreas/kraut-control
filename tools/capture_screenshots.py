@@ -5,7 +5,6 @@ from __future__ import annotations
 import argparse
 import asyncio
 import fnmatch
-import importlib
 import json
 import os
 import subprocess
@@ -19,170 +18,11 @@ from datetime import datetime
 from functools import partial
 from pathlib import Path
 from types import TracebackType
-from typing import TYPE_CHECKING, Any, Final, Protocol, TextIO, cast
+from typing import Final, Protocol, TextIO, cast
 
 import aiohttp
 
-if TYPE_CHECKING:
-    from tools._screenshots.fixtures import DEBUG_FIXTURE_PRESET_NAMES as DEBUG_FIXTURE_PRESET_NAMES
-    from tools._screenshots.fixtures import FIXTURE_PRESET_NAMES as FIXTURE_PRESET_NAMES
-    from tools._screenshots.fixtures import FIXTURE_PRESETS as FIXTURE_PRESETS
-    from tools._screenshots.fixtures import KRAUT_CONTROL_CARD_TAGS as KRAUT_CONTROL_CARD_TAGS
-    from tools._screenshots.fixtures import RESPONSIVE_BREAKPOINTS as RESPONSIVE_BREAKPOINTS
-    from tools._screenshots.fixtures import RESPONSIVE_VIEW_SLUGS as RESPONSIVE_VIEW_SLUGS
-    from tools._screenshots.fixtures import FixturePreset as FixturePreset
-    from tools._screenshots.fixtures import GrowboxFixtureSpec as GrowboxFixtureSpec
-    from tools._screenshots.fixtures import OptionsFlowStepSpec as OptionsFlowStepSpec
-    from tools._screenshots.fixtures import PostSetupAction as PostSetupAction
-    from tools._screenshots.fixtures import ResponsiveViewSpec as ResponsiveViewSpec
-    from tools._screenshots.fixtures import SubentryFlowSpec as SubentryFlowSpec
-    from tools._screenshots.fixtures import get_fixture_preset as get_fixture_preset
-    from tools._screenshots.fixtures import resolve_breakpoints as resolve_breakpoints
-    from tools._screenshots.fixtures import resolve_fixture_presets as resolve_fixture_presets
-    from tools._screenshots.fixtures import resolve_responsive_views as resolve_responsive_views
-    from tools._screenshots.fixtures import (
-        responsive_views_for_preset as responsive_views_for_preset,
-    )
-    from tools._screenshots.imaging import _OVERFLOW_CHECK_JS as _OVERFLOW_CHECK_JS
-    from tools._screenshots.imaging import (
-        _SHADOW_DOM_WALK_HELPERS_JS as _SHADOW_DOM_WALK_HELPERS_JS,
-    )
-    from tools._screenshots.imaging import SCREENSHOT_DIR as SCREENSHOT_DIR
-    from tools._screenshots.imaging import WEBP_LOSSLESS_METHOD as WEBP_LOSSLESS_METHOD
-    from tools._screenshots.imaging import WEBP_LOSSLESS_QUALITY as WEBP_LOSSLESS_QUALITY
-    from tools._screenshots.imaging import OverflowCheckResult as OverflowCheckResult
-    from tools._screenshots.imaging import _audit_dark_rgb as _audit_dark_rgb
-    from tools._screenshots.imaging import _AuditRow as _AuditRow
-    from tools._screenshots.imaging import _compute_card_clip as _compute_card_clip
-    from tools._screenshots.imaging import _compute_dialog_clip as _compute_dialog_clip
-    from tools._screenshots.imaging import _compute_fitted_height as _compute_fitted_height
-    from tools._screenshots.imaging import _copy_file_atomically as _copy_file_atomically
-    from tools._screenshots.imaging import _create_image_executor as _create_image_executor
-    from tools._screenshots.imaging import _encode_rgb_webp_and_audit as _encode_rgb_webp_and_audit
-    from tools._screenshots.imaging import (
-        _encode_webp_and_audit_worker as _encode_webp_and_audit_worker,
-    )
-    from tools._screenshots.imaging import _EncodeResult as _EncodeResult
-    from tools._screenshots.imaging import _ensure_existing_directory as _ensure_existing_directory
-    from tools._screenshots.imaging import (
-        _ensure_existing_regular_file as _ensure_existing_regular_file,
-    )
-    from tools._screenshots.imaging import _ensure_regular_or_missing as _ensure_regular_or_missing
-    from tools._screenshots.imaging import _is_within_screenshot_dir as _is_within_screenshot_dir
-    from tools._screenshots.imaging import _list_regular_theme_webps as _list_regular_theme_webps
-    from tools._screenshots.imaging import _optimize_screenshots as _optimize_screenshots
-    from tools._screenshots.imaging import _remove_path_safely as _remove_path_safely
-    from tools._screenshots.imaging import (
-        _reoptimize_webp_and_audit_worker as _reoptimize_webp_and_audit_worker,
-    )
-    from tools._screenshots.imaging import (
-        _report_optimization_and_audit as _report_optimization_and_audit,
-    )
-    from tools._screenshots.imaging import _validate_output_paths as _validate_output_paths
-    from tools._screenshots.imaging import _write_bytes_atomically as _write_bytes_atomically
-    from tools._screenshots.imaging import _write_text_atomically as _write_text_atomically
-    from tools._screenshots.imaging import evaluate_overflow_report as evaluate_overflow_report
-    from tools._screenshots.seeding import _MAX_ERROR_SNIPPET_CHARS as _MAX_ERROR_SNIPPET_CHARS
-    from tools._screenshots.seeding import _MAX_HTTP_RESPONSE_BYTES as _MAX_HTTP_RESPONSE_BYTES
-    from tools._screenshots.seeding import _MAX_LOG_TAIL_BYTES as _MAX_LOG_TAIL_BYTES
-    from tools._screenshots.seeding import _MAX_WS_MESSAGE_BYTES as _MAX_WS_MESSAGE_BYTES
-    from tools._screenshots.seeding import _SEEDED_JOURNAL_SPECS as _SEEDED_JOURNAL_SPECS
-    from tools._screenshots.seeding import _WS_COMMAND_TIMEOUT_S as _WS_COMMAND_TIMEOUT_S
-    from tools._screenshots.seeding import BASE_URL as BASE_URL
-    from tools._screenshots.seeding import CLIENT_ID as CLIENT_ID
-    from tools._screenshots.seeding import DEMO_AI_TASK_FIXTURE_DIR as DEMO_AI_TASK_FIXTURE_DIR
-    from tools._screenshots.seeding import DEMO_CONFIG_DIR as DEMO_CONFIG_DIR
-    from tools._screenshots.seeding import DEMO_FIXED_NOW as DEMO_FIXED_NOW
-    from tools._screenshots.seeding import DEMO_FIXED_NOW_UTC as DEMO_FIXED_NOW_UTC
-    from tools._screenshots.seeding import DEMO_TIMEZONE as DEMO_TIMEZONE
-    from tools._screenshots.seeding import (
-        FAST_RELOAD_AFTER_UPDATE_DELAY as FAST_RELOAD_AFTER_UPDATE_DELAY,
-    )
-    from tools._screenshots.seeding import _apply_post_setup_actions as _apply_post_setup_actions
-    from tools._screenshots.seeding import _as_json_object as _as_json_object
-    from tools._screenshots.seeding import _as_json_object_list as _as_json_object_list
-    from tools._screenshots.seeding import _build_demo_automations as _build_demo_automations
-    from tools._screenshots.seeding import (
-        _build_journal_entry_payloads as _build_journal_entry_payloads,
-    )
-    from tools._screenshots.seeding import _build_recorder_curves as _build_recorder_curves
-    from tools._screenshots.seeding import (
-        _build_recorder_curves_for_preset as _build_recorder_curves_for_preset,
-    )
-    from tools._screenshots.seeding import (
-        _build_tent_1_phase_schedule as _build_tent_1_phase_schedule,
-    )
-    from tools._screenshots.seeding import _cleanup_demo_dir as _cleanup_demo_dir
-    from tools._screenshots.seeding import _complete_onboarding as _complete_onboarding
-    from tools._screenshots.seeding import _create_demo_ai_task as _create_demo_ai_task
-    from tools._screenshots.seeding import _create_demo_automations as _create_demo_automations
-    from tools._screenshots.seeding import _create_demo_camera as _create_demo_camera
-    from tools._screenshots.seeding import _create_growbox_from_spec as _create_growbox_from_spec
-    from tools._screenshots.seeding import _create_tent_1_entry as _create_tent_1_entry
-    from tools._screenshots.seeding import _create_tent_2_entry as _create_tent_2_entry
-    from tools._screenshots.seeding import _CurveFn as _CurveFn
-    from tools._screenshots.seeding import _DemoClient as _DemoClient
-    from tools._screenshots.seeding import _ensure_dict_section as _ensure_dict_section
-    from tools._screenshots.seeding import (
-        _ensure_grow_room_area_and_device_map as _ensure_grow_room_area_and_device_map,
-    )
-    from tools._screenshots.seeding import _fast_ha_reload_delay as _fast_ha_reload_delay
-    from tools._screenshots.seeding import _JournalEntrySpec as _JournalEntrySpec
-    from tools._screenshots.seeding import _JsonObject as _JsonObject
-    from tools._screenshots.seeding import _JsonPayload as _JsonPayload
-    from tools._screenshots.seeding import _load_store_document as _load_store_document
-    from tools._screenshots.seeding import _make_diurnal_curve as _make_diurnal_curve
-    from tools._screenshots.seeding import _open_log_file_safely as _open_log_file_safely
-    from tools._screenshots.seeding import _optional_finite_float as _optional_finite_float
-    from tools._screenshots.seeding import _parse_bounding_box as _parse_bounding_box
-    from tools._screenshots.seeding import _patch_drying_tent_store as _patch_drying_tent_store
-    from tools._screenshots.seeding import _patch_entry_store as _patch_entry_store
-    from tools._screenshots.seeding import _patch_tent_1_store as _patch_tent_1_store
-    from tools._screenshots.seeding import _prepare_demo_dir as _prepare_demo_dir
-    from tools._screenshots.seeding import _read_log_tail as _read_log_tail
-    from tools._screenshots.seeding import _recorder_entities_ready as _recorder_entities_ready
-    from tools._screenshots.seeding import _redact_secrets as _redact_secrets
-    from tools._screenshots.seeding import _remaining_poll_sleep as _remaining_poll_sleep
-    from tools._screenshots.seeding import _require_str as _require_str
-    from tools._screenshots.seeding import (
-        _required_recorder_entities_for_preset as _required_recorder_entities_for_preset,
-    )
-    from tools._screenshots.seeding import (
-        _run_bounded_irrigation_pulse as _run_bounded_irrigation_pulse,
-    )
-    from tools._screenshots.seeding import _run_demo_hass as _run_demo_hass
-    from tools._screenshots.seeding import _run_overlapped_demo_setup as _run_overlapped_demo_setup
-    from tools._screenshots.seeding import _run_tending_buttons as _run_tending_buttons
-    from tools._screenshots.seeding import _seed_curve_entity_history as _seed_curve_entity_history
-    from tools._screenshots.seeding import (
-        _seed_demo_journal_and_metadata as _seed_demo_journal_and_metadata,
-    )
-    from tools._screenshots.seeding import _seed_drying_tent_state as _seed_drying_tent_state
-    from tools._screenshots.seeding import _seed_fixture_entries as _seed_fixture_entries
-    from tools._screenshots.seeding import _seed_logbook_chain as _seed_logbook_chain
-    from tools._screenshots.seeding import (
-        _seed_multi_phase_run_history as _seed_multi_phase_run_history,
-    )
-    from tools._screenshots.seeding import _seed_recorder_history as _seed_recorder_history
-    from tools._screenshots.seeding import (
-        _seed_snapshot_journal_entries as _seed_snapshot_journal_entries,
-    )
-    from tools._screenshots.seeding import _stage_demo_config_dir as _stage_demo_config_dir
-    from tools._screenshots.seeding import _store_path_for_entry as _store_path_for_entry
-    from tools._screenshots.seeding import _submit_flow as _submit_flow
-    from tools._screenshots.seeding import _terminate_process as _terminate_process
-    from tools._screenshots.seeding import _TokenBundle as _TokenBundle
-    from tools._screenshots.seeding import _validate_api_path as _validate_api_path
-    from tools._screenshots.seeding import _validate_base_url as _validate_base_url
-    from tools._screenshots.seeding import _validate_entry_id as _validate_entry_id
-    from tools._screenshots.seeding import _wait_for_entities as _wait_for_entities
-    from tools._screenshots.seeding import _wait_for_ha as _wait_for_ha
-    from tools._screenshots.seeding import _wait_for_populated_states as _wait_for_populated_states
-    from tools._screenshots.seeding import _wait_for_recorder_ready as _wait_for_recorder_ready
-    from tools._screenshots.seeding import _wait_for_store_file as _wait_for_store_file
-    from tools._screenshots.seeding import _wait_for_store_file_sync as _wait_for_store_file_sync
-    from tools._screenshots.seeding import _ws_url_for as _ws_url_for
-    from tools._screenshots.seeding import staged_demo_config_dir as staged_demo_config_dir
+from tools._screenshots import fixtures, imaging, seeding
 
 REPO_ROOT: Final[Path] = Path(__file__).resolve().parent.parent
 OUTPUT_DIR: Path = REPO_ROOT / "docs" / "images" / "screenshots"
@@ -254,196 +94,12 @@ _DEFAULT_MOCK_ENTITY_IDS: Final[tuple[str, ...]] = (
     "fan.room_ventilation",
 )
 
-_LAZY_EXPORTS: Final[dict[str, str]] = {
-    # fixtures
-    "DEBUG_FIXTURE_PRESET_NAMES": "fixtures",
-    "FIXTURE_PRESETS": "fixtures",
-    "FIXTURE_PRESET_NAMES": "fixtures",
-    "FixturePreset": "fixtures",
-    "GrowboxFixtureSpec": "fixtures",
-    "KRAUT_CONTROL_CARD_TAGS": "fixtures",
-    "OptionsFlowStepSpec": "fixtures",
-    "PostSetupAction": "fixtures",
-    "RESPONSIVE_BREAKPOINTS": "fixtures",
-    "RESPONSIVE_VIEW_SLUGS": "fixtures",
-    "ResponsiveViewSpec": "fixtures",
-    "SubentryFlowSpec": "fixtures",
-    "get_fixture_preset": "fixtures",
-    "resolve_breakpoints": "fixtures",
-    "resolve_fixture_presets": "fixtures",
-    "resolve_responsive_views": "fixtures",
-    "responsive_views_for_preset": "fixtures",
-    # imaging
-    "OverflowCheckResult": "imaging",
-    "SCREENSHOT_DIR": "imaging",
-    "WEBP_LOSSLESS_METHOD": "imaging",
-    "WEBP_LOSSLESS_QUALITY": "imaging",
-    "_AuditRow": "imaging",
-    "_EncodeResult": "imaging",
-    "_OVERFLOW_CHECK_JS": "imaging",
-    "_SHADOW_DOM_WALK_HELPERS_JS": "imaging",
-    "_audit_dark_rgb": "imaging",
-    "_compute_card_clip": "imaging",
-    "_compute_dialog_clip": "imaging",
-    "_compute_fitted_height": "imaging",
-    "_copy_file_atomically": "imaging",
-    "_create_image_executor": "imaging",
-    "_encode_rgb_webp_and_audit": "imaging",
-    "_encode_webp_and_audit_worker": "imaging",
-    "_ensure_existing_directory": "imaging",
-    "_ensure_existing_regular_file": "imaging",
-    "_ensure_regular_or_missing": "imaging",
-    "_is_within_screenshot_dir": "imaging",
-    "_list_regular_theme_webps": "imaging",
-    "_optimize_screenshots": "imaging",
-    "_remove_path_safely": "imaging",
-    "_reoptimize_webp_and_audit_worker": "imaging",
-    "_report_optimization_and_audit": "imaging",
-    "_validate_output_paths": "imaging",
-    "_write_bytes_atomically": "imaging",
-    "_write_text_atomically": "imaging",
-    "evaluate_overflow_report": "imaging",
-    # seeding
-    "BASE_URL": "seeding",
-    "CLIENT_ID": "seeding",
-    "DEMO_AI_TASK_FIXTURE_DIR": "seeding",
-    "DEMO_CONFIG_DIR": "seeding",
-    "DEMO_FIXED_NOW": "seeding",
-    "DEMO_FIXED_NOW_UTC": "seeding",
-    "DEMO_TIMEZONE": "seeding",
-    "FAST_RELOAD_AFTER_UPDATE_DELAY": "seeding",
-    "_CurveFn": "seeding",
-    "_DemoClient": "seeding",
-    "_JournalEntrySpec": "seeding",
-    "_JsonObject": "seeding",
-    "_JsonPayload": "seeding",
-    "_MAX_ERROR_SNIPPET_CHARS": "seeding",
-    "_MAX_HTTP_RESPONSE_BYTES": "seeding",
-    "_MAX_LOG_TAIL_BYTES": "seeding",
-    "_MAX_WS_MESSAGE_BYTES": "seeding",
-    "_SEEDED_JOURNAL_SPECS": "seeding",
-    "_TokenBundle": "seeding",
-    "_WS_COMMAND_TIMEOUT_S": "seeding",
-    "_apply_post_setup_actions": "seeding",
-    "_as_json_object": "seeding",
-    "_as_json_object_list": "seeding",
-    "_build_demo_automations": "seeding",
-    "_build_journal_entry_payloads": "seeding",
-    "_build_recorder_curves": "seeding",
-    "_build_recorder_curves_for_preset": "seeding",
-    "_build_tent_1_phase_schedule": "seeding",
-    "_cleanup_demo_dir": "seeding",
-    "_complete_onboarding": "seeding",
-    "_create_demo_ai_task": "seeding",
-    "_create_demo_automations": "seeding",
-    "_create_demo_camera": "seeding",
-    "_create_growbox_from_spec": "seeding",
-    "_create_tent_1_entry": "seeding",
-    "_create_tent_2_entry": "seeding",
-    "_ensure_dict_section": "seeding",
-    "_ensure_grow_room_area_and_device_map": "seeding",
-    "_fast_ha_reload_delay": "seeding",
-    "_load_store_document": "seeding",
-    "_make_diurnal_curve": "seeding",
-    "_open_log_file_safely": "seeding",
-    "_optional_finite_float": "seeding",
-    "_parse_bounding_box": "seeding",
-    "_patch_drying_tent_store": "seeding",
-    "_patch_entry_store": "seeding",
-    "_patch_tent_1_store": "seeding",
-    "_prepare_demo_dir": "seeding",
-    "_read_log_tail": "seeding",
-    "_recorder_entities_ready": "seeding",
-    "_redact_secrets": "seeding",
-    "_remaining_poll_sleep": "seeding",
-    "_require_str": "seeding",
-    "_required_recorder_entities_for_preset": "seeding",
-    "_run_bounded_irrigation_pulse": "seeding",
-    "_run_demo_hass": "seeding",
-    "_run_overlapped_demo_setup": "seeding",
-    "_run_tending_buttons": "seeding",
-    "_seed_curve_entity_history": "seeding",
-    "_seed_demo_journal_and_metadata": "seeding",
-    "_seed_drying_tent_state": "seeding",
-    "_seed_fixture_entries": "seeding",
-    "_seed_logbook_chain": "seeding",
-    "_seed_multi_phase_run_history": "seeding",
-    "_seed_recorder_history": "seeding",
-    "_seed_snapshot_journal_entries": "seeding",
-    "_stage_demo_config_dir": "seeding",
-    "_store_path_for_entry": "seeding",
-    "_submit_flow": "seeding",
-    "_terminate_process": "seeding",
-    "_validate_api_path": "seeding",
-    "_validate_base_url": "seeding",
-    "_validate_entry_id": "seeding",
-    "_wait_for_entities": "seeding",
-    "_wait_for_ha": "seeding",
-    "_wait_for_populated_states": "seeding",
-    "_wait_for_recorder_ready": "seeding",
-    "_wait_for_store_file": "seeding",
-    "_wait_for_store_file_sync": "seeding",
-    "_ws_url_for": "seeding",
-    "staged_demo_config_dir": "seeding",
-}
-
 __all__ = (
     "ALL_SHOT_NAMES",
-    "BASE_URL",
-    "CLIENT_ID",
-    "DEBUG_FIXTURE_PRESET_NAMES",
-    "DEMO_AI_TASK_FIXTURE_DIR",
-    "DEMO_CONFIG_DIR",
-    "DEMO_FIXED_NOW",
-    "DEMO_FIXED_NOW_UTC",
-    "DEMO_TIMEZONE",
-    "FAST_RELOAD_AFTER_UPDATE_DELAY",
-    "FIXTURE_PRESETS",
-    "FIXTURE_PRESET_NAMES",
-    "KRAUT_CONTROL_CARD_TAGS",
     "OUTPUT_DIR",
     "REPO_ROOT",
-    "RESPONSIVE_BREAKPOINTS",
-    "RESPONSIVE_VIEW_SLUGS",
-    "SCREENSHOT_DIR",
-    "FixturePreset",
-    "GrowboxFixtureSpec",
-    "OptionsFlowStepSpec",
-    "OverflowCheckResult",
-    "PostSetupAction",
-    "ResponsiveViewSpec",
-    "SubentryFlowSpec",
-    "evaluate_overflow_report",
-    "get_fixture_preset",
     "main",
-    "resolve_breakpoints",
-    "resolve_fixture_presets",
-    "resolve_responsive_views",
-    "responsive_views_for_preset",
-    "staged_demo_config_dir",
 )
-
-
-def __getattr__(name: str) -> object:
-    """Lazily resolve modularized helpers via PEP 562 to keep CLI/subprocess imports fast."""
-    submodule_name = _LAZY_EXPORTS.get(name)
-    if submodule_name is None:
-        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
-    module = importlib.import_module(f"tools._screenshots.{submodule_name}")
-    value: object = getattr(module, name)
-    globals()[name] = value
-    return value
-
-
-def __dir__() -> list[str]:
-    return sorted(set(globals()) | set(_LAZY_EXPORTS))
-
-
-def _resolve_attr(name: str) -> Any:
-    """Resolve a module attribute honoring test monkeypatches before triggering lazy import."""
-    if name in globals():
-        return globals()[name]
-    return __getattr__(name)
 
 
 type _PngSubmitter = Callable[[bytes, Path], None]
@@ -563,19 +219,16 @@ def _load_async_playwright() -> _AsyncPlaywrightFactory:
 
 
 def _build_auth_init_script(
-    tokens: _TokenBundle, *, dark: bool = False, base_url: str | None = None
+    tokens: seeding._TokenBundle, *, dark: bool = False, base_url: str | None = None
 ) -> str:
     """Build the Playwright init script that pre-populates HA auth and theme in localStorage."""
-    validate_base_url: Callable[[str], str] = _resolve_attr("_validate_base_url")
-    default_base_url: str = _resolve_attr("BASE_URL")
-    fixed_now_utc: datetime = _resolve_attr("DEMO_FIXED_NOW_UTC")
-    normalized_url = validate_base_url(default_base_url if base_url is None else base_url)
+    normalized_url = seeding._validate_base_url(seeding.BASE_URL if base_url is None else base_url)
     client_id = f"{normalized_url}/"
     hass_tokens = json.dumps(
         {
             "hassUrl": normalized_url,
             "clientId": client_id,
-            "expires": int(fixed_now_utc.timestamp() * 1000) + 1800_000,
+            "expires": int(seeding.DEMO_FIXED_NOW_UTC.timestamp() * 1000) + 1800_000,
             "access_token": tokens["access_token"],
             "refresh_token": tokens["refresh_token"],
             "token_type": "Bearer",
@@ -593,7 +246,7 @@ def _build_auth_init_script(
 
 async def _inject_auth(
     context: _PlaywrightContext,
-    tokens: _TokenBundle,
+    tokens: seeding._TokenBundle,
     *,
     dark: bool = False,
     base_url: str | None = None,
@@ -826,8 +479,7 @@ async def _measure_content_bottom(
         _MEASURE_CONTENT_BOTTOM_JS,
         {"scopeTags": list(scope_tags), "leafSelectors": list(leaf_selectors)},
     )
-    opt_float: Callable[[object], float | None] = _resolve_attr("_optional_finite_float")
-    measured = opt_float(raw)
+    measured = seeding._optional_finite_float(raw)
     if measured is None:
         raise RuntimeError(f"Non-finite content bottom measurement: {raw!r}")
     return measured
@@ -863,14 +515,13 @@ class _WorkerState:
     selected: set[str]
     submit_png: _PngSubmitter
     out_dir: Path | None = None
-    base_url: str = field(default_factory=lambda: str(_resolve_attr("BASE_URL")))
+    base_url: str = field(default_factory=lambda: seeding.BASE_URL)
     initialized: bool = False
     viewport_width: int = WIDTH_WIDE
     viewport_height: int = MEASURE_HEIGHT
 
     def __post_init__(self) -> None:
-        validate_base_url: Callable[[str], str] = _resolve_attr("_validate_base_url")
-        self.base_url = validate_base_url(self.base_url)
+        self.base_url = seeding._validate_base_url(self.base_url)
 
     def _effective_out_dir(self) -> Path:
         return OUTPUT_DIR if self.out_dir is None else self.out_dir
@@ -897,8 +548,7 @@ class _WorkerState:
         wait_for_images: bool = True,
     ) -> None:
         """Navigate via HA's client-side SPA router after the first cold load."""
-        validate_api_path: Callable[[str], str] = _resolve_attr("_validate_api_path")
-        safe_path = validate_api_path(path)
+        safe_path = seeding._validate_api_path(path)
         await self.ensure_viewport(width, height)
         was_initialized = self.initialized
         if not was_initialized:
@@ -962,14 +612,11 @@ class _WorkerState:
         bottom = await _wait_for_stable_bottom(
             self.page, scope_tags=scope_tags, leaf_selectors=leaf_selectors
         )
-        compute_height = _resolve_attr("_compute_fitted_height")
-        target_h = int(
-            compute_height(
-                bottom,
-                pad_bottom=pad_bottom,
-                min_height=min_height,
-                max_height=max_height,
-            )
+        target_h = imaging._compute_fitted_height(
+            bottom,
+            pad_bottom=pad_bottom,
+            min_height=min_height,
+            max_height=max_height,
         )
         output_path = (
             target_path
@@ -1033,10 +680,8 @@ class _WorkerState:
                 "includePrecedingHeading": include_preceding_heading,
             },
         )
-        parse_box = _resolve_attr("_parse_bounding_box")
-        compute_clip = _resolve_attr("_compute_card_clip")
-        box: dict[str, float] = parse_box(raw_box, context=f"card crop {shot_name}")
-        clip: dict[str, float] = compute_clip(
+        box = seeding._parse_bounding_box(raw_box, context=f"card crop {shot_name}")
+        clip = imaging._compute_card_clip(
             box,
             width=width,
             max_height=MEASURE_HEIGHT,
@@ -1090,10 +735,8 @@ class _WorkerState:
             self.submit_png(png_bytes, output_path)
             return
 
-        parse_box = _resolve_attr("_parse_bounding_box")
-        compute_clip = _resolve_attr("_compute_dialog_clip")
-        box: dict[str, float] = parse_box(raw_box, context=f"dialog crop {shot_name}")
-        clip: dict[str, float] | None = compute_clip(box, width=width, dialog_vh=dialog_vh)
+        box = seeding._parse_bounding_box(raw_box, context=f"dialog crop {shot_name}")
+        clip = imaging._compute_dialog_clip(box, width=width, dialog_vh=dialog_vh)
         if clip is None:
             await self.ensure_viewport(width, 760)
             png_bytes = await self.page.screenshot(animations="disabled")
@@ -1107,12 +750,10 @@ class _WorkerState:
 async def _capture_group_tents(
     worker: _WorkerState,
     *,
-    preset: FixturePreset | None = None,
+    preset: fixtures.FixturePreset | None = None,
 ) -> None:
     """Capture Overview, primary tent (+ optional camera/irrigation crops), and secondary tent."""
-    active_preset: FixturePreset = (
-        preset if preset is not None else _resolve_attr("get_fixture_preset")("default")
-    )
+    active_preset = preset if preset is not None else fixtures.get_fixture_preset("default")
     primary = active_preset.primary_growbox
 
     if worker.wants("dashboard-overview") and active_preset.has_multi_tent:
@@ -1175,12 +816,10 @@ async def _capture_group_subviews(
     worker: _WorkerState,
     *,
     entry1_id: str,
-    preset: FixturePreset | None = None,
+    preset: fixtures.FixturePreset | None = None,
 ) -> None:
     """Capture Journal, Regulated Devices, Lung Room, and Admin Settings Hub."""
-    active_preset: FixturePreset = (
-        preset if preset is not None else _resolve_attr("get_fixture_preset")("default")
-    )
+    active_preset = preset if preset is not None else fixtures.get_fixture_preset("default")
     primary = active_preset.primary_growbox
 
     if worker.wants("subview-journal"):
@@ -1288,12 +927,10 @@ async def _capture_group_field_guide(
     worker: _WorkerState,
     *,
     ai_gate: _AiCheckGate,
-    preset: FixturePreset | None = None,
+    preset: fixtures.FixturePreset | None = None,
 ) -> None:
     """Capture all selected Interactive Field Guide tabs + AI Grow Check on one page."""
-    active_preset: FixturePreset = (
-        preset if preset is not None else _resolve_attr("get_fixture_preset")("default")
-    )
+    active_preset = preset if preset is not None else fixtures.get_fixture_preset("default")
     tabs: tuple[tuple[str, str], ...] = (
         ("tab-diagnostics", "field-guide-diagnostics"),
         ("tab-calculators", "field-guide-calculators"),
@@ -1338,12 +975,10 @@ async def _capture_group_config(
     worker: _WorkerState,
     *,
     device_map: dict[str, str],
-    preset: FixturePreset | None = None,
+    preset: fixtures.FixturePreset | None = None,
 ) -> None:
     """Capture Device pages, Integration Overview, and Setup Step 1 dialog without double load."""
-    active_preset: FixturePreset = (
-        preset if preset is not None else _resolve_attr("get_fixture_preset")("default")
-    )
+    active_preset = preset if preset is not None else fixtures.get_fixture_preset("default")
     primary_name = active_preset.primary_growbox.name
     for dev_name, shot_name, max_h in (
         (primary_name, "device-growbox", MEASURE_HEIGHT),
@@ -1406,19 +1041,16 @@ async def _capture_group_config(
 async def _capture_responsive_views(
     worker: _WorkerState,
     *,
-    preset: FixturePreset,
+    preset: fixtures.FixturePreset,
     responsive_dir: Path,
     entry1_id: str,
     breakpoints: tuple[tuple[str, int], ...],
-    views: tuple[ResponsiveViewSpec, ...],
-) -> list[OverflowCheckResult]:
+    views: tuple[fixtures.ResponsiveViewSpec, ...],
+) -> list[imaging.OverflowCheckResult]:
     """Capture responsive views across ``breakpoints`` and probe horizontal overflow."""
     await asyncio.to_thread(responsive_dir.mkdir, parents=True, exist_ok=True)
-    overflow_js: str = _resolve_attr("_OVERFLOW_CHECK_JS")
-    card_tags: tuple[str, ...] = _resolve_attr("KRAUT_CONTROL_CARD_TAGS")
-    eval_report: Callable[..., OverflowCheckResult] = _resolve_attr("evaluate_overflow_report")
 
-    results: list[OverflowCheckResult] = []
+    results: list[imaging.OverflowCheckResult] = []
     total_cards = 0
     overflow_count = 0
 
@@ -1438,9 +1070,11 @@ async def _capture_responsive_views(
                     await scope_sel.select_option(entry1_id)
                     await _wait_for_paint(worker.page)
 
-            raw_overflow = await worker.page.evaluate(overflow_js, list(card_tags))
+            raw_overflow = await worker.page.evaluate(
+                imaging._OVERFLOW_CHECK_JS, list(fixtures.KRAUT_CONTROL_CARD_TAGS)
+            )
             label = f"{bp_label}/{view.slug} ({worker.mode}, fixture={preset.name})"
-            report = eval_report(raw_overflow, label=label)
+            report = imaging.evaluate_overflow_report(raw_overflow, label=label)
             results.append(report)
             total_cards += report.checked_cards
             if report.checked_cards == 0:
@@ -1488,18 +1122,17 @@ async def _capture_responsive_views(
 
 async def _create_theme_context(
     browser: _PlaywrightBrowser,
-    tokens: _TokenBundle,
+    tokens: seeding._TokenBundle,
     *,
     dark: bool,
     base_url: str | None = None,
 ) -> _PlaywrightContext:
-    demo_timezone: str = _resolve_attr("DEMO_TIMEZONE")
     ctx = await browser.new_context(
         viewport={"width": WIDTH_WIDE, "height": MEASURE_HEIGHT},
         device_scale_factor=1,
         color_scheme="dark" if dark else "light",
         reduced_motion="reduce",
-        timezone_id=demo_timezone,
+        timezone_id=seeding.DEMO_TIMEZONE,
         locale="en-US",
     )
     try:
@@ -1516,7 +1149,7 @@ def _select_group_tasks(
     entry1_id: str,
     device_map: dict[str, str],
     ai_gate: _AiCheckGate,
-    preset: FixturePreset | None = None,
+    preset: fixtures.FixturePreset | None = None,
 ) -> list[_GroupTask]:
     """Build capture group coroutines only for groups that contain at least one selected shot."""
     tasks: list[_GroupTask] = []
@@ -1542,13 +1175,12 @@ async def _capture_theme_parallel(
     submit_png: _PngSubmitter,
     ai_gate: _AiCheckGate,
     out_dir: Path | None = None,
-    preset: FixturePreset | None = None,
+    preset: fixtures.FixturePreset | None = None,
     responsive_dir: Path | None = None,
     breakpoints: tuple[tuple[str, int], ...] | None = None,
-    responsive_views: tuple[ResponsiveViewSpec, ...] | None = None,
-) -> list[OverflowCheckResult]:
+    responsive_views: tuple[fixtures.ResponsiveViewSpec, ...] | None = None,
+) -> list[imaging.OverflowCheckResult]:
     """Run selected desktop view groups and optional responsive sweep for one theme."""
-    fixed_now: datetime = _resolve_attr("DEMO_FIXED_NOW")
     group_tasks = (
         _select_group_tasks(
             selected,
@@ -1560,7 +1192,7 @@ async def _capture_theme_parallel(
         if out_dir is not None or responsive_dir is None
         else []
     )
-    overflow_results: list[OverflowCheckResult] = []
+    overflow_results: list[imaging.OverflowCheckResult] = []
 
     if group_tasks:
         queue: asyncio.Queue[_GroupTask] = asyncio.Queue()
@@ -1571,7 +1203,7 @@ async def _capture_theme_parallel(
             page = await context.new_page()
             try:
                 # Pin Date.now() / new Date() in Chromium without freezing timers or WS heartbeats.
-                await page.clock.set_fixed_time(fixed_now)
+                await page.clock.set_fixed_time(seeding.DEMO_FIXED_NOW)
                 worker = _WorkerState(
                     page=page,
                     mode=mode,
@@ -1592,20 +1224,18 @@ async def _capture_theme_parallel(
         await asyncio.gather(*(_run_worker() for _ in range(num_pages)))
 
     if responsive_dir is not None:
-        active_preset: FixturePreset = (
-            preset if preset is not None else _resolve_attr("get_fixture_preset")("default")
-        )
+        active_preset = preset if preset is not None else fixtures.get_fixture_preset("default")
         active_breakpoints = (
-            breakpoints if breakpoints is not None else _resolve_attr("RESPONSIVE_BREAKPOINTS")
+            breakpoints if breakpoints is not None else fixtures.RESPONSIVE_BREAKPOINTS
         )
         active_views = (
             responsive_views
             if responsive_views is not None
-            else _resolve_attr("responsive_views_for_preset")(active_preset)
+            else fixtures.responsive_views_for_preset(active_preset)
         )
         page = await context.new_page()
         try:
-            await page.clock.set_fixed_time(fixed_now)
+            await page.clock.set_fixed_time(seeding.DEMO_FIXED_NOW)
             worker = _WorkerState(
                 page=page,
                 mode=mode,
@@ -1636,29 +1266,27 @@ async def _capture_all_async(
     workers_per_theme: int,
     image_executor: ProcessPoolExecutor,
     out_dir: Path | None = None,
-    preset: FixturePreset | None = None,
+    preset: fixtures.FixturePreset | None = None,
     responsive_dir: Path | None = None,
     breakpoints: tuple[tuple[str, int], ...] | None = None,
-    responsive_views: tuple[ResponsiveViewSpec, ...] | None = None,
+    responsive_views: tuple[fixtures.ResponsiveViewSpec, ...] | None = None,
     fail_on_overflow: bool = False,
 ) -> tuple[float, float]:
     """Capture selected themes in parallel while pipelining lossless WebP encoding."""
-    ensure_dir = _resolve_attr("_ensure_existing_directory")
-    encode_worker = _resolve_attr("_encode_webp_and_audit_worker")
-    report_opt = _resolve_attr("_report_optimization_and_audit")
-
     effective_out_dir = OUTPUT_DIR if (out_dir is None and responsive_dir is None) else out_dir
     if effective_out_dir is not None:
         await asyncio.to_thread(effective_out_dir.mkdir, parents=True, exist_ok=True)
-        await asyncio.to_thread(ensure_dir, effective_out_dir)
+        await asyncio.to_thread(imaging._ensure_existing_directory, effective_out_dir)
     if responsive_dir is not None:
         await asyncio.to_thread(responsive_dir.mkdir, parents=True, exist_ok=True)
-        await asyncio.to_thread(ensure_dir, responsive_dir)
+        await asyncio.to_thread(imaging._ensure_existing_directory, responsive_dir)
 
-    futures: list[Future[_EncodeResult]] = []
+    futures: list[Future[imaging._EncodeResult]] = []
 
     def _submit(png_bytes: bytes, path: Path) -> None:
-        futures.append(image_executor.submit(encode_worker, png_bytes, str(path)))
+        futures.append(
+            image_executor.submit(imaging._encode_webp_and_audit_worker, png_bytes, str(path))
+        )
 
     t_cap_start = time.monotonic()
     theme_names = ", ".join(contexts.keys())
@@ -1698,7 +1326,7 @@ async def _capture_all_async(
         for fut in futures:
             fut.cancel()
         raise
-    report_opt(results)
+    imaging._report_optimization_and_audit(results)
 
     if fail_on_overflow:
         offending = [
@@ -1740,29 +1368,23 @@ async def _close_browser_resources(
 
 
 async def _run_full_demo_setup(
-    client: _DemoClient,
+    client: seeding._DemoClient,
     *,
     demo_dir: Path | None,
 ) -> tuple[str, float]:
     """Run the canonical Flower Tent 1 + camera + AI setup and start the bounded pulse."""
-    wait_entities = _resolve_attr("_wait_for_entities")
-    create_camera = _resolve_attr("_create_demo_camera")
-    create_ai = _resolve_attr("_create_demo_ai_task")
-    create_t1 = _resolve_attr("_create_tent_1_entry")
-    wait_populated = _resolve_attr("_wait_for_populated_states")
-    seed_history = _resolve_attr("_seed_multi_phase_run_history")
-    run_tending = _resolve_attr("_run_tending_buttons")
-
     print("Waiting for mock entities...")
-    await wait_entities(client, list(_DEFAULT_MOCK_ENTITY_IDS))
+    await seeding._wait_for_entities(client, list(_DEFAULT_MOCK_ENTITY_IDS))
     print("Creating demo hops camera & offline AI advisor...")
     camera_entity_id, _ = await asyncio.gather(
-        create_camera(client) if demo_dir is None else create_camera(client, demo_dir=demo_dir),
-        create_ai(client),
+        seeding._create_demo_camera(client)
+        if demo_dir is None
+        else seeding._create_demo_camera(client, demo_dir=demo_dir),
+        seeding._create_demo_ai_task(client),
     )
     print("Configuring Flower Tent 1 & seeding 95-day (Flower Day 59) run history...")
-    entry1_id: str = await create_t1(client, camera_entity_id=camera_entity_id)
-    await wait_populated(
+    entry1_id: str = await seeding._create_tent_1_entry(client, camera_entity_id=camera_entity_id)
+    await seeding._wait_for_populated_states(
         client,
         [
             "sensor.flower_tent_1_leaf_vpd",
@@ -1770,17 +1392,19 @@ async def _run_full_demo_setup(
         ],
     )
     if demo_dir is None:
-        await seed_history(client, entry1_id, camera_entity_id)
+        await seeding._seed_multi_phase_run_history(client, entry1_id, camera_entity_id)
     else:
-        await seed_history(client, entry1_id, camera_entity_id, demo_dir=demo_dir)
-    await wait_populated(
+        await seeding._seed_multi_phase_run_history(
+            client, entry1_id, camera_entity_id, demo_dir=demo_dir
+        )
+    await seeding._wait_for_populated_states(
         client,
         [
             "sensor.flower_tent_1_leaf_vpd",
             "sensor.coco_drip_zone_irrigation_status",
         ],
     )
-    await run_tending(client)
+    await seeding._run_tending_buttons(client)
 
     # Start the real 12s bounded irrigation pulse early and overlap remaining setup + browser launch.
     await client.http_json(
@@ -1799,40 +1423,26 @@ async def _run_demo_session(
     t_total_start: float,
     check_process: Callable[[], int | None] | None = None,
     demo_dir: Path | None = None,
-    preset: FixturePreset | None = None,
+    preset: fixtures.FixturePreset | None = None,
     out_dir: Path | None = None,
     responsive_dir: Path | None = None,
     breakpoints: tuple[tuple[str, int], ...] | None = None,
-    responsive_views: tuple[ResponsiveViewSpec, ...] | None = None,
+    responsive_views: tuple[fixtures.ResponsiveViewSpec, ...] | None = None,
     fail_on_overflow: bool = False,
 ) -> None:
-    active_preset: FixturePreset = (
-        preset if preset is not None else _resolve_attr("get_fixture_preset")("default")
-    )
-    demo_client_cls = _resolve_attr("_DemoClient")
-    wait_for_ha = _resolve_attr("_wait_for_ha")
-    complete_onboarding = _resolve_attr("_complete_onboarding")
-    wait_entities = _resolve_attr("_wait_for_entities")
-    wait_populated = _resolve_attr("_wait_for_populated_states")
-    run_pulse = _resolve_attr("_run_bounded_irrigation_pulse")
-    run_overlapped = _resolve_attr("_run_overlapped_demo_setup")
-    seed_fixture_entries = _resolve_attr("_seed_fixture_entries")
-    wait_recorder = _resolve_attr("_wait_for_recorder_ready")
-    seed_recorder = _resolve_attr("_seed_recorder_history")
-    load_pw = _resolve_attr("_load_async_playwright")
-    create_executor = _resolve_attr("_create_image_executor")
+    active_preset = preset if preset is not None else fixtures.get_fixture_preset("default")
 
     timeout = aiohttp.ClientTimeout(total=30)
     connector = aiohttp.TCPConnector(limit=16)
     async with aiohttp.ClientSession(timeout=timeout, connector=connector) as session:
-        client: _DemoClient = demo_client_cls(session=session)
+        client = seeding._DemoClient(session=session)
         try:
             print(f"Starting local Home Assistant demo instance (fixture={active_preset.name})...")
-            await wait_for_ha(client, timeout_s=90.0, check_process=check_process)
+            await seeding._wait_for_ha(client, timeout_s=90.0, check_process=check_process)
             t_ha_ready = time.monotonic()
 
             print("Completing onboarding...")
-            tokens: _TokenBundle = await complete_onboarding(client)
+            tokens = await seeding._complete_onboarding(client)
 
             entry1_id: str
             pulse_started: float | None = None
@@ -1840,11 +1450,11 @@ async def _run_demo_session(
                 entry1_id, pulse_started = await _run_full_demo_setup(client, demo_dir=demo_dir)
             else:
                 print(f"Waiting for mock entities for fixture {active_preset.name!r}...")
-                await wait_entities(client, list(active_preset.required_mock_entities))
+                await seeding._wait_for_entities(client, list(active_preset.required_mock_entities))
 
-            pw_factory = load_pw()
+            pw_factory = _load_async_playwright()
             async with pw_factory() as pw:
-                with create_executor() as image_executor:
+                with imaging._create_image_executor() as image_executor:
                     browser: _PlaywrightBrowser | None = None
                     contexts: dict[str, _PlaywrightContext] = {}
 
@@ -1861,16 +1471,16 @@ async def _run_demo_session(
                         if active_preset.seed_full_demo_history:
                             assert pulse_started is not None
                             overlapped_coro = (
-                                run_overlapped(client)
+                                seeding._run_overlapped_demo_setup(client)
                                 if demo_dir is None
-                                else run_overlapped(client, demo_dir=demo_dir)
+                                else seeding._run_overlapped_demo_setup(client, demo_dir=demo_dir)
                             )
                             _, device_map, _ = await asyncio.gather(
-                                run_pulse(client, pulse_started),
+                                seeding._run_bounded_irrigation_pulse(client, pulse_started),
                                 overlapped_coro,
                                 _launch_browser_and_contexts(),
                             )
-                            await wait_populated(
+                            await seeding._wait_for_populated_states(
                                 client,
                                 [
                                     "sensor.flower_tent_1_leaf_vpd",
@@ -1880,18 +1490,24 @@ async def _run_demo_session(
                             )
                         else:
                             (entry1_id, device_map), _ = await asyncio.gather(
-                                seed_fixture_entries(client, active_preset, demo_dir=demo_dir),
+                                seeding._seed_fixture_entries(
+                                    client, active_preset, demo_dir=demo_dir
+                                ),
                                 _launch_browser_and_contexts(),
                             )
 
                         if demo_dir is None and active_preset.name == "default":
-                            await wait_recorder()
+                            await seeding._wait_for_recorder_ready()
                             print("Seeding 24h Recorder history for sparkline graphs...")
-                            await asyncio.to_thread(seed_recorder)
+                            await asyncio.to_thread(seeding._seed_recorder_history)
                         else:
-                            await wait_recorder(demo_dir=demo_dir, preset=active_preset)
+                            await seeding._wait_for_recorder_ready(
+                                demo_dir=demo_dir, preset=active_preset
+                            )
                             print("Seeding 24h Recorder history for sparkline graphs...")
-                            await asyncio.to_thread(seed_recorder, demo_dir, preset=active_preset)
+                            await asyncio.to_thread(
+                                seeding._seed_recorder_history, demo_dir, preset=active_preset
+                            )
                         t_seed_done = time.monotonic()
 
                         capture_s, opt_wait_s = await _capture_all_async(
@@ -1983,9 +1599,9 @@ class _CliArgs(argparse.Namespace):
 
 def _build_arg_parser() -> argparse.ArgumentParser:
     """Build a strict CLI argument parser with prefix abbreviation disabled."""
-    fixture_names: tuple[str, ...] = _resolve_attr("FIXTURE_PRESET_NAMES")
-    bp_matrix: tuple[tuple[str, int], ...] = _resolve_attr("RESPONSIVE_BREAKPOINTS")
-    view_slugs: tuple[str, ...] = _resolve_attr("RESPONSIVE_VIEW_SLUGS")
+    fixture_names = fixtures.FIXTURE_PRESET_NAMES
+    bp_matrix = fixtures.RESPONSIVE_BREAKPOINTS
+    view_slugs = fixtures.RESPONSIVE_VIEW_SLUGS
 
     parser = argparse.ArgumentParser(
         description=(
@@ -2131,22 +1747,17 @@ def _resolve_selected_shots(only_filters: Sequence[str]) -> set[str]:
 def _resolve_cli_run_plan(
     args: _CliArgs,
 ) -> tuple[
-    tuple[FixturePreset, ...],
+    tuple[fixtures.FixturePreset, ...],
     Path | None,
     Path | None,
     set[str],
     tuple[tuple[str, int], ...],
-    dict[str, tuple[ResponsiveViewSpec, ...]],
+    dict[str, tuple[fixtures.ResponsiveViewSpec, ...]],
 ]:
     """Validate CLI flag combinations, fixture presets, output paths, and responsive views."""
-    resolve_presets = _resolve_attr("resolve_fixture_presets")
-    validate_paths = _resolve_attr("_validate_output_paths")
-    resolve_bp = _resolve_attr("resolve_breakpoints")
-    resolve_views = _resolve_attr("resolve_responsive_views")
-
-    presets: tuple[FixturePreset, ...] = resolve_presets(args.fixture_selection)
+    presets = fixtures.resolve_fixture_presets(args.fixture_selection)
     fixture_names = tuple(preset.name for preset in presets)
-    out_dir, responsive_dir = validate_paths(
+    out_dir, responsive_dir = imaging._validate_output_paths(
         fixtures=fixture_names,
         out_dir_arg=args.out_dir,
         responsive_dir_arg=args.responsive_dir,
@@ -2162,50 +1773,42 @@ def _resolve_cli_run_plan(
     if args.responsive_only and args.only:
         raise ValueError("--responsive-only cannot be combined with --only")
 
-    breakpoints: tuple[tuple[str, int], ...] = resolve_bp(args.breakpoints)
+    breakpoints = fixtures.resolve_breakpoints(args.breakpoints)
     selected = set() if args.responsive_only else _resolve_selected_shots(args.only)
-    views_by_preset: dict[str, tuple[ResponsiveViewSpec, ...]] = {}
+    views_by_preset: dict[str, tuple[fixtures.ResponsiveViewSpec, ...]] = {}
     if responsive_dir is not None:
         for preset in presets:
-            views_by_preset[preset.name] = resolve_views(preset, args.views)
+            views_by_preset[preset.name] = fixtures.resolve_responsive_views(preset, args.views)
     return presets, out_dir, responsive_dir, selected, breakpoints, views_by_preset
 
 
 def _run_single_fixture_process(
     *,
-    preset: FixturePreset,
+    preset: fixtures.FixturePreset,
     selected: set[str],
     themes: tuple[tuple[str, bool], ...],
     workers_per_theme: int,
     out_dir: Path | None,
     responsive_dir: Path | None,
     breakpoints: tuple[tuple[str, int], ...],
-    responsive_views: tuple[ResponsiveViewSpec, ...] | None,
+    responsive_views: tuple[fixtures.ResponsiveViewSpec, ...] | None,
     fail_on_overflow: bool,
 ) -> None:
     """Boot an isolated temp-staged HA instance for ``preset`` and execute the capture session."""
-    demo_timezone: str = _resolve_attr("DEMO_TIMEZONE")
-    fixed_now: datetime = _resolve_attr("DEMO_FIXED_NOW")
-    prepare_dir = _resolve_attr("_prepare_demo_dir")
-    open_log = _resolve_attr("_open_log_file_safely")
-    read_tail = _resolve_attr("_read_log_tail")
-    terminate_proc = _resolve_attr("_terminate_process")
-    run_session = _resolve_attr("_run_demo_session")
-
     t_total_start = time.monotonic()
     with tempfile.TemporaryDirectory(prefix=f"kraut-demo-{preset.name}-") as tmp_dir_str:
         demo_dir = Path(tmp_dir_str)
-        prepare_dir(demo_dir)
+        seeding._prepare_demo_dir(demo_dir)
         env = os.environ.copy()
         env["PYTHONUNBUFFERED"] = "1"
-        env["TZ"] = demo_timezone
+        env["TZ"] = seeding.DEMO_TIMEZONE
 
         # Stream HA output to a private log file rather than a PIPE so startup never deadlocks.
         log_path = demo_dir / "capture-hass.log"
         log_fh: TextIO | None = None
         proc: subprocess.Popen[str] | None = None
         try:
-            log_fh = open_log(log_path)
+            log_fh = seeding._open_log_file_safely(log_path)
             proc = subprocess.Popen(
                 [
                     sys.executable,
@@ -2213,7 +1816,7 @@ def _run_single_fixture_process(
                     "tools.capture_screenshots",
                     "--run-demo-hass",
                     str(demo_dir),
-                    fixed_now.isoformat(),
+                    seeding.DEMO_FIXED_NOW.isoformat(),
                 ],
                 cwd=str(REPO_ROOT),
                 stdout=log_fh,
@@ -2223,7 +1826,7 @@ def _run_single_fixture_process(
                 env=env,
             )
             asyncio.run(
-                run_session(
+                _run_demo_session(
                     selected=selected,
                     themes=themes,
                     workers_per_theme=workers_per_theme,
@@ -2241,7 +1844,7 @@ def _run_single_fixture_process(
         except BaseException:
             if log_fh is not None:
                 log_fh.flush()
-            tail: list[str] = read_tail(log_path, max_lines=50)
+            tail = seeding._read_log_tail(log_path, max_lines=50)
             if tail:
                 print("--- Last 50 lines of capture-hass.log ---", file=sys.stderr)
                 print("\n".join(tail), file=sys.stderr)
@@ -2249,7 +1852,7 @@ def _run_single_fixture_process(
         finally:
             try:
                 if proc is not None:
-                    terminate_proc(proc)
+                    seeding._terminate_process(proc)
             finally:
                 if log_fh is not None:
                     log_fh.close()
@@ -2259,8 +1862,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     """CLI entrypoint for generating or re-optimizing KrautControl screenshots."""
     args = _parse_args(argv)
     if args.run_demo_hass is not None:
-        run_demo_hass: Callable[[str, str], int] = _resolve_attr("_run_demo_hass")
-        return run_demo_hass(args.run_demo_hass[0], args.run_demo_hass[1])
+        return seeding._run_demo_hass(args.run_demo_hass[0], args.run_demo_hass[1])
 
     try:
         presets, out_dir, responsive_dir, selected, breakpoints, views_by_preset = (
@@ -2271,12 +1873,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 2
 
     if args.optimize_only:
-        optimize_fn = _resolve_attr("_optimize_screenshots")
         t0 = time.monotonic()
         if out_dir is not None:
-            optimize_fn(out_dir)
+            imaging._optimize_screenshots(out_dir)
         if responsive_dir is not None and responsive_dir != out_dir:
-            optimize_fn(responsive_dir)
+            imaging._optimize_screenshots(responsive_dir)
         print(f"Optimize-only finished in {time.monotonic() - t0:.2f}s")
         return 0
 

@@ -18,7 +18,12 @@ import {
   resolveNextTransitionAction,
 } from "../src/cards/light_cycle/light-cycle-card.ts";
 import type { HomeAssistant, LightCyclePayload } from "../src/types.ts";
-import { createMockHass, mountCard, settle } from "./dom_helper.ts";
+import {
+  createMockHass,
+  mountCard,
+  shadowRootOf as requireShadowRoot,
+  settle,
+} from "./dom_helper.ts";
 import { makeLightCyclePayload } from "./fixtures/payloads.ts";
 
 const FIXED_NOW_MS = Date.parse("2026-06-15T12:00:00Z");
@@ -40,12 +45,6 @@ function pinClock(isoOrMs: string | number = FIXED_NOW_MS): number {
   vi.useFakeTimers();
   vi.setSystemTime(ms);
   return ms;
-}
-
-function requireShadowRoot(el: HTMLElement): ShadowRoot {
-  const root = el.shadowRoot;
-  assert.ok(root, "expected shadowRoot to be attached");
-  return root;
 }
 
 function shadowText(el: HTMLElement): string {

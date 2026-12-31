@@ -9,6 +9,7 @@ import {
 } from "../src/cards/field_guide/locale_controller.ts";
 import type { FieldGuideLocale } from "../src/cards/field_guide/types.ts";
 import type { FieldGuideConfig } from "../src/types.ts";
+import { flushMicrotasks } from "./helpers/async.ts";
 
 class FakeHost implements ReactiveControllerHost {
   public controllers: ReactiveController[] = [];
@@ -85,12 +86,6 @@ function requestUrl(input: string | URL | Request): string {
   if (typeof input === "string") return input;
   if (input instanceof URL) return input.href;
   return input.url;
-}
-
-async function flushMicrotasks(rounds = 8): Promise<void> {
-  for (let i = 0; i < rounds; i += 1) {
-    await Promise.resolve();
-  }
 }
 
 const origFetch = globalThis.fetch;

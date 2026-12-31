@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import math
-from datetime import UTC, datetime, timedelta, timezone, tzinfo
+from datetime import UTC, datetime, timedelta, timezone
 from enum import Enum
 from types import MappingProxyType
 
@@ -74,6 +74,8 @@ from custom_components.kraut_control.telemetry import (
     resolve_sensor_placement,
 )
 
+from ._stubs import NullOffsetTz
+
 _UNSET = object()
 
 
@@ -81,19 +83,6 @@ class _LegacyStrEnum(str, Enum):  # noqa: UP042
     """Legacy (str, Enum) whose str() returns 'Cls.MEMBER' instead of its value."""
 
     FAHRENHEIT = "°F"
-
-
-class _NullOffsetTz(tzinfo):
-    """Minimal tzinfo returning None from utcoffset(), which Python treats as naive."""
-
-    def utcoffset(self, dt: datetime | None) -> timedelta | None:
-        return None
-
-    def dst(self, dt: datetime | None) -> timedelta | None:
-        return None
-
-    def tzname(self, dt: datetime | None) -> str | None:
-        return None
 
 
 class _PowerAdapterStub:
@@ -524,7 +513,7 @@ def test_sensor_staleness_detection(hass: HomeAssistant) -> None:
         _make_state(last_reported=datetime(2026, 12, 10, 11, 30)), now_utc=now
     )
     assert is_state_stale(
-        _make_state(last_reported=datetime(2026, 12, 10, 10, 0, tzinfo=_NullOffsetTz())),
+        _make_state(last_reported=datetime(2026, 12, 10, 10, 0, tzinfo=NullOffsetTz())),
         now_utc=now,
     )
     assert is_state_stale(

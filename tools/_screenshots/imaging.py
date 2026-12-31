@@ -7,7 +7,6 @@ import math
 import os
 import shutil
 import stat
-import tempfile
 from collections.abc import Mapping, Sequence
 from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass
@@ -15,6 +14,8 @@ from pathlib import Path
 from typing import Final
 
 from PIL import Image, UnidentifiedImageError
+
+from tools._atomic_io import write_bytes_atomic
 
 __all__ = (
     "OUTPUT_DIR",
@@ -45,8 +46,6 @@ __all__ = (
     "_reoptimize_webp_and_audit_worker",
     "_report_optimization_and_audit",
     "_validate_output_paths",
-    "_write_bytes_atomically",
-    "_write_text_atomically",
     "evaluate_overflow_report",
 )
 
@@ -56,7 +55,6 @@ OUTPUT_DIR: Final[Path] = SCREENSHOT_DIR
 
 WEBP_LOSSLESS_QUALITY: Final[int] = 90
 WEBP_LOSSLESS_METHOD: Final[int] = 6
-_FILE_MODE_PRIVATE: Final[int] = 0o600
 
 type _AuditRow = tuple[str, int, int, int]
 type _EncodeResult = tuple[int, int, _AuditRow | None]
@@ -200,39 +198,10 @@ def _remove_path_safely(target: Path) -> None:
         target.unlink(missing_ok=True)
 
 
-def _write_bytes_atomically(path: Path, data: bytes) -> None:
-    """Write bytes atomically via a same-directory temporary file with owner-only ``0o600`` mode."""
-    _ensure_regular_or_missing(path)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp_path: Path | None = None
-    try:
-        with tempfile.NamedTemporaryFile(
-            mode="wb",
-            dir=path.parent,
-            prefix=f".{path.name}.",
-            suffix=".tmp",
-            delete=False,
-        ) as tmp:
-            tmp_path = Path(tmp.name)
-            tmp.write(data)
-            tmp.flush()
-        os.chmod(tmp_path, _FILE_MODE_PRIVATE)
-        os.replace(tmp_path, path)
-    except BaseException:
-        if tmp_path is not None:
-            tmp_path.unlink(missing_ok=True)
-        raise
-
-
-def _write_text_atomically(path: Path, content: str) -> None:
-    """Write UTF-8 text atomically via :func:`_write_bytes_atomically`."""
-    _write_bytes_atomically(path, content.encode("utf-8"))
-
-
 def _copy_file_atomically(src: Path, dst: Path) -> None:
     """Copy a regular file atomically without following symlinks on source or destination."""
     _ensure_existing_regular_file(src)
-    _write_bytes_atomically(dst, src.read_bytes())
+    write_bytes_atomic(dst, src.read_bytes())
 
 
 def _is_within_screenshot_dir(path: Path, protected_dir: Path = SCREENSHOT_DIR) -> bool:
@@ -415,7 +384,7 @@ def _encode_webp_and_audit_worker(png_bytes: bytes, path_str: str) -> _EncodeRes
             data, audit = _encode_rgb_webp_and_audit(img, path.name)
     except (UnidentifiedImageError, OSError, ValueError) as exc:
         raise RuntimeError(f"Failed to encode WebP {path.name}: {exc}") from exc
-    _write_bytes_atomically(path, data)
+    write_bytes_atomic(path, data)
     return len(png_bytes), len(data), audit
 
 
@@ -429,7 +398,7 @@ def _reoptimize_webp_and_audit_worker(path_str: str) -> _EncodeResult:
     except (UnidentifiedImageError, OSError, ValueError) as exc:
         raise RuntimeError(f"Failed to re-optimize WebP {path.name}: {exc}") from exc
     if len(data) < before:
-        _write_bytes_atomically(path, data)
+        write_bytes_atomic(path, data)
         return before, len(data), audit
     return before, before, audit
 

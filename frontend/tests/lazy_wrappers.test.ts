@@ -9,31 +9,8 @@ import {
 } from "../src/cards/lazy_wrappers.ts";
 import { CARD_METAS, cardMeta, isDocumentGerman } from "../src/cards/meta.ts";
 import type { HomeAssistant } from "../src/types.ts";
-import { createMockHass, type MockHassOptions, settle, waitFor } from "./dom_helper.ts";
-
-interface Deferred<T> {
-  promise: Promise<T>;
-  resolve: (value: T) => void;
-  reject: (reason: unknown) => void;
-}
-
-function createDeferred<T>(): Deferred<T> {
-  let resolve: (value: T) => void = () => {
-    throw new Error("Deferred resolve invoked before promise executor");
-  };
-  let reject: (reason: unknown) => void = () => {
-    throw new Error("Deferred reject invoked before promise executor");
-  };
-  const promise = new Promise<T>((res, rej) => {
-    resolve = res;
-    reject = rej;
-  });
-  return { promise, resolve, reject };
-}
-
-function makeHass(options: MockHassOptions = {}): HomeAssistant {
-  return createMockHass({ language: "en", ...options }).hass;
-}
+import { createMockHass, settle, waitFor } from "./dom_helper.ts";
+import { createDeferred } from "./helpers/async.ts";
 
 type ConfigForm = {
   schema: Array<{
@@ -198,7 +175,7 @@ describe("createLazyCardClass", () => {
     });
 
     const el = document.createElement(tag) as LovelaceCardElement;
-    const fakeHass = makeHass({ language: "de" });
+    const fakeHass = createMockHass({ language: "de" }).hass;
     el.setConfig({ type: `custom:${tag}`, growbox: "Tent A" });
     el.hass = fakeHass;
     assert.equal(el.hass, fakeHass);
@@ -227,7 +204,7 @@ describe("createLazyCardClass", () => {
     assert.deepEqual(inner.receivedConfig, { type: `custom:${tag}`, growbox: "Tent A" });
     assert.equal(inner.receivedHass, fakeHass);
 
-    const nextHass = makeHass({ language: "en" });
+    const nextHass = createMockHass({ language: "en" }).hass;
     el.setConfig({ type: `custom:${tag}`, growbox: "Tent B" });
     el.hass = nextHass;
     assert.deepEqual(inner.receivedConfig, { type: `custom:${tag}`, growbox: "Tent B" });
@@ -240,7 +217,7 @@ describe("createLazyCardClass", () => {
 
     // Second instance reuses already-registered impl without re-calling load()
     const el2 = document.createElement(tag) as LovelaceCardElement;
-    const secondHass = makeHass({ language: "de" });
+    const secondHass = createMockHass({ language: "de" }).hass;
     el2.setConfig({ type: `custom:${tag}`, growbox: "Tent C" });
     el2.hass = secondHass;
     document.body.appendChild(el2);
@@ -313,8 +290,8 @@ describe("createLazyCardClass", () => {
 
     const elA = document.createElement(tag) as LovelaceCardElement;
     const elB = document.createElement(tag) as LovelaceCardElement;
-    const hassA = makeHass({ language: "en" });
-    const hassB = makeHass({ language: "de" });
+    const hassA = createMockHass({ language: "en" }).hass;
+    const hassB = createMockHass({ language: "de" }).hass;
 
     elA.setConfig({ type: `custom:${tag}`, growbox: "A" });
     elA.hass = hassA;
@@ -463,7 +440,7 @@ describe("createLazyCardClass", () => {
     });
 
     const zEl = document.createElement(tag) as LovelaceCardElement;
-    const hass = makeHass({ language: "en" });
+    const hass = createMockHass({ language: "en" }).hass;
     document.body.appendChild(zEl);
     zEl.setConfig({ type: `custom:${tag}`, growbox: "Buffered" });
     zEl.hass = hass;
@@ -519,9 +496,9 @@ describe("createLazyCardClass", () => {
     assert.ok(retryBtn instanceof HTMLButtonElement, "expected Retry button in lazy error box");
 
     // Repeated hass updates within 15s cooldown must NOT storm chunk fetches
-    rEl.hass = makeHass({ language: "en" });
+    rEl.hass = createMockHass({ language: "en" }).hass;
     fakeNow += 14_999;
-    rEl.hass = makeHass({ language: "en" });
+    rEl.hass = createMockHass({ language: "en" }).hass;
     await settle();
     assert.equal(attempts, 1);
 
@@ -552,12 +529,12 @@ describe("createLazyCardClass", () => {
     assert.equal(autoAttempts, 1);
 
     fakeNow += 14_999;
-    autoEl.hass = makeHass({ language: "en" });
+    autoEl.hass = createMockHass({ language: "en" }).hass;
     await settle();
     assert.equal(autoAttempts, 1);
 
     fakeNow += 1;
-    autoEl.hass = makeHass({ language: "en" });
+    autoEl.hass = createMockHass({ language: "en" }).hass;
     await settle();
     assert.equal(autoAttempts, 2);
     assert.ok(autoEl.firstElementChild instanceof FakeInnerCard);
@@ -597,7 +574,7 @@ describe("createLazyCardClass", () => {
       },
     });
     const hassLocaleEl = document.createElement(hassLocaleCard.tag) as LovelaceCardElement;
-    hassLocaleEl.hass = makeHass({ locale: { language: "de-AT" }, language: "en" });
+    hassLocaleEl.hass = createMockHass({ locale: { language: "de-AT" }, language: "en" }).hass;
     document.body.appendChild(hassLocaleEl);
     await settle();
     assert.ok(
@@ -877,12 +854,12 @@ describe("registerAllLazyCards", () => {
 
   test("lazy-loads every card wrapper and keeps loaded impl metadata and delegation in 1:1 parity with cardMeta", async () => {
     registerAllLazyCards();
-    const mockHass = makeHass({
+    const mockHass = createMockHass({
       language: "en",
       locale: { language: "en" },
       states: {},
       payload: { found: false, language: "en" },
-    });
+    }).hass;
 
     for (const spec of EXPECTED_CARDS) {
       const { tag } = spec;

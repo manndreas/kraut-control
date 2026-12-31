@@ -28,7 +28,7 @@ import {
   mustEl,
   waitForTabReady,
 } from "./_field_guide_test_helpers.ts";
-import { loadFieldGuideLocale, mountCard, settle } from "./dom_helper.ts";
+import { createMockHass, loadFieldGuideLocale, mountCard, settle } from "./dom_helper.ts";
 
 interface CardInternals {
   _tab: FieldGuideTabKey;
@@ -136,9 +136,7 @@ function makeBaseConfig(overrides: Partial<FieldGuideConfig> = {}): FieldGuideCo
 }
 
 function makeHass(overrides: Partial<HomeAssistant> = {}): HomeAssistant {
-  return {
-    language: "en",
-    locale: { language: "en" },
+  const { hass } = createMockHass({
     user: { is_admin: true },
     states: {
       "sensor.flower_status": { state: "optimal", attributes: { is_lights_on: true } },
@@ -147,9 +145,8 @@ function makeHass(overrides: Partial<HomeAssistant> = {}): HomeAssistant {
       "sensor.flower_ppfd": { state: "700", attributes: {} },
       "sensor.beta_status": { state: "optimal", attributes: { is_lights_on: true } },
     },
-    callWS: async <T = unknown>(): Promise<T> => ({}) as T,
-    ...overrides,
-  };
+  });
+  return { ...hass, ...overrides };
 }
 
 const origTabLoaders = KrautControlFieldGuideCard._tabLoaders;

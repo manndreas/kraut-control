@@ -18,12 +18,11 @@ import {
 import { tCard } from "../src/cards/shared.ts";
 import { SETTINGS_CARD_I18N } from "../src/generated/i18n/settings_card.ts";
 import type {
-  HomeAssistant,
   SettingsEntityControl,
   SettingsOptionControl,
   SettingsRowItem,
 } from "../src/types.ts";
-import { makeSettingsRow } from "./fixtures/payloads.ts";
+import { createMockHass, makeSettingsRow } from "./fixtures/payloads.ts";
 
 const mountedContainers: HTMLElement[] = [];
 
@@ -88,13 +87,6 @@ function makeShiftCtx(
     onDismissCancelConfirm: vi.fn(),
     onConfirmCancelActiveShift: vi.fn(),
     ...overrides,
-  };
-}
-
-function makeHass(states: Record<string, { state: string }>): HomeAssistant {
-  return {
-    states,
-    callWS: async () => ({}) as never,
   };
 }
 
@@ -747,7 +739,10 @@ describe("Numeric stepper — 1e-6 float tolerance parity, overflow, and busy gu
     // Unavailable live entity -> baseNum is null -> buttons disabled & invalid @change snaps back to ""
     const unavailRoot = mountTemplate(
       renderSettingsRow(
-        makeCtx({ hass: makeHass({ "number.exh": { state: "unavailable" } }), onCommitNumber }),
+        makeCtx({
+          hass: createMockHass({ states: { "number.exh": { state: "unavailable" } } }).hass,
+          onCommitNumber,
+        }),
         { ...liveRow, description: "" },
       ),
     );
@@ -765,7 +760,7 @@ describe("Numeric stepper — 1e-6 float tolerance parity, overflow, and busy gu
     const busyRoot = mountTemplate(
       renderSettingsRow(
         makeCtx({
-          hass: makeHass({ "number.exh": { state: "50" } }),
+          hass: createMockHass({ states: { "number.exh": { state: "50" } } }).hass,
           busyIds: new Set([liveRow.id]),
           onCommitNumber,
         }),
@@ -834,7 +829,10 @@ describe("Numeric stepper — 1e-6 float tolerance parity, overflow, and busy gu
     });
     const swRoot = mountTemplate(
       renderSettingsRow(
-        makeCtx({ hass: makeHass({ "switch.quiet": { state: "off" } }), onCallEntityControl }),
+        makeCtx({
+          hass: createMockHass({ states: { "switch.quiet": { state: "off" } } }).hass,
+          onCallEntityControl,
+        }),
         swRow,
       ),
     );
@@ -859,7 +857,10 @@ describe("Numeric stepper — 1e-6 float tolerance parity, overflow, and busy gu
     });
     const selRoot = mountTemplate(
       renderSettingsRow(
-        makeCtx({ hass: makeHass({ "select.mode": { state: "manual" } }), onCallEntityControl }),
+        makeCtx({
+          hass: createMockHass({ states: { "select.mode": { state: "manual" } } }).hass,
+          onCallEntityControl,
+        }),
         selRow,
       ),
     );

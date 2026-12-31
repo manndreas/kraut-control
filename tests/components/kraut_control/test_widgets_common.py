@@ -55,7 +55,7 @@ from custom_components.kraut_control.frontend.widgets.common import (
 )
 from custom_components.kraut_control.i18n import t_section
 from custom_components.kraut_control.identifiers import entity_unique_id
-from custom_components.kraut_control.models import KrautControlConfigEntry, KrautControlRuntimeData
+from custom_components.kraut_control.models import KrautControlConfigEntry
 from custom_components.kraut_control.persistence import (
     AiJournalMetadata,
     JournalMedia,
@@ -64,29 +64,9 @@ from custom_components.kraut_control.persistence import (
 )
 
 from ._helpers import make_growbox_entry
+from ._stubs import make_runtime_data
 
 _NOW_UTC = datetime(2026, 6, 15, 12, 0, tzinfo=UTC)
-
-
-def _make_runtime_data(
-    *,
-    is_unloading: bool = False,
-    data: object = None,
-    lung_room_subentry: object = None,
-) -> KrautControlRuntimeData:
-    coord = SimpleNamespace(
-        is_unloading=is_unloading,
-        data=data,
-        lung_room_subentry=lung_room_subentry,
-    )
-    return KrautControlRuntimeData(
-        store=cast(Any, SimpleNamespace()),
-        state=cast(Any, SimpleNamespace()),
-        startup_grace=cast(Any, SimpleNamespace()),
-        override_tracker=cast(Any, SimpleNamespace()),
-        adapters={},
-        coordinator=cast(Any, coord),
-    )
 
 
 def _make_synthetic_entry(
@@ -107,7 +87,7 @@ def _make_synthetic_entry(
     object.__setattr__(entry, "state", state)
     object.__setattr__(entry, "disabled_by", disabled_by)
     if runtime_data is _NOW_UTC:
-        entry.runtime_data = _make_runtime_data()
+        entry.runtime_data = make_runtime_data()
     elif runtime_data is not None:
         entry.runtime_data = cast(Any, runtime_data)
     return entry
@@ -195,17 +175,17 @@ def test_loaded_entries_filters_unloaded_disabled_invalid_and_unloading() -> Non
     unloading = _make_synthetic_entry(
         "e_unloading",
         name="Unloading",
-        runtime_data=_make_runtime_data(is_unloading=True, data=SimpleNamespace()),
+        runtime_data=make_runtime_data(is_unloading=True, data=SimpleNamespace()),
     )
     cold_boot = _make_synthetic_entry(
         "e_cold_boot",
         name="Cold Boot",
-        runtime_data=_make_runtime_data(is_unloading=False, data=None),
+        runtime_data=make_runtime_data(is_unloading=False, data=None),
     )
     active = _make_synthetic_entry(
         "e_active",
         name="Active",
-        runtime_data=_make_runtime_data(is_unloading=False, data=SimpleNamespace()),
+        runtime_data=make_runtime_data(is_unloading=False, data=SimpleNamespace()),
     )
 
     hass = _make_fake_hass(
@@ -517,7 +497,7 @@ async def test_resolve_widget_context_cold_boot_empty_entity_id_and_nav_paths(
             CONF_REGISTER_SIDEBAR_DASHBOARD: True,
             CONF_SHOW_FIELD_GUIDE: False,
         },
-        runtime_data=_make_runtime_data(lung_room_subentry=None),
+        runtime_data=make_runtime_data(lung_room_subentry=None),
     )
     ctx_missing_self = WidgetContext(
         hass=hass,
@@ -542,7 +522,7 @@ async def test_resolve_widget_context_cold_boot_empty_entity_id_and_nav_paths(
             CONF_REGISTER_SIDEBAR_DASHBOARD: False,
             CONF_SHOW_FIELD_GUIDE: True,
         },
-        runtime_data=_make_runtime_data(lung_room_subentry=SimpleNamespace(subentry_id="lr1")),
+        runtime_data=make_runtime_data(lung_room_subentry=SimpleNamespace(subentry_id="lr1")),
     )
     ctx_no_sidebar = WidgetContext(
         hass=hass,

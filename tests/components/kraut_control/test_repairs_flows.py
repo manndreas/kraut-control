@@ -2,13 +2,12 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
 from types import MappingProxyType
 from unittest.mock import AsyncMock, patch
 
 from freezegun.api import FrozenDateTimeFactory
 from homeassistant.components.repairs import ConfirmRepairFlow
-from homeassistant.config_entries import ConfigEntryState, ConfigSubentry, ConfigSubentryData
+from homeassistant.config_entries import ConfigEntryState, ConfigSubentryData
 from homeassistant.const import CONF_NAME
 from homeassistant.core import Event, HomeAssistant, ServiceCall, callback
 from homeassistant.data_entry_flow import FlowResultType
@@ -78,22 +77,7 @@ from custom_components.kraut_control.repairs.issues import (
 )
 
 from ._helpers import expire_startup_grace, make_growbox_entry
-
-
-def _make_subentry(
-    subentry_id: str,
-    subentry_type: str,
-    data: Mapping[str, object],
-    *,
-    title: str = "Subentry",
-) -> ConfigSubentry:
-    return ConfigSubentry(
-        data=MappingProxyType(dict(data)),
-        subentry_type=subentry_type,
-        title=title,
-        unique_id=f"{subentry_type}:{subentry_id}",
-        subentry_id=subentry_id,
-    )
+from ._stubs import make_subentry
 
 
 def _schema_key_names(schema: object) -> set[str]:
@@ -242,10 +226,14 @@ def test_camera_matching_binding_domains_and_allowed_domains_resolution() -> Non
     assert flows_mod._matching_binding_domains(bindings_data, "sensor.exh_w") == [("sensor",)]
 
     # _resolve_allowed_domains: intersection, disjoint fallback, camera options, subentry lookup.
-    sub_bind = _make_subentry(
-        "sub_b",
-        SUBENTRY_TYPE_DEVICE_BINDING,
-        {CONF_BINDING_CONTROL_ENTITY: "light.main", CONF_BINDING_MODE_SELECT: "select.led_mode"},
+    sub_bind = make_subentry(
+        subentry_id="sub_b",
+        subentry_type=SUBENTRY_TYPE_DEVICE_BINDING,
+        data={
+            CONF_BINDING_CONTROL_ENTITY: "light.main",
+            CONF_BINDING_MODE_SELECT: "select.led_mode",
+        },
+        title="Subentry",
     )
     entry = MockConfigEntry(
         domain=DOMAIN,
@@ -283,10 +271,10 @@ def test_can_unbind_entity_required_duplicate_subentry_and_sibling_checks(
     hass: HomeAssistant,
 ) -> None:
     """Unbind eligibility blocks sole/duplicate required sensors, actuators, and sibling deps."""
-    lung_sub = _make_subentry(
-        "lr_main",
-        SUBENTRY_TYPE_LUNG_ROOM,
-        {
+    lung_sub = make_subentry(
+        subentry_id="lr_main",
+        subentry_type=SUBENTRY_TYPE_LUNG_ROOM,
+        data={
             CONF_ROOM_NAME: "Shared Cellar",
             CONF_ROOM_TEMP_SENSORS: ["sensor.rt_shared", "sensor.rt_backup"],
             CONF_ROOM_HUMIDITY_SENSORS: ["sensor.rh_sole", "sensor.rh_sole"],
@@ -294,37 +282,44 @@ def test_can_unbind_entity_required_duplicate_subentry_and_sibling_checks(
         },
         title="Shared Cellar",
     )
-    irr_auto = _make_subentry(
-        "iz_auto",
-        SUBENTRY_TYPE_IRRIGATION_ZONE,
-        {
+    irr_auto = make_subentry(
+        subentry_id="iz_auto",
+        subentry_type=SUBENTRY_TYPE_IRRIGATION_ZONE,
+        data={
             CONF_IRRIGATION_ACTUATOR: "valve.z1",
             CONF_IRRIGATION_MODE: IRRIGATION_MODE_MOISTURE_AUTOPILOT,
             CONF_SOIL_MOISTURE_SENSOR: "sensor.vwc_auto",
             CONF_RESERVOIR_EMPTY_SENSOR: "binary_sensor.res_opt",
         },
+        title="Subentry",
     )
-    irr_sched = _make_subentry(
-        "iz_sched",
-        SUBENTRY_TYPE_IRRIGATION_ZONE,
-        {
+    irr_sched = make_subentry(
+        subentry_id="iz_sched",
+        subentry_type=SUBENTRY_TYPE_IRRIGATION_ZONE,
+        data={
             CONF_IRRIGATION_ACTUATOR: "valve.z2",
             CONF_IRRIGATION_MODE: IRRIGATION_MODE_INTERVAL,
             CONF_SOIL_MOISTURE_SENSOR: "sensor.vwc_sched",
         },
+        title="Subentry",
     )
-    jar_sub = _make_subentry(
-        "jar_1",
-        SUBENTRY_TYPE_CURING_CONTAINER,
-        {
+    jar_sub = make_subentry(
+        subentry_id="jar_1",
+        subentry_type=SUBENTRY_TYPE_CURING_CONTAINER,
+        data={
             CONF_CONTAINER_HUMIDITY_SENSOR: "sensor.jar_rh",
             CONF_CONTAINER_TEMP_SENSOR: "sensor.jar_t_opt",
         },
+        title="Subentry",
     )
-    bind_sub = _make_subentry(
-        "bind_1",
-        SUBENTRY_TYPE_DEVICE_BINDING,
-        {CONF_BINDING_CONTROL_ENTITY: "fan.circ", CONF_BINDING_POWER_SWITCH: "switch.circ_plug"},
+    bind_sub = make_subentry(
+        subentry_id="bind_1",
+        subentry_type=SUBENTRY_TYPE_DEVICE_BINDING,
+        data={
+            CONF_BINDING_CONTROL_ENTITY: "fan.circ",
+            CONF_BINDING_POWER_SWITCH: "switch.circ_plug",
+        },
+        title="Subentry",
     )
 
     entry = MockConfigEntry(
@@ -345,10 +340,10 @@ def test_can_unbind_entity_required_duplicate_subentry_and_sibling_checks(
         entry_id="unbind_sibling",
         data={CONF_TEMP_SENSORS: ["sensor.ts"], CONF_HUMIDITY_SENSORS: ["sensor.hs"]},
     )
-    sib_sub = _make_subentry(
-        "lr_sib",
-        SUBENTRY_TYPE_LUNG_ROOM,
-        {
+    sib_sub = make_subentry(
+        subentry_id="lr_sib",
+        subentry_type=SUBENTRY_TYPE_LUNG_ROOM,
+        data={
             CONF_ROOM_NAME: "Shared Cellar",
             CONF_ROOM_TEMP_SENSORS: ["sensor.rt_shared"],
             CONF_ROOM_HUMIDITY_SENSORS: ["sensor.rh_other", "sensor.rh_other2"],

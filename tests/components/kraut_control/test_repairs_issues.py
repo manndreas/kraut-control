@@ -71,42 +71,18 @@ from custom_components.kraut_control.repairs.issues import (
     sync_coordinator_repairs,
 )
 
+from ._stubs import StubAdapter, make_subentry
+
 _NOW_UTC = datetime(2026, 6, 15, 12, 0, tzinfo=UTC)
-
-
-@dataclass(slots=True)
-class _StubAdapter:
-    role: ActuatorRole = ActuatorRole.EXHAUST_FAN
-    mode_entity_id: str | None = None
-    mode_conflict: bool = False
-
-    def has_controller_mode_conflict(self) -> bool:
-        return self.mode_conflict
 
 
 @dataclass(slots=True)
 class _StubCoordinator:
     hass: HomeAssistant
     entry: ConfigEntry[object]
-    adapters: dict[str, _StubAdapter] = field(default_factory=dict)
+    adapters: dict[str, StubAdapter] = field(default_factory=dict)
     is_unloading: bool = False
     is_primary_room_entry: bool = True
-
-
-def _make_subentry(
-    subentry_id: str,
-    subentry_type: str,
-    data: Mapping[str, object],
-    *,
-    title: str = "Subentry",
-) -> ConfigSubentry:
-    return ConfigSubentry(
-        data=MappingProxyType(dict(data)),
-        subentry_type=subentry_type,
-        title=title,
-        unique_id=f"{subentry_type}:{subentry_id}",
-        subentry_id=subentry_id,
-    )
 
 
 def _make_entry(
@@ -389,22 +365,24 @@ def test_missing_entity_detection_display_name_and_stale_pruning(hass: HomeAssis
     hass.states.async_set("switch.light_unknown", STATE_UNKNOWN)
     hass.states.async_set("cover.shade_present", "open")
 
-    lung_sub = _make_subentry(
-        "lr1",
-        SUBENTRY_TYPE_LUNG_ROOM,
-        {
+    lung_sub = make_subentry(
+        subentry_id="lr1",
+        subentry_type=SUBENTRY_TYPE_LUNG_ROOM,
+        data={
             CONF_ROOM_TEMP_SENSORS: ["sensor.room_missing_t"],
             CONF_ROOM_HUMIDITY_SENSORS: ["sensor.h_unavailable"],
             CONF_SHADING_COVERS: ["cover.shade_present", "cover.shade_missing"],
         },
+        title="Subentry",
     )
-    irr_sub = _make_subentry(
-        "iz1",
-        SUBENTRY_TYPE_IRRIGATION_ZONE,
-        {
+    irr_sub = make_subentry(
+        subentry_id="iz1",
+        subentry_type=SUBENTRY_TYPE_IRRIGATION_ZONE,
+        data={
             CONF_IRRIGATION_ACTUATOR: "valve.irr_missing",
             CONF_SOIL_MOISTURE_SENSOR: "sensor.vwc_missing",
         },
+        title="Subentry",
     )
     entry = _make_entry(
         entry_id="tent_m",
@@ -512,22 +490,22 @@ def test_uis_conflict_repairs_creation_fallbacks_and_auto_clear(hass: HomeAssist
         hass=hass,
         entry=entry,
         adapters={
-            "number.light_lvl": _StubAdapter(
+            "number.light_lvl": StubAdapter(
                 role=ActuatorRole.GROW_LIGHT,
                 mode_entity_id="  select.light_mode  ",
                 mode_conflict=True,
             ),
-            "exhaust_fan:number.exh_lvl": _StubAdapter(
+            "exhaust_fan:number.exh_lvl": StubAdapter(
                 role=ActuatorRole.EXHAUST_FAN,
                 mode_entity_id="   ",
                 mode_conflict=True,
             ),
-            "number.circ_lvl": _StubAdapter(
+            "number.circ_lvl": StubAdapter(
                 role=ActuatorRole.CIRCULATION_FAN,
                 mode_entity_id=None,
                 mode_conflict=False,
             ),
-            "   ": _StubAdapter(
+            "   ": StubAdapter(
                 role=ActuatorRole.EXHAUST_FAN,
                 mode_entity_id="select.ignored_blank_key",
                 mode_conflict=True,
@@ -1030,27 +1008,30 @@ def test_native_config_entry_and_subentry_binding_and_unregistered_fallback(
     hass: HomeAssistant,
 ) -> None:
     """Registered entries bind config_entry_id/config_subentry_id; unregistered ones stay safe."""
-    lung_sub = _make_subentry(
-        "lr_sub",
-        SUBENTRY_TYPE_LUNG_ROOM,
-        {
+    lung_sub = make_subentry(
+        subentry_id="lr_sub",
+        subentry_type=SUBENTRY_TYPE_LUNG_ROOM,
+        data={
             CONF_ROOM_TEMP_SENSORS: ["sensor.lr_only_missing", "sensor.shared_entry_and_sub"],
         },
+        title="Subentry",
     )
-    irr_sub_a = _make_subentry(
-        "iz_sub_a",
-        SUBENTRY_TYPE_IRRIGATION_ZONE,
-        {
+    irr_sub_a = make_subentry(
+        subentry_id="iz_sub_a",
+        subentry_type=SUBENTRY_TYPE_IRRIGATION_ZONE,
+        data={
             CONF_IRRIGATION_ACTUATOR: "valve.iz_a_only",
             CONF_SOIL_MOISTURE_SENSOR: "sensor.shared_two_subs",
         },
+        title="Subentry",
     )
-    irr_sub_b = _make_subentry(
-        "iz_sub_b",
-        SUBENTRY_TYPE_IRRIGATION_ZONE,
-        {
+    irr_sub_b = make_subentry(
+        subentry_id="iz_sub_b",
+        subentry_type=SUBENTRY_TYPE_IRRIGATION_ZONE,
+        data={
             CONF_SOIL_MOISTURE_SENSOR: "sensor.shared_two_subs",
         },
+        title="Subentry",
     )
     registered_entry = _make_entry(
         entry_id="reg_box",
@@ -1073,7 +1054,7 @@ def test_native_config_entry_and_subentry_binding_and_unregistered_fallback(
         hass=hass,
         entry=registered_entry,
         adapters={
-            "number.uis_port": _StubAdapter(
+            "number.uis_port": StubAdapter(
                 role=ActuatorRole.EXHAUST_FAN,
                 mode_entity_id="select.uis_mode",
                 mode_conflict=True,
@@ -1189,10 +1170,11 @@ def test_native_config_entry_and_subentry_binding_and_unregistered_fallback(
         title="Unregistered Box",
         data={CONF_TEMP_SENSORS: ["sensor.unreg_missing"]},
         subentries=(
-            _make_subentry(
-                "iz_unreg",
-                SUBENTRY_TYPE_IRRIGATION_ZONE,
-                {CONF_IRRIGATION_ACTUATOR: "valve.unreg_missing"},
+            make_subentry(
+                subentry_id="iz_unreg",
+                subentry_type=SUBENTRY_TYPE_IRRIGATION_ZONE,
+                data={CONF_IRRIGATION_ACTUATOR: "valve.unreg_missing"},
+                title="Subentry",
             ),
         ),
     )
@@ -1200,7 +1182,7 @@ def test_native_config_entry_and_subentry_binding_and_unregistered_fallback(
         hass=hass,
         entry=unregistered,
         adapters={
-            "number.unreg_uis": _StubAdapter(
+            "number.unreg_uis": StubAdapter(
                 role=ActuatorRole.EXHAUST_FAN,
                 mode_entity_id="select.unreg_mode",
                 mode_conflict=True,

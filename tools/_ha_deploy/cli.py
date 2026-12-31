@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import argparse
-import math
 import os
 import re
 import secrets
@@ -16,6 +15,12 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Final
 
+from ._utils import (
+    format_seconds,
+    sanitize_error_text,
+    strip_terminal_escapes,
+    validate_positive_timeout,
+)
 from .archives import build_clean_tar_gz, compute_diff, read_min_ha_version
 from .config import build_deploy_config, compare_versions, load_env_values
 from .ha_api import HaApiClient, filter_domain_log_lines, wait_for_ha_restart
@@ -48,15 +53,6 @@ __all__ = [
     "main",
     "perform_restart_and_verify",
 ]
-
-# Strip 7-bit/8-bit OSC/DCS/SOS/PM/APC, CSI, and 2-byte ESC terminal control sequences.
-_ANSI_STRING_RE: Final[re.Pattern[str]] = re.compile(
-    r"(?:\x1b[PX^_\]]|[\x90\x98\x9d-\x9f])[^\x07\x1b\x9c\r\n]*(?:\x07|\x1b\\|\x9c)?"
-)
-_ANSI_CSI_RE: Final[re.Pattern[str]] = re.compile(r"(?:\x1b\[|\x9b)[0-?]*[ -/]*[@-~]")
-_ANSI_ESC_RE: Final[re.Pattern[str]] = re.compile(r"\x1b[\x20-\x2f]*[\x30-\x7e]")
-_CONTROL_RUN_RE: Final[re.Pattern[str]] = re.compile(r"[\x00-\x1f\x7f-\x9f]+")
-_NON_PRINTABLE_MULTILINE_RE: Final[re.Pattern[str]] = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f]")
 
 _BACKUP_VERSION_UNSAFE_RE: Final[re.Pattern[str]] = re.compile(r"[^A-Za-z0-9._-]")
 _MULTI_DOT_RE: Final[re.Pattern[str]] = re.compile(r"\.{2,}")
@@ -113,33 +109,15 @@ def _redact_secrets(text: str, secret_values: Sequence[str]) -> str:
     return _AUTH_HEADER_RE.sub(r"\1***", text)
 
 
-def _strip_escape_sequences(text: str) -> str:
-    without_strings = _ANSI_STRING_RE.sub("", text)
-    without_csi = _ANSI_CSI_RE.sub("", without_strings)
-    return _ANSI_ESC_RE.sub("", without_csi)
-
-
 def _sanitize_single_line(text: str, *, secret_values: Sequence[str] = ()) -> str:
     """Redact secrets, strip ANSI/VT escapes, and collapse control chars into a single safe line."""
-    redacted = _redact_secrets(text, secret_values)
-    return _CONTROL_RUN_RE.sub(" ", _strip_escape_sequences(redacted)).strip()
+    return sanitize_error_text(_redact_secrets(text, secret_values))
 
 
 def _sanitize_multiline(text: str, *, secret_values: Sequence[str] = ()) -> str:
     """Redact secrets, strip ANSI/VT escapes, and drop unsafe control chars preserving newlines."""
-    redacted = _redact_secrets(text, secret_values)
-    normalized = redacted.replace("\r\n", "\n")
-    return _NON_PRINTABLE_MULTILINE_RE.sub("", _strip_escape_sequences(normalized)).strip()
-
-
-def _format_seconds(seconds: float) -> str:
-    return f"{int(seconds)}s" if seconds.is_integer() else f"{seconds:g}s"
-
-
-def _validate_positive_timeout(value: float, *, name: str) -> float:
-    if isinstance(value, bool) or not math.isfinite(value) or value <= 0:
-        raise DeployConfigError(f"{name} must be a finite positive number of seconds.")
-    return float(value)
+    normalized = _redact_secrets(text, secret_values).replace("\r\n", "\n")
+    return strip_terminal_escapes(normalized).strip()
 
 
 def _sanitize_version_for_filename(version: str | None) -> str:
@@ -308,7 +286,7 @@ def _restart_via_api(
     timeout_seconds: float,
     secret_values: Sequence[str] = (),
 ) -> int:
-    validated_timeout = _validate_positive_timeout(timeout_seconds, name="timeout_seconds")
+    validated_timeout = validate_positive_timeout(timeout_seconds, name="timeout_seconds")
     print("==> Checking Home Assistant configuration via API...", flush=True)
     valid, errors = api.check_config()
     if not valid:
@@ -322,7 +300,7 @@ def _restart_via_api(
     print("==> Triggering Home Assistant Core restart...", flush=True)
     already_down = api.trigger_restart()
     print(
-        f"==> Waiting for Home Assistant to return (timeout {_format_seconds(validated_timeout)})...",
+        f"==> Waiting for Home Assistant to return (timeout {format_seconds(validated_timeout)})...",
         flush=True,
     )
     info = wait_for_ha_restart(api, timeout_seconds=validated_timeout, saw_down=already_down)
@@ -379,7 +357,7 @@ def _restart_via_ha_cli(
     timeout_seconds: float,
     secret_values: Sequence[str] = (),
 ) -> int:
-    validated_timeout = _validate_positive_timeout(timeout_seconds, name="timeout_seconds")
+    validated_timeout = validate_positive_timeout(timeout_seconds, name="timeout_seconds")
     print("==> No HA_TOKEN configured; attempting HAOS CLI check & restart via SSH...", flush=True)
     cli_timeout = max(SSH_TIMEOUT_SECONDS, validated_timeout)
     check_res = transport.run_ha_cli(["core", "check"], timeout=cli_timeout)
@@ -429,7 +407,7 @@ def perform_restart_and_verify(
     secrets: Sequence[str] = (),
 ) -> int:
     """Validate HA configuration, restart HA Core, and verify post-restart health."""
-    validated_timeout = _validate_positive_timeout(timeout_seconds, name="timeout_seconds")
+    validated_timeout = validate_positive_timeout(timeout_seconds, name="timeout_seconds")
     if api is not None:
         return _restart_via_api(
             spec,
@@ -543,7 +521,7 @@ def _build_parser(spec: DeploySpec) -> argparse.ArgumentParser:
         default=None,
         help=(
             "Seconds to wait for Home Assistant after --restart "
-            f"(default: {_format_seconds(DEFAULT_RESTART_TIMEOUT_SECONDS)})."
+            f"(default: {format_seconds(DEFAULT_RESTART_TIMEOUT_SECONDS)})."
         ),
     )
     return parser
@@ -559,7 +537,7 @@ def _validate_mode_and_timeout_args(args: argparse.Namespace) -> None:
     if args.offline and args.apply:
         raise DeployConfigError("--offline cannot be combined with --apply.")
     if args.timeout is not None:
-        _validate_positive_timeout(args.timeout, name="--timeout")
+        validate_positive_timeout(args.timeout, name="--timeout")
         if args.offline:
             raise DeployConfigError("--timeout cannot be combined with --offline.")
         if not args.restart:

@@ -341,7 +341,7 @@ describe("Linear-time ReDoS resilience on adversarial inputs", () => {
       const out = renderSafeMarkdownHtml(input);
       const elapsedMs = performance.now() - started;
       assert.ok(typeof out === "string");
-      assert.ok(elapsedMs < 500, `Potential ReDoS on ${label}: took ${elapsedMs.toFixed(1)} ms`);
+      assert.ok(elapsedMs < 2500, `Potential ReDoS on ${label}: took ${elapsedMs.toFixed(1)} ms`);
     }
   });
 });

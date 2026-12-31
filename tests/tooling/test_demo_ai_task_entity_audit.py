@@ -56,7 +56,7 @@ from custom_components.kraut_control.engine.psychrometrics import (
     evaluate_ventilation_feasibility,
 )
 from tests._paths import TOOLS_DIR
-from tools import capture_screenshots as cs
+from tools._screenshots import seeding as ss_seeding
 
 _LOGGER: Final = logging.getLogger(__name__)
 _DEMO_AI_TASK_PATH: Final[Path] = (
@@ -464,13 +464,15 @@ def test_demo_response_telemetry_and_psychrometrics_match_engine_and_demo_config
     assert f"**Grow Room** intake (**{lr_temp:.1f} °C / {lr_rh:.1f}% RH**)" in response
 
     # 4) Harvest schedule, trichome check, Drying Tent 60/60 readiness, Coco VWC, Jar #2 RH
-    _, _, flower_started, _, _ = cs._build_tent_1_phase_schedule(cs.DEMO_FIXED_NOW_UTC)
-    flower_day = days_since(flower_started, cs.DEMO_FIXED_NOW_UTC)
+    _, _, flower_started, _, _ = ss_seeding._build_tent_1_phase_schedule(
+        ss_seeding.DEMO_FIXED_NOW_UTC
+    )
+    flower_day = days_since(flower_started, ss_seeding.DEMO_FIXED_NOW_UTC)
     assert f"Flower Day {flower_day}" in response
 
     latest_trichome = next(
         spec
-        for spec in reversed(cs._SEEDED_JOURNAL_SPECS)
+        for spec in reversed(ss_seeding._SEEDED_JOURNAL_SPECS)
         if spec.trichome_cloudy_pct is not None and spec.trichome_amber_pct is not None
     )
     assert (

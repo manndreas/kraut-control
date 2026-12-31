@@ -84,6 +84,7 @@ import {
   type RgbColor,
   renderedBackdrop,
   renderedBackground,
+  requireShadow as requireShadowRoot,
   setupBrowserSuite,
   waitForShadow,
 } from "./_helpers.ts";
@@ -189,15 +190,6 @@ const VALID_ARIA_LIVE = new Set(["off", "polite", "assertive"]);
 // ---------------------------------------------------------------------------
 // Shadow DOM & Accessibility Inspection Helpers
 // ---------------------------------------------------------------------------
-
-function requireShadowRoot(el: Element, context: string): ShadowRoot {
-  const root = el.shadowRoot;
-  expect(root, `${context}: shadowRoot must exist`).not.toBeNull();
-  if (!root) {
-    throw new Error(`${context}: missing shadowRoot`);
-  }
-  return root;
-}
 
 function queryRequired<T extends Element = HTMLElement>(
   root: ParentNode,

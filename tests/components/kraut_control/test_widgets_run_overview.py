@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import math
 from dataclasses import replace
 from datetime import UTC, datetime, time, timedelta, timezone
 from typing import cast
@@ -83,13 +82,9 @@ from custom_components.kraut_control.persistence import (
 )
 
 from ._helpers import assert_matches_typeddict, make_growbox_entry
+from ._stubs import is_positive_zero
 
 _BASE_UTC = datetime(2026, 6, 16, 4, 30, tzinfo=UTC)
-
-
-def _is_positive_zero(value: float) -> bool:
-    """Return True when ``value`` is ``+0.0`` and not IEEE-754 ``-0.0``."""
-    return value == 0.0 and math.copysign(1.0, value) == 1.0
 
 
 def _assert_run_overview_contract(payload: RunOverviewPayload, *, label: str) -> None:
@@ -178,7 +173,7 @@ def test_scalar_and_timestamp_helpers() -> None:
     assert _format_utc_iso(naive) == "2026-06-16T10:00:00+00:00"
     assert _format_utc_iso(plus_two) == "2026-06-16T10:00:00+00:00"
 
-    assert _is_positive_zero(_non_negative_finite(-0.0))
+    assert is_positive_zero(_non_negative_finite(-0.0))
     assert _non_negative_finite(12.5) == 12.5
     for bad in (-1.0, float("nan"), float("inf"), float("-inf"), True, False, None, "5"):
         assert _non_negative_finite(bad) == 0.0
@@ -188,19 +183,19 @@ def test_scalar_and_timestamp_helpers() -> None:
 
     assert _round_finite_opt(-2.34, 1) == -2.3
     zero_f = _round_finite_opt(-0.0, 1)
-    assert zero_f is not None and _is_positive_zero(zero_f)
+    assert zero_f is not None and is_positive_zero(zero_f)
     assert _round_finite_opt(float("nan"), 1) is None
     assert _round_finite_opt(True, 1) is None
 
     assert _round_non_negative_opt(12.346, 2) == 12.35
     zero_nn = _round_non_negative_opt(-0.0, 2)
-    assert zero_nn is not None and _is_positive_zero(zero_nn)
+    assert zero_nn is not None and is_positive_zero(zero_nn)
     assert _round_non_negative_opt(-0.1, 2) is None
     assert _round_non_negative_opt(float("inf"), 2) is None
     assert _round_non_negative_opt(False, 2) is None
 
     zero_rh = _plausible_rh(-0.0)
-    assert zero_rh is not None and _is_positive_zero(zero_rh)
+    assert zero_rh is not None and is_positive_zero(zero_rh)
     assert _plausible_rh(55.5) == 55.5
     assert _plausible_rh(100.0) == 100.0
     for bad_rh in (-0.1, 100.1, float("nan"), float("inf"), True, None):
@@ -208,7 +203,7 @@ def test_scalar_and_timestamp_helpers() -> None:
         assert _round_rh_opt(bad_rh) is None
     assert _round_rh_opt(62.46) == 62.5
     zero_rh_r = _round_rh_opt(-0.0)
-    assert zero_rh_r is not None and _is_positive_zero(zero_rh_r)
+    assert zero_rh_r is not None and is_positive_zero(zero_rh_r)
 
     assert _non_negative_int(0) == 0
     assert _non_negative_int(5) == 5
@@ -281,7 +276,7 @@ def test_role_energy_breakdown_sanitization_dedup_overflow_and_dust() -> None:
     # Tiny sole positive role rounds cleanly to +0.0 kWh and 100.0%.
     tiny_only = _build_role_energy_breakdown((("other", 0.001),), lang="en")
     assert len(tiny_only) == 1
-    assert _is_positive_zero(tiny_only[0]["kwh"])
+    assert is_positive_zero(tiny_only[0]["kwh"])
     assert tiny_only[0]["pct"] == 100.0
 
 
@@ -342,7 +337,7 @@ async def test_resolve_live_power_guards_non_finite_negative_and_whitespace(
         watts, clickable, unavail, eids = _resolve_live_power(
             hass, coord=coord, power_sensor_eid="sensor.ro_power", data=coord.data
         )
-        assert watts is not None and _is_positive_zero(watts)
+        assert watts is not None and is_positive_zero(watts)
         assert clickable == "sensor.ro_power"
         assert unavail is False
         assert eids == ["sensor.ro_power"]
@@ -697,8 +692,8 @@ async def test_run_overview_energy_non_finite_overflow_warmup_and_corrupt_projec
     res_warmup = build_run_overview_response(hass, growbox="Energy Edge Tent", language="en")
     _assert_run_overview_contract(res_warmup, label="energy_warmup")
     assert res_warmup["energy"] is not None
-    assert _is_positive_zero(res_warmup["energy"]["tariff_per_kwh"])
-    assert _is_positive_zero(res_warmup["energy"]["run_cost"])
+    assert is_positive_zero(res_warmup["energy"]["tariff_per_kwh"])
+    assert is_positive_zero(res_warmup["energy"]["run_cost"])
     assert res_warmup["energy"]["lifetime_energy_kwh"] == 3.5  # Never below run_energy_kwh.
     assert res_warmup["energy"]["warmup_complete"] is False
     assert res_warmup["energy"]["warmup_remaining_hours"] == 18.0
@@ -739,9 +734,9 @@ async def test_run_overview_energy_non_finite_overflow_warmup_and_corrupt_projec
         res_bad = build_run_overview_response(hass, growbox="Energy Edge Tent", language="en")
         _assert_run_overview_contract(res_bad, label="energy_corrupt_counters")
         assert res_bad["energy"] is not None
-        assert _is_positive_zero(res_bad["energy"]["run_energy_kwh"])
-        assert _is_positive_zero(res_bad["energy"]["lifetime_energy_kwh"])
-        assert _is_positive_zero(res_bad["energy"]["run_cost"])
+        assert is_positive_zero(res_bad["energy"]["run_energy_kwh"])
+        assert is_positive_zero(res_bad["energy"]["lifetime_energy_kwh"])
+        assert is_positive_zero(res_bad["energy"]["run_cost"])
         assert res_bad["energy"]["tariff_per_kwh"] == round(DEFAULT_ELECTRICITY_PRICE_PER_KWH, 4)
 
     # 3. Overflow on raw_run_kwh * price -> finite run_cost == 0.0 and valid strict JSON.
@@ -768,7 +763,7 @@ async def test_run_overview_energy_non_finite_overflow_warmup_and_corrupt_projec
     res_overflow = build_run_overview_response(hass, growbox="Energy Edge Tent", language="en")
     _assert_run_overview_contract(res_overflow, label="energy_cost_overflow")
     assert res_overflow["energy"] is not None
-    assert _is_positive_zero(res_overflow["energy"]["run_cost"])
+    assert is_positive_zero(res_overflow["energy"]["run_cost"])
     assert res_overflow["energy"]["projected_cost"] is None
 
     # 4. Corrupt mocked projection with NaN projected_total_cost clears all forecast fields.
@@ -879,7 +874,7 @@ async def test_run_overview_carbon_filter_non_finite_and_missing_metrics(
     _assert_run_overview_contract(res_neg_zero, label="akf_neg_zero_rh")
     assert res_neg_zero["carbon_filter"] is not None
     assert res_neg_zero["carbon_filter"]["canopy_rh_pct"] is not None
-    assert _is_positive_zero(res_neg_zero["carbon_filter"]["canopy_rh_pct"])
+    assert is_positive_zero(res_neg_zero["carbon_filter"]["canopy_rh_pct"])
     assert res_neg_zero["carbon_filter"]["current_multiplier"] == 1.0
 
     # Corrupt mocked CarbonFilterWear values fail safe to finite non-negative numbers.
@@ -895,9 +890,9 @@ async def test_run_overview_carbon_filter_non_finite_and_missing_metrics(
         res_bad_wear = build_run_overview_response(hass, growbox="AKF Edge Tent", language="en")
     _assert_run_overview_contract(res_bad_wear, label="akf_corrupt_wear")
     assert res_bad_wear["carbon_filter"] is not None
-    assert _is_positive_zero(res_bad_wear["carbon_filter"]["wear_hours"])
+    assert is_positive_zero(res_bad_wear["carbon_filter"]["wear_hours"])
     assert res_bad_wear["carbon_filter"]["max_hours"] == float(CARBON_FILTER_WEAR_RECOMMENDED_HOURS)
-    assert _is_positive_zero(res_bad_wear["carbon_filter"]["wear_pct"])
+    assert is_positive_zero(res_bad_wear["carbon_filter"]["wear_pct"])
 
 
 async def test_run_overview_harvest_readiness_preferences_timestamps_and_sanitization(
@@ -986,7 +981,7 @@ async def test_run_overview_harvest_readiness_preferences_timestamps_and_sanitiz
     assert hr["window_start_day"] == 1
     assert hr["window_end_day"] == 1
     assert hr["expected_harvest_day"] is None
-    assert _is_positive_zero(hr["progress_pct"])
+    assert is_positive_zero(hr["progress_pct"])
     assert hr["trichome_count"] == 0
     assert hr["latest_trichomes"] is None
     assert hr["estimated_days_to_target"] is None

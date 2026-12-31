@@ -32,6 +32,7 @@ import {
   mountInWrapper,
   nextFrame,
   rectsOverlap,
+  requireShadow as requireShadowRoot,
   setupBrowserSuite,
   tipHitbox,
   waitForShadow,
@@ -42,14 +43,6 @@ setupBrowserSuite();
 const FIXED_NOW_ISO = "2026-06-15T12:00:00Z";
 const FIXED_LAST_WATERED_ISO = "2026-06-15T11:15:00Z";
 const FIXED_PULSE_ENDS_AT_ISO = "2026-06-15T12:01:25Z";
-
-function requireShadowRoot(host: HTMLElement): ShadowRoot {
-  const root = host.shadowRoot;
-  if (!root) {
-    throw new Error(`<${host.tagName.toLowerCase()}> shadowRoot is null`);
-  }
-  return root;
-}
 
 function requireEl<T extends Element = HTMLElement>(root: ParentNode, selector: string): T {
   const el = root.querySelector<T>(selector);

@@ -63,7 +63,7 @@ from custom_components.kraut_control.services.const import (
 )
 from custom_components.kraut_control.services.targeting import parse_bool
 
-from ._helpers import make_growbox_entry, make_jpeg_bytes, status_entity_id
+from ._helpers import make_jpeg_bytes, setup_tent, status_entity_id
 
 _VALID_JPEG: bytes = b"\xff\xd8\xff\xe0" + b"\x00" * 32
 
@@ -93,30 +93,21 @@ async def _setup_growbox(
     lights_on_time: str = "06:00:00",
     options: dict[str, Any] | None = None,
 ) -> MockConfigEntry:
-    temp_eid = f"sensor.ai_svc_t_{suffix}"
-    hum_eid = f"sensor.ai_svc_h_{suffix}"
-    light_eid = f"light.ai_svc_led_{suffix}"
-    hass.states.async_set(temp_eid, "24.5")
-    hass.states.async_set(hum_eid, "52.0")
-    hass.states.async_set(light_eid, "on")
-    entry = make_growbox_entry(
+    return await setup_tent(
+        hass,
         entry_id=entry_id,
         unique_id=f"ai_svc_{suffix}",
         name=name,
-        temp_sensors=(temp_eid,),
-        humidity_sensors=(hum_eid,),
-        genetics_type="photoperiod",
+        temp_sensor=f"sensor.ai_svc_t_{suffix}",
+        humidity_sensor=f"sensor.ai_svc_h_{suffix}",
+        temp_state="24.5",
+        humidity_state="52.0",
+        grow_light=f"light.ai_svc_led_{suffix}",
         initial_phase=initial_phase,
         phase_day=14,
-        grow_light=light_eid,
         lights_on_time=lights_on_time,
-        operating_mode="autopilot",
         options=options or {},
     )
-    entry.add_to_hass(hass)
-    assert await hass.config_entries.async_setup(entry.entry_id)
-    await hass.async_block_till_done()
-    return entry
 
 
 def test_exports_and_analyze_growbox_schema() -> None:

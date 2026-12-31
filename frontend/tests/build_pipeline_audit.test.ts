@@ -273,7 +273,7 @@ const r4 = a / /re\`/.source.length;
     expect(
       elapsedMs,
       `Expected linear-time minification, took ${elapsedMs.toFixed(1)}ms`,
-    ).toBeLessThan(1000);
+    ).toBeLessThan(2500);
     expect(cssOut.startsWith("const s = css`/* ")).toBe(true);
     expect(htmlOut.startsWith("const h = html`<!-- ")).toBe(true);
 

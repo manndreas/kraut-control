@@ -78,10 +78,11 @@ from custom_components.kraut_control.flows import (
     LungRoomSubentryFlow,
     PhaseRecipeSubentryFlow,
 )
-from custom_components.kraut_control.models import KrautControlRuntimeData, get_loaded_runtime_data
+from custom_components.kraut_control.models import get_loaded_runtime_data
 from custom_components.kraut_control.persistence import KrautControlStore, StoredGrowboxState
 
 from ._helpers import make_growbox_entry
+from ._stubs import make_runtime_data
 
 
 def _make_direct_flow(
@@ -100,28 +101,6 @@ def _make_direct_flow(
         ctx["entry_id"] = entry_id
     flow.context = ctx  # type: ignore[assignment]
     return flow
-
-
-def _make_runtime_data(
-    hass: HomeAssistant,
-    entry_id: str,
-    *,
-    is_unloading: bool = False,
-) -> tuple[KrautControlRuntimeData, Any]:
-    """Build a typed ``KrautControlRuntimeData`` with a stub coordinator."""
-    coord = SimpleNamespace(
-        is_unloading=is_unloading,
-        async_refresh=AsyncMock(),
-    )
-    runtime = KrautControlRuntimeData(
-        store=KrautControlStore(hass, entry_id),
-        state=StoredGrowboxState(),
-        startup_grace=SimpleNamespace(),  # type: ignore[arg-type]
-        override_tracker=SimpleNamespace(),  # type: ignore[arg-type]
-        adapters={},
-        coordinator=coord,  # type: ignore[arg-type]
-    )
-    return runtime, coord
 
 
 def _make_sibling_with_pump(
@@ -261,7 +240,12 @@ def test_loaded_runtime_guards_state_type_and_unloading(hass: HomeAssistant) -> 
     """Access ``entry.runtime_data`` only when entry is loaded, typed, and not unloading."""
     entry = make_growbox_entry(name="Runtime Guard Tent")
     entry.add_to_hass(hass)
-    runtime, coord = _make_runtime_data(hass, entry.entry_id)
+    coord = SimpleNamespace(is_unloading=False, async_refresh=AsyncMock())
+    runtime = make_runtime_data(
+        coordinator=coord,
+        store=KrautControlStore(hass, entry.entry_id),
+        state=StoredGrowboxState(),
+    )
 
     # Unloaded entry with attached runtime_data must be ignored.
     entry.runtime_data = runtime
@@ -802,7 +786,12 @@ async def test_reconfigure_refresh_guards_unloading_and_sync_errors(hass: HomeAs
         phase_day=5,
     )
     entry.add_to_hass(hass)
-    runtime, coord = _make_runtime_data(hass, entry.entry_id, is_unloading=False)
+    coord = SimpleNamespace(is_unloading=False, async_refresh=AsyncMock())
+    runtime = make_runtime_data(
+        coordinator=coord,
+        store=KrautControlStore(hass, entry.entry_id),
+        state=StoredGrowboxState(),
+    )
     runtime.state.counters = PersistentCounters(
         phase_started_at=datetime.now(UTC) - timedelta(days=2)
     )

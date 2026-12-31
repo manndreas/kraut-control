@@ -45,6 +45,8 @@ from custom_components.kraut_control.const import (
     CONF_PUMP_POWER_SENSOR,
 )
 
+from ._stubs import StubAdapter
+
 
 class _LegacyStrMode(str, Enum):  # noqa: UP042
     """Legacy (str, Enum) whose ``str()`` yields ``Class.MEMBER`` in Python 3.11+."""
@@ -70,11 +72,6 @@ class _FakeSubentry:
 class _FakeEntry:
     data: dict[str, object] = field(default_factory=dict)
     options: dict[str, object] = field(default_factory=dict)
-
-
-@dataclass(frozen=True)
-class _FakeAdapter:
-    power_sensor_entity_id: str | None = None
 
 
 @dataclass(frozen=True)
@@ -108,7 +105,7 @@ class _FakeCounters:
 class _FakeCoordinator:
     hass: HomeAssistant
     entry: _FakeEntry = field(default_factory=_FakeEntry)
-    adapters: dict[str, _FakeAdapter] = field(default_factory=dict)
+    adapters: dict[str, StubAdapter] = field(default_factory=dict)
     irrigation_zone_subentries: tuple[_FakeSubentry, ...] = ()
     device_binding_subentries: tuple[_FakeSubentry, ...] = ()
 
@@ -118,7 +115,7 @@ class _MinimalPowerCoordinator:
     """Coordinator double omitting ``device_binding_subentries``."""
 
     entry: _FakeEntry = field(default_factory=_FakeEntry)
-    adapters: dict[str, _FakeAdapter] = field(default_factory=dict)
+    adapters: dict[str, StubAdapter] = field(default_factory=dict)
     irrigation_zone_subentries: tuple[_FakeSubentry, ...] = ()
 
 
@@ -568,12 +565,12 @@ def test_power_sensor_configuration_and_energy_data_checks(hass: HomeAssistant) 
 
     # Adapter-attached power sensor vs blank adapter sensor and missing device_binding_subentries
     minimal_blank = _MinimalPowerCoordinator(
-        adapters={"light.a": _FakeAdapter(power_sensor_entity_id="   ")}
+        adapters={"light.a": StubAdapter(power_sensor_entity_id="   ")}
     )
     assert has_configured_power_telemetry(minimal_blank) is False
 
     minimal_live = _MinimalPowerCoordinator(
-        adapters={"light.a": _FakeAdapter(power_sensor_entity_id="sensor.auto_w")}
+        adapters={"light.a": StubAdapter(power_sensor_entity_id="sensor.auto_w")}
     )
     assert has_configured_power_telemetry(minimal_live) is True
 
@@ -598,8 +595,8 @@ def test_compute_live_growbox_power_dedup_normalization_and_cold_boot(
     coord_owned = _FakeCoordinator(
         hass=hass,
         adapters={
-            "light.led": _FakeAdapter(power_sensor_entity_id="sensor.shared_w"),
-            "fan.exh": _FakeAdapter(power_sensor_entity_id="  SENSOR.SHARED_W  "),
+            "light.led": StubAdapter(power_sensor_entity_id="sensor.shared_w"),
+            "fan.exh": StubAdapter(power_sensor_entity_id="  SENSOR.SHARED_W  "),
         },
     )
     snap_shared = _FakeCoordData(
@@ -644,9 +641,9 @@ def test_compute_live_growbox_power_dedup_normalization_and_cold_boot(
     coord_multi = _FakeCoordinator(
         hass=hass,
         adapters={
-            "light.led": _FakeAdapter(power_sensor_entity_id="sensor.plug_kw"),
-            "fan.circ": _FakeAdapter(power_sensor_entity_id="sensor.plug_mw"),
-            "fan.off": _FakeAdapter(power_sensor_entity_id="sensor.plug_off"),
+            "light.led": StubAdapter(power_sensor_entity_id="sensor.plug_kw"),
+            "fan.circ": StubAdapter(power_sensor_entity_id="sensor.plug_mw"),
+            "fan.off": StubAdapter(power_sensor_entity_id="sensor.plug_off"),
         },
     )
     res_cold_multi = compute_live_growbox_power_watts(

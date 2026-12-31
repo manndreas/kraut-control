@@ -17,7 +17,7 @@ from unittest.mock import patch
 
 import pytest
 
-from tools._ha_deploy import archives, models
+from tools._ha_deploy import _utils, archives, models
 
 
 class _ReadOnlyMapping(Mapping[str, str]):
@@ -69,8 +69,8 @@ class TestExportsAndLimits:
     def test_public_exports_exist_and_format_byte_limit(self) -> None:
         for name in archives.__all__:
             assert hasattr(archives, name)
-        assert archives._format_byte_limit(512) == "512 bytes"
-        assert archives._format_byte_limit(2 * 1024 * 1024) == "2 MiB"
+        assert _utils.format_byte_limit(512) == "512 bytes"
+        assert _utils.format_byte_limit(2 * 1024 * 1024) == "2 MiB"
 
     @pytest.mark.parametrize(
         ("kwargs", "match"),

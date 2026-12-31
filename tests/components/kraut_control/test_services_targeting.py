@@ -41,7 +41,7 @@ from custom_components.kraut_control.services.targeting import (
     strict_int,
 )
 
-from ._helpers import make_growbox_entry, status_entity_id
+from ._helpers import make_growbox_entry, setup_tent, status_entity_id
 
 
 class _SampleIntEnum(IntEnum):
@@ -52,30 +52,6 @@ class _SampleIntEnum(IntEnum):
 
 def _call(hass: HomeAssistant, data: dict[str, Any]) -> ServiceCall:
     return ServiceCall(hass, DOMAIN, "set_phase_day", data)
-
-
-async def _setup_growbox(
-    hass: HomeAssistant,
-    *,
-    entry_id: str,
-    name: str,
-    suffix: str,
-) -> MockConfigEntry:
-    temp_eid = f"sensor.tgt_t_{suffix}"
-    hum_eid = f"sensor.tgt_h_{suffix}"
-    hass.states.async_set(temp_eid, "24.0")
-    hass.states.async_set(hum_eid, "55.0")
-    entry = make_growbox_entry(
-        entry_id=entry_id,
-        unique_id=f"tgt_{suffix}",
-        name=name,
-        temp_sensors=(temp_eid,),
-        humidity_sensors=(hum_eid,),
-    )
-    entry.add_to_hass(hass)
-    assert await hass.config_entries.async_setup(entry.entry_id)
-    await hass.async_block_till_done()
-    return entry
 
 
 def test_strict_int_accepts_integrals_and_rejects_booleans_fractions_and_invalid() -> None:
@@ -287,8 +263,13 @@ async def test_loaded_coordinators_filters_state_runtime_and_unloading(
     hass: HomeAssistant,
 ) -> None:
     """_loaded_coordinators includes only actively loaded, non-unloading KrautControl entries."""
-    active_entry = await _setup_growbox(
-        hass, entry_id="01KRAUT_ACTIVE_01", name="Active Tent", suffix="act"
+    active_entry = await setup_tent(
+        hass,
+        entry_id="01KRAUT_ACTIVE_01",
+        unique_id="tgt_act",
+        name="Active Tent",
+        temp_sensor="sensor.tgt_t_act",
+        humidity_sensor="sensor.tgt_h_act",
     )
 
     unloaded_entry = make_growbox_entry(
@@ -370,9 +351,30 @@ async def test_resolve_target_coordinators_all_target_fields_excludes_and_orderi
 ) -> None:
     """Resolve device, entity, area, floor, label, whitespace, excludes, and sorted order."""
     # Register in unsorted entry_id order to verify deterministic sorted output.
-    tent_z = await _setup_growbox(hass, entry_id="01KRAUT_TGT_Z", name="Target Tent Z", suffix="z")
-    tent_a = await _setup_growbox(hass, entry_id="01KRAUT_TGT_A", name="Target Tent A", suffix="a")
-    tent_m = await _setup_growbox(hass, entry_id="01KRAUT_TGT_M", name="Target Tent M", suffix="m")
+    tent_z = await setup_tent(
+        hass,
+        entry_id="01KRAUT_TGT_Z",
+        unique_id="tgt_z",
+        name="Target Tent Z",
+        temp_sensor="sensor.tgt_t_z",
+        humidity_sensor="sensor.tgt_h_z",
+    )
+    tent_a = await setup_tent(
+        hass,
+        entry_id="01KRAUT_TGT_A",
+        unique_id="tgt_a",
+        name="Target Tent A",
+        temp_sensor="sensor.tgt_t_a",
+        humidity_sensor="sensor.tgt_h_a",
+    )
+    tent_m = await setup_tent(
+        hass,
+        entry_id="01KRAUT_TGT_M",
+        unique_id="tgt_m",
+        name="Target Tent M",
+        temp_sensor="sensor.tgt_t_m",
+        humidity_sensor="sensor.tgt_h_m",
+    )
 
     # Foreign config entry + standalone entity (config_entry_id=None) must never match.
     foreign_entry = MockConfigEntry(

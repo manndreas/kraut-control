@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { afterEach, describe, test, vi } from "vitest";
+import { afterEach, describe, onTestFinished as registerCleanup, test, vi } from "vitest";
 
 import { cardMeta } from "../src/cards/meta.ts";
 import {
@@ -13,31 +13,20 @@ import {
 import { resolveNavigationPath } from "../src/cards/shared.ts";
 import { ACTIVE_GROWBOX_STORAGE_KEY, readLastActiveGrowbox } from "../src/shared/nav_handoff.ts";
 import type { HomeAssistant, NavSummaryPayload } from "../src/types.ts";
-import { createMockHass, mountCard, settle } from "./dom_helper.ts";
+import {
+  createMockHass,
+  mountCard,
+  shadowRootOf as requireShadowRoot,
+  settle,
+} from "./dom_helper.ts";
 import { makeNavSummaryPayload } from "./fixtures/payloads.ts";
 
-const activeCleanups: Array<() => void> = [];
-
-function registerCleanup(fn: () => void): void {
-  activeCleanups.push(fn);
-}
-
 afterEach(() => {
-  while (activeCleanups.length > 0) {
-    const fn = activeCleanups.pop();
-    fn?.();
-  }
   vi.useRealTimers();
   vi.restoreAllMocks();
   window.history.replaceState(null, "", "/");
   window.sessionStorage.removeItem(ACTIVE_GROWBOX_STORAGE_KEY);
 });
-
-function requireShadowRoot(el: KrautControlNavCard): ShadowRoot {
-  const root = el.shadowRoot;
-  assert.ok(root, "expected shadowRoot on mounted KrautControlNavCard");
-  return root;
-}
 
 function requireElement<T extends Element = HTMLElement>(
   root: ParentNode,

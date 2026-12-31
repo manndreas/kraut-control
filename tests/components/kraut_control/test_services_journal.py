@@ -13,7 +13,6 @@ import pytest
 from freezegun.api import FrozenDateTimeFactory
 from homeassistant.core import HomeAssistant, ServiceCall
 from homeassistant.exceptions import ServiceValidationError
-from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.kraut_control.const import (
     DOMAIN,
@@ -42,6 +41,7 @@ from ._helpers import (
     make_jpeg_bytes,
     patch_camera_fetch,
     setup_journal_tent,
+    setup_tent,
     status_entity_id,
 )
 
@@ -60,30 +60,6 @@ def _as_dict_list(value: object) -> list[dict[str, Any]]:
     for item in value:
         assert isinstance(item, dict)
     return value
-
-
-async def _setup_tent(
-    hass: HomeAssistant,
-    *,
-    entry_id: str,
-    name: str,
-    suffix: str,
-) -> MockConfigEntry:
-    temp_eid = f"sensor.jrn_t_{suffix}"
-    hum_eid = f"sensor.jrn_h_{suffix}"
-    hass.states.async_set(temp_eid, "24.0")
-    hass.states.async_set(hum_eid, "55.0")
-    entry = make_growbox_entry(
-        entry_id=entry_id,
-        unique_id=f"jrn_{suffix}",
-        name=name,
-        temp_sensors=(temp_eid,),
-        humidity_sensors=(hum_eid,),
-    )
-    entry.add_to_hass(hass)
-    assert await hass.config_entries.async_setup(entry.entry_id)
-    await hass.async_block_till_done()
-    return entry
 
 
 def test_add_journal_entry_schema_defaults_sanitization_and_rejections() -> None:
@@ -825,8 +801,22 @@ async def test_service_multi_target_response_shapes_for_add_update_and_delete(
     freezer.move_to(now)
 
     # Register in reverse entry_id order to verify deterministic sorted multi-target output.
-    tent_b = await _setup_tent(hass, entry_id="01JRN_MULTI_B", name="Tent Bravo", suffix="b")
-    tent_a = await _setup_tent(hass, entry_id="01JRN_MULTI_A", name="Tent Alpha", suffix="a")
+    tent_b = await setup_tent(
+        hass,
+        entry_id="01JRN_MULTI_B",
+        unique_id="jrn_b",
+        name="Tent Bravo",
+        temp_sensor="sensor.jrn_t_b",
+        humidity_sensor="sensor.jrn_h_b",
+    )
+    tent_a = await setup_tent(
+        hass,
+        entry_id="01JRN_MULTI_A",
+        unique_id="jrn_a",
+        name="Tent Alpha",
+        temp_sensor="sensor.jrn_t_a",
+        humidity_sensor="sensor.jrn_h_a",
+    )
 
     # 1) Multi-target add_journal_entry omits top-level "entry".
     add_resp = await hass.services.async_call(

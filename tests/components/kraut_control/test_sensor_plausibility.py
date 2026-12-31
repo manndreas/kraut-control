@@ -82,16 +82,6 @@ _T0 = datetime(2026, 6, 15, 12, 0, tzinfo=UTC)
 
 
 @dataclass(slots=True)
-class _StubAdapter:
-    watched_entity_ids: tuple[str, ...] = ()
-    last_dispatch_failed: bool = False
-    mode_entity_id: str | None = None
-
-    def has_controller_mode_conflict(self) -> bool:
-        return False
-
-
-@dataclass(slots=True)
 class _StubArbiter:
     def unavailable_room_entities(self, room_key: str | None) -> Sequence[str]:
         return ()

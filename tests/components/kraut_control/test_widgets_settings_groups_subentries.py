@@ -3,10 +3,8 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Mapping
 from datetime import UTC, datetime, time
 from types import MappingProxyType, SimpleNamespace
-from typing import Any
 
 import pytest
 from homeassistant.config_entries import ConfigSubentry
@@ -85,23 +83,7 @@ from custom_components.kraut_control.i18n import t_section
 from custom_components.kraut_control.identifiers import entity_unique_id
 
 from ._helpers import assert_matches_typeddict, make_growbox_entry
-
-
-def _make_subentry(
-    subentry_type: str,
-    *,
-    subentry_id: str,
-    title: str,
-    data: Mapping[str, Any],
-) -> ConfigSubentry:
-    """Create a real immutable ``ConfigSubentry`` with arbitrary test data."""
-    return ConfigSubentry(
-        subentry_id=subentry_id,
-        subentry_type=subentry_type,
-        title=title,
-        unique_id=subentry_id,
-        data=MappingProxyType(dict(data)),
-    )
+from ._stubs import make_subentry
 
 
 def _assert_group_contract(payload: SettingsGroupPayload, *, label: str) -> None:
@@ -201,8 +183,8 @@ def test_lung_room_ventilation_gate_rejects_blank_and_non_strings(
     raw_vent: object,
 ) -> None:
     """Whitespace or non-string ventilation config never unlocks ventilation rows."""
-    sub = _make_subentry(
-        SUBENTRY_TYPE_LUNG_ROOM,
+    sub = make_subentry(
+        subentry_type=SUBENTRY_TYPE_LUNG_ROOM,
         subentry_id="lr_no_vent",
         title="Utility Room",
         data={
@@ -232,8 +214,8 @@ def test_lung_room_ventilation_gate_rejects_blank_and_non_strings(
 def test_lung_room_display_name_room_key_and_shared_tents(hass: HomeAssistant) -> None:
     """Room label avoids str(None), falls back cleanly, and populates shared-room hints."""
     # 1. Explicit padded name + fallback to lung_room_key when coord.room_key is whitespace.
-    sub_named = _make_subentry(
-        SUBENTRY_TYPE_LUNG_ROOM,
+    sub_named = make_subentry(
+        subentry_type=SUBENTRY_TYPE_LUNG_ROOM,
         subentry_id="lr_1",
         title="Fallback Title",
         data={CONF_ROOM_NAME: "  Cellar Room  "},
@@ -255,8 +237,8 @@ def test_lung_room_display_name_room_key_and_shared_tents(hass: HomeAssistant) -
     assert "Tent A, Tent B" in str(id_row.get("effective_hint"))
 
     # 2. Corrupt None/non-string CONF_ROOM_NAME falls back to sub.title, never "None".
-    sub_none_name = _make_subentry(
-        SUBENTRY_TYPE_LUNG_ROOM,
+    sub_none_name = make_subentry(
+        subentry_type=SUBENTRY_TYPE_LUNG_ROOM,
         subentry_id="lr_2",
         title="Basement",
         data={CONF_ROOM_NAME: None},
@@ -269,8 +251,8 @@ def test_lung_room_display_name_room_key_and_shared_tents(hass: HomeAssistant) -
     assert "effective_hint" not in single_payload["rows"][0]
 
     # 3. Blank data name and blank title fall back to immutable subentry_id.
-    sub_id_fallback = _make_subentry(
-        SUBENTRY_TYPE_LUNG_ROOM,
+    sub_id_fallback = make_subentry(
+        subentry_type=SUBENTRY_TYPE_LUNG_ROOM,
         subentry_id="lr_id_only",
         title="   ",
         data={CONF_ROOM_NAME: 123},
@@ -284,8 +266,8 @@ def test_lung_room_display_name_room_key_and_shared_tents(hass: HomeAssistant) -
 def test_lung_room_quiet_hours_strict_bool_and_window_variants(hass: HomeAssistant) -> None:
     """Quiet-hours rows omit without switch, require strict bool, and include vent cap when set."""
     # 1. Without registered quiet switch, all quiet rows are omitted.
-    sub_no_sw = _make_subentry(
-        SUBENTRY_TYPE_LUNG_ROOM,
+    sub_no_sw = make_subentry(
+        subentry_type=SUBENTRY_TYPE_LUNG_ROOM,
         subentry_id="lr_no_sw",
         title="Sensor Room",
         data={CONF_ROOM_NAME: "Sensor Room"},
@@ -296,8 +278,8 @@ def test_lung_room_quiet_hours_strict_bool_and_window_variants(hass: HomeAssista
 
     # 2. Non-bool pause_appliances ("false", 1) must be treated strictly as False.
     for raw_pause in ("false", "1", 1, None, ["yes"]):
-        sub_default_win = _make_subentry(
-            SUBENTRY_TYPE_LUNG_ROOM,
+        sub_default_win = make_subentry(
+            subentry_type=SUBENTRY_TYPE_LUNG_ROOM,
             subentry_id="lr_q_def",
             title="Quiet Room",
             data={
@@ -320,8 +302,8 @@ def test_lung_room_quiet_hours_strict_bool_and_window_variants(hass: HomeAssista
         assert win_row["is_modified"] is False
 
     # 3. Custom quiet window + strict True pause_appliances marks row modified with suffix.
-    sub_custom_win = _make_subentry(
-        SUBENTRY_TYPE_LUNG_ROOM,
+    sub_custom_win = make_subentry(
+        subentry_type=SUBENTRY_TYPE_LUNG_ROOM,
         subentry_id="lr_q_mod",
         title="Quiet Room",
         data={
@@ -358,8 +340,8 @@ def test_lung_room_ventilation_physics_strict_bool_enum_and_clamping(
     """Ventilation physics normalizes enums, rejects truthy non-bools, and clamps offsets."""
     # 1. Corrupt recovery type + truthy string booleans fall back to unmodified defaults.
     for bad_rec in (None, "", "   ", 42, "bogus_recovery"):
-        sub_bad = _make_subentry(
-            SUBENTRY_TYPE_LUNG_ROOM,
+        sub_bad = make_subentry(
+            subentry_type=SUBENTRY_TYPE_LUNG_ROOM,
             subentry_id="lr_phys_bad",
             title="HRV Room",
             data={
@@ -378,8 +360,8 @@ def test_lung_room_ventilation_physics_strict_bool_enum_and_clamping(
         assert "None" not in row["value_display"]
 
     # 2. Enum instance + bypass=True + odor_np=False.
-    sub_bypass = _make_subentry(
-        SUBENTRY_TYPE_LUNG_ROOM,
+    sub_bypass = make_subentry(
+        subentry_type=SUBENTRY_TYPE_LUNG_ROOM,
         subentry_id="lr_phys_bp",
         title="HRV Room",
         data={
@@ -406,8 +388,8 @@ def test_lung_room_ventilation_physics_strict_bool_enum_and_clamping(
         (15.0, "+15%"),
         (999.0, "+20%"),
     ):
-        sub_odor = _make_subentry(
-            SUBENTRY_TYPE_LUNG_ROOM,
+        sub_odor = make_subentry(
+            subentry_type=SUBENTRY_TYPE_LUNG_ROOM,
             subentry_id="lr_phys_odor",
             title="HRV Room",
             data={
@@ -433,8 +415,8 @@ def test_lung_room_standby_policy_enum_opt_str_and_clamping(hass: HomeAssistant)
     """Standby policy normalizes enums, avoids str(None) presets, and clamps fan percent."""
     # 1. Missing/corrupt policy falls back to release_only without "None".
     for bad_pol in (None, "", "   ", 123, "unknown_policy"):
-        sub_bad = _make_subentry(
-            SUBENTRY_TYPE_LUNG_ROOM,
+        sub_bad = make_subentry(
+            subentry_type=SUBENTRY_TYPE_LUNG_ROOM,
             subentry_id="lr_pol_bad",
             title="Room",
             data={CONF_ROOM_NAME: "Room", CONF_STANDBY_RELEASE_POLICY: bad_pol},
@@ -454,8 +436,8 @@ def test_lung_room_standby_policy_enum_opt_str_and_clamping(hass: HomeAssistant)
         ("quiet", 250.0, "(quiet / 100%)"),
         ("night", 40.0, "(night / 40%)"),
     ):
-        sub_base = _make_subentry(
-            SUBENTRY_TYPE_LUNG_ROOM,
+        sub_base = make_subentry(
+            subentry_type=SUBENTRY_TYPE_LUNG_ROOM,
             subentry_id="lr_pol_base",
             title="Room",
             data={
@@ -473,8 +455,8 @@ def test_lung_room_standby_policy_enum_opt_str_and_clamping(hass: HomeAssistant)
         assert "None" not in row["value_display"]
 
     # 3. German formatting uses NBSP before %.
-    sub_de = _make_subentry(
-        SUBENTRY_TYPE_LUNG_ROOM,
+    sub_de = make_subentry(
+        subentry_type=SUBENTRY_TYPE_LUNG_ROOM,
         subentry_id="lr_pol_de",
         title="Raum",
         data={
@@ -499,8 +481,8 @@ def test_lung_room_windows_bare_str_guard_and_delay_clamping(hass: HomeAssistant
     )
 
     # 1. Bare string must be treated as one entity ID (never iterated per character).
-    sub_bare = _make_subentry(
-        SUBENTRY_TYPE_LUNG_ROOM,
+    sub_bare = make_subentry(
+        subentry_type=SUBENTRY_TYPE_LUNG_ROOM,
         subentry_id="lr_win_bare",
         title="Room",
         data={
@@ -518,8 +500,8 @@ def test_lung_room_windows_bare_str_guard_and_delay_clamping(hass: HomeAssistant
 
     # 2. Invalid/empty collections omit lung_room_windows completely.
     for bad_wins in (None, "", "   ", [], ["  ", None, 42], b"binary_sensor.lr_win", {"a": 1}, 99):
-        sub_empty = _make_subentry(
-            SUBENTRY_TYPE_LUNG_ROOM,
+        sub_empty = make_subentry(
+            subentry_type=SUBENTRY_TYPE_LUNG_ROOM,
             subentry_id="lr_win_empty",
             title="Room",
             data={CONF_ROOM_NAME: "Room", CONF_WINDOW_SENSORS: bad_wins},
@@ -535,8 +517,8 @@ def test_lung_room_windows_bare_str_guard_and_delay_clamping(hass: HomeAssistant
         (45.0, "(45 s)", True),
         (True, "(30 s)", False),
     ):
-        sub_delay = _make_subentry(
-            SUBENTRY_TYPE_LUNG_ROOM,
+        sub_delay = make_subentry(
+            subentry_type=SUBENTRY_TYPE_LUNG_ROOM,
             subentry_id="lr_win_delay",
             title="Room",
             data={
@@ -559,8 +541,8 @@ def test_irrigation_group_opt_str_enums_vwc_validation_and_watchdogs(hass: HomeA
     hass.states.async_set("sensor.z_ec", "1.5", {"friendly_name": "Tank EC"})
 
     # Zone 1: valid Coco defaults (recommended 12 s pulse is NOT flagged modified) + custom VWC.
-    z_valid = _make_subentry(
-        SUBENTRY_TYPE_IRRIGATION_ZONE,
+    z_valid = make_subentry(
+        subentry_type=SUBENTRY_TYPE_IRRIGATION_ZONE,
         subentry_id="irr_1",
         title="Coco Zone",
         data={
@@ -578,8 +560,8 @@ def test_irrigation_group_opt_str_enums_vwc_validation_and_watchdogs(hass: HomeA
         },
     )
     # Zone 2: corrupt values everywhere (None/non-str names & entities, invalid VWC & watchdogs).
-    z_corrupt = _make_subentry(
-        SUBENTRY_TYPE_IRRIGATION_ZONE,
+    z_corrupt = make_subentry(
+        subentry_type=SUBENTRY_TYPE_IRRIGATION_ZONE,
         subentry_id="irr_2",
         title="Fallback Zone",
         data={
@@ -600,8 +582,8 @@ def test_irrigation_group_opt_str_enums_vwc_validation_and_watchdogs(hass: HomeA
         },
     )
     # Zone 3: valid custom VWC without probe + negative/huge durations + whitespace/upper enums.
-    z_custom_only = _make_subentry(
-        SUBENTRY_TYPE_IRRIGATION_ZONE,
+    z_custom_only = make_subentry(
+        subentry_type=SUBENTRY_TYPE_IRRIGATION_ZONE,
         subentry_id="irr_3",
         title="   ",
         data={
@@ -618,8 +600,8 @@ def test_irrigation_group_opt_str_enums_vwc_validation_and_watchdogs(hass: HomeA
         },
     )
     # Zone 4: VWC probe present with invalid narrow custom band (< 3% span) -> falls back to preset.
-    z_probe_bad_band = _make_subentry(
-        SUBENTRY_TYPE_IRRIGATION_ZONE,
+    z_probe_bad_band = make_subentry(
+        subentry_type=SUBENTRY_TYPE_IRRIGATION_ZONE,
         subentry_id="irr_4",
         title="Soil Probe",
         data={
@@ -698,8 +680,8 @@ def test_curing_group_opt_str_and_plausible_burp_rh(hass: HomeAssistant) -> None
     hass.states.async_set("sensor.jar_h", "61.0", {"friendly_name": "Jar RH"})
     hass.states.async_set("sensor.jar_t", "19.0", {"friendly_name": "Jar Temp"})
 
-    jar_valid = _make_subentry(
-        SUBENTRY_TYPE_CURING_CONTAINER,
+    jar_valid = make_subentry(
+        subentry_type=SUBENTRY_TYPE_CURING_CONTAINER,
         subentry_id="jar_1",
         title="Amber Jar",
         data={
@@ -709,8 +691,8 @@ def test_curing_group_opt_str_and_plausible_burp_rh(hass: HomeAssistant) -> None
             CONF_BURP_ALERT_RH_PCT: 62.0,
         },
     )
-    jar_corrupt = _make_subentry(
-        SUBENTRY_TYPE_CURING_CONTAINER,
+    jar_corrupt = make_subentry(
+        subentry_type=SUBENTRY_TYPE_CURING_CONTAINER,
         subentry_id="jar_2",
         title="Fallback Jar",
         data={
@@ -720,8 +702,8 @@ def test_curing_group_opt_str_and_plausible_burp_rh(hass: HomeAssistant) -> None
             CONF_BURP_ALERT_RH_PCT: float("inf"),
         },
     )
-    jar_oob = _make_subentry(
-        SUBENTRY_TYPE_CURING_CONTAINER,
+    jar_oob = make_subentry(
+        subentry_type=SUBENTRY_TYPE_CURING_CONTAINER,
         subentry_id="jar_3",
         title="   ",
         data={
@@ -730,8 +712,8 @@ def test_curing_group_opt_str_and_plausible_burp_rh(hass: HomeAssistant) -> None
             CONF_BURP_ALERT_RH_PCT: 150.0,
         },
     )
-    jar_min = _make_subentry(
-        SUBENTRY_TYPE_CURING_CONTAINER,
+    jar_min = make_subentry(
+        subentry_type=SUBENTRY_TYPE_CURING_CONTAINER,
         subentry_id="jar_4",
         title="Min Jar",
         data={CONF_CONTAINER_NAME: "Min Jar", CONF_BURP_ALERT_RH_PCT: 0.0},
@@ -771,8 +753,8 @@ def test_device_wiring_group_opt_str_and_name_fallback(hass: HomeAssistant) -> N
     hass.states.async_set("light.bind_led", "on", {"friendly_name": "Main LED"})
     hass.states.async_set("switch.bind_plug", "on", {"friendly_name": "Lamp Plug"})
 
-    b_valid = _make_subentry(
-        SUBENTRY_TYPE_DEVICE_BINDING,
+    b_valid = make_subentry(
+        subentry_type=SUBENTRY_TYPE_DEVICE_BINDING,
         subentry_id="bind_1",
         title="LED Chain",
         data={
@@ -783,8 +765,8 @@ def test_device_wiring_group_opt_str_and_name_fallback(hass: HomeAssistant) -> N
             CONF_BINDING_POWER_SENSOR: True,
         },
     )
-    b_corrupt = _make_subentry(
-        SUBENTRY_TYPE_DEVICE_BINDING,
+    b_corrupt = make_subentry(
+        subentry_type=SUBENTRY_TYPE_DEVICE_BINDING,
         subentry_id="bind_2",
         title="   ",
         data={

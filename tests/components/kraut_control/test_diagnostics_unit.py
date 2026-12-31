@@ -86,7 +86,6 @@ from custom_components.kraut_control.engine import (
 )
 from custom_components.kraut_control.models import (
     KrautControlConfigEntry,
-    KrautControlRuntimeData,
 )
 from custom_components.kraut_control.persistence import (
     AiJournalMetadata,
@@ -98,6 +97,7 @@ from custom_components.kraut_control.persistence import (
 )
 
 from ._helpers import make_growbox_entry
+from ._stubs import make_runtime_data
 
 _Point = namedtuple("_Point", ["x", "y"])
 
@@ -224,24 +224,6 @@ def _sample_coordinator_data(
         in_startup_grace=False,
         room_manual_holds=MappingProxyType({"fan.room": now_utc + timedelta(minutes=10)}),
         room_exclusions=MappingProxyType({"dehumidifier.room": None}),
-    )
-
-
-def _make_runtime_data(
-    *,
-    data: GrowboxCoordinatorData | None,
-    state: StoredGrowboxState | None = None,
-    is_unloading: bool = False,
-) -> KrautControlRuntimeData:
-    """Build a typed ``KrautControlRuntimeData`` backed by a lightweight coordinator stub."""
-    coordinator_stub = SimpleNamespace(data=data, is_unloading=is_unloading)
-    return KrautControlRuntimeData(
-        store=cast(Any, SimpleNamespace()),
-        state=state if state is not None else StoredGrowboxState(),
-        startup_grace=cast(Any, SimpleNamespace()),
-        override_tracker=cast(Any, SimpleNamespace()),
-        adapters={},
-        coordinator=cast(Any, coordinator_stub),
     )
 
 
@@ -456,7 +438,9 @@ async def test_diagnostics_omits_runtime_when_entry_not_loaded(
         },
     )
     entry.mock_state(_fake_hass(), state)
-    entry.runtime_data = _make_runtime_data(data=_sample_coordinator_data())
+    entry.runtime_data = make_runtime_data(
+        data=_sample_coordinator_data(), state=StoredGrowboxState()
+    )
 
     diag = await async_get_config_entry_diagnostics(
         _fake_hass(),
@@ -495,9 +479,8 @@ async def test_diagnostics_loaded_entry_missing_invalid_unloading_or_none_data()
     # 3) Loaded entry whose coordinator is unloading
     entry_unloading = make_growbox_entry(name="Unloading Tent")
     entry_unloading.mock_state(hass, ConfigEntryState.LOADED)
-    entry_unloading.runtime_data = _make_runtime_data(
-        data=_sample_coordinator_data(),
-        is_unloading=True,
+    entry_unloading.runtime_data = make_runtime_data(
+        data=_sample_coordinator_data(), is_unloading=True, state=StoredGrowboxState()
     )
     diag_unloading = await async_get_config_entry_diagnostics(
         hass, cast(KrautControlConfigEntry, entry_unloading)
@@ -507,7 +490,7 @@ async def test_diagnostics_loaded_entry_missing_invalid_unloading_or_none_data()
     # 4) Loaded entry whose coordinator has not completed its first refresh (data is None)
     entry_none_data = make_growbox_entry(name="None Data Tent")
     entry_none_data.mock_state(hass, ConfigEntryState.LOADED)
-    entry_none_data.runtime_data = _make_runtime_data(data=None)
+    entry_none_data.runtime_data = make_runtime_data(data=None, state=StoredGrowboxState())
     diag_none = await async_get_config_entry_diagnostics(
         hass, cast(KrautControlConfigEntry, entry_none_data)
     )
@@ -620,7 +603,7 @@ async def test_diagnostics_redacts_nested_tuples_paths_enum_keys_and_runtime_pay
             "zone_a": _sample_zone_runtime("zone_a", "Pot A"),
         },
     )
-    entry.runtime_data = _make_runtime_data(data=coord_data, state=stored_state)
+    entry.runtime_data = make_runtime_data(data=coord_data, state=stored_state)
 
     diag = await async_get_config_entry_diagnostics(hass, cast(KrautControlConfigEntry, entry))
 
@@ -694,8 +677,8 @@ async def test_diagnostics_runtime_with_none_room_arbitration() -> None:
     hass = _fake_hass()
     entry = make_growbox_entry(name="No Room Tent")
     entry.mock_state(hass, ConfigEntryState.LOADED)
-    entry.runtime_data = _make_runtime_data(
-        data=_sample_coordinator_data(with_room_arbitration=False),
+    entry.runtime_data = make_runtime_data(
+        data=_sample_coordinator_data(with_room_arbitration=False), state=StoredGrowboxState()
     )
 
     diag = await async_get_config_entry_diagnostics(hass, cast(KrautControlConfigEntry, entry))
@@ -775,7 +758,7 @@ async def test_diagnostics_storage_missing_and_non_directory_export_dir(
             )
         ],
     )
-    loaded.runtime_data = _make_runtime_data(data=_sample_coordinator_data(), state=state)
+    loaded.runtime_data = make_runtime_data(data=_sample_coordinator_data(), state=state)
     diag_loaded = await async_get_config_entry_diagnostics(
         hass, cast(KrautControlConfigEntry, loaded)
     )
@@ -916,7 +899,7 @@ async def test_diagnostics_storage_counts_symlinks_fifo_oserror_warning_and_miss
 
     entry = make_growbox_entry(name="Private Growbox Name")
     entry.mock_state(hass, ConfigEntryState.LOADED)
-    entry.runtime_data = _make_runtime_data(data=_sample_coordinator_data(), state=state)
+    entry.runtime_data = make_runtime_data(data=_sample_coordinator_data(), state=state)
 
     # Lower threshold to verify warning flips cleanly at boundary without writing 500 MiB.
     monkeypatch.setattr(diagnostics, "EXPORT_STORAGE_WARNING_BYTES", 650)
@@ -1055,9 +1038,8 @@ async def test_diagnostics_redacts_binding_name_room_key_heat_wave_and_outdoor_f
         ],
     )
     entry.mock_state(hass, ConfigEntryState.LOADED)
-    entry.runtime_data = _make_runtime_data(
-        data=coord_data,
-        state=StoredGrowboxState(fire_shutdown=fire_latch),
+    entry.runtime_data = make_runtime_data(
+        data=coord_data, state=StoredGrowboxState(fire_shutdown=fire_latch)
     )
 
     diag = await async_get_config_entry_diagnostics(hass, cast(KrautControlConfigEntry, entry))
@@ -1076,7 +1058,7 @@ async def test_diagnostics_redacts_binding_name_room_key_heat_wave_and_outdoor_f
     # Leave outdoor_forecast: None and entity_id: None completely untouched.
     entry_none = make_growbox_entry(name="No Forecast Tent")
     entry_none.mock_state(hass, ConfigEntryState.LOADED)
-    entry_none.runtime_data = _make_runtime_data(data=base_data)
+    entry_none.runtime_data = make_runtime_data(data=base_data, state=StoredGrowboxState())
     diag_none = await async_get_config_entry_diagnostics(
         hass, cast(KrautControlConfigEntry, entry_none)
     )
@@ -1084,14 +1066,15 @@ async def test_diagnostics_redacts_binding_name_room_key_heat_wave_and_outdoor_f
 
     entry_no_eid = make_growbox_entry(name="No Forecast Entity Tent")
     entry_no_eid.mock_state(hass, ConfigEntryState.LOADED)
-    entry_no_eid.runtime_data = _make_runtime_data(
+    entry_no_eid.runtime_data = make_runtime_data(
         data=dataclasses.replace(
             base_data,
             snapshot=dataclasses.replace(
                 base_data.snapshot,
                 outdoor_forecast=OutdoorWeatherForecast(days=(), entity_id=None),
             ),
-        )
+        ),
+        state=StoredGrowboxState(),
     )
     diag_no_eid = await async_get_config_entry_diagnostics(
         hass, cast(KrautControlConfigEntry, entry_no_eid)
@@ -1114,7 +1097,7 @@ async def test_diagnostics_redacts_source_mother_label_in_runtime_state(
             source_mother_label="Secret Cellar Mother Plant",
         ),
     )
-    entry.runtime_data = _make_runtime_data(data=_sample_coordinator_data(), state=state)
+    entry.runtime_data = make_runtime_data(data=_sample_coordinator_data(), state=state)
 
     diag = await async_get_config_entry_diagnostics(hass, cast(KrautControlConfigEntry, entry))
     serialized = json.dumps(diag, allow_nan=False)

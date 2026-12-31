@@ -2,13 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
-from types import MappingProxyType
-from typing import cast
-from unittest.mock import AsyncMock
-
 import pytest
-from homeassistant.config_entries import ConfigSubentry
 from homeassistant.const import CONF_NAME
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import device_registry as dr
@@ -25,7 +19,6 @@ from custom_components.kraut_control.const import (
     SUBENTRY_TYPE_IRRIGATION_ZONE,
     SUBENTRY_TYPE_LUNG_ROOM,
 )
-from custom_components.kraut_control.coordinator import KrautControlCoordinator
 from custom_components.kraut_control.entity import (
     KrautControlEntity,
     KrautControlOptionEntity,
@@ -35,46 +28,7 @@ from custom_components.kraut_control.entity import (
 )
 from custom_components.kraut_control.switch import SWITCH_DESCRIPTIONS, KrautControlConfigSwitch
 
-
-class _FakeCoordinator:
-    """Minimal typed stand-in for ``KrautControlCoordinator`` used by entity base tests."""
-
-    def __init__(
-        self,
-        hass: HomeAssistant,
-        entry: MockConfigEntry,
-        *,
-        lung_room_subentry: ConfigSubentry | None = None,
-        last_update_success: bool = True,
-    ) -> None:
-        self.hass = hass
-        self.entry = entry
-        self.lung_room_subentry = lung_room_subentry
-        self.last_update_success = last_update_success
-        self.async_update_option_value = AsyncMock()
-        self.async_update_lung_room_setting = AsyncMock()
-
-
-def _as_coordinator(fake: _FakeCoordinator) -> KrautControlCoordinator:
-    """Cast the lightweight test double to ``KrautControlCoordinator`` for strict typing."""
-    return cast(KrautControlCoordinator, fake)
-
-
-def _make_subentry(
-    *,
-    subentry_id: str = "sub_lung_1",
-    subentry_type: str = SUBENTRY_TYPE_LUNG_ROOM,
-    title: str = "Grow Room",
-    data: Mapping[str, object] | None = None,
-) -> ConfigSubentry:
-    """Build a ``ConfigSubentry`` fixture with immutable mapping data."""
-    return ConfigSubentry(
-        data=MappingProxyType(dict(data) if data is not None else {}),
-        subentry_id=subentry_id,
-        subentry_type=subentry_type,
-        title=title,
-        unique_id=f"{subentry_type}:{subentry_id}",
-    )
+from ._stubs import FakeEntityCoordinator, as_coordinator, make_subentry
 
 
 def test_module_exports_sorted_all() -> None:
@@ -98,7 +52,7 @@ def test_growbox_device_info_metadata_and_name_fallbacks(hass: HomeAssistant) ->
         title="Title Ignored",
         data={CONF_NAME: "  Main Tent  "},
     )
-    info = growbox_device_info(_as_coordinator(_FakeCoordinator(hass, entry)))
+    info = growbox_device_info(as_coordinator(FakeEntityCoordinator(hass, entry)))
     assert info.identifiers == {(DOMAIN, "entry_box_1")}
     assert info.manufacturer == "KrautControl"
     assert info.model == "Physics-Aware Growbox Autopilot"
@@ -113,7 +67,7 @@ def test_growbox_device_info_metadata_and_name_fallbacks(hass: HomeAssistant) ->
         data={CONF_NAME: "   "},
     )
     assert (
-        growbox_device_info(_as_coordinator(_FakeCoordinator(hass, title_fallback_entry))).name
+        growbox_device_info(as_coordinator(FakeEntityCoordinator(hass, title_fallback_entry))).name
         == "Fallback Title"
     )
 
@@ -124,13 +78,15 @@ def test_growbox_device_info_metadata_and_name_fallbacks(hass: HomeAssistant) ->
         data={},
     )
     assert (
-        growbox_device_info(_as_coordinator(_FakeCoordinator(hass, default_fallback_entry))).name
+        growbox_device_info(
+            as_coordinator(FakeEntityCoordinator(hass, default_fallback_entry))
+        ).name
         == DEFAULT_NAME
     )
 
     blank_id_entry = MockConfigEntry(domain=DOMAIN, entry_id="   ", title="Tent", data={})
     with pytest.raises(ValueError, match="entry_id"):
-        growbox_device_info(_as_coordinator(_FakeCoordinator(hass, blank_id_entry)))
+        growbox_device_info(as_coordinator(FakeEntityCoordinator(hass, blank_id_entry)))
 
 
 def test_subentry_device_info_eager_parent_registration_and_fallbacks(
@@ -144,7 +100,7 @@ def test_subentry_device_info_eager_parent_registration_and_fallbacks(
         data={CONF_NAME: "Alpha Tent"},
     )
     entry.add_to_hass(hass)
-    coord = _as_coordinator(_FakeCoordinator(hass, entry))
+    coord = as_coordinator(FakeEntityCoordinator(hass, entry))
     dev_reg = dr.async_get(hass)
 
     # Parent device does not exist before the first subentry DeviceInfo call.
@@ -152,7 +108,9 @@ def test_subentry_device_info_eager_parent_registration_and_fallbacks(
         dev_reg.async_get_device_by_identifier((DOMAIN, "entry_parent_1"), entry.entry_id) is None
     )
 
-    sub = _make_subentry(subentry_id="sub_room_a", title="  Basement Room  ")
+    sub = make_subentry(
+        subentry_id="sub_room_a", title="  Basement Room  ", subentry_type=SUBENTRY_TYPE_LUNG_ROOM
+    )
     info = subentry_device_info(coord, sub, model="  Coupled Lung Room  ")
 
     parent = dev_reg.async_get_device_by_identifier((DOMAIN, "entry_parent_1"), entry.entry_id)
@@ -175,13 +133,17 @@ def test_subentry_device_info_eager_parent_registration_and_fallbacks(
     assert len(dr.async_entries_for_config_entry(dev_reg, entry.entry_id)) == 1
 
     # Blank subentry title falls back to the resolved model name.
-    blank_title_sub = _make_subentry(subentry_id="sub_blank_title", title="   ")
+    blank_title_sub = make_subentry(
+        subentry_id="sub_blank_title", title="   ", subentry_type=SUBENTRY_TYPE_LUNG_ROOM
+    )
     blank_title_info = subentry_device_info(coord, blank_title_sub, model="Modular Irrigation Zone")
     assert blank_title_info.model == "Modular Irrigation Zone"
     assert blank_title_info.name == "Modular Irrigation Zone"
 
     # Blank model falls back to the default module model (and feeds blank title fallback too).
-    blank_both_sub = _make_subentry(subentry_id="sub_blank_both", title="")
+    blank_both_sub = make_subentry(
+        subentry_id="sub_blank_both", title="", subentry_type=SUBENTRY_TYPE_LUNG_ROOM
+    )
     blank_both_info = subentry_device_info(coord, blank_both_sub, model="   ")
     assert blank_both_info.model == "KrautControl Module"
     assert blank_both_info.name == "KrautControl Module"
@@ -199,9 +161,11 @@ def test_subentry_device_info_unregistered_entry_and_invalid_ids_have_no_side_ef
         title="Detached Tent",
         data={CONF_NAME: "Detached Tent"},
     )
-    sub = _make_subentry(subentry_id="sub_detached", title="Detached Room")
+    sub = make_subentry(
+        subentry_id="sub_detached", title="Detached Room", subentry_type=SUBENTRY_TYPE_LUNG_ROOM
+    )
     info = subentry_device_info(
-        _as_coordinator(_FakeCoordinator(hass, unregistered)),
+        as_coordinator(FakeEntityCoordinator(hass, unregistered)),
         sub,
         model="Coupled Lung Room",
     )
@@ -224,10 +188,12 @@ def test_subentry_device_info_unregistered_entry_and_invalid_ids_have_no_side_ef
         data={CONF_NAME: "Valid Tent"},
     )
     registered.add_to_hass(hass)
-    bad_sub = _make_subentry(subentry_id="   ", title="Broken")
+    bad_sub = make_subentry(
+        subentry_id="   ", title="Broken", subentry_type=SUBENTRY_TYPE_LUNG_ROOM
+    )
     with pytest.raises(ValueError, match="subentry_id"):
         subentry_device_info(
-            _as_coordinator(_FakeCoordinator(hass, registered)),
+            as_coordinator(FakeEntityCoordinator(hass, registered)),
             bad_sub,
             model="Coupled Lung Room",
         )
@@ -246,15 +212,13 @@ def test_kraut_control_entity_growbox_and_subentry_bindings(hass: HomeAssistant)
         data={CONF_NAME: "Entity Tent"},
     )
     entry.add_to_hass(hass)
-    fake_coord = _FakeCoordinator(hass, entry)
-    coord = _as_coordinator(fake_coord)
+    fake_coord = FakeEntityCoordinator(hass, entry)
+    coord = as_coordinator(fake_coord)
     dev_reg = dr.async_get(hass)
 
     # Blank entity_key raises before subentry_device_info can create a parent device.
-    irr_sub = _make_subentry(
-        subentry_id="sub_zone_1",
-        subentry_type=SUBENTRY_TYPE_IRRIGATION_ZONE,
-        title="Bed 1",
+    irr_sub = make_subentry(
+        subentry_id="sub_zone_1", subentry_type=SUBENTRY_TYPE_IRRIGATION_ZONE, title="Bed 1"
     )
     with pytest.raises(ValueError, match="entity_key"):
         KrautControlEntity(coord, "   ", subentry=irr_sub)
@@ -309,8 +273,8 @@ async def test_option_entity_growbox_reads_writes_and_availability(hass: HomeAss
         },
     )
     entry.add_to_hass(hass)
-    fake_coord = _FakeCoordinator(hass, entry)
-    coord = _as_coordinator(fake_coord)
+    fake_coord = FakeEntityCoordinator(hass, entry)
+    coord = as_coordinator(fake_coord)
 
     # Falsy values (0.0, False, "") are returned verbatim instead of falling back to defaults.
     zero_ent = KrautControlOptionEntity(
@@ -359,7 +323,7 @@ async def test_option_entity_lung_room_reads_writes_removal_and_replacement(
     hass: HomeAssistant,
 ) -> None:
     """Handle Lung-Room reads/writes, type validation, subentry removal, and ID replacement."""
-    lung_sub = _make_subentry(
+    lung_sub = make_subentry(
         subentry_id="sub_lung_1",
         subentry_type=SUBENTRY_TYPE_LUNG_ROOM,
         title="Basement",
@@ -377,8 +341,8 @@ async def test_option_entity_lung_room_reads_writes_removal_and_replacement(
         data={CONF_NAME: "LR Tent"},
     )
     entry.add_to_hass(hass)
-    fake_coord = _FakeCoordinator(hass, entry, lung_room_subentry=lung_sub)
-    coord = _as_coordinator(fake_coord)
+    fake_coord = FakeEntityCoordinator(hass, entry, lung_room_subentry=lung_sub)
+    coord = as_coordinator(fake_coord)
 
     rh_ent = KrautControlOptionEntity(
         coord,
@@ -447,7 +411,7 @@ async def test_option_entity_lung_room_reads_writes_removal_and_replacement(
 
     # Replacing the Lung-Room subentry with a different subentry_id isolates the stale entity
     # so it neither reads nor overwrites the newly attached Lung Room.
-    fake_coord.lung_room_subentry = _make_subentry(
+    fake_coord.lung_room_subentry = make_subentry(
         subentry_id="sub_lung_new",
         subentry_type=SUBENTRY_TYPE_LUNG_ROOM,
         title="New Room",
@@ -468,10 +432,12 @@ def test_option_entity_validation_guards_prevent_side_effects(hass: HomeAssistan
         data={CONF_NAME: "Guard Tent"},
     )
     entry.add_to_hass(hass)
-    coord = _as_coordinator(_FakeCoordinator(hass, entry))
+    coord = as_coordinator(FakeEntityCoordinator(hass, entry))
     dev_reg = dr.async_get(hass)
 
-    lung_sub = _make_subentry(subentry_id="sub_guard_lr", subentry_type=SUBENTRY_TYPE_LUNG_ROOM)
+    lung_sub = make_subentry(
+        subentry_id="sub_guard_lr", subentry_type=SUBENTRY_TYPE_LUNG_ROOM, title="Grow Room"
+    )
     for bad_opt_key in ("", "   "):
         with pytest.raises(ValueError, match="option_key"):
             KrautControlOptionEntity(
@@ -482,10 +448,8 @@ def test_option_entity_validation_guards_prevent_side_effects(hass: HomeAssistan
                 subentry=lung_sub,
             )
 
-    irr_sub = _make_subentry(
-        subentry_id="sub_guard_irr",
-        subentry_type=SUBENTRY_TYPE_IRRIGATION_ZONE,
-        title="Bed 1",
+    irr_sub = make_subentry(
+        subentry_id="sub_guard_irr", subentry_type=SUBENTRY_TYPE_IRRIGATION_ZONE, title="Bed 1"
     )
     with pytest.raises(ValueError, match=SUBENTRY_TYPE_LUNG_ROOM):
         KrautControlOptionEntity(
@@ -509,7 +473,7 @@ def test_switch_explicit_none_option_preserves_true_default(hass: HomeAssistant)
         options={OPT_INSPECTION_DIM_ENABLED: None},
     )
     entry.add_to_hass(hass)
-    coord = _as_coordinator(_FakeCoordinator(hass, entry))
+    coord = as_coordinator(FakeEntityCoordinator(hass, entry))
     desc = next(d for d in SWITCH_DESCRIPTIONS if d.key == "inspection_dim_enabled")
     assert desc.default_value is True
 
@@ -529,7 +493,7 @@ def test_always_supported_and_entity_write_signature_gating(
         data={CONF_NAME: "Sig Tent"},
     )
     entry.add_to_hass(hass)
-    coord = _as_coordinator(_FakeCoordinator(hass, entry))
+    coord = as_coordinator(FakeEntityCoordinator(hass, entry))
     assert always_supported(coord) is True
 
     writes: list[str] = []

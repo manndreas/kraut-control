@@ -34,7 +34,12 @@ import {
 } from "../src/shared/nav_handoff.ts";
 import type { FieldGuideConfig, PhaseTipPayload, SettingsCatalogPayload } from "../src/types.ts";
 import { waitForTabReady } from "./_field_guide_test_helpers.ts";
-import { createMockHass, mountCard, settle } from "./dom_helper.ts";
+import {
+  createMockHass,
+  mountCard,
+  shadowRootOf as requireShadowRoot,
+  settle,
+} from "./dom_helper.ts";
 import {
   makeActuatorDevice,
   makeActuatorsPayload,
@@ -54,14 +59,6 @@ import {
   makeSettingsRow,
   makeStatusTelemetryPayload,
 } from "./fixtures/payloads.ts";
-
-function requireShadowRoot(el: Element): ShadowRoot {
-  const root = el.shadowRoot;
-  if (!root) {
-    throw new Error(`Expected shadowRoot on <${el.tagName.toLowerCase()}>`);
-  }
-  return root;
-}
 
 function requireEl<T extends Element = HTMLElement>(root: ParentNode, selector: string): T {
   const el = root.querySelector<T>(selector);

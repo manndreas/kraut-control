@@ -1353,7 +1353,7 @@ describe("run-card Escape keydown, focus management, handoffs, scroll events, wa
         .mockReturnValue(Promise.reject(new Error("lit_update_aborted")));
       requestRunHandoff({ entryId: "entry_scroll", scrollTo: "plan" });
       pushEvent({ ...base });
-      await new Promise<void>((res) => setTimeout(res, 10));
+      await settle();
       updateGetter.mockRestore();
 
       // _onScrollToRun handles matching entryId, trimmed match, mismatch, reduced motion, and compact ignore

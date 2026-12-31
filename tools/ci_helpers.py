@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import os
 import re
 import sys
 import tomllib
@@ -12,6 +11,14 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Final
+
+from tools._gha_io import (
+    emit_github_outputs as _emit_gha_outputs,
+)
+from tools._gha_io import (
+    env_or_arg,
+    resolve_github_output,
+)
 
 REPO_ROOT: Final = Path(__file__).resolve().parent.parent
 DEFAULT_PYPROJECT_PATH: Final = REPO_ROOT / "pyproject.toml"
@@ -57,29 +64,9 @@ class GateEvaluation:
         return not self.errors
 
 
-def _resolve_github_output(explicit: str | None) -> Path | None:
-    raw = os.environ.get("GITHUB_OUTPUT", "") if explicit is None else explicit
-    cleaned = raw.strip()
-    return Path(cleaned) if cleaned else None
-
-
 def emit_github_outputs(entries: Mapping[str, str], github_output: Path | None) -> None:
     """Write ``key=value`` lines to ``GITHUB_OUTPUT`` when configured and echo to stdout."""
-    lines: list[str] = []
-    for key, value in entries.items():
-        if "\n" in key or "\r" in key or "\n" in value or "\r" in value:
-            raise CIHelperError(f"Invalid newline in GitHub output entry {key!r}.")
-        lines.append(f"{key}={value}")
-
-    if github_output is not None:
-        try:
-            with github_output.open("a", encoding="utf-8") as handle:
-                handle.write("\n".join(lines) + "\n")
-        except OSError as exc:
-            raise CIHelperError(f"Failed to write GITHUB_OUTPUT ({github_output}): {exc}") from exc
-
-    for line in lines:
-        print(line)
+    _emit_gha_outputs(entries, github_output, error_cls=CIHelperError)
 
 
 def resolve_ruff_spec(pyproject_path: Path = DEFAULT_PYPROJECT_PATH) -> str:
@@ -315,17 +302,15 @@ def _dispatch(args: argparse.Namespace) -> int:
 
     if command == "playwright-version":
         version = resolve_playwright_version(args.lockfile)
-        emit_github_outputs({"version": version}, _resolve_github_output(args.github_output))
+        emit_github_outputs({"version": version}, resolve_github_output(args.github_output))
         return 0
 
     if command == "verify-gate":
-        needs_json = (
-            os.environ.get("NEEDS_JSON", "") if args.needs_json is None else str(args.needs_json)
+        needs_json = env_or_arg(
+            None if args.needs_json is None else str(args.needs_json), "NEEDS_JSON"
         )
-        raw_private = (
-            os.environ.get("REPO_PRIVATE", "")
-            if args.repo_private is None
-            else str(args.repo_private)
+        raw_private = env_or_arg(
+            None if args.repo_private is None else str(args.repo_private), "REPO_PRIVATE"
         )
         repo_private = _parse_repo_private(raw_private)
         evaluation = evaluate_gate(needs_json, repo_private=repo_private)

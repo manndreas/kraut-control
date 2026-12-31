@@ -31,6 +31,7 @@ import type {
   HassEntityState,
   HomeAssistant,
 } from "../src/types.ts";
+import { createMockHass } from "./dom_helper.ts";
 
 function makeHass(
   options: {
@@ -40,14 +41,12 @@ function makeHass(
     callService?: HomeAssistant["callService"];
   } = {},
 ): HomeAssistant {
-  return {
+  return createMockHass({
     language: options.lang ?? "en",
-    locale: { language: options.lang ?? "en" },
     states: options.states ?? {},
     entities: options.entities,
-    callWS: async <T = unknown>() => ({}) as T,
     callService: options.callService ?? vi.fn(async () => ({})),
-  };
+  }).hass;
 }
 
 function makeGrowboxHass(

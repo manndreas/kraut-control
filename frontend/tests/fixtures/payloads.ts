@@ -68,6 +68,9 @@ export interface MockHassOptions<TPayload = unknown> {
   locale?: HomeAssistant["locale"];
   user?: HomeAssistant["user"];
   states?: HomeAssistant["states"];
+  entities?: HomeAssistant["entities"];
+  /** Explicit `connection` object (alternative to `subscribe`). */
+  connection?: HassConnection;
   /**
    * Enable `hass.connection.subscribeMessage`.
    * - `true`: immediately pushes `payload` (if provided) and exposes `pushEvent`.
@@ -107,7 +110,7 @@ export function createMockHass<TPayload = unknown>(
     return options.payload as TPayload;
   };
 
-  let connection: HassConnection | undefined;
+  let connection: HassConnection | undefined = options.connection;
   if (options.subscribe && typeof options.subscribe === "object") {
     connection = options.subscribe;
   } else if (options.subscribe) {
@@ -163,6 +166,7 @@ export function createMockHass<TPayload = unknown>(
     ...(locale !== undefined ? { locale } : {}),
     ...(options.user !== undefined ? { user: options.user } : {}),
     states: options.states ?? {},
+    ...(options.entities !== undefined ? { entities: options.entities } : {}),
     ...(connection !== undefined ? { connection } : {}),
     ...(options.fetchWithAuth !== undefined ? { fetchWithAuth: options.fetchWithAuth } : {}),
     ...(options.formatEntityState !== undefined

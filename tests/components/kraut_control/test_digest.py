@@ -96,7 +96,7 @@ from custom_components.kraut_control.services.digest import (
     _optional_language,
 )
 
-from ._helpers import make_growbox_entry
+from ._helpers import setup_tent
 
 
 async def _setup_tent(
@@ -115,34 +115,26 @@ async def _setup_tent(
     subentries_data: tuple[dict[str, Any], ...] = (),
 ) -> MockConfigEntry:
     """Create and load a growbox config entry with sane live sensor states."""
-    hass.states.async_set("sensor.digest_temp", "24.5")
-    hass.states.async_set("sensor.digest_rh", "58.0")
-    if grow_light:
-        hass.states.async_set(grow_light, "on")
-    if exhaust_fan:
-        hass.states.async_set(exhaust_fan, "on", {"percentage": 40})
-
-    entry = make_growbox_entry(
+    return await setup_tent(
+        hass,
         entry_id=entry_id,
         unique_id=entry_id.lower(),
         name=name,
-        temp_sensors=("sensor.digest_temp",),
-        humidity_sensors=("sensor.digest_rh",),
+        temp_sensor="sensor.digest_temp",
+        humidity_sensor="sensor.digest_rh",
+        temp_state="24.5",
+        humidity_state="58.0",
         genetics_type=genetics_type,
         initial_phase=initial_phase,
         phase_day=phase_day,
         grow_light=grow_light,
         exhaust_fan=exhaust_fan,
-        lights_on_time="06:00:00",
+        exhaust_fan_attrs={"percentage": 40},
         carbon_filter_installed=carbon_filter_installed,
         operating_mode=operating_mode,
         options=options or {},
         subentries_data=subentries_data,
     )
-    entry.add_to_hass(hass)
-    assert await hass.config_entries.async_setup(entry.entry_id)
-    await hass.async_block_till_done()
-    return entry
 
 
 async def _build(hass: HomeAssistant, coord: Any, **kwargs: Any) -> dict[str, Any]:

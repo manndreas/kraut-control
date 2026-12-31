@@ -11,8 +11,7 @@ TOOLS_COV_FAIL_UNDER ?= 0
 QUIET ?= 0
 FORCE ?= 0
 
-# pyproject.toml excludes tools/demo_config (runtime HA state), so pass the tracked fixture explicitly.
-PYTHON_LINT_PATHS := custom_components tests tools tools/demo_config/fixtures/demo_ai_task
+PYTHON_LINT_PATHS := custom_components tests tools
 
 ifeq ($(QUIET),1)
 PYTEST_ARGS := -n $(PYTEST_WORKERS) --dist worksteal -q --no-header --tb=short --cov --cov-report=term:skip-covered
@@ -49,7 +48,7 @@ help:
 	@echo "  make hygiene              Run repository hygiene checks (CodeQL workflow, workflow SHA pins, executable bits)"
 	@echo "  make format               Auto-format Python and TypeScript files"
 	@echo "  make mypy                 Run strict mypy type checking across code, tests, and tools"
-	@echo "  make test                 Run pytest in parallel with >= 98% branch coverage gate (PYTEST_WORKERS, TEST_ARGS optional)"
+	@echo "  make test                 Run pytest in parallel with >= 99.5% branch coverage gate (PYTEST_WORKERS, TEST_ARGS optional)"
 	@echo "  make coverage-tools       Run tooling test suite with separate branch coverage report for tools/ (COVERAGE_TOOLS_ARGS optional)"
 	@echo "  make frontend-build       Compile frontend/src/ (TypeScript + Lit) into code-split ESM chunks"
 	@echo "  make js-check             Verify ws_types, guide SVGs, Biome, tsc, bundle check, JS syntax, and Vitest coverage"

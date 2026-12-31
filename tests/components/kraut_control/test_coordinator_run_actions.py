@@ -54,7 +54,7 @@ from custom_components.kraut_control.persistence import (
 )
 from custom_components.kraut_control.persistence.store import MAX_PHASE_CHANGE_ENTRIES_PER_RUN
 
-from ._helpers import async_noop_service, get_shared_room, make_growbox_entry
+from ._helpers import async_noop_service, get_shared_room, setup_tent
 
 _PLUS_2 = timezone(timedelta(hours=2))
 
@@ -99,19 +99,18 @@ async def _setup_tent(
 ) -> MockConfigEntry:
     await hass.config.async_set_time_zone("UTC")
     _register_noop_services(hass)
-    hass.states.async_set(temp_sensor, "24.0")
-    hass.states.async_set(rh_sensor, "52.0")
-    hass.states.async_set("fan.act_exh", "on", {"percentage": 35, "supported_features": 1})
-    hass.states.async_set("light.act_led", "on", {"brightness": 180})
-
-    entry = make_growbox_entry(
+    return await setup_tent(
+        hass,
         entry_id=entry_id,
         unique_id=entry_id.lower(),
         name=name,
-        temp_sensors=(temp_sensor,),
-        humidity_sensors=(rh_sensor,),
+        temp_sensor=temp_sensor,
+        humidity_sensor=rh_sensor,
+        humidity_state="52.0",
         exhaust_fan="fan.act_exh",
+        exhaust_fan_attrs={"percentage": 35, "supported_features": 1},
         grow_light="light.act_led",
+        grow_light_attrs={"brightness": 180},
         initial_phase=initial_phase,
         operating_mode=operating_mode,
         genetics_type=genetics_type,
@@ -119,10 +118,6 @@ async def _setup_tent(
         options=options,
         subentries_data=subentries_data,
     )
-    entry.add_to_hass(hass)
-    assert await hass.config_entries.async_setup(entry.entry_id)
-    await hass.async_block_till_done()
-    return entry
 
 
 def test_public_exports_and_pure_helpers() -> None:

@@ -8,287 +8,24 @@ import { describe, expect, it } from "vitest";
 import { KrautControlOverviewCard } from "../src/cards/overview/overview-card.ts";
 import { OVERVIEW_CARD_STYLES } from "../src/cards/overview/styles.ts";
 import { KC_TOKENS } from "../src/styles/tokens.ts";
+import {
+  compositeOver,
+  contrastRatio,
+  evalCssColor,
+  extractAtRuleBlocks,
+  extractCustomProps,
+  getPropertyValue,
+  getRuleBody,
+  type HaThemePalette,
+  normalizeSelector,
+  type Rgb,
+  stripCssComments,
+  HA_THEMES_WITH_FALLBACK as THEMES,
+} from "./helpers/css_audit.ts";
 
-type Rgb = [number, number, number];
-type Rgba = [number, number, number, number];
-
-interface ThemePalette {
-  name: string;
-  vars: Record<string, string>;
-  cardBg: Rgb;
-}
-
-const THEMES: readonly ThemePalette[] = [
-  {
-    name: "HA Light (#f0f0f0)",
-    cardBg: [255, 255, 255],
-    vars: {
-      "--ha-card-background": "#ffffff",
-      "--card-background-color": "#ffffff",
-      "--secondary-background-color": "#f0f0f0",
-      "--primary-text-color": "#212121",
-      "--secondary-text-color": "#727272",
-      "--disabled-text-color": "#bdbdbd",
-      "--divider-color": "rgba(0, 0, 0, 0.12)",
-      "--primary-color": "#03a9f4",
-      "--info-color": "#039be5",
-      "--warning-color": "#ffa600",
-      "--error-color": "#db4437",
-      "--success-color": "#43a047",
-    },
-  },
-  {
-    name: "HA Core Light (#e5e5e5)",
-    cardBg: [255, 255, 255],
-    vars: {
-      "--ha-card-background": "#ffffff",
-      "--card-background-color": "#ffffff",
-      "--secondary-background-color": "#e5e5e5",
-      "--primary-text-color": "#212121",
-      "--secondary-text-color": "#727272",
-      "--disabled-text-color": "#bdbdbd",
-      "--divider-color": "rgba(0, 0, 0, 0.12)",
-      "--primary-color": "#03a9f4",
-      "--info-color": "#039be5",
-      "--warning-color": "#ffa600",
-      "--error-color": "#db4437",
-      "--success-color": "#43a047",
-    },
-  },
-  {
-    name: "HA Dark (#282828)",
-    cardBg: [28, 28, 28],
-    vars: {
-      "--ha-card-background": "#1c1c1c",
-      "--card-background-color": "#1c1c1c",
-      "--secondary-background-color": "#282828",
-      "--primary-text-color": "#e1e1e1",
-      "--secondary-text-color": "#9b9b9b",
-      "--disabled-text-color": "#6f6f6f",
-      "--divider-color": "rgba(225, 225, 225, 0.14)",
-      "--primary-color": "#03a9f4",
-      "--info-color": "#039be5",
-      "--warning-color": "#ffa600",
-      "--error-color": "#db4437",
-      "--success-color": "#43a047",
-    },
-  },
-  {
-    name: "Unthemed fallback",
-    cardBg: [255, 255, 255],
-    vars: {},
-  },
-];
-
-function stripCssComments(cssText: string): string {
-  return cssText.replace(/\/\*[\s\S]*?\*\//g, "");
-}
-
-function normalizeSelector(sel: string): string {
-  return sel.trim().replace(/\s+/g, " ");
-}
-
-function getRuleBody(cssText: string, selector: string): string {
-  const clean = stripCssComments(cssText);
-  const target = normalizeSelector(selector);
-  for (const m of clean.matchAll(/(?:^|[}\n])([^{}@]+)\{([^{}]*)\}/g)) {
-    const rawSels = m[1].split(",").map(normalizeSelector);
-    if (rawSels.includes(target) || normalizeSelector(m[1]) === target) {
-      return m[2];
-    }
-  }
-  expect.fail(`Missing CSS rule for selector "${selector}"`);
-}
-
-function getPropertyValue(ruleBody: string, prop: string): string {
-  const escaped = prop.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const re = new RegExp(`(?:^|;)\\s*${escaped}\\s*:\\s*([^;]+)`, "m");
-  const match = re.exec(ruleBody);
-  expect(match, `Missing property "${prop}" in rule`).not.toBeNull();
-  return match![1].trim().replace(/\s+/g, " ");
-}
-
-function parseHex(hex: string): Rgba {
-  const raw = hex.slice(1);
-  const full =
-    raw.length === 3
-      ? raw
-          .split("")
-          .map((c) => c + c)
-          .join("")
-      : raw;
-  return [
-    Number.parseInt(full.slice(0, 2), 16),
-    Number.parseInt(full.slice(2, 4), 16),
-    Number.parseInt(full.slice(4, 6), 16),
-    1,
-  ];
-}
-
-function splitTopLevelCommas(input: string): string[] {
-  const parts: string[] = [];
-  let depth = 0;
-  let start = 0;
-  for (let i = 0; i < input.length; i += 1) {
-    const ch = input[i];
-    if (ch === "(") depth += 1;
-    else if (ch === ")") depth -= 1;
-    else if (ch === "," && depth === 0) {
-      parts.push(input.slice(start, i).trim());
-      start = i + 1;
-    }
-  }
-  parts.push(input.slice(start).trim());
-  return parts;
-}
-
-function resolveVarRefs(expr: string, env: Record<string, string>, depth = 0): string {
-  expect(depth, `Cyclic CSS var() resolution in "${expr}"`).toBeLessThan(14);
-  let out = expr;
-  while (out.includes("var(")) {
-    const idx = out.indexOf("var(");
-    let paren = 0;
-    let end = -1;
-    for (let i = idx + 3; i < out.length; i += 1) {
-      if (out[i] === "(") paren += 1;
-      else if (out[i] === ")") {
-        paren -= 1;
-        if (paren === 0) {
-          end = i;
-          break;
-        }
-      }
-    }
-    expect(end, `Unclosed var() in "${expr}"`).toBeGreaterThan(idx);
-    const inner = out.slice(idx + 4, end);
-    const parts = splitTopLevelCommas(inner);
-    const varName = parts[0];
-    const fallback = parts.slice(1).join(", ");
-    const resolved =
-      varName in env
-        ? resolveVarRefs(env[varName], env, depth + 1)
-        : resolveVarRefs(fallback, env, depth + 1);
-    expect(
-      resolved.length,
-      `Unresolved CSS custom property "${varName}" in "${expr}"`,
-    ).toBeGreaterThan(0);
-    out = `${out.slice(0, idx)}${resolved}${out.slice(end + 1)}`;
-  }
-  return out.trim();
-}
-
-function evalCssColor(expr: string, env: Record<string, string>): Rgba {
-  const resolved = resolveVarRefs(expr, env).trim();
-  if (resolved === "transparent") return [0, 0, 0, 0];
-  if (/^#[0-9a-f]{3}([0-9a-f]{3})?$/i.test(resolved)) return parseHex(resolved);
-
-  const rgbaMatch =
-    /^rgba?\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)(?:\s*,\s*([\d.]+))?\s*\)$/i.exec(resolved);
-  if (rgbaMatch) {
-    return [
-      Number.parseFloat(rgbaMatch[1]),
-      Number.parseFloat(rgbaMatch[2]),
-      Number.parseFloat(rgbaMatch[3]),
-      rgbaMatch[4] === undefined ? 1 : Number.parseFloat(rgbaMatch[4]),
-    ];
-  }
-
-  if (resolved.startsWith("color-mix(") && resolved.endsWith(")")) {
-    const args = splitTopLevelCommas(resolved.slice("color-mix(".length, -1));
-    expect(args[0]).toBe("in srgb");
-    expect(args.length).toBe(3);
-
-    const parseMixArg = (raw: string): { color: Rgba; pct: number | null } => {
-      const m = /^(.*?)\s+([\d.]+)%$/.exec(raw);
-      if (m) return { color: evalCssColor(m[1], env), pct: Number.parseFloat(m[2]) / 100 };
-      return { color: evalCssColor(raw, env), pct: null };
-    };
-
-    const a = parseMixArg(args[1]);
-    const b = parseMixArg(args[2]);
-    const p1 = a.pct ?? (b.pct !== null ? 1 - b.pct : 0.5);
-    const p2 = b.pct ?? 1 - p1;
-    const sum = p1 + p2;
-    const w1 = p1 / sum;
-    const w2 = p2 / sum;
-    const alpha = a.color[3] * w1 + b.color[3] * w2;
-    if (alpha <= 0) return [0, 0, 0, 0];
-    return [
-      (a.color[0] * a.color[3] * w1 + b.color[0] * b.color[3] * w2) / alpha,
-      (a.color[1] * a.color[3] * w1 + b.color[1] * b.color[3] * w2) / alpha,
-      (a.color[2] * a.color[3] * w1 + b.color[2] * b.color[3] * w2) / alpha,
-      alpha,
-    ];
-  }
-
-  throw new Error(`Unsupported CSS color expression: "${resolved}" (from "${expr}")`);
-}
-
-function compositeOver(fg: Rgba, bg: Rgb): Rgb {
-  const a = Math.max(0, Math.min(1, fg[3]));
-  return [
-    Math.round(fg[0] * a + bg[0] * (1 - a)),
-    Math.round(fg[1] * a + bg[1] * (1 - a)),
-    Math.round(fg[2] * a + bg[2] * (1 - a)),
-  ];
-}
-
-function relativeLuminance([r, g, b]: Rgb): number {
-  const lin = [r, g, b].map((v) => {
-    const s = v / 255;
-    return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
-  });
-  return 0.2126 * lin[0] + 0.7152 * lin[1] + 0.0722 * lin[2];
-}
-
-function contrastRatio(a: Rgb, b: Rgb): number {
-  const l1 = relativeLuminance(a);
-  const l2 = relativeLuminance(b);
-  return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
-}
-
-function extractCustomProps(ruleBody: string): Record<string, string> {
-  const out: Record<string, string> = {};
-  for (const m of ruleBody.matchAll(/(--[a-z0-9-]+)\s*:\s*([^;]+);/g)) {
-    out[m[1]] = m[2].trim().replace(/\s+/g, " ");
-  }
-  return out;
-}
-
-function extractAtBlocks(
-  cssText: string,
-  headerRe: RegExp,
-): { matchedBlocks: string[]; remainder: string } {
-  const matchedBlocks: string[] = [];
-  let remainder = "";
-  let cursor = 0;
-  for (const match of cssText.matchAll(headerRe)) {
-    const start = match.index ?? 0;
-    const openBrace = start + match[0].length - 1;
-    let depth = 0;
-    let closeBrace = -1;
-    for (let i = openBrace; i < cssText.length; i += 1) {
-      if (cssText[i] === "{") depth += 1;
-      else if (cssText[i] === "}") {
-        depth -= 1;
-        if (depth === 0) {
-          closeBrace = i;
-          break;
-        }
-      }
-    }
-    expect(closeBrace).toBeGreaterThan(openBrace);
-    remainder += cssText.slice(cursor, start);
-    matchedBlocks.push(cssText.slice(openBrace + 1, closeBrace));
-    cursor = closeBrace + 1;
-  }
-  remainder += cssText.slice(cursor);
-  return { matchedBlocks, remainder };
-}
-
-function buildThemeEnv(theme: ThemePalette): Record<string, string> {
-  const kcTokens = extractCustomProps(getRuleBody(KC_TOKENS.cssText, ":host"));
-  const ovTokens = extractCustomProps(getRuleBody(OVERVIEW_CARD_STYLES.cssText, "ha-card"));
+function buildThemeEnv(theme: HaThemePalette): Record<string, string> {
+  const kcTokens = extractCustomProps(KC_TOKENS.cssText, ":host");
+  const ovTokens = extractCustomProps(OVERVIEW_CARD_STYLES.cssText, "ha-card");
   return { ...theme.vars, ...kcTokens, ...ovTokens };
 }
 
@@ -616,7 +353,7 @@ describe("overview/styles.ts RTL logical properties, reduced motion, and 360px l
   });
 
   it("matches every transition and hover transform/translate at equal specificity under prefers-reduced-motion", () => {
-    const { matchedBlocks, remainder } = extractAtBlocks(
+    const { blocks: matchedBlocks, remainder } = extractAtRuleBlocks(
       cleanCss,
       /@media\s*\(\s*prefers-reduced-motion\s*:\s*reduce\s*\)\s*\{/g,
     );

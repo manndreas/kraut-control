@@ -12,11 +12,10 @@ from dataclasses import replace
 from datetime import UTC, datetime, time, timedelta
 from pathlib import Path
 from types import MappingProxyType
-from typing import Any, Final, Literal, NotRequired, ReadOnly, Required, TypedDict, cast
+from typing import Any, Final, Literal, NotRequired, ReadOnly, Required, TypedDict
 
 import pytest
 from freezegun.api import FrozenDateTimeFactory
-from homeassistant.components import websocket_api
 from homeassistant.components.weather import WeatherEntityFeature
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, ServiceCall, SupportsResponse
@@ -173,6 +172,7 @@ from ._helpers import (
 )
 from ._helpers import (
     FakeWsConnection,
+    as_ws_conn,
     assert_json_wire_safe,
     assert_matches_typeddict,
     create_tent,
@@ -334,11 +334,6 @@ def _without_volatile_clock(payload: Mapping[str, Any]) -> dict[str, Any]:
     return {k: v for k, v in payload.items() if k not in ws_subscriptions._VOLATILE_CLOCK_KEYS}
 
 
-def _as_ws_conn(conn: FakeWsConnection) -> websocket_api.ActiveConnection:
-    """Adapt ``FakeWsConnection`` to HA's ``ActiveConnection`` for strict mypy checks."""
-    return cast(websocket_api.ActiveConnection, conn)
-
-
 async def _call_ws_command(
     hass: HomeAssistant,
     msg: Mapping[str, Any],
@@ -350,7 +345,7 @@ async def _call_ws_command(
     ws_type = str(msg["type"])
     handler, schema = hass.data["websocket_api"][ws_type]
     conn = FakeWsConnection(is_admin=is_admin, user_id=user_id)
-    handler(hass, _as_ws_conn(conn), schema(dict(msg)))
+    handler(hass, as_ws_conn(conn), schema(dict(msg)))
     await hass.async_block_till_done(wait_background_tasks=True)
     assert not conn.errors, f"{ws_type} returned WS errors: {conn.errors}"
     assert len(conn.results) == 1, f"{ws_type} expected 1 result, got {conn.results!r}"
@@ -371,7 +366,7 @@ async def _subscribe_ws_initial_payload(
     msg_id = int(msg["id"])
     handler, schema = hass.data["websocket_api"][ws_type]
     conn = FakeWsConnection(is_admin=is_admin, user_id=user_id)
-    handler(hass, _as_ws_conn(conn), schema(dict(msg)))
+    handler(hass, as_ws_conn(conn), schema(dict(msg)))
     try:
         await conn.wait_for_messages(1)
         await hass.async_block_till_done(wait_background_tasks=True)
@@ -1657,7 +1652,7 @@ async def test_ws_command_registry_and_subscribe_contracts(
     conn = FakeWsConnection(is_admin=True, user_id="push-user")
     handler(
         hass,
-        _as_ws_conn(conn),
+        as_ws_conn(conn),
         schema_fn(
             {
                 "id": 999,

@@ -4,7 +4,7 @@
  * degenerate metrics, and prototype safety.
  */
 
-import { afterEach, describe, expect, test, vi } from "vitest";
+import { afterEach, describe, expect, onTestFinished as registerCleanup, test, vi } from "vitest";
 
 import {
   type ScrollIntoViewStripOptions,
@@ -22,17 +22,7 @@ interface StripHarness {
   cleanup: () => void;
 }
 
-const cleanups: Array<() => void> = [];
-
-function registerCleanup(fn: () => void): void {
-  cleanups.push(fn);
-}
-
 afterEach(() => {
-  while (cleanups.length > 0) {
-    const fn = cleanups.pop();
-    fn?.();
-  }
   document.documentElement.removeAttribute("dir");
   document.documentElement.style.direction = "";
 });

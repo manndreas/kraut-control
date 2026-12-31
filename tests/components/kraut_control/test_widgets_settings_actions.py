@@ -70,7 +70,7 @@ from custom_components.kraut_control.settings_catalog import (
     get_setting_spec,
 )
 
-from ._helpers import assert_matches_typeddict, make_growbox_entry
+from ._helpers import assert_matches_typeddict, setup_tent
 
 
 def _assert_json_safe(payload: object) -> None:
@@ -90,15 +90,11 @@ async def _setup_tent(
 ) -> KrautControlConfigEntry:
     """Create and load a minimal growbox config entry with optional Lung Room subentry."""
     slug = name.lower().replace(" ", "_")
-    t_eid = f"sensor.{slug}_t"
-    h_eid = f"sensor.{slug}_h"
-    hass.states.async_set(t_eid, "24.0")
-    hass.states.async_set(h_eid, "55.0")
-
+    extra_states: dict[str, tuple[str, None]] = {}
     subentries: list[dict[str, object]] = []
     if with_lung_room:
-        hass.states.async_set("sensor.shared_rt", "21.0")
-        hass.states.async_set("sensor.shared_rh", "48.0")
+        extra_states["sensor.shared_rt"] = ("21.0", None)
+        extra_states["sensor.shared_rh"] = ("48.0", None)
         subentries.append(
             {
                 "subentry_id": subentry_id,
@@ -114,19 +110,15 @@ async def _setup_tent(
                 ),
             }
         )
-
-    entry = make_growbox_entry(
+    entry = await setup_tent(
+        hass,
         name=name,
-        temp_sensors=(t_eid,),
-        humidity_sensors=(h_eid,),
-        initial_phase="early_veg",
-        operating_mode="autopilot",
+        temp_sensor=f"sensor.{slug}_t",
+        humidity_sensor=f"sensor.{slug}_h",
+        extra_states=extra_states or None,
         options=options or {},
         subentries_data=subentries or None,
     )
-    entry.add_to_hass(hass)
-    assert await hass.config_entries.async_setup(entry.entry_id)
-    await hass.async_block_till_done()
     return cast(KrautControlConfigEntry, entry)
 
 

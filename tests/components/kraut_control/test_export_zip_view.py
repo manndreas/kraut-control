@@ -64,7 +64,6 @@ from custom_components.kraut_control.frontend.export_zip_view import (
 from custom_components.kraut_control.frontend.snapshots_view import media_build_semaphore
 from custom_components.kraut_control.models import (
     KrautControlConfigEntry,
-    KrautControlRuntimeData,
 )
 from custom_components.kraut_control.persistence import (
     JournalMedia,
@@ -74,32 +73,9 @@ from custom_components.kraut_control.persistence import (
 from custom_components.kraut_control.runs.export_schema import ExportPayload, ExportRun
 
 from ._helpers import make_growbox_entry, make_jpeg_bytes
+from ._stubs import StubJournalCoordinator, make_runtime_data
 
 _NOW = datetime(2026, 7, 15, 12, 0, tzinfo=UTC)
-
-
-@dataclass
-class _StubCoordinator:
-    """Minimal coordinator double exposing ``stored_state`` and update notifications."""
-
-    stored_state: StoredGrowboxState
-    is_unloading: bool = False
-    notified_count: int = 0
-
-    def async_notify_journal_updated(self) -> None:
-        self.notified_count += 1
-
-
-def _make_runtime_data(coord: _StubCoordinator) -> KrautControlRuntimeData:
-    """Wrap a stub coordinator in a real ``KrautControlRuntimeData`` instance."""
-    return KrautControlRuntimeData(
-        store=None,  # type: ignore[arg-type]
-        state=coord.stored_state,
-        startup_grace=None,  # type: ignore[arg-type]
-        override_tracker=None,  # type: ignore[arg-type]
-        adapters={},
-        coordinator=coord,  # type: ignore[arg-type]
-    )
 
 
 @dataclass
@@ -171,7 +147,7 @@ def _attach_loaded_entry(
     entry_state: ConfigEntryState = ConfigEntryState.LOADED,
     disabled_by: ConfigEntryDisabler | None = None,
     with_runtime_data: bool = True,
-) -> tuple[KrautControlConfigEntry, _StubCoordinator]:
+) -> tuple[KrautControlConfigEntry, StubJournalCoordinator]:
     mock_entry = make_growbox_entry(
         entry_id=entry_id,
         name=name,
@@ -181,9 +157,11 @@ def _attach_loaded_entry(
     mock_entry.mock_state(hass, entry_state)
     if disabled_by is not None:
         object.__setattr__(mock_entry, "disabled_by", disabled_by)
-    coord = _StubCoordinator(stored_state=state if state is not None else StoredGrowboxState())
+    coord = StubJournalCoordinator(
+        stored_state=state if state is not None else StoredGrowboxState()
+    )
     if with_runtime_data:
-        mock_entry.runtime_data = _make_runtime_data(coord)
+        mock_entry.runtime_data = make_runtime_data(coordinator=coord)
     return mock_entry, coord
 
 
@@ -1151,7 +1129,7 @@ async def test_export_zip_view_timelapse_errors_and_unload_races(
     assert resp_unloaded_tl.status == 404
     assert resp_unloaded_tl.headers["X-Content-Type-Options"] == "nosniff"
     object.__setattr__(raw_entry, "state", ConfigEntryState.LOADED)
-    object.__setattr__(raw_entry, "runtime_data", _make_runtime_data(coord))
+    object.__setattr__(raw_entry, "runtime_data", make_runtime_data(coordinator=coord))
 
     # 5) Entry unloaded DURING ZIP build unlinks staged temp ZIP and returns 404 cleanly
     real_write = _write_export_zip_to_tempfile
@@ -1172,7 +1150,7 @@ async def test_export_zip_view_timelapse_errors_and_unload_races(
     assert coord.notified_count == 0
     assert list((export_dir / ".tmp").glob("kraut_control_export_*.zip")) == []
     object.__setattr__(raw_entry, "state", ConfigEntryState.LOADED)
-    object.__setattr__(raw_entry, "runtime_data", _make_runtime_data(coord))
+    object.__setattr__(raw_entry, "runtime_data", make_runtime_data(coordinator=coord))
 
     # 6) Error before streaming handoff (e.g. coordinator notify fails) still unlinks temp ZIP
     with (

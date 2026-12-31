@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, onTestFinished as registerCleanup, vi } from "vitest";
 
 import { KrautControlTooltip } from "../src/components/tooltip.ts";
 import { cleanupDom, mountCard, settle } from "./dom_helper.ts";
@@ -18,19 +18,10 @@ interface MountTooltipOptions {
   parent?: HTMLElement;
 }
 
-const extraCleanups: Array<() => void> = [];
-
-function registerCleanup(fn: () => void): void {
-  extraCleanups.push(fn);
-}
-
 afterEach(() => {
   try {
     cleanupDom();
   } finally {
-    while (extraCleanups.length > 0) {
-      extraCleanups.pop()?.();
-    }
     vi.restoreAllMocks();
   }
 });

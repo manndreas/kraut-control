@@ -40,6 +40,7 @@ jobs:
     outputs:
       run_beta: ${{ steps.channels.outputs.run_beta }}
       run_dev: ${{ steps.channels.outputs.run_dev }}
+      channels: ${{ steps.channels_matrix.outputs.channels }}
       beta_version: ${{ steps.beta.outputs.beta_version }}
       beta_pinned_version: ${{ steps.beta.outputs.beta_pinned_version }}
       beta_ha_spec: ${{ steps.beta.outputs.beta_ha_spec }}
@@ -65,6 +66,28 @@ jobs:
           EVENT_NAME: ${{ github.event_name }}
           INPUT_CHANNEL: ${{ github.event.inputs.channel }}
         run: python3 -m tools.scheduled_ci_helpers resolve-channels
+
+      - name: Build active channel matrix
+        id: channels_matrix
+        env:
+          RUN_BETA: ${{ steps.channels.outputs.run_beta }}
+          RUN_DEV: ${{ steps.channels.outputs.run_dev }}
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+
+          entries = [
+              {"channel": ch, "label": label}
+              for ch, label, env_key in (
+                  ("beta", "Beta", "RUN_BETA"),
+                  ("dev", "Dev", "RUN_DEV"),
+              )
+              if os.environ.get(env_key) == "true"
+          ]
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as fh:
+              fh.write(f"channels={json.dumps(entries, separators=(',', ':'))}\n")
+          PY
 
       - name: Resolve Home Assistant beta target
         id: beta
@@ -109,39 +132,10 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Set up Node.js
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      - name: Set up Playwright Chromium and Linux fonts
+        uses: ./.github/actions/setup-playwright-chromium
         with:
           node-version: ${{ env.NODE_VERSION }}
-          cache: "npm"
-
-      - name: Install frontend dependencies
-        run: npm ci
-
-      - name: Resolve Playwright version
-        id: pw-ver
-        run: python3 -m tools.ci_helpers playwright-version
-
-      - name: Cache Playwright Chromium headless shell
-        id: playwright-cache
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.cache/ms-playwright
-          key: ${{ runner.os }}-${{ runner.arch }}-playwright-shell-${{ steps.pw-ver.outputs.version }}
-
-      - name: Install Playwright Chromium headless shell
-        if: ${{ steps.playwright-cache.outputs.cache-hit != 'true' }}
-        run: ./node_modules/.bin/playwright install --only-shell chromium
-
-      - name: Install deterministic Linux fonts
-        run: |
-          sudo apt-get update
-          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-            fonts-liberation \
-            fonts-noto-core
-          if command -v fc-cache >/dev/null 2>&1; then
-            sudo fc-cache -f
-          fi
 
       - name: Run real-Chromium Vitest Browser Mode suite
         run: npm run test:browser
@@ -163,36 +157,15 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Set up uv and Python
-        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - name: Install Home Assistant beta and run pytest
+        uses: ./.github/actions/run-ha-compat-pytest
         with:
           python-version: ${{ env.PYTHON_VERSION }}
+          channel: beta
+          ha-spec: ${{ needs.resolve.outputs.beta_ha_spec }}
+          pytest-ha-spec: ${{ needs.resolve.outputs.beta_pytest_ha_spec }}
 
-      - name: Install Home Assistant beta and test dependencies
-        env:
-          HA_SPEC: ${{ needs.resolve.outputs.beta_ha_spec }}
-          PYTEST_HA_SPEC: ${{ needs.resolve.outputs.beta_pytest_ha_spec }}
-        run: |
-          set -o pipefail
-          COMPAT_VENV="${RUNNER_TEMP}/.venv-compat"
-          uv venv --python "${PYTHON_VERSION}" "${COMPAT_VENV}"
-          uv pip install --python "${COMPAT_VENV}/bin/python" --prerelease=allow \
-            "${HA_SPEC}" \
-            "${PYTEST_HA_SPEC}" 2>&1 | tee "${RUNNER_TEMP}/pytest-compat.log"
-          EXTRA_DEPS_OUT="$(python3 -m tools.scheduled_ci_helpers compat-extra-deps --ha-venv "${COMPAT_VENV}")"
-          EXTRA_DEPS=()
-          if [ -n "${EXTRA_DEPS_OUT}" ]; then
-            mapfile -t EXTRA_DEPS <<< "${EXTRA_DEPS_OUT}"
-            uv pip install --python "${COMPAT_VENV}/bin/python" --prerelease=allow \
-              "${EXTRA_DEPS[@]}" 2>&1 | tee -a "${RUNNER_TEMP}/pytest-compat.log"
-          fi
-
-      - name: Run pytest against Home Assistant beta
-        run: |
-          set -o pipefail
-          "${RUNNER_TEMP}/.venv-compat/bin/pytest" -n auto --dist worksteal -q --no-header --tb=short \
-            2>&1 | tee "${RUNNER_TEMP}/pytest-compat.log"
-
+      # Keep excerpt encoding at job level: composite action outputs can drop on step failure.
       - name: Encode failure log excerpt
         id: excerpt
         if: ${{ failure() }}
@@ -218,35 +191,13 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Set up uv and Python
-        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - name: Install Home Assistant dev and run pytest
+        uses: ./.github/actions/run-ha-compat-pytest
         with:
           python-version: ${{ env.PYTHON_VERSION }}
-
-      - name: Install Home Assistant dev and test dependencies
-        env:
-          HA_SPEC: ${{ needs.resolve.outputs.dev_ha_spec }}
-          PYTEST_HA_SPEC: ${{ needs.resolve.outputs.dev_pytest_ha_spec }}
-        run: |
-          set -o pipefail
-          COMPAT_VENV="${RUNNER_TEMP}/.venv-compat"
-          uv venv --python "${PYTHON_VERSION}" "${COMPAT_VENV}"
-          uv pip install --python "${COMPAT_VENV}/bin/python" --prerelease=allow \
-            "${HA_SPEC}" \
-            "${PYTEST_HA_SPEC}" 2>&1 | tee "${RUNNER_TEMP}/pytest-compat.log"
-          EXTRA_DEPS_OUT="$(python3 -m tools.scheduled_ci_helpers compat-extra-deps --ha-venv "${COMPAT_VENV}")"
-          EXTRA_DEPS=()
-          if [ -n "${EXTRA_DEPS_OUT}" ]; then
-            mapfile -t EXTRA_DEPS <<< "${EXTRA_DEPS_OUT}"
-            uv pip install --python "${COMPAT_VENV}/bin/python" --prerelease=allow \
-              "${EXTRA_DEPS[@]}" 2>&1 | tee -a "${RUNNER_TEMP}/pytest-compat.log"
-          fi
-
-      - name: Run pytest against Home Assistant dev
-        run: |
-          set -o pipefail
-          "${RUNNER_TEMP}/.venv-compat/bin/pytest" -n auto --dist worksteal -q --no-header --tb=short \
-            2>&1 | tee "${RUNNER_TEMP}/pytest-compat.log"
+          channel: dev
+          ha-spec: ${{ needs.resolve.outputs.dev_ha_spec }}
+          pytest-ha-spec: ${{ needs.resolve.outputs.dev_pytest_ha_spec }}
 
       - name: Encode failure log excerpt
         id: excerpt
@@ -256,53 +207,25 @@ jobs:
           --log-file "${RUNNER_TEMP}/pytest-compat.log"
           --output-key failure_excerpt_b64
 
-  report-beta:
-    name: Report (HA Beta)
+  report:
+    name: Report (HA ${{ matrix.label }})
     needs:
       - resolve
       - hassfest
       - frontend-browser
       - pytest-beta
-    if: ${{ always() && needs.resolve.outputs.run_beta == 'true' }}
-    runs-on: ubuntu-slim
-    timeout-minutes: 5
-    permissions:
-      contents: read
-      issues: write
-
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Write summary and reconcile tracking issue
-        env:
-          GH_TOKEN: ${{ github.token }}
-          HA_CHANNEL: beta
-          HA_VERSION: ${{ needs.resolve.outputs.beta_version }}
-          HA_PINNED_VERSION: ${{ needs.resolve.outputs.beta_pinned_version }}
-          HA_MARKER_KEY: ${{ needs.resolve.outputs.beta_marker_key }}
-          PYTEST_RESULT: ${{ needs.pytest-beta.result }}
-          HASSFEST_RESULT: ${{ needs.hassfest.result }}
-          FRONTEND_BROWSER_RESULT: ${{ needs.frontend-browser.result }}
-          FAILURE_EXCERPT_B64: ${{ needs.pytest-beta.outputs.failure_excerpt_b64 }}
-          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-        run: python3 -m tools.scheduled_ci_helpers report-ha-compat
-
-  report-dev:
-    name: Report (HA Dev)
-    needs:
-      - resolve
-      - hassfest
-      - frontend-browser
       - pytest-dev
-    if: ${{ always() && needs.resolve.outputs.run_dev == 'true' }}
+    if: ${{ always() && needs.resolve.result == 'success' && needs.resolve.outputs.channels != '' }}
     runs-on: ubuntu-slim
     timeout-minutes: 5
     permissions:
       contents: read
       issues: write
+    strategy:
+      fail-fast: false
+      # Fallback prevents GitHub Actions from failing matrix evaluation when resolve fails.
+      matrix:
+        include: ${{ fromJSON(needs.resolve.outputs.channels || '[{"channel":"beta","label":"Beta"}]') }}
 
     steps:
       - name: Check out repository
@@ -313,13 +236,13 @@ jobs:
       - name: Write summary and reconcile tracking issue
         env:
           GH_TOKEN: ${{ github.token }}
-          HA_CHANNEL: dev
-          HA_VERSION: ${{ needs.resolve.outputs.dev_version }}
-          HA_PINNED_VERSION: ${{ needs.resolve.outputs.dev_pinned_version }}
-          HA_MARKER_KEY: ${{ needs.resolve.outputs.dev_marker_key }}
-          PYTEST_RESULT: ${{ needs.pytest-dev.result }}
+          HA_CHANNEL: ${{ matrix.channel }}
+          HA_VERSION: ${{ needs.resolve.outputs[format('{0}_version', matrix.channel)] }}
+          HA_PINNED_VERSION: ${{ needs.resolve.outputs[format('{0}_pinned_version', matrix.channel)] }}
+          HA_MARKER_KEY: ${{ needs.resolve.outputs[format('{0}_marker_key', matrix.channel)] }}
+          PYTEST_RESULT: ${{ needs[format('pytest-{0}', matrix.channel)].result }}
           HASSFEST_RESULT: ${{ needs.hassfest.result }}
           FRONTEND_BROWSER_RESULT: ${{ needs.frontend-browser.result }}
-          FAILURE_EXCERPT_B64: ${{ needs.pytest-dev.outputs.failure_excerpt_b64 }}
+          FAILURE_EXCERPT_B64: ${{ needs[format('pytest-{0}', matrix.channel)].outputs.failure_excerpt_b64 }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: python3 -m tools.scheduled_ci_helpers report-ha-compat

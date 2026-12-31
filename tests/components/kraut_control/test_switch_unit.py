@@ -4,9 +4,9 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
 from datetime import UTC, datetime, time
-from types import MappingProxyType, SimpleNamespace
+from types import SimpleNamespace
 from typing import Any, cast
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import MagicMock
 
 import pytest
 from homeassistant.config_entries import ConfigSubentry
@@ -39,7 +39,6 @@ from custom_components.kraut_control.const import (
     OPT_INSPECTION_DIM_ENABLED,
     SUBENTRY_TYPE_LUNG_ROOM,
 )
-from custom_components.kraut_control.coordinator import KrautControlCoordinator
 from custom_components.kraut_control.engine.models import ControllerConfig
 from custom_components.kraut_control.models import KrautControlConfigEntry
 from custom_components.kraut_control.settings_catalog import get_setting_spec
@@ -52,9 +51,11 @@ from custom_components.kraut_control.switch import (
     async_setup_entry,
 )
 
+from ._stubs import FakeEntityCoordinator, as_coordinator, make_subentry
 
-class _FakeCoordinator:
-    """Minimal typed stand-in for ``KrautControlCoordinator`` used by switch unit tests."""
+
+class _FakeCoordinator(FakeEntityCoordinator):
+    """Typed stand-in adding ``build_controller_config`` mock for switch unit tests."""
 
     def __init__(
         self,
@@ -66,20 +67,15 @@ class _FakeCoordinator:
         config: ControllerConfig | None = None,
         last_update_success: bool = True,
     ) -> None:
-        self.hass = hass
-        self.entry = entry
-        self.lung_room_subentry = lung_room_subentry
-        self.data = data
+        super().__init__(
+            hass,
+            entry,
+            data=data,
+            last_update_success=last_update_success,
+            lung_room_subentry=lung_room_subentry,
+        )
         self._config = config if config is not None else ControllerConfig()
-        self.last_update_success = last_update_success
         self.build_controller_config = MagicMock(side_effect=lambda: self._config)
-        self.async_update_option_value = AsyncMock()
-        self.async_update_lung_room_setting = AsyncMock()
-
-
-def _as_coordinator(fake: _FakeCoordinator) -> KrautControlCoordinator:
-    """Cast the lightweight test double to ``KrautControlCoordinator`` for strict typing."""
-    return cast(KrautControlCoordinator, fake)
 
 
 def _make_lung_subentry(
@@ -89,12 +85,11 @@ def _make_lung_subentry(
     data: Mapping[str, object] | None = None,
 ) -> ConfigSubentry:
     """Build a Lung-Room ``ConfigSubentry`` fixture with immutable mapping data."""
-    return ConfigSubentry(
-        data=MappingProxyType(dict(data) if data is not None else {}),
+    return make_subentry(
         subentry_id=subentry_id,
         subentry_type=SUBENTRY_TYPE_LUNG_ROOM,
         title=title,
-        unique_id=f"{SUBENTRY_TYPE_LUNG_ROOM}:{subentry_id}",
+        data=data,
     )
 
 
@@ -145,7 +140,7 @@ def test_module_exports_and_description_contracts(
     )
 
     entry = MockConfigEntry(domain=DOMAIN, entry_id="entry_meta", title="Tent", data={})
-    coord = _as_coordinator(_FakeCoordinator(hass, entry))
+    coord = as_coordinator(_FakeCoordinator(hass, entry))
     default_desc = KrautControlSwitchDescription(
         key="custom_toggle",
         option_key="custom_toggle",
@@ -179,7 +174,7 @@ def test_growbox_switch_capability_gates(hass: HomeAssistant) -> None:
 
     # Empty entry: no fans, no door sensor, no grow light -> all growbox switches gated off.
     empty_entry = MockConfigEntry(domain=DOMAIN, entry_id="e_empty", title="Empty", data={})
-    empty_coord = _as_coordinator(_FakeCoordinator(hass, empty_entry))
+    empty_coord = as_coordinator(_FakeCoordinator(hass, empty_entry))
     assert quiet_desc.capability_fn(empty_coord) is False
     assert breeze_desc.capability_fn(empty_coord) is False
     assert tending_desc.capability_fn(empty_coord) is False
@@ -194,7 +189,7 @@ def test_growbox_switch_capability_gates(hass: HomeAssistant) -> None:
             CONF_DEVICE_BINDINGS: form_draft_to_stored_bindings({CONF_EXHAUST_FAN: "fan.exhaust"})
         },
     )
-    assert quiet_desc.capability_fn(_as_coordinator(_FakeCoordinator(hass, exh_entry))) is True
+    assert quiet_desc.capability_fn(as_coordinator(_FakeCoordinator(hass, exh_entry))) is True
 
     hass.states.async_set("fan.circ_var", "on", {"supported_features": 1})
     circ_entry = MockConfigEntry(
@@ -207,7 +202,7 @@ def test_growbox_switch_capability_gates(hass: HomeAssistant) -> None:
             )
         },
     )
-    circ_coord = _as_coordinator(_FakeCoordinator(hass, circ_entry))
+    circ_coord = as_coordinator(_FakeCoordinator(hass, circ_entry))
     assert quiet_desc.capability_fn(circ_coord) is True
     assert breeze_desc.capability_fn(circ_coord) is True
 
@@ -223,7 +218,7 @@ def test_growbox_switch_capability_gates(hass: HomeAssistant) -> None:
         },
     )
     assert (
-        breeze_desc.capability_fn(_as_coordinator(_FakeCoordinator(hass, binary_circ_entry)))
+        breeze_desc.capability_fn(as_coordinator(_FakeCoordinator(hass, binary_circ_entry)))
         is False
     )
 
@@ -237,7 +232,7 @@ def test_growbox_switch_capability_gates(hass: HomeAssistant) -> None:
             options={CONF_TENT_DOOR_SENSOR: invalid_door},
         )
         assert (
-            tending_desc.capability_fn(_as_coordinator(_FakeCoordinator(hass, bad_door_entry)))
+            tending_desc.capability_fn(as_coordinator(_FakeCoordinator(hass, bad_door_entry)))
             is False
         )
 
@@ -249,7 +244,7 @@ def test_growbox_switch_capability_gates(hass: HomeAssistant) -> None:
         options={CONF_TENT_DOOR_SENSOR: "  binary_sensor.tent_door  "},
     )
     assert (
-        tending_desc.capability_fn(_as_coordinator(_FakeCoordinator(hass, good_door_entry))) is True
+        tending_desc.capability_fn(as_coordinator(_FakeCoordinator(hass, good_door_entry))) is True
     )
 
     # Dimmable light enabled for brightness light or offline light; disabled for on/off light.
@@ -268,7 +263,7 @@ def test_growbox_switch_capability_gates(hass: HomeAssistant) -> None:
             data={CONF_DEVICE_BINDINGS: form_draft_to_stored_bindings({CONF_GROW_LIGHT: light_id})},
         )
         assert (
-            dim_desc.capability_fn(_as_coordinator(_FakeCoordinator(hass, light_entry))) is expected
+            dim_desc.capability_fn(as_coordinator(_FakeCoordinator(hass, light_entry))) is expected
         )
 
 
@@ -307,11 +302,11 @@ def test_lung_room_switch_capability_gates(
     entry = MockConfigEntry(domain=DOMAIN, entry_id="e_lr_cap", title="Tent", data={})
 
     # No Lung-Room subentry attached -> False.
-    no_sub_coord = _as_coordinator(_FakeCoordinator(hass, entry, lung_room_subentry=None))
+    no_sub_coord = as_coordinator(_FakeCoordinator(hass, entry, lung_room_subentry=None))
     assert room_desc.capability_fn(no_sub_coord) is False
 
     lung_sub = _make_lung_subentry(data=lung_data)
-    coord = _as_coordinator(_FakeCoordinator(hass, entry, lung_room_subentry=lung_sub))
+    coord = as_coordinator(_FakeCoordinator(hass, entry, lung_room_subentry=lung_sub))
     assert room_desc.capability_fn(coord) is expected
 
 
@@ -326,7 +321,7 @@ async def test_async_setup_entry_growbox_and_lung_room(hass: HomeAssistant) -> N
     )
     bare_entry.add_to_hass(hass)
     bare_entry.runtime_data = SimpleNamespace(
-        coordinator=_as_coordinator(_FakeCoordinator(hass, bare_entry))
+        coordinator=as_coordinator(_FakeCoordinator(hass, bare_entry))
     )
     added_bare: list[tuple[list[Entity], str | None]] = []
 
@@ -368,7 +363,7 @@ async def test_async_setup_entry_growbox_and_lung_room(hass: HomeAssistant) -> N
     )
     full_entry.add_to_hass(hass)
     full_entry.runtime_data = SimpleNamespace(
-        coordinator=_as_coordinator(_FakeCoordinator(hass, full_entry, lung_room_subentry=lung_sub))
+        coordinator=as_coordinator(_FakeCoordinator(hass, full_entry, lung_room_subentry=lung_sub))
     )
     added_full: list[tuple[list[KrautControlConfigSwitch], str | None]] = []
 
@@ -418,7 +413,7 @@ async def test_async_setup_entry_growbox_and_lung_room(hass: HomeAssistant) -> N
     )
     passive_entry.add_to_hass(hass)
     passive_entry.runtime_data = SimpleNamespace(
-        coordinator=_as_coordinator(
+        coordinator=as_coordinator(
             _FakeCoordinator(hass, passive_entry, lung_room_subentry=passive_sub)
         )
     )
@@ -474,7 +469,7 @@ def test_is_on_strict_boolean_coercion(
         },
     )
     entry.add_to_hass(hass)
-    coord = _as_coordinator(_FakeCoordinator(hass, entry, lung_room_subentry=lung_sub))
+    coord = as_coordinator(_FakeCoordinator(hass, entry, lung_room_subentry=lung_sub))
 
     quiet_sw = KrautControlConfigSwitch(coord, _desc_by_key("quiet_hours_enabled"))
     dim_sw = KrautControlConfigSwitch(coord, _desc_by_key("inspection_dim_enabled"))
@@ -533,7 +528,7 @@ def test_quiet_hours_attributes_window_boundaries(
         data=_make_snapshot_data(config=cfg, local_time=now_local),
         config=cfg,
     )
-    sw = KrautControlConfigSwitch(_as_coordinator(fake_coord), _desc_by_key("quiet_hours_enabled"))
+    sw = KrautControlConfigSwitch(as_coordinator(fake_coord), _desc_by_key("quiet_hours_enabled"))
 
     attrs = sw.extra_state_attributes
     assert attrs == {
@@ -575,7 +570,7 @@ async def test_extra_state_attributes_non_quiet_fallback_timezone_and_stale_lung
         data=_make_snapshot_data(config=cfg, local_time=time(21, 45)),
         config=cfg,
     )
-    coord = _as_coordinator(fake_coord)
+    coord = as_coordinator(fake_coord)
 
     # Non-quiet switches expose no extra attributes.
     for key in ("circulation_breeze_variation", "auto_tending_enabled", "inspection_dim_enabled"):
@@ -618,7 +613,7 @@ async def test_extra_state_attributes_non_quiet_fallback_timezone_and_stale_lung
     entry_enabled.add_to_hass(hass)
     fallback_coord = _FakeCoordinator(hass, entry_enabled, data=None, config=cfg)
     fallback_sw = KrautControlConfigSwitch(
-        _as_coordinator(fallback_coord),
+        as_coordinator(fallback_coord),
         _desc_by_key("quiet_hours_enabled"),
     )
     assert fallback_sw.extra_state_attributes == {
@@ -661,7 +656,7 @@ async def test_turn_on_off_toggle_and_availability(hass: HomeAssistant) -> None:
     )
     entry.add_to_hass(hass)
     fake_coord = _FakeCoordinator(hass, entry, lung_room_subentry=lung_sub)
-    coord = _as_coordinator(fake_coord)
+    coord = as_coordinator(fake_coord)
 
     quiet_sw = KrautControlConfigSwitch(coord, _desc_by_key("quiet_hours_enabled"))
     dim_sw = KrautControlConfigSwitch(coord, _desc_by_key("inspection_dim_enabled"))

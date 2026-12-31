@@ -90,6 +90,13 @@ function _nextMacrotask(): Promise<void> {
   });
 }
 
+/** Drain pending microtasks across `rounds` resolved promise turns (default 8). */
+export async function flushMicrotasks(rounds = 8): Promise<void> {
+  for (let i = 0; i < rounds; i += 1) {
+    await Promise.resolve();
+  }
+}
+
 /** Wait for pending microtasks, Lit `updateComplete` cycles, and one real macrotask turn. */
 export async function settle(
   el?: { updateComplete?: Promise<unknown> } | null,

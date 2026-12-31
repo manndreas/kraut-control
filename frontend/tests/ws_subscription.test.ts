@@ -14,6 +14,7 @@ import type {
   HomeAssistant,
 } from "../src/types.ts";
 import { createMockHass, mountCard } from "./dom_helper.ts";
+import { flushMicrotasks } from "./helpers/async.ts";
 
 class FakeHost implements ReactiveControllerHost {
   public controllers: ReactiveController[] = [];
@@ -50,12 +51,6 @@ function createDeferred<T>(): Deferred<T> {
     throw new Error("Promise executor did not initialize deferred handlers");
   }
   return { promise, resolve: resolveFn, reject: rejectFn };
-}
-
-async function flushMicrotasks(rounds = 4): Promise<void> {
-  for (let i = 0; i < rounds; i += 1) {
-    await Promise.resolve();
-  }
 }
 
 /**
@@ -1451,16 +1446,17 @@ test("WidgetDataController error cooldown bypasses on param or connection change
     getWatchKey: () => growbox,
   });
 
-  const makeHass = (connection: HassConnection): HomeAssistant => ({
-    connection,
-    callWS: async <T>() => {
-      wsCalls += 1;
-      if (shouldFail) {
-        throw new Error(`err-${wsCalls}`);
-      }
-      return { growbox } as T;
-    },
-  });
+  const makeHass = (connection: HassConnection): HomeAssistant =>
+    createMockHass({
+      connection,
+      callWS: async () => {
+        wsCalls += 1;
+        if (shouldFail) {
+          throw new Error(`err-${wsCalls}`);
+        }
+        return { growbox };
+      },
+    }).hass;
 
   // Initial failure establishes 10s error cooldown
   widget.setHass(makeHass(conn1));

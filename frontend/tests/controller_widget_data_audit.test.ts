@@ -9,6 +9,7 @@ import type {
   HassUnsubscribeFunc,
   HomeAssistant,
 } from "../src/types.ts";
+import { flushMicrotasks } from "./helpers/async.ts";
 
 class FakeHost implements ReactiveControllerHost {
   public controllers: ReactiveController[] = [];
@@ -78,12 +79,6 @@ function createEventConnection(
       }
     },
   };
-}
-
-async function flushMicrotasks(rounds = 4): Promise<void> {
-  for (let i = 0; i < rounds; i += 1) {
-    await Promise.resolve();
-  }
 }
 
 describe("WidgetDataController audit", () => {

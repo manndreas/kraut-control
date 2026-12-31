@@ -74,21 +74,7 @@ from custom_components.kraut_control.persistence import (
     TrichomeReading,
 )
 
-
-def _make_subentry(
-    subentry_id: str,
-    *,
-    subentry_type: str = SUBENTRY_TYPE_CURING_CONTAINER,
-    title: str = "Jar Title",
-    data: dict[str, object] | None = None,
-) -> ConfigSubentry:
-    return ConfigSubentry(
-        data=MappingProxyType(data or {}),
-        subentry_id=subentry_id,
-        subentry_type=subentry_type,
-        title=title,
-        unique_id=f"{subentry_type}:{subentry_id}",
-    )
+from ._stubs import make_subentry
 
 
 def _make_psychrometrics(temp_c: float = 19.0, rh_pct: float = 58.0) -> PsychrometricMetrics:
@@ -414,18 +400,20 @@ def test_collect_curing_container_states_tick_fallback_and_sanitization(
     empty_coord = _StubCoordinator(curing_container_subentries=())
     assert collect_curing_container_states(hass, _as_coord(empty_coord), None, now_utc) == []
 
-    sub_tick_ok = _make_subentry(
-        "jar_ok",
+    sub_tick_ok = make_subentry(
+        subentry_id="jar_ok",
         title="Title OK",
         data={CONF_CONTAINER_NAME: "Jar OK", CONF_CONTAINER_HUMIDITY_SENSOR: "sensor.jar_ok_rh"},
+        subentry_type=SUBENTRY_TYPE_CURING_CONTAINER,
     )
-    sub_tick_corrupt = _make_subentry(
-        "jar_corrupt",
+    sub_tick_corrupt = make_subentry(
+        subentry_id="jar_corrupt",
         title="Fallback Title",
         data={CONF_CONTAINER_NAME: "   "},
+        subentry_type=SUBENTRY_TYPE_CURING_CONTAINER,
     )
-    sub_id_fallback = _make_subentry(
-        "jar_id_only",
+    sub_id_fallback = make_subentry(
+        subentry_id="jar_id_only",
         title="   ",
         data={
             CONF_CONTAINER_NAME: "",
@@ -433,11 +421,13 @@ def test_collect_curing_container_states_tick_fallback_and_sanitization(
             CONF_CONTAINER_TEMP_SENSOR: "sensor.jar_live_temp",
             CONF_BURP_ALERT_RH_PCT: 63.0,
         },
+        subentry_type=SUBENTRY_TYPE_CURING_CONTAINER,
     )
-    sub_live_bad = _make_subentry(
-        "jar_live_bad",
+    sub_live_bad = make_subentry(
+        subentry_id="jar_live_bad",
         title="Live Bad",
         data={CONF_CONTAINER_NAME: "Live Bad"},
+        subentry_type=SUBENTRY_TYPE_CURING_CONTAINER,
     )
 
     hass.states.async_set("sensor.jar_live_rh", "64.5")
@@ -551,7 +541,9 @@ def test_evaluate_coordinator_harvest_readiness_lung_room_precedence_and_sanitiz
     now = datetime(2026, 6, 15, 4, 30, tzinfo=UTC)
     run_start = now - timedelta(days=80)
     flower_start = now - timedelta(days=59)
-    lung_sub = _make_subentry("lr_1", subentry_type=SUBENTRY_TYPE_LUNG_ROOM, title="Lung")
+    lung_sub = make_subentry(
+        subentry_id="lr_1", subentry_type=SUBENTRY_TYPE_LUNG_ROOM, title="Lung"
+    )
 
     stale_metrics = _make_psychrometrics(temp_c=19.0, rh_pct=58.0)
     counters = PersistentCounters(run_started_at=run_start, phase_started_at=flower_start)
@@ -856,8 +848,8 @@ def test_evaluate_coordinator_harvest_readiness_cache_correctness_and_no_thrashi
 
         # Toggling lung_room_subentry while room readings are (None, None) changes no_lung_room -> unavailable
         assert ev_mark.drying_readiness.status == "no_lung_room"
-        coord.lung_room_subentry = _make_subentry(
-            "lr_new", subentry_type=SUBENTRY_TYPE_LUNG_ROOM, title="Lung"
+        coord.lung_room_subentry = make_subentry(
+            subentry_id="lr_new", subentry_type=SUBENTRY_TYPE_LUNG_ROOM, title="Lung"
         )
         ev_lung = evaluate_coordinator_harvest_readiness(
             _as_coord(coord), now_utc=now, local_dt=now
