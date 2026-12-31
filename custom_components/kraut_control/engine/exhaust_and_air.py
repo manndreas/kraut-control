@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Final
 
+from ..coercion import clamp_pct, finite_or
 from ..const import (
     DEFAULT_BREEZE_VARIATION_AMPLITUDE_PCT,
     DEFAULT_BREEZE_VARIATION_PERIOD_SECONDS,
@@ -38,8 +39,9 @@ from .models import (
     PriorityTier,
     TickSnapshot,
     ZoneEnvironment,
+    by_role,
 )
-from .tick_status import TickContext, by_role
+from .tick_status import TickContext
 
 # Exhaust PI gains: % fan per °C, kPa, or %RH error; integral ceiling scales dynamically to usable
 # fan headroom so sustained errors reach effective_fan_cap without a fixed dead zone.
@@ -92,18 +94,6 @@ class _ExhaustRegime:
     retain_heat_or_moisture: bool
 
 
-def _finite_or_zero(value: float) -> float:
-    """Return ``value`` if finite, otherwise ``0.0``."""
-    return value if math.isfinite(value) else 0.0
-
-
-def _clamp_pct(value: float, *, default: float) -> float:
-    """Clamp finite percentage to ``[0.0, 100.0]``, falling back to ``default`` on NaN/Inf."""
-    if not math.isfinite(value):
-        return default
-    return min(100.0, max(0.0, value))
-
-
 def _sanitize_share(share: float | None) -> float | None:
     """Clamp a conflict-balancing share into ``[0.0, 1.0]``, ignoring non-finite values."""
     if share is None or not math.isfinite(share):
@@ -128,18 +118,18 @@ def _passive_exhaust_reason(needs: ClimateNeeds) -> str:
 def _compute_exhaust_proportional(needs: ClimateNeeds, *, rh_excess: float) -> float:
     """Compute unsigned P-term exhaust demand across cooling, drying, warm intake, and VPD shift."""
     terms = [0.0]
-    temp_err = _finite_or_zero(needs.temp_err)
+    temp_err = finite_or(needs.temp_err, 0.0)
     if needs.need_cooling and needs.can_vent_cool:
         terms.append(temp_err * _KP_TEMP)
     if needs.need_drying and needs.can_vent_dry and not needs.vpd_headroom_warm:
-        vpd_err = _finite_or_zero(needs.vpd_err)
+        vpd_err = finite_or(needs.vpd_err, 0.0)
         terms.append(abs(min(0.0, vpd_err)) * _KP_VPD_LOW)
         terms.append(rh_excess * _KP_RH_EXCESS)
     if needs.passive_heat_allowed:
         terms.append(abs(temp_err) * _KP_TEMP)
     if needs.vpd_headroom_cool:
         terms.append(
-            _finite_or_zero(needs.vpd_headroom_cool_err) * _KP_TEMP * _VPD_HEADROOM_COOL_GAIN_SCALE
+            finite_or(needs.vpd_headroom_cool_err, 0.0) * _KP_TEMP * _VPD_HEADROOM_COOL_GAIN_SCALE
         )
     return max(terms)
 
@@ -278,7 +268,7 @@ def _select_exhaust_setpoint(
         )
     if needs.missing_temp_failsafe:
         # P1 fail-safe floor prevents exhaust from dropping to odor baseline while temp is blind.
-        failsafe_cfg = _clamp_pct(
+        failsafe_cfg = clamp_pct(
             ctx.snapshot.config.missing_temp_exhaust_floor_pct,
             default=DEFAULT_MISSING_TEMP_EXHAUST_FLOOR_PCT,
         )
@@ -293,7 +283,7 @@ def _select_exhaust_setpoint(
     if needs.pre_dark_purge_active:
         # Scale preventive purge floor proportionally to predicted night RH excess,
         # respecting quiet-hours comfort_max_exhaust via effective_fan_cap.
-        rh_excess = max(0.0, _finite_or_zero(needs.pre_dark_purge_rh_excess))
+        rh_excess = max(0.0, finite_or(needs.pre_dark_purge_rh_excess, 0.0))
         excess_scale = min(1.0, rh_excess / PRE_DARK_PURGE_FULL_RH_EXCESS_PCT)
         raw_purge = min_exhaust + max(0.0, _PRE_DARK_PURGE_MAX_FLOOR_PCT - min_exhaust) * (
             excess_scale
@@ -444,8 +434,8 @@ def _advance_exhaust_pi_integral(
     if clamped_by_balance:
         pi_integral = max(0.0, pi_integral * (_PI_BALANCE_BLEED_FACTOR**dt_scale))
     elif proportional > 0.0 and can_integrate and not exhaust_held and not clamped_at_cap:
-        temp_err = _finite_or_zero(needs.temp_err)
-        vpd_err = _finite_or_zero(needs.vpd_err)
+        temp_err = finite_or(needs.temp_err, 0.0)
+        vpd_err = finite_or(needs.vpd_err, 0.0)
         raw_err = max(
             temp_err if can_integrate_cool else 0.0,
             abs(temp_err) if can_integrate_heat else 0.0,
@@ -514,10 +504,10 @@ def compute_exhaust_plan(
     now = snapshot.now_utc
 
     # Normalize bounds defensively so inverted caps never breach the odor negative-pressure floor.
-    safe_min = _clamp_pct(min_exhaust, default=0.0)
-    safe_max = max(safe_min, _clamp_pct(max_exhaust, default=100.0))
+    safe_min = clamp_pct(min_exhaust, default=0.0)
+    safe_max = max(safe_min, clamp_pct(max_exhaust, default=100.0))
     safe_comfort_max = min(
-        safe_max, max(safe_min, _clamp_pct(comfort_max_exhaust, default=safe_max))
+        safe_max, max(safe_min, clamp_pct(comfort_max_exhaust, default=safe_max))
     )
 
     rh_excess = (
@@ -728,9 +718,9 @@ def _compute_breeze_variation_pct(
     max_pct: float,
 ) -> float:
     """Compute deterministic sinusoidal P3 breeze speed quantized to 5% steps."""
-    lo = _clamp_pct(min_pct, default=0.0)
-    hi = max(lo, _clamp_pct(max_pct, default=lo))
-    base = min(hi, max(lo, _clamp_pct(base_pct, default=lo)))
+    lo = clamp_pct(min_pct, default=0.0)
+    hi = max(lo, clamp_pct(max_pct, default=lo))
+    base = min(hi, max(lo, clamp_pct(base_pct, default=lo)))
     period = DEFAULT_BREEZE_VARIATION_PERIOD_SECONDS
     utc_dt = now_utc if now_utc.tzinfo is not None else now_utc.replace(tzinfo=UTC)
     phase = (2.0 * math.pi * (utc_dt.timestamp() % period)) / period
@@ -797,11 +787,11 @@ def compute_circulation_commands(
     """Compute canopy circulation breeze commands and climate-OOB limit relevance flag."""
     cfg = snapshot.config
     targets = snapshot.targets
-    raw_min_circ = _clamp_pct(cfg.min_circulation_pct, default=DEFAULT_MIN_CIRCULATION_PCT)
+    raw_min_circ = clamp_pct(cfg.min_circulation_pct, default=DEFAULT_MIN_CIRCULATION_PCT)
     raw_max_circ = max(
-        raw_min_circ, _clamp_pct(cfg.max_circulation_pct, default=DEFAULT_MAX_CIRCULATION_PCT)
+        raw_min_circ, clamp_pct(cfg.max_circulation_pct, default=DEFAULT_MAX_CIRCULATION_PCT)
     )
-    quiet_circ_cap = _clamp_pct(
+    quiet_circ_cap = clamp_pct(
         cfg.quiet_max_circulation_pct, default=DEFAULT_QUIET_MAX_CIRCULATION_PCT
     )
     anti_stagnation_rh_floor = (
@@ -845,7 +835,7 @@ def compute_circulation_commands(
     rh_boost = rh_tent is not None and rh_tent > rh_boost_threshold
     raw_drying_cap = min(
         raw_max_circ,
-        _clamp_pct(cfg.drying_circulation_pct, default=DEFAULT_DRYING_CIRCULATION_PCT),
+        clamp_pct(cfg.drying_circulation_pct, default=DEFAULT_DRYING_CIRCULATION_PCT),
     )
     unconstrained_boost_pct = 100.0
     breeze_pct: float | None = None

@@ -43,6 +43,9 @@ from custom_components.kraut_control.engine.models import (
     SafetyEvent,
 )
 from custom_components.kraut_control.frontend.schemas import GrowboxOverviewPayload
+from custom_components.kraut_control.frontend.widgets.common import (
+    _round_finite_opt as _round_finite,
+)
 from custom_components.kraut_control.frontend.widgets.common import resolve_widget_context
 from custom_components.kraut_control.frontend.widgets.overview import (
     _build_curing_summary,
@@ -50,7 +53,6 @@ from custom_components.kraut_control.frontend.widgets.overview import (
     _classify_overview_metric,
     _finite_band,
     _resolve_last_snapshot_url,
-    _round_finite,
     _serialize_action_hints,
     _serialize_limited_actuators,
     build_growbox_overview_response,

@@ -64,6 +64,7 @@ from ...schemas import (
     SettingsInactiveGroup,
     SettingsRowItem,
 )
+from ..common import _strict_bool
 from .rows_live import (
     EntryHubCtx,
     build_catalog_scalar_row,
@@ -107,11 +108,6 @@ _OUTDOOR_OPTION_KEYS: Final[tuple[str, ...]] = (
     CONF_OUTDOOR_WEATHER_ENTITY,
     CONF_OUTDOOR_HUMIDITY_SENSOR,
 )
-
-
-def _strict_bool(raw: object, default: bool) -> bool:
-    """Return ``raw`` when strictly a ``bool``, else ``default``."""
-    return raw if isinstance(raw, bool) else default
 
 
 def _build_bool_scalar_row(ctx: EntryHubCtx, key: str) -> SettingsRowItem:

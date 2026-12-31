@@ -256,10 +256,11 @@ async def test_resolve_entry_in_list_precedence_casefold_and_entity_lookup(
     )
     loaded = [e_dash, e_space, e_german, e_unknown, e_emoji]
 
-    # Explicit entry_id: exact, whitespace-trimmed, missing (no fallback), and blank (ignored).
+    # Explicit entry_id: exact, whitespace-trimmed, missing (no fallback), and blank (fail-closed).
     assert _resolve_entry_in_list(loaded, entry_id="  01KRAUTSPACE2  ") is e_space
     assert _resolve_entry_in_list(loaded, entry_id="missing_id") is None
-    assert _resolve_entry_in_list(loaded, entry_id="   ", growbox="Großbox") is e_german
+    assert _resolve_entry_in_list(loaded, entry_id="") is None
+    assert _resolve_entry_in_list(loaded, entry_id="   ", growbox="Großbox") is None
 
     # Entity registry lookup: lowercase, uppercase fallback, missing entity, foreign entry, no reg.
 
@@ -352,19 +353,26 @@ async def test_resolve_entry_for_widget_handles_empty_and_live_entries(
     assert await hass.config_entries.async_setup(entry_b.entry_id)
     await hass.async_block_till_done()
 
-    # Blank entity_id avoids calling er.async_get and resolves by growbox.
+    # Blank entity_id or explicit entry_id avoids calling er.async_get; blank entry_id fails closed.
+    entity_reg = er.async_get(hass)
+    b_map = _build_entry_entity_map(entity_reg, entry_b.entry_id)
+    status_eid = b_map[entity_unique_id(entry_b.entry_id, "status")]
     with patch(
         "custom_components.kraut_control.frontend.widgets.common.er.async_get",
-        side_effect=AssertionError("should not fetch entity registry for blank entity_id"),
+        side_effect=AssertionError("should not fetch entity registry when unneeded"),
     ):
         resolved_b = _resolve_entry_for_widget(hass, growbox="beta tent", entity_id="   ")
         assert resolved_b is not None
         assert resolved_b.entry_id == entry_b.entry_id
+        assert _resolve_entry_for_widget(hass, entry_id="") is None
+        assert _resolve_entry_for_widget(hass, entry_id="   ", growbox="Beta Tent") is None
+        resolved_explicit = _resolve_entry_for_widget(
+            hass, entry_id=entry_a.entry_id, entity_id=status_eid
+        )
+        assert resolved_explicit is not None
+        assert resolved_explicit.entry_id == entry_a.entry_id
 
     # Non-blank uppercase entity_id resolves entry_b through the entity registry.
-    entity_reg = er.async_get(hass)
-    b_map = _build_entry_entity_map(entity_reg, entry_b.entry_id)
-    status_eid = b_map[entity_unique_id(entry_b.entry_id, "status")]
     resolved_by_eid = _resolve_entry_for_widget(hass, entity_id=status_eid.upper())
     assert resolved_by_eid is not None
     assert resolved_by_eid.entry_id == entry_b.entry_id

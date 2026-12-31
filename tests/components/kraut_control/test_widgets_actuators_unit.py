@@ -48,6 +48,7 @@ from custom_components.kraut_control.frontend.schemas import (
     ActuatorOverviewPayload,
 )
 from custom_components.kraut_control.frontend.widgets import actuators as act
+from custom_components.kraut_control.frontend.widgets import actuators_sensors as act_sensors
 from custom_components.kraut_control.frontend.widgets.common import WidgetContext, WidgetNavPaths
 from custom_components.kraut_control.i18n import t_section
 from custom_components.kraut_control.identifiers import entity_unique_id
@@ -1473,7 +1474,7 @@ def test_ranked_commands_and_tent_sensor_rows() -> None:
         SensorSample("sensor.h1", 55.0, SensorPlacement.CANOPY),
         SensorSample("sensor.h_unavail", None, SensorPlacement.UPPER, is_available=False),
     )
-    with patch.object(act, "read_tent_climate_probes", return_value=(fake_temp, fake_rh)):
+    with patch.object(act_sensors, "read_tent_climate_probes", return_value=(fake_temp, fake_rh)):
         rows = act._build_tent_sensor_rows(
             hass,
             entry_data={},
@@ -1612,7 +1613,7 @@ def test_build_actuator_overview_not_found_cold_boot_and_live_contract() -> None
             "custom_components.kraut_control.frontend.widgets.actuators.dt_util.utcnow",
             return_value=_NOW_UTC,
         ),
-        patch.object(act, "read_tent_climate_probes", return_value=((), ())),
+        patch.object(act_sensors, "read_tent_climate_probes", return_value=((), ())),
     ):
         cold_payload = act.build_actuator_overview_response(hass, scope="invalid_scope")
 
@@ -1723,7 +1724,7 @@ def test_build_actuator_overview_not_found_cold_boot_and_live_contract() -> None
             "custom_components.kraut_control.frontend.widgets.actuators.dt_util.utcnow",
             return_value=_NOW_UTC,
         ),
-        patch.object(act, "read_tent_climate_probes", return_value=(live_temp, live_rh)),
+        patch.object(act_sensors, "read_tent_climate_probes", return_value=(live_temp, live_rh)),
     ):
         all_payload = act.build_actuator_overview_response(hass, scope="  ALL ")
         tent_payload = act.build_actuator_overview_response(hass, scope="tent")

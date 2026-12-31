@@ -6,6 +6,7 @@ import math
 from dataclasses import dataclass
 from typing import Final
 
+from ..coercion import finite_or, strict_finite_float
 from ..const import (
     DEFAULT_SUNRISE_HEATER_HOLD_EXTRA_MINUTES,
     DEFAULT_SUNSET_COOL_SUPPRESS_MINUTES,
@@ -98,16 +99,6 @@ class _VentAuthority:
     drying_gradient_exhausted: bool
 
 
-def _finite_or_none(value: float | None) -> float | None:
-    """Return ``value`` when finite, otherwise ``None``."""
-    return value if (value is not None and math.isfinite(value)) else None
-
-
-def _finite_or_zero(value: float) -> float:
-    """Return ``value`` when finite, otherwise ``0.0``."""
-    return value if math.isfinite(value) else 0.0
-
-
 def _urgency_share(primary: float, secondary: float) -> float | None:
     """Return ``primary / (primary + secondary)`` rounded to 4 decimals when finite and > 0."""
     total = primary + secondary
@@ -127,7 +118,9 @@ def _evaluate_mold_risk(
     gb = ctx.snapshot.growbox
     grow_metrics = ctx.grow_metrics
     grow_rh = (
-        _finite_or_none(grow_metrics.relative_humidity_pct) if grow_metrics is not None else None
+        strict_finite_float(grow_metrics.relative_humidity_pct)
+        if grow_metrics is not None
+        else None
     )
     # Decouple pure RH mold/AKF ceilings from grow_metrics so a temperature-sensor dropout
     # never blinds P1 mold protection; dew-point condensation still requires full psychrometrics.
@@ -135,7 +128,7 @@ def _evaluate_mold_risk(
         v
         for v in (
             grow_rh if grow_rh is not None else rh_tent,
-            _finite_or_none(gb.mold_relative_humidity_pct),
+            strict_finite_float(gb.mold_relative_humidity_pct),
         )
         if v is not None
     ]
@@ -145,15 +138,15 @@ def _evaluate_mold_risk(
         # P1 mold/dew-point always evaluates worst-case across canopy + lower (never less
         # conservative than fused grow_metrics regardless of P3 fusion_strategy).
         mold_condensation = grow_metrics.condensation_risk
-        air_temp = _finite_or_none(grow_metrics.air_temp_c)
-        leaf_temp = _finite_or_none(grow_metrics.leaf_temp_c)
+        air_temp = strict_finite_float(grow_metrics.air_temp_c)
+        leaf_temp = strict_finite_float(grow_metrics.leaf_temp_c)
         if (
             not mold_condensation
             and mold_rh is not None
             and air_temp is not None
             and leaf_temp is not None
         ):
-            gb_mold_temp = _finite_or_none(gb.mold_temperature_c)
+            gb_mold_temp = strict_finite_float(gb.mold_temperature_c)
             mold_temp = min(air_temp, gb_mold_temp) if gb_mold_temp is not None else air_temp
             if grow_rh is None or mold_rh > grow_rh or mold_temp < air_temp:
                 leaf_delta = leaf_temp - air_temp
@@ -254,7 +247,7 @@ def transition_feedforward_suppression(
     high_temp_override: bool,
 ) -> tuple[bool, bool]:
     """Suppress post-lights-on heating and post-lights-off active cooling while lamp heat shifts."""
-    safe_temp = _finite_or_none(t_tent)
+    safe_temp = strict_finite_float(t_tent)
     mins = ctx.photo_win.minutes_into_period
     if (
         not ctx.snapshot.targets.is_split_photoperiod
@@ -280,7 +273,7 @@ def transition_feedforward_suppression(
         hold_minutes = max(0.0, ramp_minutes) + DEFAULT_SUNRISE_HEATER_HOLD_EXTRA_MINUTES
         if mins < hold_minutes:
             return True, False
-        learned_rise = _finite_or_none(snapshot.counters.lamp_warmup_rise_c)
+        learned_rise = strict_finite_float(snapshot.counters.lamp_warmup_rise_c)
         warmup_horizon = max(
             DEFAULT_TRANSITION_WINDOW_MINUTES,
             hold_minutes + _LAMP_WARMUP_EXTRA_HORIZON_MINUTES,
@@ -312,7 +305,7 @@ def evaluate_pre_dark_purge_need(
     targets = ctx.snapshot.targets
     if not targets.control_temperature:
         return False, False, 0.0
-    safe_temp = _finite_or_none(t_tent)
+    safe_temp = strict_finite_float(t_tent)
     cold_abort = (
         safe_temp is not None
         and safe_temp < targets.day_temp_c.low - _PRE_DARK_PURGE_COLD_ABORT_MARGIN_C
@@ -365,8 +358,8 @@ def evaluate_vpd_temp_headroom(
     blocked: bool,
 ) -> tuple[bool, bool, float]:
     """Use in-band temperature headroom to steer Leaf VPD before moving moisture."""
-    safe_temp = _finite_or_none(t_tent)
-    safe_rh = _finite_or_none(rh_tent)
+    safe_temp = strict_finite_float(t_tent)
+    safe_rh = strict_finite_float(rh_tent)
     if (
         blocked
         or not vpd_active
@@ -418,16 +411,16 @@ def evaluate_climate_needs(
         is_lights_on=ctx.photo_win.is_lights_on,
         minutes_into_period=ctx.photo_win.minutes_into_period,
     )
-    t_tent = _finite_or_none(snapshot.growbox.temperature_c)
-    rh_tent = _finite_or_none(snapshot.growbox.relative_humidity_pct)
+    t_tent = strict_finite_float(snapshot.growbox.temperature_c)
+    rh_tent = strict_finite_float(snapshot.growbox.relative_humidity_pct)
 
     lung_temp_c = (
-        _finite_or_none(snapshot.lung_room.temperature_c)
+        strict_finite_float(snapshot.lung_room.temperature_c)
         if snapshot.lung_room is not None
         else None
     )
     lung_rh_pct = (
-        _finite_or_none(snapshot.lung_room.relative_humidity_pct)
+        strict_finite_float(snapshot.lung_room.relative_humidity_pct)
         if snapshot.lung_room is not None
         else None
     )
@@ -460,14 +453,14 @@ def evaluate_climate_needs(
         thermal_shutoff_active=ctx.light_decision.thermal_shutoff_active,
         use_raw_growbox_fallback=True,
     )
-    thermal_temp_c = _finite_or_none(errors.thermal_temp_c)
+    thermal_temp_c = strict_finite_float(errors.thermal_temp_c)
     high_temp_override = errors.high_temp_override
     thermal_emergency = errors.thermal_emergency
-    temp_err = _finite_or_zero(errors.temp_err)
+    temp_err = finite_or(errors.temp_err, 0.0)
     vpd_active = errors.vpd_active
-    vpd_err = _finite_or_zero(errors.vpd_err)
-    rh_deficit = _finite_or_zero(errors.rh_deficit)
-    rh_excess = _finite_or_zero(errors.rh_excess)
+    vpd_err = finite_or(errors.vpd_err, 0.0)
+    rh_deficit = finite_or(errors.rh_deficit, 0.0)
+    rh_excess = finite_or(errors.rh_excess, 0.0)
 
     need_cooling = temp_err > 0.0 or thermal_emergency
     need_heating = temp_err < 0.0 and not thermal_emergency

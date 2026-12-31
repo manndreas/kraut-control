@@ -13,7 +13,7 @@ from ...calibration import is_calibration_due, resolve_sensor_calibration
 from ...coercion import days_since as _days_since
 from ...coercion import ensure_utc as _ensure_utc
 from ...coercion import opt_str as _opt_str
-from ...coercion import strict_finite_float as _strict_finite_float
+from ...coercion import strict_finite_float as _finite_float
 from ...const import (
     CONF_CONTAINER_HUMIDITY_SENSOR,
     CONF_CONTAINER_NAME,
@@ -37,7 +37,6 @@ from ...engine import (
     CuringContainerSnapshot,
     EffectivePhaseTargets,
     GrowthPhase,
-    OperatingMode,
     default_phase_plan_days,
     get_phase_profile,
     resolve_phase_plan_days,
@@ -54,10 +53,17 @@ from ..schemas import (
     CuringOverviewPayload,
     NumberBand,
 )
-from .common import WidgetContext, classify_band_value, resolve_widget_context
+from .common import (
+    WidgetContext,
+    _format_utc_iso,
+    _resolve_effective_targets,
+    classify_band_value,
+    resolve_widget_context,
+)
+from .common import _normalize_band as _common_normalize_band
 
 if TYPE_CHECKING:
-    from ...coordinator import GrowboxCoordinatorData, KrautControlCoordinator
+    from ...coordinator import GrowboxCoordinatorData
 
 _TYPICAL_DRYING_DAYS_BAND: Final[NumberBand] = (10.0, 14.0)
 _CURING_TOO_DRY_RH_PCT: Final[float] = float(DEFAULT_CURING_JAR_MIN_RH_PCT)
@@ -69,12 +75,6 @@ _DEFAULT_CURING_RH_BAND: Final[NumberBand] = (
     get_phase_profile(GrowthPhase.CURING).target_rh_pct.low,
     get_phase_profile(GrowthPhase.CURING).target_rh_pct.high,
 )
-
-
-def _finite_float(value: object) -> float | None:
-    """Return finite non-bool float normalized so ``-0.0`` becomes ``0.0``, else ``None``."""
-    parsed = _strict_finite_float(value)
-    return parsed + 0.0 if parsed is not None else None
 
 
 def _round1(value: float) -> float:
@@ -94,33 +94,14 @@ def _normalize_band(
     fallback: NumberBand,
 ) -> NumberBand:
     """Return ordered finite ``(low, high)`` rounded to 1 decimal, falling back if non-finite."""
-    safe_low = _finite_float(low)
-    safe_high = _finite_float(high)
-    if safe_low is None or safe_high is None:
-        return (_round1(fallback[0]), _round1(fallback[1]))
-    if safe_low > safe_high:
-        safe_low, safe_high = safe_high, safe_low
-    return (_round1(safe_low), _round1(safe_high))
-
-
-def _format_utc_iso(value: datetime | None) -> str | None:
-    """Normalize an optional ``datetime`` to a UTC ISO-8601 string."""
-    return _ensure_utc(value).isoformat() if value is not None else None
-
-
-def _resolve_effective_targets(
-    coord: KrautControlCoordinator,
-    *,
-    active_phase: GrowthPhase,
-    operating_mode: OperatingMode,
-) -> EffectivePhaseTargets:
-    """Return active phase targets, rebuilding if stored phase or mode moved ahead of last tick."""
-    targets = coord.effective_targets()
-    if targets.phase is not active_phase or targets.is_manual_targets != (
-        operating_mode is OperatingMode.MANUAL
-    ):
-        return coord.build_effective_targets()
-    return targets
+    return _common_normalize_band(
+        low,
+        high,
+        fallback_low=fallback[0],
+        fallback_high=fallback[1],
+        fallback_pair_on_missing=True,
+        decimals=1,
+    )
 
 
 def _classify_climate_check(

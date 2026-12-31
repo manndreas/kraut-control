@@ -73,12 +73,12 @@ from custom_components.kraut_control.frontend.schemas import (
     SettingsGroupPayload,
     SettingsRowItem,
 )
+from custom_components.kraut_control.frontend.widgets.common import _strict_bool
 from custom_components.kraut_control.frontend.widgets.settings.groups_hardware import (
     GROUP_SPEC_BY_KEY,
     _binding_entity_ids,
     _dedup_entity_ids,
     _manual_axis_hint,
-    _strict_bool,
     build_appliances_group,
     build_auxiliary_safety_group,
     build_camera_export_group,

@@ -131,7 +131,11 @@ def _assert_all_match_schema(alerts: list[OverviewAlertItem], *, label: str) -> 
 
 def test_module_exports_and_locale_alert_keys() -> None:
     """Public ``__all__`` and all EN/DE alert locale keys and placeholders stay in sync."""
-    assert alerts_mod.__all__ == ["build_active_growbox_alerts", "build_fire_shutdown_banner"]
+    assert alerts_mod.__all__ == [
+        "build_active_growbox_alerts",
+        "build_fire_shutdown_banner",
+        "format_carbon_filter_alert_detail",
+    ]
     assert alerts_mod.build_active_growbox_alerts is build_active_growbox_alerts
     assert alerts_mod.build_fire_shutdown_banner is build_fire_shutdown_banner
 

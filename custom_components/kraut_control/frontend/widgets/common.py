@@ -2,27 +2,32 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from datetime import datetime
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Final, Literal
 
-from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
-from homeassistant.util import slugify
 
-from ...coercion import ensure_utc, is_finite_number, is_strict_int, opt_str
+from ...coercion import (
+    ensure_utc,
+    is_finite_number,
+    is_strict_int,
+    opt_str,
+    strict_finite_float,
+)
 from ...const import (
     CONF_HUMIDITY_SENSORS,
     CONF_SENSOR_CALIBRATIONS,
     CONF_SENSOR_PLACEMENTS,
     CONF_TEMP_SENSORS,
-    DOMAIN,
 )
 from ...engine import (
     ActuatorRole,
+    EffectivePhaseTargets,
+    GrowthPhase,
     LimitInfo,
     OperatingMode,
     RunType,
@@ -32,7 +37,7 @@ from ...engine import (
 from ...engine.models import LimitedActuatorSummary
 from ...i18n import normalize_language, t_section
 from ...identifiers import entity_unique_id, entry_display_name
-from ...models import KrautControlConfigEntry, KrautControlRuntimeData
+from ...models import KrautControlConfigEntry
 from ...persistence import RunJournalEntry
 from ...runs.lifecycle import POST_HARVEST_PHASES
 from ...runs.metrics import resolve_run_display_name
@@ -43,9 +48,19 @@ from ..dashboard.common import (
     _resolve_dashboard_nav_path,
     _resolve_entry_dashboard_paths,
     _resolve_field_guide_nav_path,
+    _strict_bool,
     _subview_paths_for,
 )
-from ..schemas import RunLimitingFactor, RunMotherOption
+from ..entry_lookup import (
+    _loaded_entries,
+    _lookup_registry_entry,
+    _match_entry_by_growbox,
+    _meaningful_slug,
+    _resolve_entry_by_entity_id,
+    _resolve_entry_for_widget,
+    _resolve_entry_in_list,
+)
+from ..schemas import NumberBand, RunLimitingFactor, RunMotherOption
 
 if TYPE_CHECKING:
     from ...coordinator import KrautControlCoordinator
@@ -57,10 +72,23 @@ __all__ = [
     "WidgetNavPaths",
     "_build_entry_entity_map",
     "_format_hhmm",
+    "_format_utc_iso",
     "_loaded_entries",
+    "_lookup_registry_entry",
+    "_match_entry_by_growbox",
+    "_meaningful_slug",
+    "_non_negative_finite",
+    "_non_negative_finite_or",
+    "_normalize_band",
+    "_normalize_timelapse_paths",
     "_not_found_empty_message",
+    "_resolve_effective_targets",
+    "_resolve_entry_by_entity_id",
     "_resolve_entry_for_widget",
     "_resolve_entry_in_list",
+    "_round_finite",
+    "_round_finite_opt",
+    "_strict_bool",
     "classify_band_value",
     "collect_available_mothers",
     "is_note_journal_entry",
@@ -168,127 +196,75 @@ class WidgetContext:
         )
 
 
-def _loaded_entries(hass: HomeAssistant) -> list[KrautControlConfigEntry]:
-    """Return active, non-disabled, non-unloading loaded KrautControl config entries."""
-    loaded: list[KrautControlConfigEntry] = []
-    for entry in hass.config_entries.async_entries(DOMAIN):
-        if entry.state is not ConfigEntryState.LOADED or entry.disabled_by is not None:
-            continue
-        # Exclude entries with missing/foreign runtime_data or teardown in progress.
-        runtime: object = getattr(entry, "runtime_data", None)
-        if not isinstance(runtime, KrautControlRuntimeData) or runtime.coordinator.is_unloading:
-            continue
-        loaded.append(entry)
-    return loaded
+def _format_utc_iso(value: datetime | None) -> str | None:
+    """Normalize an optional ``datetime`` to a UTC ISO-8601 string."""
+    return ensure_utc(value).isoformat() if value is not None else None
 
 
-def _meaningful_slug(text: str) -> str | None:
-    """Return HA ``slugify(text)`` or ``None`` when HA fell back to its ``"unknown"`` sentinel."""
-    normalized = slugify(text)
-    # HA slugify() returns "unknown" for punctuation/emoji-only text; probe with a suffix so a
-    # real tent named "Unknown" matches while "!!!" never hijacks "Unknown" or "🌱".
-    if not normalized or (normalized == "unknown" and slugify(f"{text}_x") == "x"):
+def _non_negative_finite(value: object) -> float | None:
+    """Return a finite non-negative float (normalizing ``-0.0``), or ``None``."""
+    parsed = strict_finite_float(value)
+    if parsed is None or parsed < 0.0:
         return None
-    return normalized
+    return parsed
 
 
-def _lookup_registry_entry(
-    entity_reg: er.EntityRegistry,
-    entity_id: str,
-) -> er.RegistryEntry | None:
-    """Look up an entity registry entry, falling back to lowercase for HA entity IDs."""
-    ent = entity_reg.async_get(entity_id)
-    if ent is None and (lowered := entity_id.lower()) != entity_id:
-        ent = entity_reg.async_get(lowered)
-    return ent
+def _non_negative_finite_or(value: object, default: float = 0.0) -> float:
+    """Return a finite non-negative float (normalizing ``-0.0``), else ``default``."""
+    parsed = _non_negative_finite(value)
+    return parsed if parsed is not None else default
 
 
-def _resolve_entry_by_entity_id(
-    loaded: Sequence[KrautControlConfigEntry],
+def _round_finite_opt(value: object, decimals: int) -> float | None:
+    """Round a finite non-bool number to ``decimals`` without ``-0.0``, else ``None``."""
+    parsed = strict_finite_float(value)
+    return _round_finite(parsed, decimals) if parsed is not None else None
+
+
+def _normalize_band(
+    low: object,
+    high: object,
     *,
-    entity_id: str | None,
-    entity_reg: er.EntityRegistry | None,
-) -> KrautControlConfigEntry | None:
-    """Resolve a loaded growbox entry from an entity ID via the HA entity registry."""
-    clean_eid = opt_str(entity_id)
-    if clean_eid is None or entity_reg is None:
-        return None
-    ent_entry = _lookup_registry_entry(entity_reg, clean_eid)
-    if ent_entry is None:
-        return None
-    return next(
-        (item for item in loaded if item.entry_id == ent_entry.config_entry_id),
-        None,
-    )
+    fallback_low: float,
+    fallback_high: float,
+    fallback_pair_on_missing: bool = False,
+    decimals: int | None = None,
+) -> NumberBand:
+    """Return ordered finite ``(low, high)`` bounds with optional rounding and fallback policy."""
+    safe_low = strict_finite_float(low)
+    safe_high = strict_finite_float(high)
+    if fallback_pair_on_missing and (safe_low is None or safe_high is None):
+        lo, hi = fallback_low, fallback_high
+    else:
+        lo = safe_low if safe_low is not None else fallback_low
+        hi = safe_high if safe_high is not None else fallback_high
+    if lo > hi:
+        lo, hi = hi, lo
+    if decimals is not None:
+        return (_round_finite(lo, decimals), _round_finite(hi, decimals))
+    return (lo + 0.0, hi + 0.0)
 
 
-def _match_entry_by_growbox(
-    loaded: Sequence[KrautControlConfigEntry],
-    needle: str,
-) -> KrautControlConfigEntry | None:
-    """Match a growbox entry by exact ``entry_id``, case-insensitive name, then slug."""
-    # Strict precedence prevents similar names (e.g. "Tent-1" vs "Tent 1") from hijacking cards.
-    for entry in loaded:
-        if entry.entry_id == needle:
-            return entry
-    needle_fold = needle.casefold()
-    for entry in loaded:
-        if entry_display_name(entry).casefold() == needle_fold:
-            return entry
-    needle_slug = _meaningful_slug(needle)
-    if needle_slug is not None:
-        for entry in loaded:
-            if _meaningful_slug(entry_display_name(entry)) == needle_slug:
-                return entry
-    return None
+def _normalize_timelapse_paths(raw_paths: Iterable[str] | None) -> frozenset[str]:
+    """Return a frozenset of trimmed non-empty timelapse relative paths."""
+    if raw_paths is None:
+        return frozenset()
+    return frozenset(cleaned for raw in raw_paths if (cleaned := opt_str(raw)) is not None)
 
 
-def _resolve_entry_in_list(
-    loaded: Sequence[KrautControlConfigEntry],
+def _resolve_effective_targets(
+    coord: KrautControlCoordinator,
     *,
-    entry_id: str | None = None,
-    growbox: str | None = None,
-    entity_id: str | None = None,
-    entity_reg: er.EntityRegistry | None = None,
-) -> KrautControlConfigEntry | None:
-    """Resolve one growbox entry from a pre-fetched ``loaded`` sequence."""
-    if not loaded:
-        return None
-    if (clean_entry_id := opt_str(entry_id)) is not None:
-        return next((item for item in loaded if item.entry_id == clean_entry_id), None)
-    if (
-        matched := _resolve_entry_by_entity_id(
-            loaded,
-            entity_id=entity_id,
-            entity_reg=entity_reg,
-        )
-    ) is not None:
-        return matched
-    if (needle := opt_str(growbox)) is None:
-        return loaded[0]
-    return _match_entry_by_growbox(loaded, needle)
-
-
-def _resolve_entry_for_widget(
-    hass: HomeAssistant,
-    *,
-    entry_id: str | None = None,
-    growbox: str | None = None,
-    entity_id: str | None = None,
-) -> KrautControlConfigEntry | None:
-    """Resolve one loaded growbox entry by ``entry_id``, ``entity_id``, ``growbox``, or default."""
-    loaded = _loaded_entries(hass)
-    if not loaded:
-        return None
-    clean_entity_id = opt_str(entity_id)
-    entity_reg = er.async_get(hass) if clean_entity_id is not None else None
-    return _resolve_entry_in_list(
-        loaded,
-        entry_id=entry_id,
-        growbox=growbox,
-        entity_id=clean_entity_id,
-        entity_reg=entity_reg,
-    )
+    active_phase: GrowthPhase,
+    operating_mode: OperatingMode,
+) -> EffectivePhaseTargets:
+    """Return active phase targets, rebuilding if stored phase or mode moved ahead of last tick."""
+    targets = coord.effective_targets()
+    if targets.phase is not active_phase or targets.is_manual_targets != (
+        operating_mode is OperatingMode.MANUAL
+    ):
+        return coord.build_effective_targets()
+    return targets
 
 
 def is_note_journal_entry(entry: RunJournalEntry) -> bool:

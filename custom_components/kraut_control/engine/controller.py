@@ -6,7 +6,14 @@ from dataclasses import dataclass, replace
 from datetime import datetime, time, timedelta
 from typing import Final
 
-from ..coercion import clamp_finite_float, ensure_utc, is_finite_number
+from ..coercion import (
+    clamp_finite_float,
+    dedupe_entity_ids,
+    ensure_utc,
+    is_finite_number,
+    safe_ensure_utc,
+    strict_finite_float,
+)
 from ..const import (
     DEFAULT_DRYING_EQUILIBRIUM_HOURS,
     DEFAULT_MIN_DEW_POINT_SPREAD_C,
@@ -45,6 +52,7 @@ from .models import (
     TickSnapshot,
     ZoneEnvironment,
     ZoneKind,
+    by_role,
     deduplicate_commands,
     is_standby_tick,
 )
@@ -61,7 +69,6 @@ from .power_faults import (
 from .psychrometrics import compute_psychrometrics
 from .tick_status import (
     TickContext,
-    by_role,
     capped_tick_dt_seconds,
     compute_raw_dt_seconds,
     debounced_contact_open,
@@ -85,22 +92,6 @@ _LEVEL_OFF_ROLES: Final[frozenset[ActuatorRole]] = frozenset(
         ActuatorRole.ROOM_VENTILATION,
     }
 )
-
-
-def _merge_fire_entity_ids(*groups: tuple[str, ...]) -> tuple[str, ...]:
-    """Merge non-empty entity ID tuples preserving first-seen order (case-insensitive dedup)."""
-    out: list[str] = []
-    seen_lower: set[str] = set()
-    for group in groups:
-        for raw in group:
-            cleaned = raw.strip()
-            if not cleaned:
-                continue
-            key = cleaned.lower()
-            if key not in seen_lower:
-                seen_lower.add(key)
-                out.append(cleaned)
-    return tuple(out)
 
 
 def _resolve_fire_shutdown_latch(
@@ -130,7 +121,7 @@ def _resolve_fire_shutdown_latch(
 
     if grow_alarm or lung_alarm:
         prev_ids = prev.triggered_by_entities if prev is not None else ()
-        merged_ids = _merge_fire_entity_ids(prev_ids, grow_ids, lung_ids)
+        merged_ids = dedupe_entity_ids(prev_ids, grow_ids, lung_ids)
         triggered_at = (
             ensure_utc(prev.triggered_at_utc)
             if (prev is not None and prev.triggered_at_utc is not None)
@@ -158,8 +149,8 @@ def _resolve_fire_shutdown_latch(
     if prev is not None:
         return FireShutdownLatch(
             active=True,
-            triggered_at_utc=_opt_utc(prev.triggered_at_utc),
-            triggered_by_entities=_merge_fire_entity_ids(prev.triggered_by_entities),
+            triggered_at_utc=safe_ensure_utc(prev.triggered_at_utc),
+            triggered_by_entities=dedupe_entity_ids(prev.triggered_by_entities),
             origin_zone=prev.origin_zone,
             source_growbox_id=prev.source_growbox_id,
             room_key=prev.room_key,
@@ -199,25 +190,15 @@ class _TendingInspectionContext:
     next_wakeup: datetime
 
 
-def _opt_utc(value: datetime | None) -> datetime | None:
-    """Normalize an optional ``datetime`` to UTC."""
-    return ensure_utc(value) if value is not None else None
-
-
-def _finite_float_or_none(value: float | None) -> float | None:
-    """Return ``float(value)`` when finite, otherwise ``None``."""
-    return float(value) if is_finite_number(value) else None
-
-
 def _sanitize_zone_env(zone: ZoneEnvironment) -> ZoneEnvironment:
     """Replace any non-finite environmental float on ``zone`` with ``None``."""
-    temp = _finite_float_or_none(zone.temperature_c)
-    rh = _finite_float_or_none(zone.relative_humidity_pct)
-    leaf = _finite_float_or_none(zone.leaf_temperature_c)
-    thermal = _finite_float_or_none(zone.thermal_temperature_c)
-    mold_rh = _finite_float_or_none(zone.mold_relative_humidity_pct)
-    mold_t = _finite_float_or_none(zone.mold_temperature_c)
-    ppfd = _finite_float_or_none(zone.ppfd_umol)
+    temp = strict_finite_float(zone.temperature_c)
+    rh = strict_finite_float(zone.relative_humidity_pct)
+    leaf = strict_finite_float(zone.leaf_temperature_c)
+    thermal = strict_finite_float(zone.thermal_temperature_c)
+    mold_rh = strict_finite_float(zone.mold_relative_humidity_pct)
+    mold_t = strict_finite_float(zone.mold_temperature_c)
+    ppfd = strict_finite_float(zone.ppfd_umol)
     if (
         temp == zone.temperature_c
         and rh == zone.relative_humidity_pct
@@ -243,7 +224,7 @@ def _sanitize_zone_env(zone: ZoneEnvironment) -> ZoneEnvironment:
 def _utc_dt_snapshot(snapshot: TickSnapshot) -> TickSnapshot:
     """Return ``snapshot`` with ``now_utc`` and ``counters.last_tick_utc`` normalized to UTC."""
     now = ensure_utc(snapshot.now_utc)
-    last_tick = _opt_utc(snapshot.counters.last_tick_utc)
+    last_tick = safe_ensure_utc(snapshot.counters.last_tick_utc)
     if now is snapshot.now_utc and last_tick is snapshot.counters.last_tick_utc:
         return snapshot
     return replace(
@@ -261,13 +242,6 @@ def _normalize_zone_contact_utc(zone: ZoneEnvironment | None) -> ZoneEnvironment
     if since_utc is zone.contact_open_since_utc:
         return zone
     return replace(zone, contact_open_since_utc=since_utc)
-
-
-def _is_held_or_excluded(act: ActuatorStateSnapshot, now_utc: datetime) -> bool:
-    """Return True when ``act`` has an active exclusion or manual hold at UTC ``now_utc``."""
-    if act.excluded and (act.excluded_until is None or ensure_utc(act.excluded_until) > now_utc):
-        return True
-    return act.manual_hold_until is not None and ensure_utc(act.manual_hold_until) > now_utc
 
 
 def _finalize_tick_result(snapshot: TickSnapshot, result: TickResult) -> TickResult:
@@ -398,11 +372,11 @@ def _resolve_tending_and_inspection(
         if pending_wakeup is not None and pending_wakeup < next_wakeup:
             next_wakeup = pending_wakeup
 
-    last_door_open = _opt_utc(snapshot.counters.last_door_open_utc)
+    last_door_open = safe_ensure_utc(snapshot.counters.last_door_open_utc)
     if debounced_tent_door_open:
         last_door_open = now
 
-    maint_until = _opt_utc(snapshot.maintenance_pause_until)
+    maint_until = safe_ensure_utc(snapshot.maintenance_pause_until)
     manual_maint_active = maint_until is not None and maint_until > now
     maint_just_expired = maint_until is not None and maint_until <= now
     if maint_until is not None and now < maint_until < next_wakeup:
@@ -426,7 +400,7 @@ def _resolve_tending_and_inspection(
     # Read-only Advisor mode never engages inspection light; guarded flowering dark periods
     # must never be interrupted by inspection light.
     is_advisor = snapshot.operating_mode is OperatingMode.ADVISOR
-    insp_until = _opt_utc(snapshot.inspection_light_until)
+    insp_until = safe_ensure_utc(snapshot.inspection_light_until)
     inspection_dark_blocked = targets.dark_period_light_leak_guard and not photo_win.is_lights_on
     inspection_dark_cancelled = (
         not is_advisor and insp_until is not None and insp_until > now and inspection_dark_blocked
@@ -557,7 +531,7 @@ def _evaluate_light_decision_and_guards(
             )
         )
 
-    phase_started_utc = _opt_utc(snapshot.counters.phase_started_at)
+    phase_started_utc = safe_ensure_utc(snapshot.counters.phase_started_at)
     phase_just_changed = phase_started_utc is not None and (
         last_tick_utc is None or last_tick_utc < phase_started_utc
     )
@@ -913,7 +887,7 @@ def _resolve_observed_operating_state(
     observed_moisture_on = plan.active_moisture_intervention or any(
         a.role in (ActuatorRole.HUMIDIFIER, ActuatorRole.DEHUMIDIFIER)
         and a.is_on
-        and _is_held_or_excluded(a, now_utc)
+        and a.is_held_or_excluded_at(now_utc)
         for a in snapshot.actuators
     )
     return (

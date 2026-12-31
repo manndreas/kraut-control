@@ -10,9 +10,9 @@ from typing import TYPE_CHECKING, Any, Final
 from homeassistant.config_entries import ConfigSubentry
 from homeassistant.core import HomeAssistant, valid_entity_id
 
-from ..bindings import DeviceBinding, sanitize_aux_slots
+from ..bindings import ENTITY_BINDING_DOMAINS, DeviceBinding, sanitize_aux_slots
 from ..coercion import clamp_finite_float, opt_str
-from ..const import DEFAULT_MIN_DIM_PERCENT
+from ..const import CONF_ROOM_CLIMATE, CONF_ROOM_VENTILATION_ENTITY, DEFAULT_MIN_DIM_PERCENT
 from ..engine.models import ActuatorRole
 from .base import DEFAULT_WRITE_GUARD, HardwareAdapter, SingleEntityAdapter, WriteGuardConfig
 from .climate import ClimateActuatorAdapter
@@ -65,8 +65,10 @@ _STANDARD_DOMAIN_ADAPTERS: Final[Mapping[str, type[SingleEntityAdapter]]] = Mapp
         "cover": CoverActuatorAdapter,
     }
 )
-_ROOM_VENTILATION_DOMAINS: Final[frozenset[str]] = frozenset({"select", "number", "fan"})
-_CLIMATE_ONLY_DOMAINS: Final[frozenset[str]] = frozenset({"climate"})
+_ROOM_VENTILATION_DOMAINS: Final[frozenset[str]] = frozenset(
+    ENTITY_BINDING_DOMAINS[CONF_ROOM_VENTILATION_ENTITY]
+)
+_CLIMATE_ONLY_DOMAINS: Final[frozenset[str]] = frozenset(ENTITY_BINDING_DOMAINS[CONF_ROOM_CLIMATE])
 
 
 def _parse_entity_id(entity_id: str) -> tuple[str, str]:
@@ -362,7 +364,7 @@ def _build_or_reuse_room_ventilation(
         and prev_vent.extract_entity_id == normalized_extract
         and prev_vent.power_sensor_entity_id == power_sensor
         and prev_vent.power_sensor_shared == power_sensor_shared
-        and prev_vent._override_tracker is room_tracker
+        and prev_vent.override_tracker is room_tracker
     ):
         _register_reused(room_tracker, prev_vent)
         return prev_vent
@@ -403,7 +405,7 @@ def _can_reuse_room_appliance(
         or reused.watched_entity_ids != (entity_id,)
         or reused.power_sensor_entity_id != power_sensor
         or reused.power_sensor_shared != power_sensor_shared
-        or reused._override_tracker is not room_tracker
+        or reused.override_tracker is not room_tracker
     ):
         return False
     if is_room_climate:
@@ -575,7 +577,7 @@ def build_room_adapters(
             and reused_cov.role is ActuatorRole.SHADING_COVER
             and reused_cov.watched_entity_ids == (norm_cov,)
             and reused_cov.power_sensor_entity_id is None
-            and reused_cov._override_tracker is room_tracker
+            and reused_cov.override_tracker is room_tracker
         ):
             _register_reused(room_tracker, reused_cov)
             adapters[cov_key] = reused_cov

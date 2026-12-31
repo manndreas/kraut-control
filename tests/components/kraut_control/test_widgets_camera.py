@@ -38,11 +38,11 @@ from custom_components.kraut_control.frontend.widgets.camera import (
     _find_compare_snapshot,
     _finite_climate_float,
     _normalize_camera_id,
-    _normalize_timelapse_paths,
     _resolve_camera_view,
     _serialize_camera_snapshot,
     build_camera_overview_response,
 )
+from custom_components.kraut_control.frontend.widgets.common import _normalize_timelapse_paths
 from custom_components.kraut_control.persistence import JournalMedia, RunJournalEntry
 from custom_components.kraut_control.runs.snapshots import (
     ProjectedRunMedia,

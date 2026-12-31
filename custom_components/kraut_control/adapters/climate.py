@@ -24,10 +24,10 @@ from homeassistant.core import HomeAssistant, State
 from homeassistant.helpers import entity_registry as er
 from homeassistant.util.unit_conversion import TemperatureConverter
 
-from ..coercion import is_strict_int
+from ..coercion import is_strict_int, strict_finite_float
 from ..engine.models import ActuatorCommand, ActuatorRole, PriorityTier
 from ..entity_state import is_state_unavailable
-from ._helpers import attr_float, finite_num, supported_features
+from ._helpers import attr_float, supported_features
 from .base import AdapterWriteResult, SingleEntityAdapter, UiCapabilityKind
 
 _IDLE_HEAT_SETBACK_C: Final = 15.0
@@ -267,16 +267,6 @@ class ClimateActuatorAdapter(SingleEntityAdapter):
             return None
         return setback_mode, self._setback_ha_temp(state, setback_mode, command=command)
 
-    def _idle_setback_ha_temp(
-        self,
-        state: State | None,
-        *,
-        command: ActuatorCommand | None = None,
-    ) -> float | None:
-        """Return an idle setback setpoint when ``HVACMode.OFF`` is unsupported on a TRV/AC."""
-        resolved = self._idle_setback(state, command=command)
-        return None if resolved is None else resolved[1]
-
     def _temp_deadband(self, state: State | None) -> float:
         default_deadband = (
             _DEFAULT_TEMP_DEADBAND_F if self._is_fahrenheit() else _DEFAULT_TEMP_DEADBAND_C
@@ -302,7 +292,7 @@ class ClimateActuatorAdapter(SingleEntityAdapter):
         """Return finite command target temperature in °C when role and mode use a setpoint."""
         if command.role not in _THERMAL_ROLES or hvac_mode not in _TEMP_CONTROLLED_MODES:
             return None
-        return finite_num(command.level_pct)
+        return strict_finite_float(command.level_pct)
 
     def _read_range_setpoint_ha(self, state: State) -> float | None:
         """Fall back to ``target_temp_low``/``target_temp_high`` when ``temperature`` is absent."""

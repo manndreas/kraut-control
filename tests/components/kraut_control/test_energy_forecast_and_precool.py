@@ -58,8 +58,9 @@ from custom_components.kraut_control.engine import (
 from custom_components.kraut_control.engine.energy_forecast import (
     DEFAULT_AUTOFLOWER_PHASE_DAYS,
     DEFAULT_PHOTOPERIOD_PHASE_DAYS,
+    _interpolate_dim_points,
+    _normalize_dim_curve,
     default_phase_plan_days,
-    interpolate_dim_curve_watts,
     is_phase_plan_due,
     phase_light_index,
     phase_light_schedule,
@@ -295,12 +296,11 @@ def test_per_role_energy_accounting_shared_sensor_unavailable_and_dim_curve() ->
 
 def test_dim_curve_interpolation_prior_history_and_edge_cases() -> None:
     """Cover dim-curve interpolation, prior-run blending, drying/curing modes, and edge guards."""
-    assert interpolate_dim_curve_watts({}, 50.0) is None
-    assert interpolate_dim_curve_watts({50: 140.0}, math.nan) is None
-    assert interpolate_dim_curve_watts({50: 140.0}, 0.0) == 0.0
-    assert interpolate_dim_curve_watts({50: 140.0, 100: 300.0}, 25.0) == pytest.approx(70.0)
-    assert interpolate_dim_curve_watts({50: 140.0, 100: 300.0}, 75.0) == pytest.approx(220.0)
-    assert interpolate_dim_curve_watts({50: 140.0}, 100.0) == pytest.approx(280.0)
+    assert _normalize_dim_curve({}) == {}
+    assert _interpolate_dim_points(((50, 140.0),), 0.0) == 0.0
+    assert _interpolate_dim_points(((50, 140.0), (100, 300.0)), 25.0) == pytest.approx(70.0)
+    assert _interpolate_dim_points(((50, 140.0), (100, 300.0)), 75.0) == pytest.approx(220.0)
+    assert _interpolate_dim_points(((50, 140.0),), 100.0) == pytest.approx(280.0)
 
     # Light index for drying is 0 and autoflower uses custom hours_on
     assert phase_light_index(GrowthPhase.DRYING, genetics=GeneticsType.PHOTOPERIOD) == 0.0
@@ -1450,16 +1450,16 @@ def test_phase_light_schedule_sanitizes_overrides_and_non_finite_autoflower_hour
 def test_dim_curve_ols_direct_rate_and_uncertainty_sigma_hierarchy() -> None:
     """Cover dim-curve clamping, 12 h direct-rate gate, OLS fallbacks, and sigma hierarchy."""
     # 1) Dim-curve interpolation sanitization, unsorted sequence support, clamping, and overflow
-    assert interpolate_dim_curve_watts({0: 50.0, 150: 100.0, 50: -10.0}, 50.0) is None
-    assert interpolate_dim_curve_watts({0: 50.0, 150: 100.0, 50: -10.0}, 0.0) is None
-    assert interpolate_dim_curve_watts({True: 100.0, 50: True}, 50.0) is None
-    assert interpolate_dim_curve_watts(((100, 300.0), (50, 140.0)), 50.0) == pytest.approx(140.0)
-    assert interpolate_dim_curve_watts(((100, 300.0), (50, 140.0)), 75.0) == pytest.approx(220.0)
-    assert interpolate_dim_curve_watts(((50, 140.0), (100, 300.0)), 120.0) == pytest.approx(300.0)
-    assert interpolate_dim_curve_watts(((50, 140.0),), -10.0) == 0.0
-    zero_w = interpolate_dim_curve_watts({50: 140.0}, -0.0)
+    assert _normalize_dim_curve({0: 50.0, 150: 100.0, 50: -10.0}) == {}
+    assert _normalize_dim_curve({True: 100.0, 50: True}) == {}
+    sorted_pts = sorted(_normalize_dim_curve(((100, 300.0), (50, 140.0))).items())
+    assert _interpolate_dim_points(sorted_pts, 50.0) == pytest.approx(140.0)
+    assert _interpolate_dim_points(sorted_pts, 75.0) == pytest.approx(220.0)
+    assert _interpolate_dim_points(((50, 140.0), (100, 300.0)), 120.0) == pytest.approx(300.0)
+    assert _interpolate_dim_points(((50, 140.0),), -10.0) == 0.0
+    zero_w = _interpolate_dim_points(((50, 140.0),), -0.0)
     assert zero_w == 0.0 and math.copysign(1.0, zero_w) == 1.0
-    assert interpolate_dim_curve_watts({1: 1e308}, 100.0) is None
+    assert _interpolate_dim_points(((1, 1e308),), 100.0) is None
 
     # 2) Direct phase-rate 12 h gate and DRYING direct-rate precedence over prior history
     proj_under_12h = project_run_electricity_cost(

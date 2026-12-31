@@ -57,8 +57,11 @@ from custom_components.kraut_control.engine.models import (
     ZoneKind,
 )
 from custom_components.kraut_control.engine.profiles import resolve_effective_targets
-from custom_components.kraut_control.frontend.dashboard.guide_context import (
+from custom_components.kraut_control.frontend.dashboard.common import (
     _active_coordinator,
+    _strict_bool,
+)
+from custom_components.kraut_control.frontend.dashboard.guide_context import (
     _build_field_guide_kwargs,
     _build_tent_guide_context,
     _build_tent_guide_targets,
@@ -78,7 +81,6 @@ from custom_components.kraut_control.frontend.dashboard.guide_context import (
     _parse_substrate,
     _round_float,
     _show_field_guide_for_entry,
-    _strict_bool,
     _subentry_label,
     build_field_guide_payload,
 )

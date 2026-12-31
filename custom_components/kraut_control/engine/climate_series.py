@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from datetime import datetime, time, timedelta, tzinfo
 from typing import Final, Literal
 
-from ..coercion import ensure_utc, strict_finite_float
+from ..coercion import ensure_utc, round_clean, strict_finite_float
 from ..const import DEFAULT_AUTOFLOWER_HOURS_ON
 from .energy_forecast import phase_light_schedule
 from .models import GeneticsType, GrowthPhase
@@ -97,11 +97,6 @@ def _finite_mean(values: Sequence[float]) -> float:
     half_denom = 2.0 * len(values)
     est = 2.0 * math.fsum(val / half_denom for val in values)
     return min(hi, max(lo, est))
-
-
-def _round_clean(value: float, decimals: int) -> float:
-    """Round ``value`` to ``decimals`` places and normalize ``-0.0`` to ``0.0``."""
-    return round(value, decimals) + 0.0
 
 
 def resolve_phase_photoperiod_hours(
@@ -209,9 +204,9 @@ def _aggregate_samples(
     if valid_samples == 0:
         return None
     return PeriodAggregate(
-        min_val=_round_clean(min(mins), decimals) if mins else None,
-        mean_val=_round_clean(_finite_mean(means), decimals) if means else None,
-        max_val=_round_clean(max(maxs), decimals) if maxs else None,
+        min_val=round_clean(min(mins), decimals) if mins else None,
+        mean_val=round_clean(_finite_mean(means), decimals) if means else None,
+        max_val=round_clean(max(maxs), decimals) if maxs else None,
         samples=valid_samples,
     )
 
@@ -253,7 +248,7 @@ def aggregate_day_night_series(
     ):
         raw_delta = day_agg.mean_val - night_agg.mean_val
         if math.isfinite(raw_delta):
-            delta = _round_clean(raw_delta, 2)
+            delta = round_clean(raw_delta, 2)
 
     summary = RunDayNightSummary(
         day_min=day_agg.min_val if day_agg is not None else None,

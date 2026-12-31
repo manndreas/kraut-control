@@ -15,7 +15,7 @@ from homeassistant.util import dt as dt_util
 from ...coercion import ensure_utc as _ensure_utc
 from ...coercion import is_strict_int as _is_strict_int
 from ...coercion import opt_str as _opt_str
-from ...coercion import strict_finite_float as _strict_finite_float
+from ...coercion import strict_finite_float as _finite_float
 from ...const import (
     CONF_EC_SENSOR,
     CONF_LEAK_SENSOR,
@@ -58,7 +58,14 @@ from ..schemas import (
     IrrigationZonePayload,
     NumberBand,
 )
-from .common import WidgetContext, classify_band_value, resolve_widget_context
+from .common import (
+    WidgetContext,
+    _format_utc_iso,
+    _normalize_band,
+    classify_band_value,
+    resolve_widget_context,
+)
+from .common import _non_negative_finite_or as _non_negative_finite
 
 if TYPE_CHECKING:
     from ...coordinator import GrowboxCoordinatorData, KrautControlCoordinator
@@ -135,18 +142,6 @@ class _ZoneSafetyState:
     lockout_condition_active: bool
 
 
-def _finite_float(value: object) -> float | None:
-    """Return finite non-bool float normalized so ``-0.0`` becomes ``0.0``, else ``None``."""
-    parsed = _strict_finite_float(value)
-    return parsed + 0.0 if parsed is not None else None
-
-
-def _non_negative_finite(value: object) -> float:
-    """Return finite non-negative float (normalizing ``-0.0``), falling back to ``0.0``."""
-    parsed = _finite_float(value)
-    return parsed if (parsed is not None and parsed > 0.0) else 0.0
-
-
 def _round1(value: float) -> float:
     """Round a finite float to 1 decimal place and normalize ``-0.0`` to ``0.0``."""
     return round(value, 1) + 0.0
@@ -163,28 +158,6 @@ def _sanitize_vwc_pct(value: object) -> float | None:
     if parsed is None or not (_MIN_VALID_VWC_PCT <= parsed <= _MAX_VALID_VWC_PCT):
         return None
     return _round1(parsed)
-
-
-def _normalize_band(
-    low: float,
-    high: float,
-    *,
-    fallback_low: float,
-    fallback_high: float,
-) -> tuple[float, float]:
-    """Return ordered finite ``(low, high)`` bounds, falling back per side if non-finite."""
-    safe_low = _finite_float(low)
-    safe_high = _finite_float(high)
-    lo = safe_low if safe_low is not None else fallback_low
-    hi = safe_high if safe_high is not None else fallback_high
-    if lo > hi:
-        lo, hi = hi, lo
-    return lo + 0.0, hi + 0.0
-
-
-def _format_utc_iso(value: datetime | None) -> str | None:
-    """Normalize an optional ``datetime`` to a UTC ISO-8601 string."""
-    return _ensure_utc(value).isoformat() if value is not None else None
 
 
 def _compute_daily_budget_pct(daily_runtime_s: float, daily_max_s: float) -> float:

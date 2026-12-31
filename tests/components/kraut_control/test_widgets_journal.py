@@ -14,6 +14,7 @@ from freezegun.api import FrozenDateTimeFactory
 from homeassistant.core import HomeAssistant
 
 from custom_components.kraut_control.cameras import ConfiguredCamera
+from custom_components.kraut_control.coercion import strict_finite_float as _finite_float
 from custom_components.kraut_control.const import (
     CONF_CAMERA_TIMELAPSE_GIF,
     CONF_GENETICS_TYPE,
@@ -37,15 +38,14 @@ from custom_components.kraut_control.frontend.schemas import (
     JournalTrichomeReading,
 )
 from custom_components.kraut_control.frontend.widgets import journal as journal_widget
+from custom_components.kraut_control.frontend.widgets.common import _normalize_timelapse_paths
 from custom_components.kraut_control.frontend.widgets.journal import (
     _archived_run_media_counts,
     _clamp_optional_stability,
-    _finite_float,
     _harvest_slot_preference,
     _normalize_archived_timelapse_map,
     _normalize_camera_id,
     _normalize_media_source,
-    _normalize_timelapse_paths,
     _primary_timelapse_eligible_count,
     _resolve_primary_tag_and_icon,
     _serialize_ai_metadata,

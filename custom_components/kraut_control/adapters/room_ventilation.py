@@ -16,7 +16,7 @@ from homeassistant.const import ATTR_ENTITY_ID, STATE_OFF, STATE_ON
 from homeassistant.core import Context, HomeAssistant, State
 from homeassistant.exceptions import HomeAssistantError, ServiceNotFound
 
-from ..coercion import opt_str
+from ..coercion import opt_str, strict_finite_float
 from ..const import (
     DEFAULT_SERVICE_CALL_TIMEOUT_SECONDS,
     DEFAULT_STANDBY_BASELINE_FAN_PCT,
@@ -24,7 +24,13 @@ from ..const import (
 )
 from ..engine.models import ActuatorCommand, ActuatorRole, PriorityTier, StandbyReleasePolicy
 from ..entity_state import is_missing_or_unavailable, live_state
-from ._helpers import attr_float, command_wants_off, finite_num, match_option, supported_features
+from ._helpers import (
+    attr_float,
+    command_wants_off,
+    format_adapter_error,
+    match_option,
+    supported_features,
+)
 from .base import (
     DEFAULT_WRITE_GUARD,
     AdapterWriteResult,
@@ -71,13 +77,6 @@ class _StandbyPlan:
     primary_cmd: ActuatorCommand
     extract_fan_pct: float | None
     record_builder: Callable[[ActuatorCommand | None], ActuatorCommand]
-
-
-def _format_dispatch_error(err: Exception) -> str:
-    """Format a service-call error without trailing blanks on empty-message exceptions."""
-    if isinstance(err, TimeoutError) and not str(err):
-        return f"{type(err).__name__} ({DEFAULT_SERVICE_CALL_TIMEOUT_SECONDS:g}s)"
-    return str(err) or type(err).__name__
 
 
 def _select_paired_error(
@@ -143,7 +142,7 @@ def _build_fan_standby_command(
             preset_mode=resolved_preset,
             reason_key="standby_baseline",
         )
-    safe_pct = finite_num(baseline_fan_pct)
+    safe_pct = strict_finite_float(baseline_fan_pct)
     if safe_pct is not None:
         if safe_pct <= 0.0:
             return ActuatorCommand(
@@ -188,7 +187,7 @@ def _build_fan_restore_command(
             level_pct=0.0,
             reason_key="restore_transient_snapshot",
         )
-    raw_pct = finite_num(prior_pct)
+    raw_pct = strict_finite_float(prior_pct)
     safe_pct = min(100.0, raw_pct) if raw_pct is not None and raw_pct > 0.0 else None
     clean_preset = opt_str(prior_preset)
     safe_preset = (
@@ -325,7 +324,7 @@ class _SelectVentDriver(_PrimaryVentDriver):
 
         return _StandbyPlan(
             primary_cmd=primary_cmd,
-            extract_fan_pct=finite_num(baseline_fan_pct),
+            extract_fan_pct=strict_finite_float(baseline_fan_pct),
             record_builder=_record,
         )
 
@@ -401,7 +400,7 @@ class _NumberVentDriver(_PrimaryVentDriver):
         baseline_fan_pct: float | None,
     ) -> _StandbyPlan:
         del baseline_preset
-        safe_fan_pct = finite_num(baseline_fan_pct)
+        safe_fan_pct = strict_finite_float(baseline_fan_pct)
         pct = (
             DEFAULT_STANDBY_BASELINE_FAN_PCT
             if safe_fan_pct is None
@@ -483,7 +482,7 @@ class _FanVentDriver(_PrimaryVentDriver):
         baseline_preset: str,
         baseline_fan_pct: float | None,
     ) -> _StandbyPlan:
-        safe_pct = finite_num(baseline_fan_pct)
+        safe_pct = strict_finite_float(baseline_fan_pct)
         primary_cmd = _build_fan_standby_command(
             owner._hass,
             owner.primary_entity_id,
@@ -721,7 +720,7 @@ class RoomVentilationAdapter(HardwareAdapter):
         ):
             return False, None
         if snap.extract_state == STATE_ON:
-            raw_pct = finite_num(snap.extract_percentage)
+            raw_pct = strict_finite_float(snap.extract_percentage)
             safe_pct = min(100.0, raw_pct) if raw_pct is not None and raw_pct > 0.0 else 100.0
             return True, safe_pct
         return False, 0.0
@@ -734,13 +733,10 @@ class RoomVentilationAdapter(HardwareAdapter):
         ctx: Context,
         optimistic_fan: bool = False,
     ) -> AdapterWriteResult:
-        adapter._active_dispatch_context = ctx
-        try:
+        with self._delegate_dispatch_to(adapter, ctx=ctx):
             if optimistic_fan and isinstance(adapter, FanActuatorAdapter):
                 return await adapter._async_dispatch_command(command, optimistic_features=True)
             return await adapter._async_dispatch_command(command)
-        finally:
-            adapter._active_dispatch_context = None
 
     async def _async_dispatch_channels(
         self,
@@ -786,7 +782,7 @@ class RoomVentilationAdapter(HardwareAdapter):
         return primary_result if primary_result is not None else AdapterWriteResult(dispatched=True)
 
     def _extract_command(self, command: ActuatorCommand) -> ActuatorCommand:
-        sec_level = finite_num(command.secondary_level_pct)
+        sec_level = strict_finite_float(command.secondary_level_pct)
         if sec_level is None:
             return command
         # Clear primary preset_mode so an extract fan with PRESET_MODE applies secondary_level_pct.
@@ -880,7 +876,7 @@ class RoomVentilationAdapter(HardwareAdapter):
             _LOGGER.warning(
                 "Failed to restore room ventilation snapshot on %s: %s",
                 self._actuator_id,
-                _format_dispatch_error(err),
+                format_adapter_error(err, timeout_s=DEFAULT_SERVICE_CALL_TIMEOUT_SECONDS),
             )
             return False
 
@@ -950,7 +946,7 @@ class RoomVentilationAdapter(HardwareAdapter):
             _LOGGER.warning(
                 "Failed to apply standby baseline to room ventilation %s: %s",
                 self._actuator_id,
-                _format_dispatch_error(err),
+                format_adapter_error(err, timeout_s=DEFAULT_SERVICE_CALL_TIMEOUT_SECONDS),
             )
             return False
         self._clear_dispatch_failure_state()

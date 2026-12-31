@@ -15,7 +15,10 @@ import math
 from collections.abc import Mapping
 from pathlib import Path
 from types import MappingProxyType
-from typing import Any, Final
+from typing import TYPE_CHECKING, Any, Final
+
+if TYPE_CHECKING:
+    from homeassistant.core import HomeAssistant
 
 DEFAULT_LOCALE: Final = "en"
 _LOCALE_DIR: Final = Path(__file__).resolve().parent / "locale"
@@ -84,6 +87,13 @@ def normalize_language(language: str | None) -> str:
         return cleaned
     base = cleaned.split("-", maxsplit=1)[0]
     return base if base in _CATALOGS else DEFAULT_LOCALE
+
+
+def resolve_hass_language(hass: HomeAssistant | None) -> str:
+    """Resolve a normalized locale code from ``hass.config.language``."""
+    config: object = getattr(hass, "config", None)
+    raw_language: object = getattr(config, "language", None)
+    return normalize_language(raw_language if isinstance(raw_language, str) else None)
 
 
 def _resolve_raw(language: str | None, key: str) -> object:

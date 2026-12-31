@@ -36,7 +36,7 @@ from ..schemas import (
     CameraOverviewPayload,
     CameraViewMode,
 )
-from .common import resolve_widget_context
+from .common import _normalize_timelapse_paths, resolve_widget_context
 from .journal import _snapshot_api_url
 
 RECENT_SNAPSHOTS_LIMIT: Final = 6
@@ -70,12 +70,6 @@ def _resolve_camera_view(raw: object) -> CameraViewMode:
     if cleaned is not None and cleaned.lower() == CAMERA_VIEW_LIVE:
         return CAMERA_VIEW_LIVE
     return CAMERA_VIEW_AUTO
-
-
-def _normalize_timelapse_paths(raw_paths: Iterable[str] | None) -> frozenset[str]:
-    if raw_paths is None:
-        return frozenset()
-    return frozenset(cleaned for raw in raw_paths if (cleaned := opt_str(raw)) is not None)
 
 
 def _collect_camera_snapshots(

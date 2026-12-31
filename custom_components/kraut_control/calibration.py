@@ -1,4 +1,4 @@
-"""Pure, Home Assistant-free sensor calibration offset helpers and salt-test curves."""
+"""Pure, Home Assistant-free sensor calibration offset helpers."""
 
 from __future__ import annotations
 
@@ -33,7 +33,6 @@ from .const import (
 )
 
 __all__ = [
-    "SaltTestType",
     "SensorCalibrationEntry",
     "SensorCalibrationMetric",
     "apply_sensor_calibration",
@@ -45,29 +44,12 @@ __all__ = [
     "normalize_sensor_calibrations",
     "prune_sensor_calibrations",
     "resolve_sensor_calibration",
-    "salt_equilibrium_rh_pct",
     "validate_calibration_offset",
 ]
 
 type SensorCalibrationMetric = Literal["temp", "rh"]
-type SaltTestType = Literal["nacl", "mgcl2"]
 
 _ISO_DATE_RE: Final = re.compile(r"\A\d{4}-\d{2}-\d{2}\Z", re.ASCII)
-_SALT_TEMP_MIN_C: Final = 0.0
-_SALT_TEMP_MAX_C: Final = 50.0
-
-# Greenspan (1977) NIST equilibrium RH polynomials over 0..50 °C (max error <= 0.01 %RH).
-_NACL_COEFFS: Final[tuple[float, float, float, float]] = (
-    75.5106293706291,
-    0.040050505050585015,
-    -0.0026713286713325674,
-    2.874902874907814e-05,
-)
-_MGCL2_COEFFS: Final[tuple[float, float, float]] = (
-    33.66251748251749,
-    -0.007984149184149882,
-    -0.001089044289044274,
-)
 
 _MAX_STORAGE_OFFSET: Final = max(
     abs(SENSOR_CALIBRATION_MIN_TEMP_OFFSET_C),
@@ -231,19 +213,6 @@ def is_calibration_due(
     """Return ``True`` when ``calibrated_at`` is at least ``reminder_days`` old."""
     age = calibration_age_days(calibrated_at, today=today)
     return age is not None and age >= reminder_days
-
-
-def salt_equilibrium_rh_pct(salt: SaltTestType, temp_c: float) -> float:
-    """Return Greenspan (1977) NIST equilibrium RH (%) for saturated NaCl or MgCl₂ at ``temp_c``."""
-    safe_temp = strict_finite_float(temp_c)
-    t = min(_SALT_TEMP_MAX_C, max(_SALT_TEMP_MIN_C, safe_temp)) if safe_temp is not None else 20.0
-    if salt == "nacl":
-        c0, c1, c2, c3 = _NACL_COEFFS
-        rh = c0 + t * (c1 + t * (c2 + t * c3))
-    else:
-        c0, c1, c2 = _MGCL2_COEFFS
-        rh = c0 + t * (c1 + t * c2)
-    return _normalize_zero(round(rh, 2))
 
 
 def _add_lower_sensor_ids(target: set[str], raw: object) -> None:

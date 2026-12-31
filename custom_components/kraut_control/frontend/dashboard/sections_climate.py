@@ -6,7 +6,6 @@ from collections.abc import Mapping, Sequence
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, Final
 
-from homeassistant.config_entries import ConfigEntryState
 from homeassistant.helpers import entity_registry as er
 
 from ...bindings import has_role_binding
@@ -15,15 +14,19 @@ from ...const import CONF_BASE_PHASE, CONF_HUMIDITY_SENSORS, CONF_TEMP_SENSORS
 from ...engine.models import ActuatorRole, GrowthPhase, ManualTargetMode, OperatingMode
 from ...i18n import normalize_language
 from ...identifiers import entry_display_name
-from ...models import KrautControlConfigEntry, KrautControlRuntimeData
+from ...models import KrautControlConfigEntry
 from .common import (
     _NUMERIC_INPUT_FEATURE,
+    _active_coordinator,
     _build_camera_card,
     _build_status_tiles,
     _button_tile_if_present,
     _clone_mapping,
+    _full_width_custom_card,
+    _grid_section,
     _guarded_more_info_action,
     _heading_badges,
+    _heading_card,
     _lookup_entity_entry,
     _lookup_entity_id,
     _pack_tile_pair,
@@ -84,78 +87,9 @@ _TARGET_TEMP_FEATURE: Final[tuple[Mapping[str, str], ...]] = (
 )
 
 
-def _active_coordinator(entry: KrautControlConfigEntry) -> KrautControlCoordinator | None:
-    """Return the active coordinator for ``entry``, or ``None`` if unloaded or unloading."""
-    if entry.state is not ConfigEntryState.LOADED:
-        return None
-    runtime_data: object = getattr(entry, "runtime_data", None)
-    # HA leaves entry.state as LOADED during async_unload_entry teardown.
-    if (
-        not isinstance(runtime_data, KrautControlRuntimeData)
-        or runtime_data.coordinator.is_unloading is True
-    ):
-        return None
-    return runtime_data.coordinator
-
-
 def _growbox_name(entry: KrautControlConfigEntry, name: str) -> str:
     """Return stripped ``name`` or fall back to the growbox entry's display name."""
     return opt_str(name) or entry_display_name(entry)
-
-
-def _heading_card(
-    heading: str,
-    icon: str | None = None,
-    *,
-    heading_style: str = "title",
-    tap_action: Mapping[str, object] | None = None,
-    badges: Sequence[Mapping[str, object]] | None = None,
-) -> dict[str, object]:
-    """Build a fresh Lovelace heading card without shared nested dicts."""
-    card: dict[str, object] = {
-        "type": "heading",
-        "heading": heading,
-        "heading_style": heading_style,
-    }
-    if icon is not None:
-        card["icon"] = icon
-    if tap_action is not None:
-        card["tap_action"] = _clone_mapping(tap_action)
-    if badges:
-        card["badges"] = [_clone_mapping(badge) for badge in badges]
-    return card
-
-
-def _full_width_custom_card(
-    card_type: str,
-    *,
-    growbox: str,
-    language: str,
-) -> dict[str, object]:
-    """Build a fresh full-width, headerless custom KrautControl Lovelace card config."""
-    # Allocate a fresh grid_options dict per card so YAML export never emits anchors/aliases.
-    return {
-        "type": card_type,
-        "growbox": growbox,
-        "language": normalize_language(language),
-        "show_header": False,
-        "grid_options": {"columns": "full", "rows": "auto"},
-    }
-
-
-def _grid_section(
-    cards: Sequence[Mapping[str, object]],
-    *,
-    column_span: int | None = None,
-) -> dict[str, Any]:
-    """Build a Lovelace ``grid`` section with optional positive integer ``column_span``."""
-    section: dict[str, Any] = {
-        "type": "grid",
-        "cards": list(cards),
-    }
-    if is_strict_int(column_span) and column_span > 0:
-        section["column_span"] = column_span
-    return section
 
 
 def _manual_axis_visibility(

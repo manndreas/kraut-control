@@ -7,12 +7,11 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from copy import deepcopy
 from types import MappingProxyType
-from typing import Any, Final
+from typing import TYPE_CHECKING, Any, Final
 
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
-from homeassistant.util import slugify
 
 from ...cameras import primary_camera_entity_id
 from ...coercion import is_strict_int, opt_str
@@ -25,7 +24,6 @@ from ...const import (
     CONF_ZONE_NAME,
     DEFAULT_REGISTER_SIDEBAR_DASHBOARD,
     DEFAULT_SHOW_FIELD_GUIDE,
-    DOMAIN,
 )
 from ...engine.irrigation import IrrigationZoneStatus
 from ...i18n import normalize_language
@@ -38,11 +36,35 @@ from ..const import (
     LUNG_ROOMS_VIEW_PATH,
     SETTINGS_VIEW_PATH,
 )
+from ..entry_lookup import (
+    _loaded_entries as _loaded_entries,
+)
+from ..entry_lookup import (
+    _lookup_registry_entry as _lookup_registry_entry,
+)
+from ..entry_lookup import (
+    _match_entry_by_growbox as _match_entry_by_growbox,
+)
+from ..entry_lookup import (
+    _meaningful_slug as _meaningful_slug,
+)
+from ..entry_lookup import (
+    _resolve_entry_by_entity_id as _resolve_entry_by_entity_id,
+)
+from ..entry_lookup import (
+    _resolve_entry_for_widget as _resolve_entry_for_widget,
+)
+from ..entry_lookup import (
+    _resolve_entry_in_list as _resolve_entry_in_list,
+)
 from ..schemas import (
     OverviewAlertKind,
     OverviewAlertSeverity,
     StatusAlertConfigPayload,
 )
+
+if TYPE_CHECKING:
+    from ...coordinator import KrautControlCoordinator
 
 OVERVIEW_VIEW_PATH: Final = "overview"
 _FALLBACK_VIEW_SLUG: Final = "growbox"
@@ -86,137 +108,94 @@ def _language_for_hass(hass: HomeAssistant) -> str:
     return normalize_language(hass_lang)
 
 
-def _loaded_entries(hass: HomeAssistant) -> list[KrautControlConfigEntry]:
-    """Return active, non-disabled, non-unloading loaded KrautControl config entries."""
-    loaded: list[KrautControlConfigEntry] = []
-    for entry in hass.config_entries.async_entries(DOMAIN):
-        if entry.state is not ConfigEntryState.LOADED or entry.disabled_by is not None:
-            continue
-        # Exclude entries with missing/foreign runtime_data or teardown in progress.
-        runtime: object = getattr(entry, "runtime_data", None)
-        if not isinstance(runtime, KrautControlRuntimeData) or runtime.coordinator.is_unloading:
-            continue
-        loaded.append(entry)
-    return loaded
+def _strict_bool(raw: object, default: bool) -> bool:
+    """Return ``raw`` only when it is a strict ``bool``, else ``default``."""
+    return raw if isinstance(raw, bool) else default
 
 
-def _meaningful_slug(text: str) -> str | None:
-    """Return HA ``slugify(text)`` or ``None`` when HA fell back to its ``"unknown"`` sentinel."""
-    normalized = slugify(text)
-    # HA slugify() returns "unknown" for punctuation/emoji-only text; probe with a suffix so a
-    # real tent named "Unknown" matches while "!!!" never hijacks "Unknown" or "🌱".
-    if not normalized or (normalized == "unknown" and slugify(f"{text}_x") == "x"):
+def _active_coordinator(entry: KrautControlConfigEntry) -> KrautControlCoordinator | None:
+    """Return the active coordinator for ``entry``, or ``None`` if unloaded, disabled, or unloading."""
+    if entry.state is not ConfigEntryState.LOADED or entry.disabled_by is not None:
         return None
-    return normalized
-
-
-def _lookup_registry_entry(
-    entity_reg: er.EntityRegistry,
-    entity_id: str,
-) -> er.RegistryEntry | None:
-    """Look up an entity registry entry, falling back to lowercase for HA entity IDs."""
-    ent = entity_reg.async_get(entity_id)
-    if ent is None and (lowered := entity_id.lower()) != entity_id:
-        ent = entity_reg.async_get(lowered)
-    return ent
-
-
-def _resolve_entry_by_entity_id(
-    loaded: Sequence[KrautControlConfigEntry],
-    *,
-    entity_id: str | None,
-    entity_reg: er.EntityRegistry | None,
-) -> KrautControlConfigEntry | None:
-    """Resolve a loaded growbox entry from an entity ID via the HA entity registry."""
-    clean_eid = opt_str(entity_id)
-    if clean_eid is None or entity_reg is None:
-        return None
-    ent_entry = _lookup_registry_entry(entity_reg, clean_eid)
-    if ent_entry is None:
-        return None
-    return next(
-        (item for item in loaded if item.entry_id == ent_entry.config_entry_id),
-        None,
-    )
-
-
-def _match_entry_by_growbox(
-    loaded: Sequence[KrautControlConfigEntry],
-    needle: str,
-) -> KrautControlConfigEntry | None:
-    """Match a growbox entry by exact ``entry_id``, case-insensitive name, then slug."""
-    # Strict precedence prevents similar names (e.g. "Tent-1" vs "Tent 1") from hijacking cards.
-    for entry in loaded:
-        if entry.entry_id == needle:
-            return entry
-    needle_fold = needle.casefold()
-    for entry in loaded:
-        if entry_display_name(entry).casefold() == needle_fold:
-            return entry
-    needle_slug = _meaningful_slug(needle)
-    if needle_slug is not None:
-        for entry in loaded:
-            if _meaningful_slug(entry_display_name(entry)) == needle_slug:
-                return entry
-    return None
-
-
-def _resolve_entry_in_list(
-    loaded: Sequence[KrautControlConfigEntry],
-    *,
-    entry_id: str | None = None,
-    growbox: str | None = None,
-    entity_id: str | None = None,
-    entity_reg: er.EntityRegistry | None = None,
-) -> KrautControlConfigEntry | None:
-    """Resolve one growbox entry from a pre-fetched ``loaded`` sequence."""
-    if not loaded:
-        return None
-    if entry_id is not None:
-        # Fail closed on explicit blank entry_id so HTTP views never fall back to loaded[0].
-        clean_entry_id = opt_str(entry_id)
-        if clean_entry_id is None:
-            return None
-        return next((item for item in loaded if item.entry_id == clean_entry_id), None)
+    runtime_data: object = getattr(entry, "runtime_data", None)
+    # HA leaves entry.state as LOADED during async_unload_entry teardown.
     if (
-        matched := _resolve_entry_by_entity_id(
-            loaded,
-            entity_id=entity_id,
-            entity_reg=entity_reg,
-        )
-    ) is not None:
-        return matched
-    if (needle := opt_str(growbox)) is None:
-        return loaded[0]
-    return _match_entry_by_growbox(loaded, needle)
-
-
-def _resolve_entry_for_widget(
-    hass: HomeAssistant,
-    *,
-    entry_id: str | None = None,
-    growbox: str | None = None,
-    entity_id: str | None = None,
-) -> KrautControlConfigEntry | None:
-    """Resolve one loaded growbox entry by ``entry_id``, ``entity_id``, ``growbox``, or default."""
-    loaded = _loaded_entries(hass)
-    if not loaded:
+        not isinstance(runtime_data, KrautControlRuntimeData)
+        or runtime_data.coordinator.is_unloading is True
+    ):
         return None
-    clean_entity_id = opt_str(entity_id)
-    entity_reg = er.async_get(hass) if entry_id is None and clean_entity_id is not None else None
-    return _resolve_entry_in_list(
-        loaded,
-        entry_id=entry_id,
-        growbox=growbox,
-        entity_id=clean_entity_id,
-        entity_reg=entity_reg,
-    )
+    return runtime_data.coordinator
 
 
 def _option_bool(entry: KrautControlConfigEntry, key: str, default: bool) -> bool:
     """Read a strict boolean config-entry option, falling back to ``default`` on invalid types."""
-    raw = entry.options.get(key)
-    return raw if isinstance(raw, bool) else default
+    return _strict_bool(entry.options.get(key), default)
+
+
+def _show_field_guide(entry: KrautControlConfigEntry) -> bool:
+    """Return True when the Field Guide option is enabled for ``entry`` (strict bool check)."""
+    return _option_bool(entry, CONF_SHOW_FIELD_GUIDE, DEFAULT_SHOW_FIELD_GUIDE)
+
+
+def _is_enabled_in_registry(entity_reg: er.EntityRegistry, entity_id: str) -> bool:
+    """Return False only when ``entity_id`` exists in ``entity_reg`` and is disabled."""
+    reg_entry = _lookup_registry_entry(entity_reg, entity_id)
+    return reg_entry is None or reg_entry.disabled_by is None
+
+
+def _heading_card(
+    heading: str,
+    icon: str | None = None,
+    *,
+    heading_style: str = "title",
+    tap_action: Mapping[str, object] | None = None,
+    badges: Sequence[Mapping[str, object]] | None = None,
+) -> dict[str, object]:
+    """Build a fresh Lovelace heading card without shared nested dicts."""
+    card: dict[str, object] = {
+        "type": "heading",
+        "heading": heading,
+        "heading_style": heading_style,
+    }
+    if icon is not None:
+        card["icon"] = icon
+    if tap_action is not None:
+        card["tap_action"] = _clone_mapping(tap_action)
+    if badges:
+        card["badges"] = [_clone_mapping(badge) for badge in badges]
+    return card
+
+
+def _full_width_custom_card(
+    card_type: str,
+    *,
+    growbox: str,
+    language: str,
+) -> dict[str, object]:
+    """Build a fresh full-width, headerless custom KrautControl Lovelace card config."""
+    # Allocate a fresh grid_options dict per card so YAML export never emits anchors/aliases.
+    return {
+        "type": card_type,
+        "growbox": growbox,
+        "language": normalize_language(language),
+        "show_header": False,
+        "grid_options": {"columns": "full", "rows": "auto"},
+    }
+
+
+def _grid_section(
+    cards: Sequence[Mapping[str, object]],
+    *,
+    column_span: int | None = None,
+) -> dict[str, Any]:
+    """Build a Lovelace ``grid`` section with optional positive integer ``column_span``."""
+    section: dict[str, Any] = {
+        "type": "grid",
+        "cards": list(cards),
+    }
+    if is_strict_int(column_span) and column_span > 0:
+        section["column_span"] = column_span
+    return section
 
 
 def _build_shared_room_status_eids(

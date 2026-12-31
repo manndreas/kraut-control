@@ -59,6 +59,7 @@ from custom_components.kraut_control.frontend.schemas import (
     CuringOverviewPayload,
     IrrigationOverviewPayload,
 )
+from custom_components.kraut_control.frontend.widgets.common import _normalize_band
 from custom_components.kraut_control.frontend.widgets.curing import (
     _classify_climate_check,
     _classify_jar_rh_status,
@@ -66,7 +67,6 @@ from custom_components.kraut_control.frontend.widgets.curing import (
 from custom_components.kraut_control.frontend.widgets.irrigation import (
     _compute_daily_budget_pct,
     _compute_next_interval_iso,
-    _normalize_band,
     _status_severity,
 )
 from custom_components.kraut_control.runs.journal_service import _recompute_curing_last_burped

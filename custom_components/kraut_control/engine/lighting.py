@@ -6,7 +6,7 @@ import math
 from dataclasses import dataclass
 from typing import Final
 
-from ..coercion import ensure_utc
+from ..coercion import ensure_utc, finite_or, strict_finite_float
 from ..const import (
     DEFAULT_GHOST_POWER_MAX_WATTS,
     DEFAULT_LAMP_FAULT_MIN_WATTS,
@@ -84,14 +84,6 @@ class LightScheduleParams:
     missing_temp_light_cap_pct: float | None = None
     inspection_dim_pct: float | None = None
     dark_period_light_leak_guard: bool = False
-
-
-def _finite_or_default(value: float, default: float) -> float:
-    return value if math.isfinite(value) else default
-
-
-def _finite_or_none(value: float | None) -> float | None:
-    return value if (value is not None and math.isfinite(value)) else None
 
 
 def _compute_ppfd_closed_loop_ceiling(
@@ -250,34 +242,32 @@ def evaluate_light_schedule(
     """Compute dead-zone-aware grow-light state, ramps, and P0/P1 thermal protection."""
     # Sanitize non-finite inputs so NaN/Inf can never unlatch P0 thermal shutoff, bypass P1
     # derating, pin ramps to 0%, or jump PPFD closed-loop output to 100%.
-    canopy_temp_c = _finite_or_none(params.canopy_temp_c)
-    hours_on = _finite_or_default(params.hours_on, 0.0)
-    min_dim_percent = _finite_or_default(params.min_dim_percent, DEFAULT_MIN_DIM_PERCENT)
-    max_dim_percent = _finite_or_default(params.max_dim_percent, DEFAULT_MAX_LIGHT_INTENSITY_PCT)
-    phase_default_pct = min(100.0, max(0.0, _finite_or_default(params.phase_default_pct, 100.0)))
-    current_light_pct = _finite_or_none(params.current_light_pct)
-    ppfd_target_dim_pct = _finite_or_none(params.ppfd_target_dim_pct)
+    canopy_temp_c = strict_finite_float(params.canopy_temp_c)
+    hours_on = finite_or(params.hours_on, 0.0)
+    min_dim_percent = finite_or(params.min_dim_percent, DEFAULT_MIN_DIM_PERCENT)
+    max_dim_percent = finite_or(params.max_dim_percent, DEFAULT_MAX_LIGHT_INTENSITY_PCT)
+    phase_default_pct = min(100.0, max(0.0, finite_or(params.phase_default_pct, 100.0)))
+    current_light_pct = strict_finite_float(params.current_light_pct)
+    ppfd_target_dim_pct = strict_finite_float(params.ppfd_target_dim_pct)
     sunrise_ramp_minutes = max(
-        0.0, _finite_or_default(params.sunrise_ramp_minutes, DEFAULT_SUNRISE_RAMP_MINUTES)
+        0.0, finite_or(params.sunrise_ramp_minutes, DEFAULT_SUNRISE_RAMP_MINUTES)
     )
     sunset_ramp_minutes = max(
-        0.0, _finite_or_default(params.sunset_ramp_minutes, DEFAULT_SUNSET_RAMP_MINUTES)
+        0.0, finite_or(params.sunset_ramp_minutes, DEFAULT_SUNSET_RAMP_MINUTES)
     )
-    thermal_dim_start_c = _finite_or_default(
-        params.thermal_dim_start_c, DEFAULT_THERMAL_DIM_START_TEMP_C
-    )
-    thermal_critical_shutoff_c = _finite_or_default(
+    thermal_dim_start_c = finite_or(params.thermal_dim_start_c, DEFAULT_THERMAL_DIM_START_TEMP_C)
+    thermal_critical_shutoff_c = finite_or(
         params.thermal_critical_shutoff_c, DEFAULT_THERMAL_CRITICAL_SHUTOFF_TEMP_C
     )
-    thermal_shutoff_recovery_hysteresis_c = _finite_or_default(
+    thermal_shutoff_recovery_hysteresis_c = finite_or(
         params.thermal_shutoff_recovery_hysteresis_c, DEFAULT_THERMAL_SHUTOFF_RECOVERY_HYSTERESIS_C
     )
     missing_temp_light_cap_pct = (
-        _finite_or_default(params.missing_temp_light_cap_pct, DEFAULT_MISSING_TEMP_LIGHT_CAP_PCT)
+        finite_or(params.missing_temp_light_cap_pct, DEFAULT_MISSING_TEMP_LIGHT_CAP_PCT)
         if params.missing_temp_light_cap_pct is not None
         else None
     )
-    inspection_dim_pct = _finite_or_none(params.inspection_dim_pct)
+    inspection_dim_pct = strict_finite_float(params.inspection_dim_pct)
 
     preserved_ppfd_target = (
         ppfd_target_dim_pct if params.intensity_mode is LightIntensityMode.PPFD_TARGET else None
@@ -467,11 +457,9 @@ def _evaluate_light_power_fault(
     """Check smart-plug wattage plausibility for burnt lamp or stuck relay faults."""
     if observed_power_w is None or not math.isfinite(observed_power_w):
         return ()
-    min_watts = max(0.0, _finite_or_default(lamp_fault_min_watts, DEFAULT_LAMP_FAULT_MIN_WATTS))
-    ghost_max_watts = max(
-        0.0, _finite_or_default(ghost_power_max_watts, DEFAULT_GHOST_POWER_MAX_WATTS)
-    )
-    safe_target_pct = _finite_or_none(target_level_pct)
+    min_watts = max(0.0, finite_or(lamp_fault_min_watts, DEFAULT_LAMP_FAULT_MIN_WATTS))
+    ghost_max_watts = max(0.0, finite_or(ghost_power_max_watts, DEFAULT_GHOST_POWER_MAX_WATTS))
+    safe_target_pct = strict_finite_float(target_level_pct)
     # Scale fault wattage floor when dimmed (down to 1.5 W) to prevent false ramp alarms.
     effective_min_watts = (
         min(
@@ -539,44 +527,6 @@ def _evaluate_dark_period_guards(
             )
         )
     return tuple(events)
-
-
-def evaluate_light_and_dark_guards(
-    *,
-    scheduled_on: bool,
-    observed_power_w: float | None,
-    dark_period_light_leak_guard: bool,
-    tent_door_open: bool,
-    maintenance_pause_active: bool = False,
-    in_dark_period: bool | None = None,
-    target_level_pct: float | None = None,
-    power_sensor_shared: bool = False,
-    lamp_fault_min_watts: float = DEFAULT_LAMP_FAULT_MIN_WATTS,
-    ghost_power_max_watts: float = DEFAULT_GHOST_POWER_MAX_WATTS,
-    observed_light_on: bool = False,
-    minutes_into_period: float | None = None,
-) -> tuple[SafetyEvent, ...]:
-    """Check wattage plausibility (lamp failure / stuck relay) and flowering light leaks."""
-    # Prefer explicit in_dark_period so daytime thermal cutoffs do not trigger dark-leak alerts.
-    is_dark = (not scheduled_on) if in_dark_period is None else in_dark_period
-    return (
-        *_evaluate_light_power_fault(
-            scheduled_on=scheduled_on,
-            observed_power_w=observed_power_w,
-            target_level_pct=target_level_pct,
-            power_sensor_shared=power_sensor_shared,
-            lamp_fault_min_watts=lamp_fault_min_watts,
-            ghost_power_max_watts=ghost_power_max_watts,
-        ),
-        *_evaluate_dark_period_guards(
-            is_dark=is_dark,
-            dark_period_light_leak_guard=dark_period_light_leak_guard,
-            tent_door_open=tent_door_open,
-            maintenance_pause_active=maintenance_pause_active,
-            observed_light_on=observed_light_on,
-            minutes_into_period=minutes_into_period,
-        ),
-    )
 
 
 def append_light_power_and_dark_guards(

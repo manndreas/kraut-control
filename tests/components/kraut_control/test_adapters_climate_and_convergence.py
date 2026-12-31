@@ -1683,17 +1683,14 @@ async def test_climate_idle_setback_direction_safety_and_convergence(
         ).coalesced is True
         assert calls == []
 
-    # Unsupported preset_mode="cool" on heat-only TRV turn_on=False stays 15.0 °C
+    # Unsupported preset_mode="cool" on heat-only TRV turn_on=False stays (HEAT, 15.0 °C)
     trv_heater = _make_climate_adapter(hass, "climate.trv_heat_only", role=ActuatorRole.HEATER)
-    assert (
-        trv_heater._idle_setback_ha_temp(
-            hass.states.get("climate.trv_heat_only"),
-            command=ActuatorCommand(
-                "climate.trv_heat_only", ActuatorRole.COOLER, False, preset_mode="cool"
-            ),
-        )
-        == 15.0
-    )
+    assert trv_heater._idle_setback(
+        hass.states.get("climate.trv_heat_only"),
+        command=ActuatorCommand(
+            "climate.trv_heat_only", ActuatorRole.COOLER, False, preset_mode="cool"
+        ),
+    ) == (HVACMode.HEAT, 15.0)
 
     # Cool-only AC without OFF: settles to 30 °C in AUTO and coalesces when already at 32 °C
     hass.states.async_set(
@@ -1708,7 +1705,10 @@ async def test_climate_idle_setback_direction_safety_and_convergence(
         },
     )
     cool_only_ad = _make_climate_adapter(hass, "climate.cool_only", role=ActuatorRole.COOLER)
-    assert cool_only_ad._idle_setback_ha_temp(hass.states.get("climate.cool_only")) == 30.0
+    assert cool_only_ad._idle_setback(hass.states.get("climate.cool_only")) == (
+        HVACMode.COOL,
+        30.0,
+    )
 
     hass.states.async_set(
         "climate.cool_only",
@@ -1786,31 +1786,26 @@ async def test_climate_idle_setback_direction_safety_and_convergence(
         hass, "climate.dual_hc", role=ActuatorRole.COOLER, dual_mode=True
     )
     hc_state = hass.states.get("climate.dual_hc")
-    assert dual_hc._idle_setback_ha_temp(hc_state) is None
-    assert (
-        dual_hc._idle_setback_ha_temp(
-            hc_state,
-            command=ActuatorCommand(
-                "climate.dual_hc", ActuatorRole.HEATER, False, preset_mode="heat"
-            ),
-        )
-        == 16.0
-    )
+    assert dual_hc._idle_setback(hc_state) is None
+    assert dual_hc._idle_setback(
+        hc_state,
+        command=ActuatorCommand("climate.dual_hc", ActuatorRole.HEATER, False, preset_mode="heat"),
+    ) == (HVACMode.HEAT, 16.0)
     # Idle OFF and active DRY commands must NOT poison _last_active_thermal_mode
     dual_hc.sync_sibling_command(ActuatorCommand("climate.dual_hc", ActuatorRole.COOLER, False))
-    assert dual_hc._idle_setback_ha_temp(hc_state) is None
+    assert dual_hc._idle_setback(hc_state) is None
     dual_hc.sync_sibling_command(
         ActuatorCommand("climate.dual_hc", ActuatorRole.DEHUMIDIFIER, True)
     )
-    assert dual_hc._idle_setback_ha_temp(hc_state) is None
+    assert dual_hc._idle_setback(hc_state) is None
     dual_hc.sync_sibling_command(
         ActuatorCommand("climate.dual_hc", ActuatorRole.HEATER, True, level_pct=24.0)
     )
-    assert dual_hc._idle_setback_ha_temp(hc_state) == 16.0
+    assert dual_hc._idle_setback(hc_state) == (HVACMode.HEAT, 16.0)
     dual_hc.sync_sibling_command(
         ActuatorCommand("climate.dual_hc", ActuatorRole.COOLER, True, level_pct=20.0)
     )
-    assert dual_hc._idle_setback_ha_temp(hc_state) == 30.0
+    assert dual_hc._idle_setback(hc_state) == (HVACMode.COOL, 30.0)
 
     # AUTO-only and missing-hvac_modes entities: dual_mode refuses blind setback, single uses role
     for entity_id, attrs in (
@@ -1835,16 +1830,22 @@ async def test_climate_idle_setback_direction_safety_and_convergence(
     ):
         hass.states.async_set(entity_id, HVACMode.AUTO, attrs)
         dual_auto = _make_climate_adapter(hass, entity_id, role=ActuatorRole.COOLER, dual_mode=True)
-        assert dual_auto._idle_setback_ha_temp(hass.states.get(entity_id)) is None
+        assert dual_auto._idle_setback(hass.states.get(entity_id)) is None
 
     single_auto_heat = _make_climate_adapter(
         hass, "climate.auto_only", role=ActuatorRole.HEATER, dual_mode=False
     )
-    assert single_auto_heat._idle_setback_ha_temp(hass.states.get("climate.auto_only")) == 15.0
+    assert single_auto_heat._idle_setback(hass.states.get("climate.auto_only")) == (
+        HVACMode.HEAT,
+        15.0,
+    )
     single_no_modes = _make_climate_adapter(
         hass, "climate.no_modes_auto", role=ActuatorRole.COOLER, dual_mode=False
     )
-    assert single_no_modes._idle_setback_ha_temp(hass.states.get("climate.no_modes_auto")) == 30.0
+    assert single_no_modes._idle_setback(hass.states.get("climate.no_modes_auto")) == (
+        HVACMode.COOL,
+        30.0,
+    )
 
     # Inverted bounds, unavailable state, and DEHUMIDIFIER role refuse thermal setback
     hass.states.async_set(
@@ -1858,7 +1859,7 @@ async def test_climate_idle_setback_direction_safety_and_convergence(
         },
     )
     bad_bounds_ad = _make_climate_adapter(hass, "climate.bad_bounds", role=ActuatorRole.HEATER)
-    assert bad_bounds_ad._idle_setback_ha_temp(hass.states.get("climate.bad_bounds")) is None
+    assert bad_bounds_ad._idle_setback(hass.states.get("climate.bad_bounds")) is None
     hass.states.async_set(
         "climate.bad_bounds",
         STATE_UNAVAILABLE,
@@ -1869,7 +1870,7 @@ async def test_climate_idle_setback_direction_safety_and_convergence(
             "supported_features": _TARGET_TEMP_FLAG,
         },
     )
-    assert bad_bounds_ad._idle_setback_ha_temp(hass.states.get("climate.bad_bounds")) is None
+    assert bad_bounds_ad._idle_setback(hass.states.get("climate.bad_bounds")) is None
 
     hass.states.async_set(
         "climate.dry_only_no_off",

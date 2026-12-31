@@ -232,19 +232,6 @@ def _interpolate_dim_points(
     return extrapolated if math.isfinite(extrapolated) else None
 
 
-def interpolate_dim_curve_watts(
-    dim_curve: Mapping[int, float] | Sequence[tuple[int, float]],
-    intensity_pct: float,
-) -> float | None:
-    """Estimate lamp wattage at ``intensity_pct`` from calibrated 10%-step dim buckets."""
-    if not dim_curve or not math.isfinite(intensity_pct):
-        return None
-    points = sorted(_normalize_dim_curve(dim_curve).items())
-    if not points:
-        return None
-    return _interpolate_dim_points(points, intensity_pct)
-
-
 def _remaining_days_by_phase(
     phase: GrowthPhase,
     genetics: GeneticsType,

@@ -30,6 +30,7 @@ from custom_components.kraut_control.const import (
     EXPORT_DIR_NAME,
     SNAPSHOTS_SUBDIR_NAME,
 )
+from custom_components.kraut_control.frontend import export_zip_archive as ez_archive
 from custom_components.kraut_control.frontend import export_zip_view as ezv
 from custom_components.kraut_control.frontend.const import API_EXPORT_ZIP_BASE_URL
 from custom_components.kraut_control.frontend.export_zip_view import (
@@ -848,7 +849,7 @@ def test_write_export_zip_security_containment_toctou_fifo_nan_and_cleanup(
     st_ok = ok_file.stat()
 
     # 1) Escaped symlink caught by is_relative_to(snapshots_root) even if pre-check bypassed
-    with patch.object(ezv, "_has_symlink_component", return_value=False):
+    with patch.object(ez_archive, "_has_symlink_component", return_value=False):
         assert (
             _open_verified_snapshot_fd(
                 base_dir, snapshots_root, f"{SNAPSHOTS_SUBDIR_NAME}/tent_a/run_001/sym_out.jpg"
@@ -858,7 +859,7 @@ def test_write_export_zip_security_containment_toctou_fifo_nan_and_cleanup(
 
     # 2) Intra-snapshots leaf symlink swap caught by O_NOFOLLOW during os.open
     with (
-        patch.object(ezv, "_has_symlink_component", return_value=False),
+        patch.object(ez_archive, "_has_symlink_component", return_value=False),
         patch.object(Path, "resolve", return_value=leaf_in),
     ):
         assert (

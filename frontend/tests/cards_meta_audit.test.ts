@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, test, vi } from "vitest";
 
@@ -36,13 +36,13 @@ const REPO_ROOT = resolve(import.meta.dirname, "../..");
 const DISALLOWED_BOTANICAL_TERM = ["ca", "nna", "bi", "s"].join("");
 
 function extractPythonCardTags(): string[] {
+  const dashboardDir = "custom_components/kraut_control/frontend/dashboard";
   const dashboardFiles = [
     "custom_components/kraut_control/frontend/field_guide.py",
-    "custom_components/kraut_control/frontend/dashboard/common.py",
-    "custom_components/kraut_control/frontend/dashboard/lung_rooms_view.py",
-    "custom_components/kraut_control/frontend/dashboard/sections_climate.py",
-    "custom_components/kraut_control/frontend/dashboard/sections_run.py",
-    "custom_components/kraut_control/frontend/dashboard/views.py",
+    ...readdirSync(resolve(REPO_ROOT, dashboardDir))
+      .filter((name) => name.endsWith(".py"))
+      .sort()
+      .map((name) => `${dashboardDir}/${name}`),
   ];
   const tags = new Set<string>();
   const re = /"custom:(kraut-control-[a-z0-9-]+-card)"/g;

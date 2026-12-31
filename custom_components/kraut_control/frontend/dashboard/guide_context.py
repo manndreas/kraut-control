@@ -8,7 +8,7 @@ from datetime import datetime
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, Final, Literal, NotRequired, Required, TypedDict
 
-from homeassistant.config_entries import ConfigEntryState, ConfigSubentry
+from homeassistant.config_entries import ConfigSubentry
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
@@ -60,7 +60,7 @@ from ...engine.models import (
 from ...engine.profiles import resolve_effective_targets
 from ...i18n import available_locales, normalize_language
 from ...identifiers import custom_recipe_label, entry_display_name
-from ...models import KrautControlConfigEntry, KrautControlRuntimeData
+from ...models import KrautControlConfigEntry
 from ..calibration_sensors import build_calibration_sensor_infos
 from ..const import SETTINGS_VIEW_PATH
 from ..field_guide import (
@@ -74,6 +74,7 @@ from ..schemas import (
     TentZoneEntityRef,
 )
 from .common import (
+    _active_coordinator,
     _has_sidebar_dashboard,
     _language_for_hass,
     _loaded_entries,
@@ -84,6 +85,7 @@ from .common import (
     _resolve_entry_dashboard_paths,
     _resolve_entry_in_list,
     _scoped_entity_registry_cache,
+    _strict_bool,
     _subview_paths_for,
 )
 
@@ -151,25 +153,6 @@ class _FieldGuideKwargs(TypedDict, total=False):
     tent_contexts: NotRequired[list[dict[str, object]] | None]
     setup_advisor: NotRequired[list[dict[str, object]] | None]
     settings_view_path: NotRequired[str | None]
-
-
-def _active_coordinator(entry: KrautControlConfigEntry) -> KrautControlCoordinator | None:
-    """Return the active coordinator for ``entry``, or ``None`` if unloaded/disabled/unloading."""
-    if entry.state is not ConfigEntryState.LOADED or entry.disabled_by is not None:
-        return None
-    runtime_data: object = getattr(entry, "runtime_data", None)
-    # HA leaves entry.state as LOADED during async_unload_entry teardown.
-    if (
-        not isinstance(runtime_data, KrautControlRuntimeData)
-        or runtime_data.coordinator.is_unloading is True
-    ):
-        return None
-    return runtime_data.coordinator
-
-
-def _strict_bool(raw: object, default: bool) -> bool:
-    """Return ``raw`` only when it is a strict ``bool``, else ``default``."""
-    return raw if isinstance(raw, bool) else default
 
 
 def _finite_float(raw: object, default: float) -> float:

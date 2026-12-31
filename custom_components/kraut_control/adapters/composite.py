@@ -1,11 +1,10 @@
-"""Composite hardware adapters (AC Infinity UIS, Mode Guard, Room Ventilation, Switched Power)."""
+"""Composite hardware adapters (AC Infinity UIS, Mode Guard, Switched Power)."""
 
 from __future__ import annotations
 
 import asyncio
 import logging
 import time
-import unicodedata
 from collections.abc import Callable, Iterable
 from datetime import datetime
 from typing import Final
@@ -23,7 +22,12 @@ from homeassistant.exceptions import HomeAssistantError, ServiceNotFound
 from ..coercion import clamp_finite_float, ensure_utc, opt_str
 from ..engine.models import ActuatorCommand, ActuatorRole, PriorityTier
 from ..entity_state import live_state
-from ._helpers import command_wants_off, match_option
+from ._helpers import (
+    command_wants_off,
+    format_adapter_error,
+    match_option,
+    normalize_option_token,
+)
 from .base import (
     DEFAULT_WRITE_GUARD,
     AdapterWriteResult,
@@ -34,14 +38,11 @@ from .base import (
 )
 from .entities import NumberActuatorAdapter
 from .override import ManualOverrideTracker
-from .room_ventilation import RoomVentilationAdapter, RoomVentilationSnapshot
 
 __all__ = [
     "UIS_CONFLICTING_MODES",
     "AcInfinityUisAdapter",
     "ModeGuardedAdapter",
-    "RoomVentilationAdapter",
-    "RoomVentilationSnapshot",
     "SwitchedPowerAdapter",
 ]
 
@@ -59,11 +60,6 @@ UIS_CONFLICTING_MODES: Final[frozenset[str]] = frozenset(
 )
 
 
-def _normalize_mode_token(value: str) -> str:
-    """Normalize a controller mode string for Unicode case-insensitive comparison."""
-    return unicodedata.normalize("NFC", value.strip()).casefold()
-
-
 def _dedupe_entity_ids(entity_ids: Iterable[str]) -> tuple[str, ...]:
     """Return stripped, non-empty entity IDs deduplicated in first-seen order."""
     seen: set[str] = set()
@@ -79,53 +75,11 @@ def _dedupe_entity_ids(entity_ids: Iterable[str]) -> tuple[str, ...]:
     return tuple(unique)
 
 
-def _format_error(err: Exception) -> str:
-    """Format an exception cleanly without empty parentheses on message-less ``TimeoutError``."""
-    return str(err) or type(err).__name__
-
-
 def _latest_timestamp(first: datetime | None, second: datetime) -> datetime:
     """Return the more recent of ``first`` and ``second``, comparing safely in UTC."""
     if first is None:
         return second
     return first if ensure_utc(first) >= ensure_utc(second) else second
-
-
-def _propagate_override_tracker(
-    adapter: HardwareAdapter,
-    tracker: ManualOverrideTracker | None,
-) -> None:
-    """Share the parent override tracker across arbitrarily nested composite adapters."""
-    adapter._override_tracker = tracker
-    if isinstance(adapter, (ModeGuardedAdapter, SwitchedPowerAdapter)):
-        _propagate_override_tracker(adapter._control_adapter, tracker)
-
-
-async def _dispatch_inner(
-    parent: HardwareAdapter,
-    inner: HardwareAdapter,
-    command: ActuatorCommand,
-    *,
-    ctx: Context | None = None,
-) -> AdapterWriteResult:
-    """Delegate dispatch to ``inner`` while sharing the parent's context and dispatch hook."""
-    prev_ctx = inner._active_dispatch_context
-    prev_in_dispatch = inner._in_dispatch
-    prev_hook = inner._pending_before_dispatch
-    effective_ctx = ctx if ctx is not None else parent._active_dispatch_context
-    inner._active_dispatch_context = effective_ctx
-    inner._in_dispatch = parent._in_dispatch
-    inner._pending_before_dispatch = parent._pending_before_dispatch
-    try:
-        return await inner._async_dispatch_command(command)
-    finally:
-        # Preserve lazy context allocation and hook consumption when outer skipped its own step.
-        if parent._active_dispatch_context is None and parent._in_dispatch:
-            parent._active_dispatch_context = inner._active_dispatch_context
-        parent._pending_before_dispatch = inner._pending_before_dispatch
-        inner._active_dispatch_context = prev_ctx
-        inner._in_dispatch = prev_in_dispatch
-        inner._pending_before_dispatch = prev_hook
 
 
 def _finalize_composite_result(
@@ -199,7 +153,11 @@ class ModeGuardedAdapter(HardwareAdapter):
             monotonic_fn=monotonic_fn,
         )
         # Share tracker after super().__init__() so inner writes emit echo windows cleanly.
-        _propagate_override_tracker(self, self._override_tracker)
+        self._control_adapter.bind_override_tracker(self.override_tracker)
+
+    def bind_override_tracker(self, tracker: ManualOverrideTracker | None) -> None:
+        super().bind_override_tracker(tracker)
+        self._control_adapter.bind_override_tracker(tracker)
 
     @property
     def control_adapter(self) -> HardwareAdapter:
@@ -241,7 +199,7 @@ class ModeGuardedAdapter(HardwareAdapter):
 
     @staticmethod
     def _mode_matches(mode_state: State, preferred: str) -> bool:
-        return _normalize_mode_token(mode_state.state) == _normalize_mode_token(preferred)
+        return normalize_option_token(mode_state.state) == normalize_option_token(preferred)
 
     def _read_preset_mode(self) -> str | None:
         if self._mode_entity_id is not None:
@@ -256,7 +214,7 @@ class ModeGuardedAdapter(HardwareAdapter):
             mode_state = live_state(self._hass, self._mode_entity_id)
             if (
                 mode_state is not None
-                and _normalize_mode_token(mode_state.state) in UIS_CONFLICTING_MODES
+                and normalize_option_token(mode_state.state) in UIS_CONFLICTING_MODES
             ):
                 return True
         return self._control_adapter.has_controller_mode_conflict()
@@ -306,6 +264,7 @@ class ModeGuardedAdapter(HardwareAdapter):
     ) -> AdapterWriteResult:
         mode_dispatched = False
         mode_err: Exception | None = None
+        step_timeout_s: float | None = None
         ctx: Context | None = None
         # Best-effort mode=Off before shutting down inner control: use a shorter inner
         # timeout so a hung select call raises TimeoutError and inner shutoff still runs.
@@ -315,8 +274,9 @@ class ModeGuardedAdapter(HardwareAdapter):
                 expected_state=off_opt,
                 entity_ids=(self._mode_entity_id,),
             )
+            step_timeout_s = best_effort_step_timeout_seconds()
             try:
-                async with asyncio.timeout(best_effort_step_timeout_seconds()):
+                async with asyncio.timeout(step_timeout_s):
                     await self._hass.services.async_call(
                         "select",
                         "select_option",
@@ -327,7 +287,7 @@ class ModeGuardedAdapter(HardwareAdapter):
                 mode_dispatched = True
             except (HomeAssistantError, TimeoutError, ServiceNotFound) as err:
                 mode_err = err
-        res = await _dispatch_inner(self, self._control_adapter, command, ctx=ctx)
+        res = await self._async_dispatch_child(self._control_adapter, command, ctx=ctx)
         if mode_err is not None:
             if not res.dispatched and not res.coalesced:
                 # Neither mode-select off nor inner control shutoff took effect; surface the fault.
@@ -335,7 +295,7 @@ class ModeGuardedAdapter(HardwareAdapter):
             _LOGGER.warning(
                 "Controller mode select off failed for %s (%s), but control command ran",
                 self._actuator_id,
-                _format_error(mode_err),
+                format_adapter_error(mode_err, timeout_s=step_timeout_s),
             )
         return _finalize_composite_result(
             control_adapter=self._control_adapter,
@@ -384,7 +344,7 @@ class ModeGuardedAdapter(HardwareAdapter):
                 context=ctx,
             )
             mode_dispatched = True
-        res = await _dispatch_inner(self, self._control_adapter, command, ctx=ctx)
+        res = await self._async_dispatch_child(self._control_adapter, command, ctx=ctx)
         return _finalize_composite_result(
             control_adapter=self._control_adapter,
             command=command,
@@ -496,7 +456,11 @@ class SwitchedPowerAdapter(HardwareAdapter):
         )
         # Share tracker after super().__init__() so inner_control emits echo windows without
         # double-registering its own convergence check (factory passes override_tracker=None).
-        _propagate_override_tracker(self, self._override_tracker)
+        self._control_adapter.bind_override_tracker(self.override_tracker)
+
+    def bind_override_tracker(self, tracker: ManualOverrideTracker | None) -> None:
+        super().bind_override_tracker(tracker)
+        self._control_adapter.bind_override_tracker(tracker)
 
     @property
     def control_adapter(self) -> HardwareAdapter:
@@ -615,6 +579,7 @@ class SwitchedPowerAdapter(HardwareAdapter):
         # Best-effort inner control off with a shorter inner timeout so a hung dimmer/UIS
         # call never triggers outer CancelledError and skips opening the mains relay.
         inner_err: Exception | None = None
+        step_timeout_s: float | None = None
         inner_on, inner_pct, _ = self._control_adapter._read_hardware_state()
         should_dispatch_inner = (
             inner_on
@@ -624,9 +589,10 @@ class SwitchedPowerAdapter(HardwareAdapter):
             or self._mode_entity_requires_off()
         )
         if should_dispatch_inner:
+            step_timeout_s = best_effort_step_timeout_seconds()
             try:
-                async with asyncio.timeout(best_effort_step_timeout_seconds()):
-                    await _dispatch_inner(self, self._control_adapter, command, ctx=ctx)
+                async with asyncio.timeout(step_timeout_s):
+                    await self._async_dispatch_child(self._control_adapter, command, ctx=ctx)
             except (HomeAssistantError, TimeoutError, ServiceNotFound) as err:
                 inner_err = err
         # Refresh downstream echo window right before opening the relay so power-down transients
@@ -643,7 +609,7 @@ class SwitchedPowerAdapter(HardwareAdapter):
             _LOGGER.warning(
                 "Inner control off call failed for %s (%s), but power relay %s was turned off",
                 self._actuator_id,
-                _format_error(inner_err),
+                format_adapter_error(inner_err, timeout_s=step_timeout_s),
                 self._power_switch_entity_id,
             )
         self._control_adapter.sync_sibling_command(command)
@@ -679,7 +645,7 @@ class SwitchedPowerAdapter(HardwareAdapter):
                 context=ctx,
             )
             relay_dispatched = True
-        res = await _dispatch_inner(self, self._control_adapter, command, ctx=ctx)
+        res = await self._async_dispatch_child(self._control_adapter, command, ctx=ctx)
         return _finalize_composite_result(
             control_adapter=self._control_adapter,
             command=command,

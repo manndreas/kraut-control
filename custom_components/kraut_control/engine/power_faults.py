@@ -90,13 +90,6 @@ _EMPTY_TANK_ROLES: Final[frozenset[ActuatorRole]] = frozenset(
 )
 
 
-def _is_held_or_excluded(act: ActuatorStateSnapshot, now_utc: datetime) -> bool:
-    """Return True when ``act`` has an active exclusion or manual hold at UTC ``now_utc``."""
-    if act.excluded and (act.excluded_until is None or ensure_utc(act.excluded_until) > now_utc):
-        return True
-    return act.manual_hold_until is not None and ensure_utc(act.manual_hold_until) > now_utc
-
-
 def _command_is_active(cmd: ActuatorCommand) -> bool:
     """Return True when ``cmd`` actively commands power to at least one output channel."""
     if not cmd.turn_on:
@@ -115,7 +108,7 @@ def _eligible_power_w(
 ) -> float | None:
     """Return non-negative finite wattage when actuator is on, unheld, unshared, and settled."""
     now = ensure_utc(now_utc)
-    if not act.is_on or act.power_sensor_shared or _is_held_or_excluded(act, now):
+    if not act.is_on or act.power_sensor_shared or act.is_held_or_excluded_at(now):
         return None
     power_w = strict_finite_float(act.power_w)
     if power_w is None or power_w < 0.0:

@@ -6,7 +6,8 @@ import asyncio
 import logging
 import time
 from abc import ABC, abstractmethod
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Final, Literal
@@ -34,7 +35,7 @@ from ..entity_state import (
     power_watts_from_state,
     supported_features,
 )
-from ._helpers import command_wants_off
+from ._helpers import command_wants_off, format_adapter_error
 from .override import ManualOverrideTracker
 
 _LOGGER = logging.getLogger(__name__)
@@ -218,6 +219,15 @@ class HardwareAdapter(ABC):
     def role(self) -> ActuatorRole:
         """Return the capability role fulfilled by this adapter."""
         return self._role
+
+    @property
+    def override_tracker(self) -> ManualOverrideTracker | None:
+        """Return the manual-override tracker bound to this adapter, if any."""
+        return self._override_tracker
+
+    def bind_override_tracker(self, tracker: ManualOverrideTracker | None) -> None:
+        """Share an outer composite's override tracker without re-registering convergence checks."""
+        self._override_tracker = tracker
 
     @property
     def power_sensor_entity_id(self) -> str | None:
@@ -436,11 +446,7 @@ class HardwareAdapter(ABC):
         self._consecutive_dispatch_failures += 1
         self._last_failed_monotonic = self._now_monotonic()
         self._last_failed_command = command
-        err_detail = (
-            f"{type(err).__name__} ({timeout_s:g}s)"
-            if isinstance(err, TimeoutError) and not str(err)
-            else (str(err) or type(err).__name__)
-        )
+        err_detail = format_adapter_error(err, timeout_s=timeout_s)
         _LOGGER.warning(
             "Failed to dispatch %s command to %s (%s): %s",
             command.role.value,
@@ -598,6 +604,42 @@ class HardwareAdapter(ABC):
             self._pending_before_dispatch = None
             hook(ctx)
         return ctx
+
+    @contextmanager
+    def _delegate_dispatch_to(
+        self,
+        child: HardwareAdapter,
+        *,
+        ctx: Context | None = None,
+    ) -> Iterator[None]:
+        """Share this adapter's dispatch context and hook with ``child`` for one inner call."""
+        prev_ctx = child._active_dispatch_context
+        prev_in_dispatch = child._in_dispatch
+        prev_hook = child._pending_before_dispatch
+        child._active_dispatch_context = ctx if ctx is not None else self._active_dispatch_context
+        child._in_dispatch = self._in_dispatch
+        child._pending_before_dispatch = self._pending_before_dispatch
+        try:
+            yield
+        finally:
+            # Preserve lazy context allocation and hook consumption when outer skipped its own step.
+            if self._active_dispatch_context is None and self._in_dispatch:
+                self._active_dispatch_context = child._active_dispatch_context
+            self._pending_before_dispatch = child._pending_before_dispatch
+            child._active_dispatch_context = prev_ctx
+            child._in_dispatch = prev_in_dispatch
+            child._pending_before_dispatch = prev_hook
+
+    async def _async_dispatch_child(
+        self,
+        child: HardwareAdapter,
+        command: ActuatorCommand,
+        *,
+        ctx: Context | None = None,
+    ) -> AdapterWriteResult:
+        """Delegate ``_async_dispatch_command`` to ``child`` sharing context and dispatch hook."""
+        with self._delegate_dispatch_to(child, ctx=ctx):
+            return await child._async_dispatch_command(command)
 
     def sync_sibling_command(self, command: ActuatorCommand) -> None:
         """Record a command applied to the same underlying entity by a sibling role adapter."""

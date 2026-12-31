@@ -30,7 +30,6 @@ from custom_components.kraut_control.calibration import (
     normalize_sensor_calibrations,
     prune_sensor_calibrations,
     resolve_sensor_calibration,
-    salt_equilibrium_rh_pct,
     validate_calibration_offset,
 )
 from custom_components.kraut_control.const import (
@@ -290,8 +289,8 @@ def test_normalize_resolve_and_apply_calibration_safety() -> None:
     assert math.copysign(1.0, apply_sensor_calibration(-1.0, 1.0, metric="temp")) == 1.0
 
 
-def test_calibration_age_reminder_and_salt_curves() -> None:
-    """Verify 365-day reminder boundary and Greenspan (1977) NaCl / MgCl2 equilibrium curves."""
+def test_calibration_age_and_reminder() -> None:
+    """Verify 365-day reminder boundary and future-date clamping."""
     today = date(2026, 6, 15)
     assert calibration_age_days(None, today=today) is None
     assert calibration_age_days("bad", today=today) is None
@@ -303,22 +302,6 @@ def test_calibration_age_reminder_and_salt_curves() -> None:
     assert is_calibration_due("2025-06-16", today=today) is False
     assert is_calibration_due("2025-06-15", today=today) is True
     assert is_calibration_due("2026-06-05", today=today, reminder_days=10) is True
-
-    # Greenspan (1977) reference points across 0..50 C plus clamping and non-finite fallback.
-    assert salt_equilibrium_rh_pct("nacl", 20.0) == pytest.approx(75.47, abs=0.02)
-    assert salt_equilibrium_rh_pct("nacl", 25.0) == pytest.approx(75.29, abs=0.02)
-    assert salt_equilibrium_rh_pct("nacl", 0.0) == pytest.approx(75.51, abs=0.02)
-    assert salt_equilibrium_rh_pct("nacl", 50.0) == pytest.approx(74.43, abs=0.02)
-    assert salt_equilibrium_rh_pct("nacl", -10.0) == salt_equilibrium_rh_pct("nacl", 0.0)
-    assert salt_equilibrium_rh_pct("nacl", 80.0) == salt_equilibrium_rh_pct("nacl", 50.0)
-    assert salt_equilibrium_rh_pct("nacl", float("nan")) == salt_equilibrium_rh_pct("nacl", 20.0)
-
-    assert salt_equilibrium_rh_pct("mgcl2", 20.0) == pytest.approx(33.07, abs=0.02)
-    assert salt_equilibrium_rh_pct("mgcl2", 25.0) == pytest.approx(32.78, abs=0.02)
-    assert salt_equilibrium_rh_pct("mgcl2", 0.0) == pytest.approx(33.66, abs=0.02)
-    assert salt_equilibrium_rh_pct("mgcl2", 50.0) == pytest.approx(30.54, abs=0.02)
-    assert salt_equilibrium_rh_pct("mgcl2", -5.0) == salt_equilibrium_rh_pct("mgcl2", 0.0)
-    assert salt_equilibrium_rh_pct("mgcl2", 75.0) == salt_equilibrium_rh_pct("mgcl2", 50.0)
 
 
 def test_calibration_formatting_and_clean_id_helpers() -> None:

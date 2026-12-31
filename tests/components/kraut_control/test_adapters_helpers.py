@@ -1,9 +1,8 @@
-"""Unit tests for shared numeric, attribute, and option-matching adapter helpers."""
+"""Unit tests for shared numeric, attribute, error-formatting, and option-matching helpers."""
 
 from __future__ import annotations
 
 import math
-import sys
 from enum import Enum, IntEnum, StrEnum
 from typing import Any
 
@@ -11,13 +10,15 @@ from homeassistant.components.climate import HVACMode
 from homeassistant.components.fan import FanEntityFeature
 from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN
 from homeassistant.core import State
+from homeassistant.exceptions import HomeAssistantError
 
 from custom_components.kraut_control import entity_state
 from custom_components.kraut_control.adapters._helpers import (
     attr_float,
     command_wants_off,
-    finite_num,
+    format_adapter_error,
     match_option,
+    normalize_option_token,
     supported_features,
 )
 from custom_components.kraut_control.engine.models import ActuatorCommand, ActuatorRole
@@ -39,45 +40,36 @@ class _ModernStrEnum(StrEnum):
     BOOST = "Boost"
 
 
-def test_finite_num_valid_normalization_and_rejections() -> None:
-    """Accept finite real numbers, normalize -0.0 to +0.0, and reject bool/non-finite/overflow."""
-    assert finite_num(0) == 0.0
-    assert type(finite_num(0)) is float
-    assert finite_num(42) == 42.0
-    assert finite_num(-3.25) == -3.25
-    assert finite_num(sys.float_info.max) == sys.float_info.max
-    assert finite_num(-sys.float_info.max) == -sys.float_info.max
-    assert finite_num(5e-324) == 5e-324
-    assert finite_num(-5e-324) == -5e-324
-
-    enum_val = finite_num(_SampleIntEnum.HIGH)
-    assert enum_val == 2.0 and type(enum_val) is float
-
-    for zero_in in (0, 0.0, -0.0):
-        zero_out = finite_num(zero_in)
-        assert zero_out == 0.0
-        assert type(zero_out) is float
-        assert math.copysign(1.0, zero_out) == 1.0
-
-    invalid_inputs: tuple[object, ...] = (
-        True,
-        False,
-        float("nan"),
-        float("inf"),
-        float("-inf"),
-        10**400,
-        -(10**400),
-        "0",
-        "42.5",
-        "",
-        b"42.5",
-        None,
-        [],
-        {},
-        object(),
+def test_format_adapter_error_covers_timeouts_and_generic_exceptions() -> None:
+    """Include finite non-negative timeout durations on message-less TimeoutError instances."""
+    assert format_adapter_error(HomeAssistantError("relay offline")) == "relay offline"
+    assert format_adapter_error(HomeAssistantError("relay offline"), timeout_s=5.0) == (
+        "relay offline"
     )
-    for bad in invalid_inputs:
-        assert finite_num(bad) is None
+    assert format_adapter_error(HomeAssistantError()) == "HomeAssistantError"
+    assert format_adapter_error(TimeoutError("gateway timed out"), timeout_s=15.0) == (
+        "gateway timed out"
+    )
+
+    assert format_adapter_error(TimeoutError(), timeout_s=15.0) == "TimeoutError (15s)"
+    assert format_adapter_error(TimeoutError(), timeout_s=0.05) == "TimeoutError (0.05s)"
+    assert format_adapter_error(TimeoutError(), timeout_s=0.0) == "TimeoutError (0s)"
+    assert format_adapter_error(TimeoutError(), timeout_s=-0.0) == "TimeoutError (0s)"
+
+    # Missing, negative, or non-finite timeouts fall back cleanly to the exception class name.
+    assert format_adapter_error(TimeoutError()) == "TimeoutError"
+    assert format_adapter_error(TimeoutError(), timeout_s=None) == "TimeoutError"
+    assert format_adapter_error(TimeoutError(), timeout_s=-1.0) == "TimeoutError"
+    assert format_adapter_error(TimeoutError(), timeout_s=float("nan")) == "TimeoutError"
+    assert format_adapter_error(TimeoutError(), timeout_s=float("inf")) == "TimeoutError"
+
+
+def test_normalize_option_token_trims_and_canonicalizes_unicode() -> None:
+    """Strip surrounding whitespace and fold Unicode NFC/NFD equivalents consistently."""
+    assert normalize_option_token("  Timer To On \t") == "timer to on"
+    assert normalize_option_token("GROß") == normalize_option_token("gross")
+    assert normalize_option_token("Cafe\u0301") == normalize_option_token("CAFÉ")
+    assert normalize_option_token("   ") == ""
 
 
 def test_command_wants_off_semantics_and_guards() -> None:
