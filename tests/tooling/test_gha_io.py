@@ -49,6 +49,7 @@ def test_env_or_arg_and_path_resolution(tmp_path: Path, monkeypatch: pytest.Monk
     assert resolve_github_output("   ") is None
     assert resolve_github_output(str(tmp_path / "override.txt")) == tmp_path / "override.txt"
     monkeypatch.delenv("GITHUB_OUTPUT", raising=False)
+    monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
     assert resolve_github_output() is None
     assert resolve_optional_path(None, "GITHUB_STEP_SUMMARY") is None
 
