@@ -667,7 +667,7 @@ Verify every new or redesigned card against this checklist before merging:
     `export-schema-check`, `i18n-check`, `simulate`, `js-check`
     (`ws-types-check`, Biome, `tsc --noEmit`, `frontend/build.mjs --check`,
     `check:js-syntax`, `svg-check`, Vitest + V8 coverage incl.
-    `css_parity.test.ts`), `docs-lint`, `test` (`pytest` `>= 98%` branch
+    `css_parity.test.ts`), `docs-lint`, `test` (`pytest` `>= 99.5%` branch
     coverage), and `test-browser` (real Chromium).
 
 ---

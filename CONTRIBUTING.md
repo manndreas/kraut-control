@@ -105,7 +105,7 @@ make deploy-check                                       # read-only preflight + 
 make deploy                                             # install/update local tree + HA restart
 make deploy DEPLOY_ARGS="--build --blueprints --yes"    # pass extra CLI flags via DEPLOY_ARGS
 make deploy-official                                    # restore latest official GitHub Release
-python -m tools.deploy_ha --release v0.14.0 --apply --restart
+python -m tools.deploy_ha --release v0.15.0 --apply --restart
 python -m tools.deploy_ha --rollback tmp/ha-backups/<file>.tar.gz --apply --restart
 ```
 
@@ -136,7 +136,7 @@ python -m tools.deploy_ha --rollback tmp/ha-backups/<file>.tar.gz --apply --rest
   translations, then run `make check` (or `make check-full` when UI/browser
   layout changed) before opening a pull request.
 - **Tests:** Add focused tests for new behavior or fixes. Python requires
-  `>= 98%` statement and branch coverage (`pyproject.toml`), and the frontend
+  `>= 99.5%` statement and branch coverage (`pyproject.toml`), and the frontend
   TypeScript suite enforces `>= 98%` aggregate V8 coverage plus per-file floors
   (`vitest.config.ts`).
 - **Snapshots:** If entity, diagnostics, dashboard, or export-schema snapshots

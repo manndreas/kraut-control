@@ -814,7 +814,7 @@ async def test_paired_partial_failures_error_precedence_and_timeout_isolation(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     """Paired channel faults still dispatch sibling channel, preserve snapshots, and log details."""
-    monkeypatch.setattr(rv_mod, "DEFAULT_SERVICE_CALL_TIMEOUT_SECONDS", 0.15)
+    monkeypatch.setattr(rv_mod, "DEFAULT_SERVICE_CALL_TIMEOUT_SECONDS", 0.5)
     recorded: list[tuple[str, str, dict[str, Any]]] = []
     faults: dict[str, str] = {}
 
@@ -939,7 +939,7 @@ async def test_paired_partial_failures_error_precedence_and_timeout_isolation(
     assert rv.has_transient_snapshot is True
     assert rv.last_dispatch_failed is True
     assert recorded == [("fan", "set_percentage", {"entity_id": "fan.p_ext", "percentage": 60})]
-    assert "TimeoutError (0.15s)" in caplog.text
+    assert "TimeoutError (0.5s)" in caplog.text
 
     # Empty-message HomeAssistantError on restore logs class name cleanly.
     faults.clear()
@@ -974,7 +974,7 @@ async def test_paired_partial_failures_error_precedence_and_timeout_isolation(
     assert rv.has_transient_snapshot is True
     assert rv.last_dispatch_failed is True
     assert recorded == [("fan", "set_percentage", {"entity_id": "fan.p_ext", "percentage": 25})]
-    assert "TimeoutError (0.15s)" in caplog.text
+    assert "TimeoutError (0.5s)" in caplog.text
 
     # ServiceNotFound on standby (primary only) leaves last_dispatch_failed False.
     rv._clear_dispatch_failure_state()

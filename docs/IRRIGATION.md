@@ -19,10 +19,10 @@ fundamentals, see the Field Guide chapters
 *\*The preset pulse durations (`20 s` / `15 s` / `12 s`) are horticultural
 reference targets (surfaced as Field Guide hints); each zone's actual shot
 duration is configured via `pulse_seconds` (default `20 s`, range `1–600 s`),
-while VWC bands (Veg band for **Seedling** through **Late Veg**; Flower band for
-**Stretch**, **Early Flower**, and **Late Flower**), soak pauses, daytime
-crop-steering windows, and `ΔVWC` watchdog thresholds are enforced directly by
-the selected substrate preset.*
+while VWC bands (Veg band for **Propagation / Cloning** through **Late Veg**;
+Flower band for **Stretch**, **Early Flower**, and **Late Flower**), soak
+pauses, daytime crop-steering windows, and `ΔVWC` watchdog thresholds are
+enforced directly by the selected substrate preset.*
 
 - **Root oxygenation & Pulse & Soak physics:** Because oxygen diffuses roughly
   `10,000×` slower through water than through air (Drew, 1997; Marschner, 2012),
@@ -147,7 +147,8 @@ smaller than `pulse_seconds`).
 ## Five-Layer Flood & Hardware Safety Interlocks
 
 Every automatic and manual watering action is protected by five independent
-layers evaluated in strict `P0 → P1 → P2` safety precedence (`locked_leak` →
+irrigation layers evaluated below `P0` emergency fire shutdown in strict
+`P0 → P1 → P2` safety precedence (`locked_fire` → `locked_leak` →
 `locked_pulse_watchdog` → `locked_daily_cap` → `locked_no_moisture_response` →
 `leak_sensor_unavailable` → `locked_empty_reservoir`):
 

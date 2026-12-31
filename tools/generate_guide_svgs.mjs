@@ -2383,7 +2383,7 @@ function buildCh15ControlTheory() {
     {
       code: "P0",
       name: "Life, Fire & Flood Safety",
-      ex: "Leak lockout · ≥43 °C cutoff · pulse watchdog",
+      ex: "Fire shutdown · leak lockout · ≥43 °C cutoff · watchdog",
       col: "#b82d2d",
       bg: "#fde6e6",
     },

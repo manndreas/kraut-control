@@ -11,7 +11,7 @@ docs, temporary active plans under `plans/`, and compact completion logs under
 `archive/`:
 
 - [Architecture Decision Records (ADRs)](./ADRS.md) — durable architectural
-  decisions (`ADR-1`–`ADR-19`) and explicit non-goals
+  decisions (`ADR-1`–`ADR-22`) and explicit non-goals
 - [Low-Level Feature Inventory](./FEATURE_INVENTORY.md) — code-verified census
   and rating matrix across all backend, frontend, dashboard, and tooling
   capabilities
@@ -99,7 +99,7 @@ make lint               # run ruff format --check and ruff check across custom_c
 make hygiene            # verify CodeQL workflow presence, 40-char workflow/action SHA pins, and tracked executable bits
 make format             # auto-format Python (Ruff) and TypeScript/JS (Biome) files
 make mypy               # run strict mypy type checking across custom_components, tests, and tools
-make test               # run pytest in parallel with >= 98% statement and branch coverage gate
+make test               # run pytest in parallel with >= 99.5% statement and branch coverage gate
 make frontend-build     # compile frontend/src/ (TypeScript + Lit) into code-split ESM chunks via esbuild
 make js-check           # verify ws-types-check, svg-check, Biome, tsc --noEmit, build:check, parallel node --check, and Vitest V8 coverage
 make docs-lint          # run pinned local markdownlint-cli2 on all tracked Markdown files

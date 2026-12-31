@@ -174,8 +174,9 @@ and add a **Curing container** subentry per container:
     enzymatic curing stalls.
 - **Curing phase climate behavior:** In **Autopilot**, **Advisor**, and
   **Standby** modes, **Curing / Standby** runs passive standby monitoring
-  (actuators released, `0/24` with `lock_light_off`; `P0` leak cutoffs and
-  container monitoring remain active). If you want active tent or Lung-Room
+  (actuators released, `0/24` with `lock_light_off`; `P0` smoke/heat emergency
+  fire shutdown, `P0` leak cutoffs, and container monitoring remain armed in
+  Drying, Curing, and Standby). If you want active tent or Lung-Room
   climate conditioning for a dedicated curing cabinet, switch **Operating
   mode** to **Manual** — unset manual targets auto-seed to `19.0 °C` /
   `60% RH` (`temp_rh`) from the built-in `17.0–21.0 °C` / `58–62% RH`
@@ -222,7 +223,9 @@ drying tents without a grow light):
   top-first alert banner on standalone cards), shared-scale (`45–75%` default,
   auto-expanding) `58–62% RH` sweet-spot gauges with `< 55%` stall and
   burp-threshold markers, clickable humidity and temperature probes (including
-  offline state), persisted last-burped timestamps, and an inline **Log burp**
+  offline state, per-container calibration offset badges with `Raw → corrected`
+  tooltips, and calm yearly recalibration-due reminders), persisted last-burped
+  timestamps, and an inline **Log burp**
   container picker (`Escape` cancels; defaults to due jars or skips **Too dry**
   / offline jars and warns before logging a `< 55% RH` container) writing via
   `kraut_control.add_journal_entry` with `curing_container_ids` so last-burped

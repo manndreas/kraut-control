@@ -12,7 +12,7 @@ Chapters `00–10` focus on practical decisions in front of your tent. This bonu
 > - **Pure physics instead of a black box:** Every control tick calculates exact actuator commands (`TickResult`) locally and reproducibly from sensor readings (`TickSnapshot`) — 100% offline with zero AI in the control loop.
 > - **Absolute humidity (`g/m³`) beats `% RH`:** Only actual water mass per cubic meter tells you reliably whether Lung-Room air or HRV/ERV ventilation can physically dry your tent.
 > - **Built-in protection against bad sensors & short-cycling:** A median filter rejects single rogue probes, exhaust PI control freezes at physical limits (anti-windup), and `3 min` minimum timers protect compressors and relays.
-> - **Safety always wins (`P0`–`P4`):** Emergency leak or overheat shutoffs (`P0`) and mold or dark-period guards (`P1`) always override comfort targets, quiet hours, or manual holds.
+> - **Safety always wins (`P0`–`P4`):** Emergency fire, leak, or overheat shutoffs (`P0`) and mold or dark-period guards (`P1`) always override comfort targets, quiet hours, or manual holds.
 
 ## On This Page
 
@@ -173,7 +173,7 @@ The factor depends strongly on lamp spectrum (Thimijan & Heins, 1983): because l
 
 ## Multi-Sensor Fusion & Outlier Rejection
 
-Implemented in [`engine/fusion.py`](../../../custom_components/kraut_control/engine/fusion.py).
+Implemented in [`engine/fusion.py`](../../../custom_components/kraut_control/engine/fusion.py) and [`engine/sensor_plausibility.py`](../../../custom_components/kraut_control/engine/sensor_plausibility.py).
 
 1. **Placement isolation, staleness & physical bounds:** Probes marked `monitor_only` are strictly excluded before fusion, outlier filtering, and fault checks (charts only). Stale (`> 60 min` in tent/Lung Room), unavailable, or non-finite readings drop out and set `degraded = True`. Plausible control probes must lie within `[−40, +70] °C` and `[1, 100]% RH`.
 2. **Two-stage placement-aware median outlier filter:**
@@ -184,6 +184,11 @@ Implemented in [`engine/fusion.py`](../../../custom_components/kraut_control/eng
    - **Mold & dew-point guard (`P1`):** Always evaluates conservatively across active `canopy` + `lower` probes using the **highest RH** and **lowest temperature** (never less protective than the fused `P3` reading).
    - **Thermal light dimming & shutoff (`P1`/`P0`):** Uses the maximum of active `canopy` probes first; if all canopy probes go offline or stale, falls back deterministically (`upper → controller_probe → lower`, never `monitor_only`) and flags `sensor_degraded`.
 4. **Vertical stratification detection:** Compares group means (`top − bottom`, priority `upper` vs. `lower` → `canopy` vs. `lower` → `upper` vs. `canopy`). Gradients above `|ΔT| > 3.0 °C` or `|ΔRH| > 10.0% RH` trigger a proportional `P3` circulation mixing boost (`+15` to `+30` percentage points in `5%` steps, respecting quiet hours and the `25%` Drying cap) plus a post-warmup (`72 h`) Setup Advisor tip when sustained (`≥ 15%` of observed hours).
+5. **Four sensor plausibility guards beyond staleness (`sensor_plausibility.py`):**
+   - **Saturated RH (`saturated_rh`):** Flags capacitive humidity probes stuck at `≥ 99.0%` for `≥ 30 min` (`1,800 s`) during active dehumidification (clears below `98.0%`, exempt under a Propagation/Seedling dome). Multi-probe tents exclude only the faulty probe; single-probe RH loss pauses moisture appliances safely without weakening `P0`/`P1` thermal protection.
+   - **Flatline (`flatline`):** Flags frozen ADC/radio readings unchanging within `±0.001` for `≥ 3 h` (`10,800 s`) during active climate control or light transitions (disabled during passive Standby/Curing monitoring).
+   - **Implausible jump (`implausible_jump`):** Rejects sudden raw jumps exceeding `5.0 °C` or `25.0% RH` within `≤ 120 s` (absorbing a single-tick glitch silently, faulting on sustained jumps, suppressing while doors/windows are open plus a `5 min` cooldown, and re-baselining cleanly after `5 min` at a consistent new plateau).
+   - **Multi-probe disagreement (`probe_disagreement`):** Surfaces calibrated sibling-probe divergence flagged by the median fusion stage (`±4.0 °C` / `±12.0% RH` co-located) as a dedicated plausibility fault.
 
 ## PI Exhaust Control, Hysteresis, Circulation & Deterministic Priorities
 
@@ -226,7 +231,7 @@ Every actuator command carries an explicit `PriorityTier` (`0` highest, `4` lowe
 
 | Tier | Protection Layer | Key Triggers & Hard Preemption Rules |
 | --- | --- | --- |
-| **`P0`** | **Life & Flood Safety** | Water-leak valve lockout, irrigation pulse watchdog, critical thermal light shutoff (`≥ 43.0 °C`, `3.0 °C` hysteresis), emergency max exhaust purge, heater/dehumidifier OFF. Bypasses Standby, Advisor, tending, cycle guards, manual holds, and exclusions (for OFF cutoffs). |
+| **`P0`** | **Life, Fire & Flood Safety** | Smoke/heat emergency fire shutdown (restart-persisted all-load electrical & air-moving cutoff across growboxes and coupled Lung Rooms until admin acknowledgement), water-leak valve lockout, irrigation pulse watchdog, critical thermal light shutoff (`≥ 43.0 °C`, `3.0 °C` hysteresis), emergency max exhaust purge, heater/dehumidifier OFF. Bypasses Standby, Advisor, Curing, tending, cycle guards, manual holds, and exclusions (for OFF cutoffs). |
 | **`P1`** | **Crop & Mold Guard** | *Botrytis*/dew-point & carbon-filter/room mold ceilings (`100%` room ventilation on room mold breach), linear thermal light dimming (`> 31.0 °C`), missing-temp fail-safe (`70%` light / `60%` exhaust), flowering dark-period light-leak guard, irrigation daily-cap & `ΔVWC` watchdogs, curing burp alert (`≥ 64% RH`). Bypasses quiet hours, cycle guards, and manual holds. |
 | **`P2`** | **Equipment & Filter Guard** | Psychrometric pre-dark purge, tending/maintenance/window-open pauses, empty-tank shutoff (`< 2.5 W` after `90 s`), actuator power faults, PPFD occlusion (`≤ 10 µmol/m²/s`), empty-reservoir / dry-run pump lockout, inspection light (`15%`). |
 | **`P3`** | **Agronomic Targets** | Leaf VPD / RH / Temp PI exhaust, conflict balancing, tent & Lung-Room appliances, opt-in heat-limited light trim (`0–20%`), stratification & breeze circulation, `CO₂` fresh-air boost (`< 400 ppm` lights-on or `> 1,200 ppm` up to `50%` room ventilation). |
@@ -234,7 +239,7 @@ Every actuator command carries an explicit `PriorityTier` (`0` highest, `4` lowe
 
 In shared Lung Rooms, [`arbitrate_lung_room`](../../../custom_components/kraut_control/engine/arbiter.py) resolves competing demands from active-control tents (`AUTOPILOT` / `MANUAL`) deterministically (`ADVISOR` and `STANDBY` never hijack hardware, while open windows pause globally at `P2`). Higher-priority tiers always dominate strictly.
 
-When opposing demands share the same tier, a fixed tie-break applies: for heating vs. cooling, a temperature-error margin of `≥ 0.5 °C` wins first. Otherwise — and always for dehumidifying vs. humidifying — demands rank by `(axis_priority, phase_mold_sensitivity)` (*Drying → Late Flower → Early Flower → Stretch → Curing → Late Veg → Early Veg → Seedling*), favoring dehumidifying/cooling on equal phase before breaking remaining winner-attribution ties by `growbox_id`. Same-direction demands across multiple tents adopt the strictest bounded setpoint (`min` for cooling and RH targets, `max` for heating). Because the entire control loop is pure, deterministic math, every decision is reproducible offline and inspectable in diagnostics with zero cloud or black-box AI dependency.
+When opposing demands share the same tier, a fixed tie-break applies: for heating vs. cooling, a temperature-error margin of `≥ 0.5 °C` wins first. Otherwise — and always for dehumidifying vs. humidifying — demands rank by `(axis_priority, phase_mold_sensitivity)` (*Drying → Late Flower → Early Flower → Stretch → Curing → Late Veg → Early Veg → Seedling → Propagation*), favoring dehumidifying/cooling on equal phase before breaking remaining winner-attribution ties by `growbox_id`. Same-direction demands across multiple tents adopt the strictest bounded setpoint (`min` for cooling and RH targets, `max` for heating). Because the entire control loop is pure, deterministic math, every decision is reproducible offline and inspectable in diagnostics with zero cloud or black-box AI dependency.
 
 ## Scientific References
 
