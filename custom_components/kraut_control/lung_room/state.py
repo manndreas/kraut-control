@@ -99,6 +99,7 @@ class _SharedRoomRuntime:
     member_configs: dict[str, _RoomConfigSignature] = field(default_factory=dict)
     member_refresh_callbacks: dict[str, Callable[[], object]] = field(default_factory=dict)
     activity: ActuatorActivityTracker = field(default_factory=ActuatorActivityTracker)
+    safety_codes_by_entry: dict[str, set[str]] = field(default_factory=dict)
     was_standby: bool = True
     last_result: LungRoomArbitrationResult | None = None
     room_fire_latch: FireShutdownLatch | None = None
@@ -211,12 +212,17 @@ def detach_room_member(room: _SharedRoomRuntime, entry_id: str) -> bool:
         or entry_id in room.member_configs
         or entry_id in room.member_refresh_callbacks
         or entry_id in room.demands
+        or entry_id in room.safety_codes_by_entry
     )
     room.registered_entries.discard(entry_id)
     room.member_subentries.pop(entry_id, None)
     room.member_configs.pop(entry_id, None)
     room.member_refresh_callbacks.pop(entry_id, None)
     room.demands.pop(entry_id, None)
+    room.safety_codes_by_entry.pop(entry_id, None)
+    room.activity.logged_safety_codes = (
+        set().union(*room.safety_codes_by_entry.values()) if room.safety_codes_by_entry else set()
+    )
     return was_member
 
 

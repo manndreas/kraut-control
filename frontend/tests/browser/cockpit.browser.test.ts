@@ -2336,3 +2336,218 @@ test("kc-tooltip supports keyboard focus open, Escape focus retention, and prefe
     host.remove();
   }
 });
+
+test("climate-chart-card renders circular HTML-overlay event pins, Zero-CLS across 6h/24h/7d at 360px, and touch/keyboard scrubbing in Chromium", async () => {
+  const nowMs = Date.now();
+  const h = 3_600_000;
+  const targetsPayload = makeClimateTargetsPayload({
+    language: "de",
+    entry_id: "ev-b1",
+    growbox: "Blütezelt",
+    phase_label: "Frühe Blüte",
+    entities: {
+      vpd: "sensor.ev_vpd",
+      temp: "sensor.ev_temp",
+      rh: "sensor.ev_rh",
+      status: "sensor.ev_status",
+      phase: "select.ev_phase",
+    },
+    live: { vpd_kpa: 1.18, temp_c: 24.8, rh_pct: 52.0 },
+    targets: {
+      vpd_kpa: [1.0, 1.35],
+      day_temp_c: [24.0, 26.5],
+      night_temp_c: [19.5, 21.5],
+      rh_pct: [45.0, 55.0],
+      hard_max_rh_pct: 60.0,
+      akf_cap_active: true,
+    },
+    photoperiod: {
+      mode: "normal",
+      is_lights_on: true,
+      lights_on_minutes: 360,
+      hours_on: 12,
+      tz_offset_minutes: 60,
+    },
+    dark_intervals: [
+      [new Date(nowMs - 18 * h).toISOString(), new Date(nowMs - 6 * h).toISOString()],
+    ],
+    server_now_utc: new Date(nowMs).toISOString(),
+  });
+
+  const makeRangeMarkers = (range: string) => {
+    if (range === "6h") {
+      return [];
+    }
+    return [
+      // Mid-gap single pin at -12h (10h away from nearest sensor sample in 24h!)
+      {
+        id: "ev-solo",
+        timestamp_utc: new Date(nowMs - 12 * h).toISOString(),
+        tone: "critical",
+        kind: "safety",
+        reason_key: "emergency_thermal_cutoff",
+        icon: "mdi:alert",
+        message: "Übertemperatur-Notabschaltung",
+        zone_name: "Blütezelt",
+        priority: "P0",
+      },
+      // Clustered pins at -4h (2 events within 5% of width -> +2 pill)
+      {
+        id: "ev-c1",
+        timestamp_utc: new Date(nowMs - 4 * h).toISOString(),
+        tone: "warning",
+        kind: "safety",
+        reason_key: "mold_guard_purge",
+        icon: "mdi:fan",
+        message: "Schimmel-Spülung gestartet",
+        zone_name: "Blütezelt",
+        priority: "P1",
+      },
+      {
+        id: "ev-c2",
+        timestamp_utc: new Date(nowMs - 4 * h + 5 * 60_000).toISOString(),
+        tone: "info",
+        kind: "manual_hold",
+        reason_key: "paused_tending",
+        icon: "mdi:pause",
+        message: "Pflegepause aktiv",
+        zone_name: "Blütezelt",
+        priority: null,
+      },
+    ];
+  };
+
+  const card = new KrautControlClimateChartCard();
+  card.setConfig({
+    growbox: "Blütezelt",
+    language: "de",
+    show_header: true,
+    default_range: "24h",
+    activity_path: "blutezelt-activity",
+  });
+  const { cleanup } = mountInWrapper(360, card);
+
+  try {
+    card.hass = createMockHass({
+      language: "de",
+      states: {
+        "sensor.ev_vpd": { state: "1.18" },
+        "sensor.ev_temp": { state: "24.8" },
+        "sensor.ev_rh": { state: "52.0" },
+        "sensor.ev_status": { state: "optimal", attributes: { is_lights_on: true } },
+        "select.ev_phase": { state: "early_flower" },
+      },
+      callWS: async (msg) => {
+        if (msg.type === "kraut_control/climate_targets") {
+          return targetsPayload;
+        }
+        if (msg.type === "kraut_control/activity_history") {
+          return {
+            found: true,
+            markers: makeRangeMarkers(String(msg.range ?? "24h")),
+          };
+        }
+        if (msg.type === "recorder/statistics_during_period") {
+          const sid = readStringArrayProp(msg, "statistic_ids")[0] ?? "sensor.ev_vpd";
+          const base = sid.includes("vpd") ? 1.15 : sid.includes("temp") ? 24.5 : 52.0;
+          return {
+            [sid]: [
+              { start: nowMs - 48 * h, mean: base, min: base - 0.4, max: base + 0.4 },
+              { start: nowMs - 2 * h, mean: base, min: base - 0.2, max: base + 0.2 },
+            ],
+          };
+        }
+        const eid = readStringArrayProp(msg, "entity_ids")[0] ?? "sensor.ev_vpd";
+        const base = eid.includes("vpd") ? 1.15 : eid.includes("temp") ? 24.5 : 52.0;
+        // Sparse sensor samples leaving a wide mid-window flat gap around -12h.
+        return {
+          [eid]: [
+            { s: String(base - 0.1), lu: (nowMs - 22 * h) / 1000 },
+            { s: String(base), lu: (nowMs - 60_000) / 1000 },
+          ],
+        };
+      },
+    }).hass;
+
+    const singlePin = await waitForShadow<HTMLElement>(card, ".cc-event-pin.is-single");
+    const root = requireShadowRoot(card);
+    const haCard = requireShadow<HTMLElement>(card, "ha-card");
+    const plotWrap = requireShadow<HTMLElement>(card, ".cc-plot-wrap");
+
+    // HTML-overlay single pin stays circular (not stretched horizontally by SVG aspect ratio).
+    const pinRect = singlePin.getBoundingClientRect();
+    expect(pinRect.width).toBeGreaterThanOrEqual(8);
+    expect(Math.abs(pinRect.width - pinRect.height)).toBeLessThanOrEqual(0.5);
+
+    // Cluster pill sits cleanly inside .cc-plot-wrap bounds.
+    const clusterPin = requireShadow<HTMLElement>(card, ".cc-event-pin.is-cluster");
+    expect(clusterPin.textContent?.trim()).toBe("+2");
+    const plotRect = plotWrap.getBoundingClientRect();
+    const clusterRect = clusterPin.getBoundingClientRect();
+    expect(clusterRect.left).toBeGreaterThanOrEqual(plotRect.left - 1);
+    expect(clusterRect.right).toBeLessThanOrEqual(plotRect.right + 1);
+
+    // Activity jump button lives outside .cc-plot-wrap inside .cc-controls with >= 24px target size.
+    const activityBtn = requireShadow<HTMLButtonElement>(
+      card,
+      '.cc-controls button.cc-activity-btn[data-action="open-activity"]',
+    );
+    expect(plotWrap.contains(activityBtn)).toBe(false);
+    expect(activityBtn.getBoundingClientRect().width).toBeGreaterThanOrEqual(24);
+    expect(activityBtn.getBoundingClientRect().height).toBeGreaterThanOrEqual(24);
+
+    // Touch @pointerdown directly on the mid-gap single pin surfaces its event in .cc-tooltip.
+    const pinCenterX = pinRect.left + pinRect.width / 2;
+    plotWrap.dispatchEvent(new PointerEvent("pointerdown", { clientX: pinCenterX, bubbles: true }));
+    await nextFrame(card);
+    const ttAfterTap = requireShadow<HTMLElement>(card, ".cc-tooltip");
+    expect(ttAfterTap.textContent).toContain("Übertemperatur-Notabschaltung");
+    expect(ttAfterTap.textContent).toContain("P0");
+
+    // Keyboard ArrowRight advances to the later Voronoi interval (-4h cluster) and announces it in the live region.
+    plotWrap.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
+    await nextFrame(card);
+    const liveEl = requireShadow<HTMLElement>(card, '[data-sr-live="true"]');
+    expect(liveEl.textContent).toContain("Schimmel-Spülung gestartet");
+
+    // Keyboard ArrowLeft steps back to the earlier Voronoi interval (-12h solo pin) and announces it too.
+    plotWrap.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true }));
+    await nextFrame(card);
+    expect(liveEl.textContent).toContain("Übertemperatur-Notabschaltung");
+
+    // Clear hover before measuring Zero-CLS across 3 metrics x 3 ranges (incl. 6h 0-marker range).
+    plotWrap.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    await nextFrame(card);
+
+    const heights: number[] = [];
+    for (const metric of ["vpd", "temp", "rh"] as const) {
+      const metricBtn = requireShadow<HTMLButtonElement>(card, `button[data-metric="${metric}"]`);
+      metricBtn.click();
+      await waitForCondition(
+        card,
+        () =>
+          metricBtn.getAttribute("aria-selected") === "true" &&
+          root.querySelector(".cc-chart-stage")?.getAttribute("aria-busy") === "false",
+        `metric ${metric} settled`,
+      );
+      for (const range of ["6h", "24h", "7d"] as const) {
+        const rangeBtn = requireShadow<HTMLButtonElement>(card, `button[data-range="${range}"]`);
+        rangeBtn.click();
+        await waitForCondition(
+          card,
+          () =>
+            rangeBtn.getAttribute("aria-pressed") === "true" &&
+            root.querySelector(".cc-chart-stage")?.getAttribute("aria-busy") === "false",
+          `metric ${metric} range ${range} settled`,
+        );
+        await nextFrame(card);
+        heights.push(Math.round(haCard.getBoundingClientRect().height));
+        assertZeroOverflow(haCard);
+      }
+    }
+    expect(heights.length).toBe(9);
+    expect(Math.max(...heights) - Math.min(...heights)).toBeLessThanOrEqual(1);
+  } finally {
+    cleanup();
+  }
+});

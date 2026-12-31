@@ -5,6 +5,7 @@
  */
 
 import { extractHaErrorCode, extractHaErrorMessage } from "../../errors.ts";
+import type { ActivityChartMarkerPayload, ActivityMarkerTone } from "../../generated/ws_types.ts";
 import { formatDateTime, formatDecimal, formatPercent, isGermanLang } from "../../shared/format.ts";
 import { isPlainRecord } from "../../shared/guards.ts";
 import type {
@@ -29,6 +30,7 @@ export interface ClimateChartCardConfig {
   default_range?: ClimateChartRange;
   show_header?: boolean;
   suppress_mold_alert_banner?: boolean;
+  activity_path?: string | null;
   language?: string;
 }
 
@@ -1009,4 +1011,55 @@ export function formatTooltipTime(tsMs: number, range: ClimateChartRange, lang: 
     );
   }
   return formatDateTime(tsMs, { hour: "2-digit", minute: "2-digit", hourCycle: "h23" }, lang);
+}
+
+/** Format a compact 24-hour `HH:MM` clock string for chart event marker tooltip rows. */
+export function formatEventClock(tsMs: number, lang: string): string {
+  return formatDateTime(tsMs, { hour: "2-digit", minute: "2-digit", hourCycle: "h23" }, lang);
+}
+
+function isActivityMarkerTone(raw: unknown): raw is ActivityMarkerTone {
+  return raw === "critical" || raw === "warning" || raw === "info" || raw === "neutral";
+}
+
+function cleanOwnString(obj: Record<string, unknown>, key: string): string {
+  const val = ownProp(obj, key);
+  return typeof val === "string" ? val.trim() : "";
+}
+
+/**
+ * Defensively parse a `kraut_control/activity_history` (`markers_only: true`) WS response,
+ * silently returning `[]` for incompatible or malformed payloads.
+ */
+export function parseActivityChartMarkers(rawResult: unknown): ActivityChartMarkerPayload[] {
+  if (!isPlainRecord(rawResult) || ownProp(rawResult, "found") !== true) return [];
+  const rawMarkers = ownProp(rawResult, "markers");
+  if (!Array.isArray(rawMarkers)) return [];
+
+  const out: ActivityChartMarkerPayload[] = [];
+  for (const item of rawMarkers) {
+    if (!isPlainRecord(item)) continue;
+    const rawTs = ownProp(item, "timestamp_utc");
+    if (typeof rawTs !== "string") continue;
+    const tsMs = toEpochMs(rawTs);
+    if (tsMs === null) continue;
+    const tone = ownProp(item, "tone");
+    if (!isActivityMarkerTone(tone)) continue;
+    const message = cleanOwnString(item, "message");
+    if (!message) continue;
+    const id = cleanOwnString(item, "id") || `${tsMs}|${tone}|${message}`;
+    const priority = cleanOwnString(item, "priority");
+    out.push({
+      id,
+      timestamp_utc: rawTs.trim(),
+      tone,
+      kind: cleanOwnString(item, "kind"),
+      reason_key: cleanOwnString(item, "reason_key"),
+      icon: cleanOwnString(item, "icon"),
+      message,
+      zone_name: cleanOwnString(item, "zone_name"),
+      priority: priority || null,
+    });
+  }
+  return out;
 }

@@ -23,7 +23,7 @@ from .common import (
     _active_coordinator as _active_coordinator,
 )
 from .common import (
-    _build_shared_room_status_eids,
+    _activity_subview_path,
     _fallback_grid_section,
     _has_sidebar_dashboard,
     _loaded_entries,
@@ -47,6 +47,12 @@ from .views_growbox import (
 )
 from .views_growbox import (
     _arrange_growbox_secondary_columns as _arrange_growbox_secondary_columns,
+)
+from .views_growbox import (
+    _build_global_activity_subview as _build_global_activity_subview,
+)
+from .views_growbox import (
+    _build_growbox_activity_subview as _build_growbox_activity_subview,
 )
 from .views_growbox import (
     _build_growbox_devices_subview as _build_growbox_devices_subview,
@@ -159,8 +165,13 @@ def build_dashboard_config(
                     field_guide_path=guide_nav,
                 )
             )
-
-        shared_room_status_eids = _build_shared_room_status_eids(entity_reg, loaded_entries)
+            views.append(
+                _build_global_activity_subview(
+                    labels=labels,
+                    language=resolved_lang,
+                    field_guide_path=guide_nav,
+                )
+            )
 
         for entry in loaded_entries:
             v_path = _clean_view_path(entry_paths.get(entry.entry_id, ""), entry)
@@ -184,12 +195,19 @@ def build_dashboard_config(
             )
             views.append(
                 _build_growbox_devices_subview(
-                    entity_reg,
                     entry,
                     view_path=v_path,
                     labels=labels,
                     language=resolved_lang,
-                    shared_room_status_eids=shared_room_status_eids,
+                    field_guide_path=guide_nav,
+                )
+            )
+            views.append(
+                _build_growbox_activity_subview(
+                    entry,
+                    view_path=v_path,
+                    labels=labels,
+                    language=resolved_lang,
                     field_guide_path=guide_nav,
                 )
             )
@@ -202,7 +220,6 @@ def build_dashboard_config(
                 entry_paths=entry_paths,
                 labels=labels,
                 language=resolved_lang,
-                shared_room_status_eids=shared_room_status_eids,
                 has_lung_rooms=has_lung_rooms,
                 guide_nav=guide_nav,
                 include_settings=show_settings,
@@ -309,17 +326,46 @@ def _build_standalone_lung_rooms_view(
             title=labels["lung_rooms_tab"],
             path=LUNG_ROOMS_VIEW_PATH,
         )
-    shared_room_status_eids = _build_shared_room_status_eids(entity_reg, loaded_entries)
     return _build_lung_rooms_view(
         entity_reg,
         loaded_entries,
         labels=labels,
         language=language,
-        shared_room_status_eids=shared_room_status_eids,
         field_guide_path=field_guide_path,
         entry_paths=entry_paths,
         standalone=True,
         sidebar_enabled=sidebar_enabled,
+    )
+
+
+def _build_standalone_activity_view(
+    loaded_entries: Sequence[KrautControlConfigEntry],
+    *,
+    growbox: str | None,
+    entry_paths: Mapping[str, str],
+    labels: Mapping[str, str],
+    language: str,
+    field_guide_path: str | None,
+) -> dict[str, Any]:
+    """Build standalone ``view: activity`` (global when ``growbox`` omitted, else per-tent)."""
+    if growbox is None:
+        return _build_global_activity_subview(
+            labels=labels,
+            language=language,
+            standalone=True,
+            field_guide_path=field_guide_path,
+        )
+    entry = _resolve_entry_in_list(loaded_entries, growbox=growbox)
+    if entry is None:
+        return _fallback_view(labels["strategy_growbox_not_found"].format(growbox=growbox))
+    v_path = _clean_view_path(entry_paths.get(entry.entry_id, ""), entry)
+    return _build_growbox_activity_subview(
+        entry,
+        view_path=v_path,
+        labels=labels,
+        language=language,
+        standalone=True,
+        field_guide_path=field_guide_path,
     )
 
 
@@ -350,15 +396,13 @@ def _build_standalone_growbox_view(
             sidebar_enabled=sidebar_enabled,
         )
     if view_key == "devices":
-        shared_room_status_eids = _build_shared_room_status_eids(entity_reg, loaded_entries)
         return _build_growbox_devices_subview(
-            entity_reg,
             entry,
             view_path=v_path,
             labels=labels,
             language=language,
-            shared_room_status_eids=shared_room_status_eids,
             standalone=True,
+            sidebar_enabled=sidebar_enabled,
             field_guide_path=field_guide_path,
         )
     return _build_growbox_view(
@@ -443,6 +487,16 @@ def build_view_config(
                 language=resolved_lang,
                 field_guide_path=standalone_guide_nav,
                 sidebar_enabled=sidebar_enabled,
+            )
+
+        if view_key == "activity":
+            return _build_standalone_activity_view(
+                loaded_entries,
+                growbox=clean_growbox,
+                entry_paths=entry_paths,
+                labels=labels,
+                language=resolved_lang,
+                field_guide_path=standalone_guide_nav,
             )
 
         if view_key in _GROWBOX_VIEW_KEYS:
@@ -549,10 +603,8 @@ def _build_entry_section(
     devices_nav = _resolve_dashboard_nav_path(
         raw_devices_path, standalone=True, sidebar_enabled=sidebar_enabled
     )
-    shared_room_status_eids = (
-        _build_shared_room_status_eids(entity_reg, loaded_entries)
-        if section_key == "activity"
-        else {}
+    activity_nav = _resolve_dashboard_nav_path(
+        _activity_subview_path(v_path), standalone=True, sidebar_enabled=sidebar_enabled
     )
     name = entry_display_name(entry)
     built = builder(
@@ -562,11 +614,11 @@ def _build_entry_section(
             name=name,
             labels=labels,
             language=language,
-            shared_room_status_eids=shared_room_status_eids,
             standalone=True,
             sidebar_enabled=sidebar_enabled,
             journal_path=journal_nav,
             devices_path=devices_nav,
+            activity_path=activity_nav,
             field_guide_path=field_guide_path,
             show_guide_tab=show_guide_tab,
             column_span=column_span,
@@ -624,7 +676,6 @@ def build_section_config(
         )
 
         if section_key == "lung_room":
-            shared_room_status_eids = _build_shared_room_status_eids(entity_reg, loaded_entries)
             return _build_lung_room_section(
                 entity_reg,
                 loaded_entries,
@@ -632,7 +683,6 @@ def build_section_config(
                 room=clean_room,
                 labels=labels,
                 language=resolved_lang,
-                shared_room_status_eids=shared_room_status_eids,
                 field_guide_path=standalone_guide_nav,
                 entry_paths=entry_paths,
                 standalone=True,

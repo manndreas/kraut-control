@@ -13,7 +13,8 @@ from ..activity_log import (
     resolve_device_and_status_entity,
 )
 from ..coercion import ensure_utc, opt_str
-from ..engine import PriorityTier, TickResult
+from ..const import CONF_ROOM_NAME
+from ..engine import ControllerStatus, PriorityTier, TickResult, ZoneKind
 from ..identifiers import friendly_entity_name
 
 if TYPE_CHECKING:
@@ -30,6 +31,7 @@ __all__ = [
 
 _GROWBOX_STATUS_KEY: Final = "status"
 _IRRIGATION_STATUS_KEY: Final = "irrigation_status"
+_LUNG_ROOM_STATUS_KEY: Final = "lung_room_status"
 
 
 def emit_lifecycle_activity(
@@ -61,6 +63,7 @@ def emit_lifecycle_activity(
         from_state=from_state,
         to_state=to_state,
         detail=detail,
+        entry_id=coordinator.entry.entry_id,
     )
 
 
@@ -81,14 +84,58 @@ def emit_safety_and_hold_activities(
         entry_id=coordinator.entry.entry_id,
         status_key=_GROWBOX_STATUS_KEY,
     )
-    tracker.logged_safety_codes = _emit_tent_safety_events(
+    lung_sub = coordinator.lung_room_subentry
+    tent_safety_events = (
+        tuple(ev for ev in result.safety_events if ev.zone is not ZoneKind.LUNG_ROOM)
+        if lung_sub is not None
+        else result.safety_events
+    )
+    room_safety_events = (
+        tuple(ev for ev in result.safety_events if ev.zone is ZoneKind.LUNG_ROOM)
+        if lung_sub is not None
+        else ()
+    )
+    tent_logged = _emit_tent_safety_events(
         hass,
         growbox_name=name,
         status_eid=status_eid,
         device_id=device_id,
         result=result,
+        events=tent_safety_events,
         logged_codes=tracker.logged_safety_codes,
+        entry_id=coordinator.entry.entry_id,
     )
+    if lung_sub is not None:
+        lr_name = opt_str(lung_sub.data.get(CONF_ROOM_NAME)) or opt_str(lung_sub.title) or name
+        room_logged = coordinator.domain_arbiter.room_logged_safety_codes(coordinator.room_key)
+        if room_logged is not None:
+            lr_active = _emit_lung_room_safety_events(
+                hass,
+                entry_id=coordinator.entry.entry_id,
+                subentry_id=lung_sub.subentry_id,
+                room_name=lr_name,
+                events=room_safety_events,
+                logged_codes=room_logged,
+            )
+            if lr_active or result.status is not ControllerStatus.STANDBY:
+                coordinator.domain_arbiter.update_room_safety_codes(
+                    coordinator.room_key,
+                    coordinator.entry.entry_id,
+                    lr_active,
+                )
+            tracker.logged_safety_codes = tent_logged
+        else:
+            lr_active = _emit_lung_room_safety_events(
+                hass,
+                entry_id=coordinator.entry.entry_id,
+                subentry_id=lung_sub.subentry_id,
+                room_name=lr_name,
+                events=room_safety_events,
+                logged_codes=tracker.logged_safety_codes,
+            )
+            tracker.logged_safety_codes = tent_logged | lr_active
+    else:
+        tracker.logged_safety_codes = tent_logged
     tracker.logged_irrigation_safety_codes = _emit_irrigation_safety_events(
         hass,
         entry_id=coordinator.entry.entry_id,
@@ -111,6 +158,7 @@ def emit_safety_and_hold_activities(
         name=name,
         status_eid=status_eid,
         device_id=device_id,
+        entry_id=coordinator.entry.entry_id,
     )
     tracker.logged_action_hint_codes = _emit_action_hint_events(
         hass,
@@ -119,6 +167,7 @@ def emit_safety_and_hold_activities(
         device_id=device_id,
         result=result,
         logged_codes=tracker.logged_action_hint_codes,
+        entry_id=coordinator.entry.entry_id,
     )
 
 
@@ -156,9 +205,11 @@ def _emit_tent_safety_events(
     status_eid: str | None,
     device_id: str | None,
     result: TickResult,
+    events: Iterable[SafetyEvent],
     logged_codes: AbstractSet[str],
+    entry_id: str | None = None,
 ) -> set[str]:
-    active_by_code = _collect_high_priority_codes(result.safety_events)
+    active_by_code = _collect_high_priority_codes(events)
     for code, priority in active_by_code.items():
         if code not in logged_codes:
             detail = (
@@ -175,6 +226,43 @@ def _emit_tent_safety_events(
                 device_id=device_id,
                 priority=priority_code(priority),
                 detail=detail,
+                entry_id=entry_id,
+            )
+    return set(active_by_code)
+
+
+def _emit_lung_room_safety_events(
+    hass: HomeAssistant,
+    *,
+    entry_id: str,
+    subentry_id: str,
+    room_name: str,
+    events: Iterable[SafetyEvent],
+    logged_codes: AbstractSet[str],
+) -> set[str]:
+    """Emit rising-edge Lung-Room safety events on ``lung_room_status``."""
+    active_by_code = _collect_high_priority_codes(events)
+    new_events = [
+        (code, priority) for code, priority in active_by_code.items() if code not in logged_codes
+    ]
+    if new_events:
+        lr_dev_id, lr_status_eid = resolve_device_and_status_entity(
+            hass,
+            entry_id=entry_id,
+            status_key=_LUNG_ROOM_STATUS_KEY,
+            subentry_id=subentry_id,
+        )
+        for code, priority in new_events:
+            async_fire_activity_event(
+                hass,
+                name=room_name,
+                kind="safety",
+                reason_key=code,
+                entity_id=lr_status_eid,
+                device_id=lr_dev_id,
+                priority=priority_code(priority),
+                entry_id=entry_id,
+                subentry_id=subentry_id,
             )
     return set(active_by_code)
 
@@ -216,6 +304,8 @@ def _emit_irrigation_safety_events(
                 entity_id=z_status_eid,
                 device_id=z_dev_id,
                 priority=priority_code(priority),
+                entry_id=entry_id,
+                subentry_id=z_id,
             )
     return active_irr_codes
 
@@ -228,6 +318,7 @@ def _emit_action_hint_events(
     device_id: str | None,
     result: TickResult,
     logged_codes: AbstractSet[str],
+    entry_id: str | None = None,
 ) -> set[str]:
     """Emit rising-edge debounced Logbook events for active live action hints."""
     active_by_code: dict[str, str | None] = {}
@@ -248,5 +339,6 @@ def _emit_action_hint_events(
                 entity_id=status_eid,
                 device_id=device_id,
                 detail=detail,
+                entry_id=entry_id,
             )
     return set(active_by_code)

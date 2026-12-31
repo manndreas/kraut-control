@@ -235,18 +235,24 @@ async def test_repairs_triggers_conditions_diagnostics_and_system_health(
     assert jar_done.get("type") is FlowResultType.CREATE_ENTRY
     await hass.async_block_till_done()
 
-    # Single-tent dashboard: Growbox + 2 subviews + Lung Room + Field Guide + Settings = 6 views
+    # Single-tent dashboard: Growbox + 3 subviews + Lung Room + Lung-Room Activity + Guide + Settings = 8 views
     single_dash = build_dashboard_config(hass, include_settings=True)
-    assert len(single_dash["views"]) == 6
+    assert len(single_dash["views"]) == 8
     assert single_dash["views"][1]["subview"] is True
     assert single_dash["views"][1]["path"] == "repair_tent-journal"
     assert single_dash["views"][1]["back_path"] == "repair_tent"
     assert single_dash["views"][2]["subview"] is True
     assert single_dash["views"][2]["path"] == "repair_tent-devices"
     assert single_dash["views"][2]["back_path"] == "repair_tent"
-    assert single_dash["views"][3]["path"] == "lung-rooms"
-    assert single_dash["views"][4]["path"] == "field-guide"
-    assert single_dash["views"][5]["path"] == "settings"
+    assert single_dash["views"][3]["subview"] is True
+    assert single_dash["views"][3]["path"] == "repair_tent-activity"
+    assert single_dash["views"][3]["back_path"] == "repair_tent"
+    assert single_dash["views"][4]["path"] == "lung-rooms"
+    assert single_dash["views"][5]["subview"] is True
+    assert single_dash["views"][5]["path"] == "lung-rooms-activity"
+    assert single_dash["views"][5]["back_path"] == "lung-rooms"
+    assert single_dash["views"][6]["path"] == "field-guide"
+    assert single_dash["views"][7]["path"] == "settings"
     # Main tab stays 3 balanced columns: Cockpit, Canopy+Irrigation, Lighting+Drying/Curing
     assert len(single_dash["views"][0]["sections"]) == 3
 
@@ -442,12 +448,12 @@ async def test_device_targeted_automations_frontend_loader_area_service_and_sub6
         for u in url_mgr.urls
     )
 
-    # 2) Path collision guard for tent named "Overview" (1 overview + 2*3 tent + 1 guide + 1 settings = 9)
+    # 2) Path collision guard for tent named "Overview" (1 overview + 1 global activity + 2*4 tent + 1 guide + 1 settings = 12)
     t_over1 = await create_tent(hass, "Overview", with_uis=True)
     t_over2 = await create_tent(hass, "Tent Two")
     dash = build_dashboard_config(hass, include_settings=True)
     paths = [v["path"] for v in dash["views"]]
-    assert len(paths) == len(set(paths)) == 9
+    assert len(paths) == len(set(paths)) == 12
 
     # 3) Area-targeted service action (area_id on both device and entity)
     area_reg = ar.async_get(hass)

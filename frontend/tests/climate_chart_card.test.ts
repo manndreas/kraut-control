@@ -996,6 +996,9 @@ test("Lit Climate Chart card handles errors, not-found, no-sensors, partial enti
             },
           };
         }
+        if (msg.type === "kraut_control/activity_history") {
+          return { found: true, markers: [] };
+        }
         seriesCalls += 1;
         if (mode === "series_error") {
           throw { code: "home_assistant_error", message: "Database timeout" };
@@ -1388,6 +1391,9 @@ test("Lit Climate Chart card supports WS push subscriptions, Retry recovery, mor
             throw new Error("Meta WS failed");
           }
           return basePayload;
+        }
+        if (msg.type === "kraut_control/activity_history") {
+          return { found: true, markers: [] };
         }
         if (shouldFailSeries) {
           throw new Error("Database busy");
@@ -1986,6 +1992,9 @@ describe("Lit Climate Chart push guards, WAI-ARIA tabs, reconnect, and metaError
               throw new Error("Meta offline");
             }
             return makePayload();
+          }
+          if (msg.type === "kraut_control/activity_history") {
+            return { found: true, markers: [] };
           }
           state.historyCalls += 1;
           if (state.historyMode === "empty") {
@@ -2949,4 +2958,272 @@ test("Lit Climate Chart breaks SVG paths across sensor outages, renders bullet g
   assert.ok(
     textOf(requireEl(root, ".cc-tt-time")).includes(formatTooltipTime(tLatest, "6h", "de")),
   );
+});
+
+test("Lit Climate Chart isolates marker fetches from metric switches, handles stale races/errors, toggles Events, and navigates via activity_path", async () => {
+  freezeClock(FIXED_NOW_MS);
+  const nowMs = FIXED_NOW_MS;
+  const targetsPayload: ClimateTargetsPayload = {
+    found: true,
+    language: "de",
+    entry_id: "e-act",
+    growbox: "Blütezelt",
+    phase: "early_flower",
+    phase_label: "Frühe Blüte",
+    entities: {
+      vpd: "sensor.act_vpd",
+      temp: "sensor.act_temp",
+      rh: "sensor.act_rh",
+    },
+    live: { vpd_kpa: 1.2, temp_c: 24.5, rh_pct: 52.0 },
+    targets: {
+      vpd_kpa: [1.0, 1.35],
+      day_temp_c: [23.0, 26.0],
+      night_temp_c: [19.0, 21.0],
+      rh_pct: [45.0, 55.0],
+      hard_max_rh_pct: 60.0,
+    },
+    server_now_utc: new Date(nowMs).toISOString(),
+  };
+
+  let markerMode: "normal" | "empty" | "error" | "deferred_7d" = "normal";
+  const deferred7d = createDeferred<unknown>();
+  const markerCalls: Record<string, unknown>[] = [];
+
+  const mock = createMockHass({
+    language: "de",
+    states: {
+      "sensor.act_vpd": { state: "1.20" },
+      "sensor.act_temp": { state: "24.5" },
+      "sensor.act_rh": { state: "52.0" },
+    },
+    callWS: (msg) => {
+      if (msg.type === "kraut_control/climate_targets") {
+        return targetsPayload;
+      }
+      if (msg.type === "kraut_control/activity_history") {
+        markerCalls.push(msg);
+        if (markerMode === "error") {
+          throw new Error("Activity service temporarily down");
+        }
+        if (markerMode === "empty") {
+          return { found: true, markers: [] };
+        }
+        if (markerMode === "deferred_7d" && msg.range === "7d") {
+          return deferred7d.promise;
+        }
+        return {
+          found: true,
+          markers: [
+            {
+              id: "m1",
+              timestamp_utc: new Date(nowMs - 12 * HOUR_MS).toISOString(),
+              tone: "critical",
+              kind: "safety",
+              reason_key: "emergency_thermal_cutoff",
+              icon: "mdi:alert",
+              message: "Übertemperatur-Notabschaltung",
+              zone_name: "Blütezelt",
+              priority: "P0",
+            },
+          ],
+        };
+      }
+      if (msg.type === "recorder/statistics_during_period") {
+        const sid = firstId(msg.statistic_ids);
+        return {
+          [sid]: [
+            { start: nowMs - 48 * HOUR_MS, mean: 1.15, min: 1.0, max: 1.3 },
+            { start: nowMs - 2 * HOUR_MS, mean: 1.2, min: 1.1, max: 1.25 },
+          ],
+        };
+      }
+      const eid = firstId(msg.entity_ids);
+      // Sparse points leaving a huge flat gap around nowMs - 12h so pointer mid-gap matching is exercised.
+      return {
+        [eid]: [
+          { s: "1.10", lu: (nowMs - 22 * HOUR_MS) / 1000 },
+          { s: "1.20", lu: (nowMs - 60_000) / 1000 },
+        ],
+      };
+    },
+  });
+
+  const el = await mountCard(KrautControlClimateChartCard, {
+    config: {
+      growbox: "Blütezelt",
+      default_metric: "vpd",
+      default_range: "24h",
+      activity_path: "blutezelt-activity",
+      language: "de",
+    },
+    hass: mock.hass,
+  });
+
+  const root = shadowRootOf(el);
+  assert.equal(markerCalls.length, 1);
+  assert.equal(markerCalls[0].scope, "growbox");
+  assert.equal(markerCalls[0].range, "24h");
+  assert.equal(markerCalls[0].markers_only, true);
+  assert.equal(markerCalls[0].growbox, "Blütezelt");
+
+  // Events chip is ON by default and pins + hairlines render immediately.
+  const eventsBtn = requireEl<HTMLButtonElement>(
+    root,
+    'button.cc-events-toggle[data-action="toggle-events"]',
+  );
+  assert.equal(eventsBtn.getAttribute("aria-pressed"), "true");
+  assert.equal(root.querySelectorAll(".cc-event-pin").length, 1);
+  assert.equal(root.querySelectorAll("line.cc-event-hairline").length, 1);
+
+  // Pointer mid-gap hover (50% across 24h = nowMs - 12h) matches the marker despite 10h gap to nearest sample!
+  const plotWrap = requireEl(root, ".cc-plot-wrap");
+  spyPlotRect(plotWrap, 400, 168);
+  plotWrap.dispatchEvent(new PointerEvent("pointerdown", { clientX: 200, bubbles: true }));
+  await settle(el);
+  assert.ok(textOf(requireEl(root, ".cc-tooltip")).includes("Übertemperatur-Notabschaltung"));
+  assert.ok(textOf(requireEl(root, ".cc-tooltip")).includes("P0"));
+
+  // Keyboard Home (index 0) surfaces event summary via Voronoi matching in the SR live region.
+  plotWrap.dispatchEvent(new KeyboardEvent("keydown", { key: "Home", bubbles: true }));
+  await settle(el);
+  assert.ok(
+    textOf(requireEl(root, '[data-sr-live="true"]')).includes("Übertemperatur-Notabschaltung"),
+  );
+
+  // Toggling Events OFF hides pins, hairlines, and tooltip event rows.
+  eventsBtn.click();
+  await settle(el);
+  assert.equal(eventsBtn.getAttribute("aria-pressed"), "false");
+  assert.equal(root.querySelectorAll(".cc-event-pin").length, 0);
+  assert.equal(root.querySelectorAll("line.cc-event-hairline").length, 0);
+  assert.equal(root.querySelector(".cc-tt-events"), null);
+  eventsBtn.click();
+  await settle(el);
+  assert.equal(root.querySelectorAll(".cc-event-pin").length, 1);
+
+  // Switching VPD -> Temp -> RH must NOT trigger any marker refetch!
+  requireEl<HTMLButtonElement>(root, 'button.cc-tab[data-metric="temp"]').click();
+  await settle(el);
+  requireEl<HTMLButtonElement>(root, 'button.cc-tab[data-metric="rh"]').click();
+  await settle(el);
+  assert.equal(markerCalls.length, 1);
+
+  // Switching 24h -> 7d (deferred) -> 6h invalidates the stale 7d marker response!
+  markerMode = "deferred_7d";
+  requireEl<HTMLButtonElement>(root, 'button.cc-range-btn[data-range="7d"]').click();
+  await settle(el);
+  assert.equal(markerCalls.length, 2);
+  markerMode = "empty";
+  requireEl<HTMLButtonElement>(root, 'button.cc-range-btn[data-range="6h"]').click();
+  await settle(el);
+  assert.equal(markerCalls.length, 3);
+  assert.equal(root.querySelector(".cc-events-toggle"), null);
+  // Legend retains .has-markers for zero-CLS even when 6h has 0 markers.
+  assert.ok(requireEl(root, ".cc-legend").classList.contains("has-markers"));
+
+  // Resolve stale 7d markers now -> must be discarded!
+  deferred7d.resolve({
+    found: true,
+    markers: [
+      {
+        id: "stale-7d",
+        timestamp_utc: new Date(nowMs - HOUR_MS).toISOString(),
+        tone: "critical",
+        kind: "safety",
+        reason_key: "emergency_fire_shutdown",
+        icon: "mdi:fire",
+        message: "Stale 7d marker",
+        zone_name: "Blütezelt",
+        priority: "P0",
+      },
+    ],
+  });
+  await settle(el);
+  assert.equal(root.querySelectorAll(".cc-event-pin").length, 0);
+
+  // Failing activity_history degrades silently with ZERO error banner!
+  markerMode = "error";
+  el.setConfig({
+    growbox: "Blütezelt",
+    default_metric: "rh",
+    default_range: "24h",
+    activity_path: "blutezelt-activity",
+    language: "de",
+  });
+  await settle(el);
+  assert.equal(root.querySelector(".cc-series-error"), null);
+  assert.equal(root.querySelector(".kc-error-box"), null);
+  assert.equal(root.querySelectorAll(".cc-event-pin").length, 0);
+
+  // External activity_path button sits in .cc-controls (outside .cc-plot-wrap) and navigates cleanly.
+  const activityBtn = requireEl<HTMLButtonElement>(
+    root,
+    '.cc-controls button.cc-activity-btn[data-action="open-activity"]',
+  );
+  assert.equal(plotWrap.contains(activityBtn), false);
+  const prevPath = window.location.pathname;
+  window.history.replaceState(null, "", "/kraut-control/blutezelt");
+  let locationChanged = 0;
+  const onLoc = (): void => {
+    locationChanged += 1;
+  };
+  window.addEventListener("location-changed", onLoc);
+  registerCleanup(() => {
+    window.removeEventListener("location-changed", onLoc);
+    window.history.replaceState(null, "", prevPath);
+  });
+  activityBtn.click();
+  assert.equal(window.location.pathname, "/kraut-control/blutezelt-activity");
+  assert.equal(locationChanged, 1);
+
+  // Unsafe activity_path is sanitized away and hides the button.
+  el.setConfig({
+    growbox: "Blütezelt",
+    default_metric: "rh",
+    default_range: "24h",
+    activity_path: "javascript:alert(1)",
+    language: "de",
+  });
+  await settle(el);
+  assert.equal(root.querySelector(".cc-activity-btn"), null);
+
+  // Entity-only Lung-Room chart forwards entity_id and scope="lung_room" in activity_history.
+  const lungMarkerCalls: Record<string, unknown>[] = [];
+  const lungEl = await mountCard(KrautControlClimateChartCard, {
+    config: { entity: "sensor.lung_room_status", scope: "lung_room", language: "en" },
+    hass: createMockHass({
+      language: "en",
+      states: { "sensor.lung_temp": { state: "21.5" } },
+      callWS: (msg) => {
+        if (msg.type === "kraut_control/climate_targets") {
+          return {
+            found: true,
+            language: "en",
+            scope: "lung_room",
+            entities: { temp: "sensor.lung_temp" },
+            live: { temp_c: 21.5 },
+            targets: {
+              vpd_kpa: null,
+              day_temp_c: [19, 23],
+              night_temp_c: [19, 23],
+              rh_pct: null,
+              hard_max_rh_pct: 65,
+            },
+            server_now_utc: new Date(nowMs).toISOString(),
+          } satisfies ClimateTargetsPayload;
+        }
+        if (msg.type === "kraut_control/activity_history") {
+          lungMarkerCalls.push(msg);
+          return { found: true, markers: [] };
+        }
+        return { "sensor.lung_temp": [{ s: "21.5", lu: (nowMs - HOUR_MS) / 1000 }] };
+      },
+    }).hass,
+  });
+  assert.equal(lungMarkerCalls.length, 1);
+  assert.equal(lungMarkerCalls[0].entity_id, "sensor.lung_room_status");
+  assert.equal(lungMarkerCalls[0].scope, "lung_room");
+  assert.equal(lungMarkerCalls[0].markers_only, true);
+  assert.equal(shadowRootOf(lungEl).querySelector(".cc-events-toggle"), null);
 });

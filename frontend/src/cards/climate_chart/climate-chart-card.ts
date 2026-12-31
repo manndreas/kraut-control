@@ -16,6 +16,7 @@ import {
   CLIMATE_CHART_I18N,
   type ClimateChartI18nKey,
 } from "../../generated/i18n/climate_chart.ts";
+import type { ActivityChartMarkerPayload } from "../../generated/ws_types.ts";
 import { defineElementOnce, registerCustomCard } from "../../registry.ts";
 import { isGermanLang } from "../../shared/format.ts";
 import { cleanString, isPlainRecord, lookupOwnState, ownAttrString } from "../../shared/guards.ts";
@@ -48,9 +49,11 @@ import {
   buildStandardWsParams,
   dispatchMoreInfo,
   handleRovingTabKeydown,
+  navigateToLovelacePath,
   renderCardEmptyState,
   renderCardErrorBox,
   resolveCardLang,
+  sanitizeNavigationPath,
   tCard,
 } from "../shared.ts";
 import { renderBulletGauge, renderClimatePlotStage } from "./renderers.ts";
@@ -70,6 +73,7 @@ import {
   METRIC_COLORS,
   METRIC_ICONS,
   type MetricStatus,
+  parseActivityChartMarkers,
   parseFiniteState,
   parseHistorySegments,
   parseStatisticsSeries,
@@ -225,18 +229,16 @@ export function hasTrailingHistoryOutage(
   return foundEntry && !latestValid;
 }
 
-/** Resolve the nearest sample index for a physical pointer X position over a left-to-right plot. */
-export function resolvePointerSampleIndex(
+/** Resolve a physical pointer X position over a left-to-right plot into an epoch timestamp. */
+export function resolvePointerTimestampMs(
   clientX: number,
   rect: Pick<DOMRectReadOnly, "left" | "width"> | null | undefined,
   startMs: number,
   endMs: number,
-  points: readonly ClimateChartPoint[],
 ): number | null {
   if (!rect) return null;
   const spanMs = endMs - startMs;
   if (
-    points.length === 0 ||
     !Number.isFinite(clientX) ||
     !Number.isFinite(rect.left) ||
     !Number.isFinite(rect.width) ||
@@ -249,7 +251,22 @@ export function resolvePointerSampleIndex(
     return null;
   }
   const frac = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
-  return findNearestPointIndex(points, startMs + frac * spanMs);
+  const ts = startMs + frac * spanMs;
+  return ts === 0 ? 0 : ts;
+}
+
+/** Resolve the nearest sample index for a physical pointer X position over a left-to-right plot. */
+export function resolvePointerSampleIndex(
+  clientX: number,
+  rect: Pick<DOMRectReadOnly, "left" | "width"> | null | undefined,
+  startMs: number,
+  endMs: number,
+  points: readonly ClimateChartPoint[],
+): number | null {
+  if (points.length === 0) return null;
+  const ts = resolvePointerTimestampMs(clientX, rect, startMs, endMs);
+  if (ts === null) return null;
+  return findNearestPointIndex(points, ts);
 }
 
 /**
@@ -343,11 +360,15 @@ export class KrautControlClimateChartCard extends KrautWidgetCard<
     _series: { state: true },
     _probeSeries: { state: true },
     _showSensors: { state: true },
+    _showEvents: { state: true },
+    _markers: { state: true },
+    _hasSeenMarkers: { state: true },
     _loadingSeries: { state: true },
     _recorderUnavailable: { state: true },
     _seriesError: { state: true },
     _hoverIdx: { state: true },
     _hoverViaKeyboard: { state: true },
+    _hoverPointerMs: { state: true },
     _liveTick: { state: true },
   };
 
@@ -355,6 +376,9 @@ export class KrautControlClimateChartCard extends KrautWidgetCard<
   private _settledSeriesKey = "";
   private _inFlightSeriesKey = "";
   private _seriesSeq = 0;
+  private _settledMarkersKey = "";
+  private _inFlightMarkersKey = "";
+  private _markersSeq = 0;
   private _metricChosenByUser = false;
   private _forceNextSeriesRefresh = false;
   private _seriesMetric: ClimateChartMetric = "vpd";
@@ -371,11 +395,15 @@ export class KrautControlClimateChartCard extends KrautWidgetCard<
   declare private _series: ClimateChartPoint[];
   declare private _probeSeries: Record<string, ClimateChartPoint[]>;
   declare private _showSensors: boolean;
+  declare private _showEvents: boolean;
+  declare private _markers: readonly ActivityChartMarkerPayload[];
+  declare private _hasSeenMarkers: boolean;
   declare private _loadingSeries: boolean;
   declare private _recorderUnavailable: boolean;
   declare private _seriesError: string | null;
   declare private _hoverIdx: number | null;
   declare private _hoverViaKeyboard: boolean;
+  declare private _hoverPointerMs: number | null;
   declare private _liveTick: number;
 
   constructor() {
@@ -390,6 +418,9 @@ export class KrautControlClimateChartCard extends KrautWidgetCard<
     this._series = [];
     this._probeSeries = Object.create(null) as Record<string, ClimateChartPoint[]>;
     this._showSensors = false;
+    this._showEvents = true;
+    this._markers = [];
+    this._hasSeenMarkers = false;
     const now = Date.now();
     this._seriesWindowEndMs = now;
     this._seriesWindowStartMs = now - RANGE_HOURS["24h"] * 3_600_000;
@@ -400,6 +431,7 @@ export class KrautControlClimateChartCard extends KrautWidgetCard<
     this._seriesError = null;
     this._hoverIdx = null;
     this._hoverViaKeyboard = false;
+    this._hoverPointerMs = null;
     this._liveTick = 0;
   }
 
@@ -443,9 +475,10 @@ export class KrautControlClimateChartCard extends KrautWidgetCard<
     this._poll.ensure(
       () => {
         if (!this._widget.data?.found) return;
-        // When live push is active, targets stay fresh over WS; only re-query Recorder history.
+        // When live push is active, targets stay fresh over WS; only re-query Recorder history & markers.
         if (this._widget.isSubscribed) {
           void this._fetchSeries(true);
+          void this._fetchMarkers(true);
         } else {
           this._forceNextSeriesRefresh = true;
           void this._widget.refresh();
@@ -454,18 +487,21 @@ export class KrautControlClimateChartCard extends KrautWidgetCard<
       HISTORY_REFRESH_MS,
       { pauseWhenHidden: true },
     );
-    // Resume any history fetch that was cancelled while detached (no-ops when already settled).
+    // Resume any history or marker fetch that was cancelled while detached (no-ops when already settled).
     if (this._widget.data?.found) {
       void this._fetchSeries(false);
+      void this._fetchMarkers(false);
     }
   }
 
   override disconnectedCallback(): void {
     super.disconnectedCallback();
-    // Invalidate in-flight history WS responses and clear transient hover/loading state on detach.
+    // Invalidate in-flight history/marker WS responses and clear transient hover/loading state on detach.
     this._cancelInFlightSeries();
+    this._cancelInFlightMarkers();
     this._hoverIdx = null;
     this._hoverViaKeyboard = false;
+    this._hoverPointerMs = null;
     this._forceNextSeriesRefresh = false;
   }
 
@@ -521,24 +557,36 @@ export class KrautControlClimateChartCard extends KrautWidgetCard<
       this._clampMetricToAvailable();
       this._hoverIdx = null;
       this._hoverViaKeyboard = false;
+      this._hoverPointerMs = null;
       this._settledSeriesKey = "";
       this._seriesError = null;
       this._recorderUnavailable = false;
       void this._fetchSeries(false);
+      if (prevRangeCfg !== nextRangeCfg) {
+        void this._fetchMarkers(false);
+      }
       return;
     }
 
     this._hoverIdx = null;
     this._hoverViaKeyboard = false;
+    this._hoverPointerMs = null;
     this._settledSeriesKey = "";
     this._seriesError = null;
     this._recorderUnavailable = false;
     if (resetTarget) {
       this._resetSeriesState();
+      this._resetMarkersState();
       this._showSensors = false;
       this._lastLiveKey = "";
-    } else if (this._widget.data?.found) {
-      this._clampMetricToAvailable();
+    } else {
+      if (langChanged) {
+        this._cancelInFlightMarkers();
+        this._settledMarkersKey = "";
+      }
+      if (this._widget.data?.found) {
+        this._clampMetricToAvailable();
+      }
     }
     this._widget.resetForConfig(resetTarget, true);
   }
@@ -549,8 +597,10 @@ export class KrautControlClimateChartCard extends KrautWidgetCard<
   ): void {
     if (!nextHass) {
       this._cancelInFlightSeries();
+      this._cancelInFlightMarkers();
       this._hoverIdx = null;
       this._hoverViaKeyboard = false;
+      this._hoverPointerMs = null;
       this._lastLiveKey = "";
       this._forceNextSeriesRefresh = false;
     }
@@ -579,6 +629,18 @@ export class KrautControlClimateChartCard extends KrautWidgetCard<
     this._loadingSeries = false;
   }
 
+  private _cancelInFlightMarkers(): void {
+    this._markersSeq += 1;
+    this._inFlightMarkersKey = "";
+  }
+
+  private _resetMarkersState(): void {
+    this._cancelInFlightMarkers();
+    this._settledMarkersKey = "";
+    this._markers = [];
+    this._hasSeenMarkers = false;
+  }
+
   private _resetSeriesState(): void {
     this._cancelInFlightSeries();
     this._settledSeriesKey = "";
@@ -591,6 +653,7 @@ export class KrautControlClimateChartCard extends KrautWidgetCard<
     this._probeSegments = undefined;
     this._hoverIdx = null;
     this._hoverViaKeyboard = false;
+    this._hoverPointerMs = null;
     this._forceNextSeriesRefresh = false;
   }
 
@@ -692,8 +755,10 @@ export class KrautControlClimateChartCard extends KrautWidgetCard<
     this._lastLiveKey = this._computeLiveKey();
     if (!payload.found) {
       this._cancelInFlightSeries();
+      this._cancelInFlightMarkers();
       this._hoverIdx = null;
       this._hoverViaKeyboard = false;
+      this._hoverPointerMs = null;
       return;
     }
 
@@ -702,6 +767,7 @@ export class KrautControlClimateChartCard extends KrautWidgetCard<
     if (avail.length === 0) {
       this._hoverIdx = null;
       this._hoverViaKeyboard = false;
+      this._hoverPointerMs = null;
     }
     const targets = payload.targets;
     const phase = cleanString(payload.phase).toLowerCase();
@@ -732,6 +798,66 @@ export class KrautControlClimateChartCard extends KrautWidgetCard<
       }
     }
     void this._fetchSeries(forceSeries);
+    if (avail.length > 0) {
+      void this._fetchMarkers(forceSeries);
+    }
+  }
+
+  /**
+   * Fetch curated chart activity markers independently of the selected metric
+   * so switching VPD / Temp / RH never re-queries the activity endpoint.
+   */
+  private async _fetchMarkers(force: boolean): Promise<void> {
+    const hass = this._widget.hass;
+    const meta = this._widget.data;
+    if (!this.isConnected || !hass || typeof hass.callWS !== "function" || !meta?.found) return;
+    if (this._availableMetrics().length === 0) return;
+
+    const lang = this._resolvedLang();
+    const scope = this._isLungRoom() ? "lung_room" : "growbox";
+    const reqRange = this._range;
+    const growbox = cleanString(this._config.growbox) || cleanString(meta.growbox);
+    const entity = cleanString(this._config.entity);
+    const markersKey = `${growbox}|${entity}|${scope}|${reqRange}|${lang}`;
+    if (
+      !force &&
+      (markersKey === this._settledMarkersKey || markersKey === this._inFlightMarkersKey)
+    ) {
+      return;
+    }
+
+    this._inFlightMarkersKey = markersKey;
+    const seq = ++this._markersSeq;
+    const params: Record<string, unknown> = {
+      ...buildStandardWsParams(lang, this._config),
+      ...(growbox ? { growbox } : {}),
+      scope,
+      range: reqRange,
+      markers_only: true,
+    };
+
+    try {
+      const res = await hass.callWS<unknown>({
+        type: "kraut_control/activity_history",
+        ...params,
+      });
+      if (seq !== this._markersSeq) return;
+      const parsed = parseActivityChartMarkers(res);
+      this._settledMarkersKey = markersKey;
+      this._markers = parsed;
+      if (parsed.length > 0) {
+        this._hasSeenMarkers = true;
+      }
+    } catch {
+      if (seq !== this._markersSeq) return;
+      // Marker overlay is optional enhancement; degrade silently without surfacing a chart error banner.
+      this._settledMarkersKey = markersKey;
+      this._markers = [];
+    } finally {
+      if (seq === this._markersSeq) {
+        this._inFlightMarkersKey = "";
+      }
+    }
   }
 
   private async _fetchSeries(force: boolean): Promise<void> {
@@ -766,6 +892,7 @@ export class KrautControlClimateChartCard extends KrautWidgetCard<
     this._seriesError = null;
     this._hoverIdx = null;
     this._hoverViaKeyboard = false;
+    this._hoverPointerMs = null;
 
     const nowMs = meta.server_now_utc ? (toEpochMs(meta.server_now_utc) ?? Date.now()) : Date.now();
     // Anchor end to the fresher of server_now_utc or local clock so live appends stay right-aligned.
@@ -874,6 +1001,7 @@ export class KrautControlClimateChartCard extends KrautWidgetCard<
       this._widget.retry();
     } else {
       void this._fetchSeries(true);
+      void this._fetchMarkers(true);
     }
   };
 
@@ -890,12 +1018,17 @@ export class KrautControlClimateChartCard extends KrautWidgetCard<
     this._showSensors = !this._showSensors;
   };
 
+  private _toggleEvents = (): void => {
+    this._showEvents = !this._showEvents;
+  };
+
   private _selectMetric(metric: ClimateChartMetric): void {
     if (this._metric === metric) return;
     this._metric = metric;
     this._metricChosenByUser = true;
     this._hoverIdx = null;
     this._hoverViaKeyboard = false;
+    this._hoverPointerMs = null;
     void this._fetchSeries(false);
   }
 
@@ -915,7 +1048,9 @@ export class KrautControlClimateChartCard extends KrautWidgetCard<
     this._range = range;
     this._hoverIdx = null;
     this._hoverViaKeyboard = false;
+    this._hoverPointerMs = null;
     void this._fetchSeries(false);
+    void this._fetchMarkers(false);
   }
 
   private _effectivePlotData(activeMetric: ClimateChartMetric): {
@@ -956,15 +1091,17 @@ export class KrautControlClimateChartCard extends KrautWidgetCard<
 
   private _handlePointer = (ev: PointerEvent, points: ClimateChartPoint[]): void => {
     const el = ev.currentTarget as HTMLElement;
-    const idx = resolvePointerSampleIndex(
+    const pointerMs = resolvePointerTimestampMs(
       ev.clientX,
       el.getBoundingClientRect(),
       this._seriesWindowStartMs,
       this._effectiveEndMs(points),
-      points,
     );
-    if (idx === null) return;
+    if (pointerMs === null || points.length === 0) return;
+    const idx = findNearestPointIndex(points, pointerMs);
+    if (idx < 0) return;
     this._hoverViaKeyboard = false;
+    this._hoverPointerMs = pointerMs;
     this._hoverIdx = idx;
   };
 
@@ -974,11 +1111,13 @@ export class KrautControlClimateChartCard extends KrautWidgetCard<
     if (res.preventDefault) ev.preventDefault();
     if (res.stopPropagation) ev.stopPropagation();
     this._hoverIdx = res.nextIdx;
+    this._hoverPointerMs = null;
     this._hoverViaKeyboard = res.nextIdx !== null;
   };
 
   private _clearHover = (): void => {
     this._hoverIdx = null;
+    this._hoverPointerMs = null;
     this._hoverViaKeyboard = false;
   };
 
@@ -1559,6 +1698,7 @@ export class KrautControlClimateChartCard extends KrautWidgetCard<
     const bounds = computeSeriesBounds(points);
     const plotMetric = points.length > 0 ? this._seriesMetric : activeMetric;
     const plotRange = points.length > 0 ? this._seriesRange : this._range;
+    const activityPath = sanitizeNavigationPath(this._config.activity_path);
 
     const alertState = this._computeAlertState(activeMetric);
     const headerBadgeTone: IconBadgeTone =
@@ -1634,6 +1774,22 @@ export class KrautControlClimateChartCard extends KrautWidgetCard<
                   `;
                 })}
               </div>
+              ${
+                activityPath
+                  ? html`
+                    <button
+                      type="button"
+                      class="kc-icon-btn cc-activity-btn"
+                      data-action="open-activity"
+                      title=${this._lbl("open_activity")}
+                      aria-label=${this._lbl("open_activity")}
+                      @click=${() => navigateToLovelacePath(activityPath)}
+                    >
+                      <ha-icon icon="mdi:history" aria-hidden="true"></ha-icon>
+                    </button>
+                  `
+                  : nothing
+              }
               <button
                 type="button"
                 class="kc-icon-btn cc-more-info-btn"
@@ -1671,11 +1827,15 @@ export class KrautControlClimateChartCard extends KrautWidgetCard<
             probeSeries: this._probeSeries,
             probeSegments: this._probeSegments,
             showSensors: this._showSensors,
+            markers: this._markers,
+            showEvents: this._showEvents,
+            hasSeenMarkers: this._hasSeenMarkers,
             loadingSeries: this._loadingSeries,
             recorderUnavailable: this._recorderUnavailable,
             seriesError: this._seriesError ?? metaError,
             hoverIdx: this._hoverIdx,
             hoverViaKeyboard: this._hoverViaKeyboard,
+            hoverPointerMs: this._hoverPointerMs,
             chartAriaLabel: this._buildChartAriaLabel(
               activeMetric,
               lang,
@@ -1693,6 +1853,7 @@ export class KrautControlClimateChartCard extends KrautWidgetCard<
             onKeydown: this._handlePlotKeydown,
             onClearHover: this._clearHover,
             onToggleSensors: this._toggleSensors,
+            onToggleEvents: this._toggleEvents,
           })}
 
           ${this._renderRoomDiagnostics(meta.room_diagnostics, lang)}

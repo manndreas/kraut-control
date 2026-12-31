@@ -317,11 +317,12 @@ async def test_emit_lifecycle_activity_events_resolution_and_sanitization(
         assert "to_state" not in captured[5].data
         assert captured[5].data["detail"] == "20"
 
-        # Unregistered growbox omits entity_id and device_id.
+        # Unregistered growbox omits entity_id/device_id and persists entry_id fallback.
         assert captured[6].data == {
             ATTR_NAME: "Unregistered Tent",
             "kind": "resume_autopilot",
             "reason_key": "optimal",
+            "entry_id": "01KRAUTUNREG000000000001",
         }
 
         for ev in captured:

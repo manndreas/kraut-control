@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable, Mapping
+from collections.abc import Set as AbstractSet
 from dataclasses import replace
 from datetime import datetime
 from typing import TYPE_CHECKING
@@ -11,7 +12,12 @@ from typing import TYPE_CHECKING
 from homeassistant.config_entries import ConfigEntryState, ConfigSubentry
 from homeassistant.core import HomeAssistant
 
-from ..activity_log import async_fire_command_event, resolve_device_and_status_entity
+from ..activity_log import (
+    ActuatorActivityTracker,
+    async_fire_activity_event,
+    async_fire_command_event,
+    resolve_device_and_status_entity,
+)
 from ..adapters import (
     ClimateActuatorAdapter,
     HardwareAdapter,
@@ -360,6 +366,33 @@ class LungRoomDomainCoordinator:
             return room.adapters
         return {}
 
+    def room_activity_tracker(self, room_key: str | None) -> ActuatorActivityTracker | None:
+        """Return the shared activity tracker for ``room_key``, if registered."""
+        if room_key is not None and (room := self._rooms.get(room_key)) is not None:
+            return room.activity
+        return None
+
+    def room_logged_safety_codes(self, room_key: str | None) -> set[str] | None:
+        """Return the union of active logged safety codes across members of ``room_key``."""
+        if room_key is None or (room := self._rooms.get(room_key)) is None:
+            return None
+        union_logged = set(room.activity.logged_safety_codes)
+        for codes in room.safety_codes_by_entry.values():
+            union_logged.update(codes)
+        return union_logged
+
+    def update_room_safety_codes(
+        self,
+        room_key: str | None,
+        entry_id: str,
+        active_codes: AbstractSet[str],
+    ) -> None:
+        """Record ``entry_id``'s active Lung-Room safety codes and recompute the room union."""
+        if room_key is None or (room := self._rooms.get(room_key)) is None:
+            return
+        room.safety_codes_by_entry[entry_id] = set(active_codes)
+        room.activity.logged_safety_codes = set().union(*room.safety_codes_by_entry.values())
+
     def active_room_exclusions(
         self,
         room_key: str | None,
@@ -578,17 +611,22 @@ class LungRoomDomainCoordinator:
         *,
         primary_entry_id: str | None,
         now_utc: datetime,
-    ) -> None:
+    ) -> bool:
+        """Dispatch arbitrated room commands; return True if a window-pause command logged."""
         member_info = (
             room.member_subentries.get(primary_entry_id) if primary_entry_id is not None else None
         )
         sub_id = member_info[0] if member_info is not None else None
         room_title = room_display_name(room, primary_entry_id)
+        logged_window_pause = False
         for cmd in sorted(result.commands, key=lambda c: int(c.priority)):
             adapter = room.adapters.get(cmd.actuator_id)
             if adapter is None:
                 continue
-            await room.activity.async_apply_tracked_command(
+            will_log = primary_entry_id is not None and room.activity.debouncer.will_log_command(
+                cmd
+            )
+            write_res = await room.activity.async_apply_tracked_command(
                 self._hass,
                 adapter,
                 cmd,
@@ -599,6 +637,39 @@ class LungRoomDomainCoordinator:
                 status_key="lung_room_status",
                 subentry_id=sub_id,
             )
+            if write_res.dispatched and will_log and cmd.reason_key == "paused_window_open":
+                logged_window_pause = True
+        return logged_window_pause
+
+    def _emit_window_open_pause_event(
+        self,
+        room: _SharedRoomRuntime,
+        *,
+        primary_entry_id: str | None,
+    ) -> None:
+        """Emit a rising-edge window-open pause activity event on ``lung_room_status``."""
+        if (
+            primary_entry_id is None
+            or (member_info := room.member_subentries.get(primary_entry_id)) is None
+        ):
+            return
+        sub_id, room_title = member_info
+        dev_id, status_eid = resolve_device_and_status_entity(
+            self._hass,
+            entry_id=primary_entry_id,
+            status_key="lung_room_status",
+            subentry_id=sub_id,
+        )
+        async_fire_activity_event(
+            self._hass,
+            name=room_title,
+            kind="maintenance",
+            reason_key="paused_window_open",
+            entity_id=status_eid,
+            device_id=dev_id,
+            entry_id=primary_entry_id,
+            subentry_id=sub_id,
+        )
 
     def _log_new_room_manual_holds(
         self,
@@ -608,7 +679,7 @@ class LungRoomDomainCoordinator:
         now_utc: datetime,
     ) -> None:
         active_holds = room.override_tracker.active_holds(now_utc=now_utc)
-        name = status_eid = dev_id = None
+        sub_id = name = status_eid = dev_id = None
         if (
             primary_entry_id is not None
             and (member_info := room.member_subentries.get(primary_entry_id)) is not None
@@ -632,6 +703,8 @@ class LungRoomDomainCoordinator:
             status_eid=status_eid,
             device_id=dev_id,
             announce=announce,
+            entry_id=primary_entry_id,
+            subentry_id=sub_id,
         )
 
     def _reconcile_surviving_room_config(self, room: _SharedRoomRuntime) -> None:
@@ -679,6 +752,9 @@ class LungRoomDomainCoordinator:
         actuator_states = {
             act_id: adapter.read_snapshot(now_utc=now) for act_id, adapter in room.adapters.items()
         }
+        prev_window_open_paused = bool(
+            room.last_result is not None and room.last_result.window_open_paused
+        )
         result = arbitrate_lung_room(
             tuple(room.demands.values()),
             room.targets,
@@ -713,12 +789,14 @@ class LungRoomDomainCoordinator:
             if result.winning_growbox_id in room.member_subentries
             else next(iter(sorted(room.member_subentries)), None)
         )
-        await self._async_dispatch_room_commands(
+        logged_window_pause = await self._async_dispatch_room_commands(
             room,
             result,
             primary_entry_id=primary_entry_id,
             now_utc=now,
         )
+        if not prev_window_open_paused and result.window_open_paused and not logged_window_pause:
+            self._emit_window_open_pause_event(room, primary_entry_id=primary_entry_id)
         self._log_new_room_manual_holds(
             room,
             primary_entry_id=primary_entry_id,

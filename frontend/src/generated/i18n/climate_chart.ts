@@ -75,7 +75,11 @@ export const CLIMATE_CHART_I18N = {
     "room_abs_humidity": "Abs. humidity",
     "room_moisture_delta": "Δ moisture",
     "room_moisture_delta_tent": "Δ {growbox}",
-    "room_moisture_delta_tip": "Tent minus Lung Room absolute humidity for {growbox} — positive values mean intake air is drier than the tent."
+    "room_moisture_delta_tip": "Tent minus Lung Room absolute humidity for {growbox} — positive values mean intake air is drier than the tent.",
+    "events_toggle": "Events",
+    "events_toggle_aria": "Show control event markers",
+    "events_more_count": "+{count} more",
+    "open_activity": "Open control activity"
   },
   "de": {
     "heading": "Klimaverlauf",
@@ -147,7 +151,11 @@ export const CLIMATE_CHART_I18N = {
     "room_abs_humidity": "Abs. Feuchte",
     "room_moisture_delta": "Δ Feuchte",
     "room_moisture_delta_tent": "Δ {growbox}",
-    "room_moisture_delta_tip": "Absolute Luftfeuchte Zelt minus Lung Room für {growbox} – positive Werte bedeuten trockenere Zuluft als im Zelt."
+    "room_moisture_delta_tip": "Absolute Luftfeuchte Zelt minus Lung Room für {growbox} – positive Werte bedeuten trockenere Zuluft als im Zelt.",
+    "events_toggle": "Ereignisse",
+    "events_toggle_aria": "Regelungsereignisse im Diagramm anzeigen",
+    "events_more_count": "+{count} weitere",
+    "open_activity": "Regelungsprotokoll öffnen"
   }
 } as const;
 export type ClimateChartI18nKey = keyof typeof CLIMATE_CHART_I18N.en;

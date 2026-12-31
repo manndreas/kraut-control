@@ -7,6 +7,8 @@
  */
 
 import type {
+  ActivityEventItemPayload,
+  ActivityHistoryPayload,
   ActuatorOverviewDevice,
   ActuatorOverviewPayload,
   ActuatorOverviewSensor,
@@ -1478,6 +1480,129 @@ export function makeStatusTelemetryPayload(
         reason_label: "target band reached",
       }),
     ],
+    ...overrides,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Activity History payload factories
+// ---------------------------------------------------------------------------
+
+export function makeActivityEventItem(
+  overrides: Partial<ActivityEventItemPayload> = {},
+): ActivityEventItemPayload {
+  return {
+    id: "ev-1",
+    timestamp_utc: "2026-06-15T11:30:00+00:00",
+    zone_kind: "growbox",
+    zone_id: "e1",
+    zone_name: "Flower Tent 1",
+    category: "climate",
+    kind: "actuator",
+    reason_key: "high_vpd",
+    icon: "mdi:fan",
+    message: "Exhaust fan set to 65% (high VPD)",
+    priority: "P3",
+    role: "exhaust_fan",
+    target_entity_id: "fan.exhaust_fan",
+    entity_id: "sensor.flower_tent_1_status",
+    manual: false,
+    is_marker: false,
+    marker_tone: null,
+    ...overrides,
+  };
+}
+
+export function makeActivityHistoryPayload(
+  overrides: Partial<ActivityHistoryPayload> = {},
+): ActivityHistoryPayload {
+  const defaultItems: ActivityEventItemPayload[] = overrides.items ?? [
+    makeActivityEventItem({
+      id: "ev-safety-1",
+      timestamp_utc: "2026-06-15T11:45:00+00:00",
+      category: "safety",
+      kind: "safety",
+      reason_key: "botrytis_mold_ceiling",
+      icon: "mdi:shield-alert-outline",
+      message: "Mold ceiling purge activated (66% RH)",
+      priority: "P1",
+      target_entity_id: "fan.exhaust_fan",
+      is_marker: true,
+      marker_tone: "warning",
+    }),
+    makeActivityEventItem({
+      id: "ev-climate-1",
+      timestamp_utc: "2026-06-15T10:15:00+00:00",
+      category: "climate",
+      kind: "actuator",
+      reason_key: "target_vpd",
+      icon: "mdi:fan",
+      message: "Exhaust fan stepped down to 40%",
+      priority: "P3",
+      target_entity_id: "fan.exhaust_fan",
+    }),
+    makeActivityEventItem({
+      id: "ev-irr-1",
+      timestamp_utc: "2026-06-14T19:20:00+00:00",
+      category: "irrigation",
+      kind: "actuator",
+      reason_key: "moisture_autopilot",
+      icon: "mdi:water-pump",
+      message: "Coco Drip Zone pulsed for 12 s",
+      priority: "P2",
+      role: "irrigation_valve",
+      target_entity_id: "switch.irrigation_pump",
+    }),
+    makeActivityEventItem({
+      id: "ev-manual-1",
+      timestamp_utc: "2026-06-14T09:05:00+00:00",
+      zone_kind: "lung_room",
+      zone_id: "room_grow",
+      zone_name: "Grow Room",
+      category: "manual_lifecycle",
+      kind: "phase_change",
+      reason_key: "phase_change",
+      icon: "mdi:sprout-outline",
+      message: "Window opened — Lung Room paused",
+      priority: "P4",
+      target_entity_id: null,
+      entity_id: "sensor.grow_room_status",
+      manual: true,
+      is_marker: true,
+      marker_tone: "info",
+    }),
+  ];
+
+  const counts = overrides.category_counts ?? {
+    all: defaultItems.length,
+    safety: defaultItems.filter((i) => i.category === "safety").length,
+    climate: defaultItems.filter((i) => i.category === "climate").length,
+    irrigation: defaultItems.filter((i) => i.category === "irrigation").length,
+    manual_lifecycle: defaultItems.filter((i) => i.category === "manual_lifecycle").length,
+  };
+
+  return {
+    found: true,
+    language: "en",
+    scope: "growbox",
+    range: "24h",
+    entry_id: "e1",
+    growbox: "Flower Tent 1",
+    room_key: "room_grow",
+    room_name: "Grow Room",
+    include_linked_lung_room: false,
+    markers_only: false,
+    recorder_unavailable: false,
+    truncated: false,
+    server_now_utc: "2026-06-15T12:00:00+00:00",
+    empty_message: null,
+    category_counts: counts,
+    zones: [
+      { kind: "growbox", id: "e1", name: "Flower Tent 1", entry_id: "e1" },
+      { kind: "lung_room", id: "room_grow", name: "Grow Room", room_key: "room_grow" },
+    ],
+    items: defaultItems,
+    markers: [],
     ...overrides,
   };
 }

@@ -23,8 +23,11 @@ from custom_components.kraut_control.activity_log import (
     ActuatorActivityTracker,
     async_fire_activity_event,
     async_fire_command_event,
+    canonicalize_context_id,
+    clear_activity_buffer,
     command_state_transition,
     format_attribution_name,
+    get_recent_activity_events,
     is_manual_command_reason,
     priority_code,
     resolve_device_and_status_entity,
@@ -914,3 +917,138 @@ async def test_emit_new_manual_holds_timezone_announce_and_debouncer_preservatio
         )
     finally:
         unsub()
+
+
+async def test_first_boot_entry_fallback_ulid_context_and_role_prefix_stripping(
+    hass: HomeAssistant,
+) -> None:
+    """Verify entry/subentry fallback, strict ULID canonicalization, and target prefix stripping."""
+    from homeassistant.util.ulid import ulid_now
+
+    clear_activity_buffer(hass)
+
+    # Strict ULID canonicalization: valid ULIDs canonicalize; non-ULID strings return None.
+    valid_ulid = ulid_now()
+    assert canonicalize_context_id(valid_ulid) == valid_ulid
+    assert canonicalize_context_id(valid_ulid.lower()) == valid_ulid
+    assert canonicalize_context_id("a" * 32) is None
+    assert canonicalize_context_id("custom-ctx-id") is None
+    assert canonicalize_context_id("   ") is None
+    assert canonicalize_context_id(None) is None
+
+    activity_events: list[Event[dict[str, Any]]] = []
+    command_events: list[Event[dict[str, Any]]] = []
+
+    @callback
+    def _on_activity(event: Event[dict[str, Any]]) -> None:
+        activity_events.append(event)
+
+    @callback
+    def _on_command(event: Event[dict[str, Any]]) -> None:
+        command_events.append(event)
+
+    unsub_act = hass.bus.async_listen(EVENT_KRAUT_CONTROL_ACTIVITY, _on_activity)
+    unsub_cmd = hass.bus.async_listen(EVENT_KRAUT_CONTROL_COMMAND, _on_command)
+    try:
+        # 1) First-boot event (no entity_id/device_id) writes entry_id + subentry_id into payload.
+        async_fire_activity_event(
+            hass,
+            name="Basement",
+            kind="safety",
+            reason_key="lung_room_mold_ceiling",
+            target_entity_id="heater:climate.dual_unit",
+            entry_id="entry_boot_1",
+            subentry_id="sub_lr_1",
+            context=Context(id="a" * 32),
+        )
+        # 2) First-boot event with entry_id only (no subentry_id) omits subentry_id.
+        async_fire_activity_event(
+            hass,
+            name="Tent 1",
+            kind="phase_change",
+            reason_key="phase_change",
+            entry_id="entry_boot_1",
+        )
+        # 3) Normal event with device_id does NOT enlarge payload with entry_id/subentry_id.
+        async_fire_activity_event(
+            hass,
+            name="Tent 1",
+            kind="actuator",
+            reason_key="optimal",
+            device_id="dev_normal",
+            target_entity_id="cooler:climate.dual_unit",
+            entry_id="entry_boot_1",
+            subentry_id="sub_lr_1",
+        )
+        # 4) Command event strips actuator role prefix too.
+        async_fire_command_event(
+            hass,
+            name="Tent 1",
+            role="heater",
+            reason_key="active_heating",
+            target_entity_id="heater:climate.dual_unit",
+        )
+        # 5) Tracked command and manual hold propagate entry_id/subentry_id when unregistered.
+        tracker = ActuatorActivityTracker()
+        adapter = _FakeAdapter(result=AdapterWriteResult(dispatched=True))
+        await tracker.async_apply_tracked_command(
+            hass,
+            cast(HardwareAdapter, adapter),
+            _cmd(actuator_id="heater:climate.dual_unit", level_pct=60.0),
+            None,
+            now_utc=datetime(2026, 6, 15, 12, 0, tzinfo=UTC),
+            name="Basement",
+            entry_id="entry_unreg_cmd",
+            status_key="lung_room_status",
+            subentry_id="sub_lr_unreg",
+        )
+        tracker.emit_new_manual_holds(
+            hass,
+            active_holds={"heater:climate.dual_unit": datetime(2026, 6, 15, 12, 30, tzinfo=UTC)},
+            adapters={"heater:climate.dual_unit": _RoleStub(ActuatorRole.HEATER)},
+            now_utc=datetime(2026, 6, 15, 12, 0, tzinfo=UTC),
+            name="Basement",
+            status_eid=None,
+            device_id=None,
+            entry_id="entry_unreg_hold",
+            subentry_id="sub_lr_hold",
+        )
+        await hass.async_block_till_done()
+
+        assert activity_events[0].data == {
+            ATTR_NAME: "Basement",
+            "kind": "safety",
+            "reason_key": "lung_room_mold_ceiling",
+            "target_entity_id": "climate.dual_unit",
+            "entry_id": "entry_boot_1",
+            "subentry_id": "sub_lr_1",
+        }
+        assert activity_events[1].data == {
+            ATTR_NAME: "Tent 1",
+            "kind": "phase_change",
+            "reason_key": "phase_change",
+            "entry_id": "entry_boot_1",
+        }
+        assert activity_events[2].data == {
+            ATTR_NAME: "Tent 1",
+            "kind": "actuator",
+            "reason_key": "optimal",
+            ATTR_DEVICE_ID: "dev_normal",
+            "target_entity_id": "climate.dual_unit",
+        }
+        assert command_events[0].data["target_entity_id"] == "climate.dual_unit"
+
+        assert activity_events[3].data["entry_id"] == "entry_unreg_cmd"
+        assert activity_events[3].data["subentry_id"] == "sub_lr_unreg"
+        assert activity_events[3].data["target_entity_id"] == "climate.dual_unit"
+        assert activity_events[4].data["entry_id"] == "entry_unreg_hold"
+        assert activity_events[4].data["subentry_id"] == "sub_lr_hold"
+        assert activity_events[4].data["target_entity_id"] == "climate.dual_unit"
+
+        buffered = get_recent_activity_events(hass)
+        assert buffered[0].entry_id == "entry_boot_1"
+        assert buffered[0].context_id is None
+        assert buffered[2].entry_id == "entry_boot_1"
+    finally:
+        unsub_act()
+        unsub_cmd()

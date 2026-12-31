@@ -13,11 +13,14 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_platform
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.typing import ConfigType
 from homeassistant.util import dt as dt_util
 from homeassistant.util.hass_dict import HassKey
 
+from .activity_log import clear_activity_buffer, ensure_activity_buffer, prune_activity_buffer
 from .adapters import (
     HardwareAdapter,
     ManualOverrideTracker,
@@ -463,6 +466,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
 async def async_setup_entry(hass: HomeAssistant, entry: KrautControlConfigEntry) -> bool:
     """Set up a KrautControl growbox from a ConfigEntry."""
     # Idempotent; HA tests or direct entry setup can bypass async_setup.
+    ensure_activity_buffer(hass)
     async_setup_services(hass)
     await async_setup_frontend(hass)
     store, state = await _async_load_and_seed_state(hass, entry)
@@ -558,12 +562,35 @@ async def async_unload_entry(hass: HomeAssistant, entry: KrautControlConfigEntry
         async_notify_frontend_update(hass, topic="config")
         if not _has_other_active_growbox(hass, excluding_entry_id=entry.entry_id):
             clear_ephemeral_ai_photos(hass)
+            clear_activity_buffer(hass)
     return unload_ok
 
 
 async def async_remove_entry[T](hass: HomeAssistant, entry: ConfigEntry[T]) -> None:
     """Remove persisted growbox storage and repair issues when a ConfigEntry is deleted."""
     _clear_entry_snapshots(hass, entry.entry_id)
+    ent_ids = (
+        tuple(
+            item.entity_id
+            for item in er.async_entries_for_config_entry(er.async_get(hass), entry.entry_id)
+        )
+        if isinstance(getattr(hass, "data", None), dict) and er.DATA_REGISTRY in hass.data
+        else ()
+    )
+    dev_ids = (
+        tuple(
+            item.id
+            for item in dr.async_entries_for_config_entry(dr.async_get(hass), entry.entry_id)
+        )
+        if isinstance(getattr(hass, "data", None), dict) and dr.DATA_REGISTRY in hass.data
+        else ()
+    )
+    prune_activity_buffer(
+        hass,
+        entry_id=entry.entry_id,
+        entity_ids=ent_ids,
+        device_ids=dev_ids,
+    )
     delete_entry_repair_issues(hass, entry.entry_id)
     await KrautControlStore(hass, entry.entry_id).async_remove()
     await async_sync_sidebar_dashboard(hass, removing_entry_id=entry.entry_id)

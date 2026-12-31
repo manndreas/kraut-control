@@ -4,6 +4,7 @@
  */
 
 import type { HorizontalAxisTick } from "../../components/x_axis.ts";
+import type { ActivityChartMarkerPayload, ActivityMarkerTone } from "../../generated/ws_types.ts";
 import type {
   ClimateChartMetric,
   ClimateChartPoint,
@@ -28,12 +29,33 @@ import {
   resolveDarkIntervals,
   resolveYTickDecimals,
   splitLightAndDarkSegments,
+  toEpochMs,
   type YDomain,
 } from "./series.ts";
 
 const DEFAULT_PROBE_COLOR = "#9ca3af";
 const PROBE_TAIL_EXTEND_THRESHOLD_MS = 15_000;
 const MIN_Y_SPAN = 0.0001;
+// 5.0% of PLOT_W (20 units) for single markers, 6.0% (24 units) once clustered so +N pills never overlap on 320px.
+const SINGLE_MARKER_CLUSTER_DX = PLOT_W * 0.05;
+const MULTI_MARKER_CLUSTER_DX = PLOT_W * 0.06;
+const POINTER_MARKER_MATCH_FRAC = 0.03;
+
+const TONE_SEVERITY: Readonly<Record<ActivityMarkerTone, number>> = Object.freeze({
+  critical: 3,
+  warning: 2,
+  info: 1,
+  neutral: 0,
+});
+
+export interface PlotActivityCluster {
+  readonly x: number;
+  readonly xPct: number;
+  readonly t: number;
+  readonly tone: ActivityMarkerTone;
+  readonly count: number;
+  readonly items: readonly ActivityChartMarkerPayload[];
+}
 
 export interface PlotTargetRect {
   x: number;
@@ -64,6 +86,8 @@ export interface PlotHoverModel {
   isDark: boolean;
   targetBand: NumberBand | null;
   tooltipOnLeft: boolean;
+  matchedMarkers: readonly ActivityChartMarkerPayload[];
+  activeClusterIdx: number | null;
 }
 
 export interface PlotScales {
@@ -94,6 +118,7 @@ export interface ClimatePlotModel {
   probeLinePaths: PlotProbeLinePath[];
   hardMaxRh: number | null;
   hardMaxY: number | null;
+  activityClusters: PlotActivityCluster[];
   hover: PlotHoverModel | null;
   xTicks: PlotXTick[];
   yTickLabels: string[];
@@ -126,6 +151,10 @@ export interface BuildClimatePlotModelArgs {
   showSensors: boolean;
   isStale: boolean;
   hoverIdx: number | null;
+  hoverViaKeyboard?: boolean;
+  hoverPointerMs?: number | null;
+  markers?: readonly ActivityChartMarkerPayload[];
+  showEvents?: boolean;
 }
 
 interface FormattedCoord {
@@ -476,6 +505,190 @@ function buildTargetRects(
   return rects;
 }
 
+function toneSeverity(tone: ActivityMarkerTone): number {
+  return Object.hasOwn(TONE_SEVERITY, tone) ? TONE_SEVERITY[tone] : 0;
+}
+
+interface PositionedMarker {
+  readonly marker: ActivityChartMarkerPayload;
+  readonly t: number;
+  readonly x: number;
+}
+
+/**
+ * Filter, sort, and cluster activity event markers within `[startMs, endMs]`.
+ * Merges adjacent markers within 5.0% of `PLOT_W` (6.0% once clustered) and clamps
+ * HTML overlay `xPct` to `[2, 98]` so edge pins never clip horizontally.
+ */
+export function clusterChartActivityMarkers(
+  markers: readonly ActivityChartMarkerPayload[],
+  opts: {
+    readonly startMs: number;
+    readonly endMs: number;
+    readonly xOf: (t: number) => number;
+  },
+): PlotActivityCluster[] {
+  if (
+    !Array.isArray(markers) ||
+    markers.length === 0 ||
+    !isValidTimeWindow(opts.startMs, opts.endMs)
+  ) {
+    return [];
+  }
+  const safeStart = normalizeZero(opts.startMs);
+  const safeEnd = normalizeZero(opts.endMs);
+  const positioned: PositionedMarker[] = [];
+  for (const marker of markers) {
+    if (!marker || typeof marker.timestamp_utc !== "string") continue;
+    const t = toEpochMs(marker.timestamp_utc);
+    if (t === null || t < safeStart || t > safeEnd) continue;
+    const x = toFiniteCoord(opts.xOf(t));
+    if (x === null) continue;
+    positioned.push({ marker, t, x: clampCoord(x, PLOT_W) });
+  }
+  if (positioned.length === 0) return [];
+
+  positioned.sort((a, b) => a.t - b.t || toneSeverity(b.marker.tone) - toneSeverity(a.marker.tone));
+
+  interface RawGroup {
+    entries: PositionedMarker[];
+    sumX: number;
+    sumT: number;
+  }
+
+  const groups: RawGroup[] = [];
+  for (const entry of positioned) {
+    const prev = groups.length > 0 ? groups[groups.length - 1] : null;
+    if (prev !== null) {
+      const centerX = prev.sumX / prev.entries.length;
+      const threshold =
+        prev.entries.length >= 2 ? MULTI_MARKER_CLUSTER_DX : SINGLE_MARKER_CLUSTER_DX;
+      if (entry.x - centerX <= threshold) {
+        prev.entries.push(entry);
+        prev.sumX += entry.x;
+        prev.sumT += entry.t;
+        continue;
+      }
+    }
+    groups.push({ entries: [entry], sumX: entry.x, sumT: entry.t });
+  }
+
+  return groups.map((group) => {
+    const count = group.entries.length;
+    const avgX = clampCoord(group.sumX / count, PLOT_W);
+    const avgT = normalizeZero(Math.round(group.sumT / count));
+    const xPct = normalizeZero(Math.max(2, Math.min(98, (avgX / PLOT_W) * 100)));
+    let topTone: ActivityMarkerTone = "neutral";
+    let topRank = -1;
+    for (const entry of group.entries) {
+      const rank = toneSeverity(entry.marker.tone);
+      if (rank > topRank) {
+        topRank = rank;
+        topTone = entry.marker.tone;
+      }
+    }
+    const sortedItems = [...group.entries]
+      .sort((a, b) => toneSeverity(b.marker.tone) - toneSeverity(a.marker.tone) || b.t - a.t)
+      .map((entry) => entry.marker);
+    return {
+      x: avgX,
+      xPct,
+      t: avgT,
+      tone: topTone,
+      count,
+      items: sortedItems,
+    };
+  });
+}
+
+function matchHoverClusters(
+  clusters: readonly PlotActivityCluster[],
+  points: readonly ClimateChartPoint[],
+  hoverIdx: number,
+  hoverPt: { readonly t: number },
+  startMs: number,
+  endMs: number,
+  spanMs: number,
+  hoverViaKeyboard: boolean,
+  hoverPointerMs: number | null,
+): {
+  readonly matchedMarkers: readonly ActivityChartMarkerPayload[];
+  readonly activeClusterIdx: number | null;
+} {
+  if (clusters.length === 0) {
+    return { matchedMarkers: [], activeClusterIdx: null };
+  }
+
+  const matchedIndices: number[] = [];
+  let refMs = hoverPt.t;
+
+  if (hoverViaKeyboard) {
+    let prevT: number | null = null;
+    for (let i = hoverIdx - 1; i >= 0; i -= 1) {
+      if (isFinitePoint(points[i])) {
+        prevT = points[i].t;
+        break;
+      }
+    }
+    let nextT: number | null = null;
+    for (let i = hoverIdx + 1; i < points.length; i += 1) {
+      if (isFinitePoint(points[i])) {
+        nextT = points[i].t;
+        break;
+      }
+    }
+    const loMs = prevT !== null ? Math.max(startMs, (prevT + hoverPt.t) / 2) : startMs;
+    const hiMs = nextT !== null ? Math.min(endMs, (hoverPt.t + nextT) / 2) : endMs;
+    for (let idx = 0; idx < clusters.length; idx += 1) {
+      const ct = clusters[idx].t;
+      if (ct >= loMs && ct <= hiMs) {
+        matchedIndices.push(idx);
+      }
+    }
+  } else {
+    refMs =
+      typeof hoverPointerMs === "number" && Number.isFinite(hoverPointerMs)
+        ? hoverPointerMs
+        : hoverPt.t;
+    const toleranceMs = spanMs * POINTER_MARKER_MATCH_FRAC;
+    for (let idx = 0; idx < clusters.length; idx += 1) {
+      if (Math.abs(clusters[idx].t - refMs) <= toleranceMs) {
+        matchedIndices.push(idx);
+      }
+    }
+  }
+
+  if (matchedIndices.length === 0) {
+    return { matchedMarkers: [], activeClusterIdx: null };
+  }
+
+  let activeClusterIdx = matchedIndices[0];
+  let bestDist = Math.abs(clusters[activeClusterIdx].t - refMs);
+  for (let i = 1; i < matchedIndices.length; i += 1) {
+    const idx = matchedIndices[i];
+    const dist = Math.abs(clusters[idx].t - refMs);
+    if (dist < bestDist) {
+      bestDist = dist;
+      activeClusterIdx = idx;
+    }
+  }
+
+  if (matchedIndices.length === 1) {
+    return {
+      matchedMarkers: clusters[activeClusterIdx].items,
+      activeClusterIdx,
+    };
+  }
+
+  const combined = matchedIndices.flatMap((idx) => clusters[idx].items);
+  combined.sort((a, b) => {
+    const sevDiff = toneSeverity(b.tone) - toneSeverity(a.tone);
+    if (sevDiff !== 0) return sevDiff;
+    return (toEpochMs(b.timestamp_utc) ?? 0) - (toEpochMs(a.timestamp_utc) ?? 0);
+  });
+  return { matchedMarkers: combined, activeClusterIdx };
+}
+
 function buildHoverModel(
   points: readonly ClimateChartPoint[],
   hoverIdx: number | null,
@@ -483,8 +696,10 @@ function buildHoverModel(
   plotMetric: ClimateChartMetric,
   targets: ClimateTargetsPayload["targets"],
   darkIntervals: readonly ClimateTimeInterval[],
-  xOf: (t: number) => number,
-  yOf: (v: number) => number,
+  activityClusters: readonly PlotActivityCluster[],
+  scales: PlotScales,
+  hoverViaKeyboard: boolean,
+  hoverPointerMs: number | null,
 ): PlotHoverModel | null {
   if (
     isStale ||
@@ -497,16 +712,35 @@ function buildHoverModel(
   }
   const hoverPt = points[hoverIdx];
   if (!isFinitePoint(hoverPt)) return null;
-  const hoverX = xOf(hoverPt.t);
-  const hoverY = yOf(hoverPt.v);
+  const hoverX = scales.xOf(hoverPt.t);
+  const hoverY = scales.yOf(hoverPt.v);
   const isDark = isTimestampDark(hoverPt.t, darkIntervals);
+  const { matchedMarkers, activeClusterIdx } = matchHoverClusters(
+    activityClusters,
+    points,
+    hoverIdx,
+    hoverPt,
+    scales.startMs,
+    scales.endMs,
+    scales.spanMs,
+    hoverViaKeyboard,
+    hoverPointerMs,
+  );
+  const refX =
+    !hoverViaKeyboard && hoverPointerMs !== null && Number.isFinite(hoverPointerMs)
+      ? scales.xOf(hoverPointerMs)
+      : activeClusterIdx !== null
+        ? activityClusters[activeClusterIdx].x
+        : hoverX;
   return {
     pt: hoverPt,
     x: hoverX,
     y: hoverY,
     isDark,
     targetBand: targets ? resolveTargetBand(plotMetric, targets, isDark) : null,
-    tooltipOnLeft: hoverX > PLOT_W * 0.55,
+    tooltipOnLeft: refX > PLOT_W * 0.55,
+    matchedMarkers,
+    activeClusterIdx,
   };
 }
 
@@ -546,6 +780,10 @@ export function buildClimatePlotModel(args: BuildClimatePlotModelArgs): ClimateP
     showSensors,
     isStale,
     hoverIdx,
+    hoverViaKeyboard = false,
+    hoverPointerMs = null,
+    markers,
+    showEvents = true,
   } = args;
 
   const plotSegments =
@@ -643,8 +881,28 @@ export function buildClimatePlotModel(args: BuildClimatePlotModelArgs): ClimateP
       ? yOf(hardMaxRh)
       : null;
 
+  const activityClusters =
+    scales.hasValid && showEvents && markers && markers.length > 0
+      ? clusterChartActivityMarkers(markers, {
+          startMs: scales.startMs,
+          endMs: scales.endMs,
+          xOf,
+        })
+      : [];
+
   const hover = scales.hasValid
-    ? buildHoverModel(points, hoverIdx, isStale, plotMetric, targets, darkIntervals, xOf, yOf)
+    ? buildHoverModel(
+        points,
+        hoverIdx,
+        isStale,
+        plotMetric,
+        targets,
+        darkIntervals,
+        activityClusters,
+        scales,
+        hoverViaKeyboard,
+        hoverPointerMs,
+      )
     : null;
 
   const xTicks = scales.hasValid
@@ -680,6 +938,7 @@ export function buildClimatePlotModel(args: BuildClimatePlotModelArgs): ClimateP
     probeLinePaths,
     hardMaxRh,
     hardMaxY,
+    activityClusters,
     hover,
     xTicks,
     yTickLabels,

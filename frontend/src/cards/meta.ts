@@ -9,6 +9,7 @@
 
 import { isGermanLang } from "../shared/format.ts";
 import type { CustomCardRegistration, FieldGuideConfig } from "../types.ts";
+import type { ActivityCardConfig } from "./activity/helpers.ts";
 import type { ActuatorsCardConfig } from "./actuators/helpers.ts";
 import type { CameraCardConfig } from "./camera/helpers.ts";
 import type { ClimateChartCardConfig } from "./climate_chart/series.ts";
@@ -182,6 +183,7 @@ export interface CardConfigByTag {
   "kraut-control-overview-card": OverviewCardConfig;
   "kraut-control-camera-card": CameraCardConfig;
   "kraut-control-settings-card": SettingsCardConfig;
+  "kraut-control-activity-card": ActivityCardConfig;
 }
 
 export type CardTagName = keyof CardConfigByTag;
@@ -552,6 +554,42 @@ const _CARD_META_BY_TAG: Readonly<{ [K in CardTagName]: CardMeta<CardConfigByTag
       },
       cardSize: 6,
       minColumns: 6,
+    }),
+    "kraut-control-activity-card": defineCardMeta("kraut-control-activity-card", {
+      name: "KrautControl Control Activity",
+      nameDe: "KrautControl Regelungsprotokoll",
+      description:
+        "Filterable control activity log for growboxes and Lung Rooms with 6h/24h/7d windows and priority indicators.",
+      stubDefaults: { scope: "all", default_range: "24h", show_header: true },
+      configForm: () => {
+        const de = isDocumentGerman();
+        return buildStandardConfigForm({
+          beforeEntity: [
+            selectField("scope", [
+              { value: "all", label: de ? "Alle Bereiche" : "All zones" },
+              { value: "growbox", label: "Growbox" },
+              { value: "lung_room", label: "Lung Room" },
+            ]),
+            selectField("default_range", [
+              { value: "6h", label: de ? "6\u00a0Std." : "6 h" },
+              { value: "24h", label: de ? "24\u00a0Std." : "24 h" },
+              { value: "7d", label: de ? "7\u00a0Tage" : "7 d" },
+            ]),
+            { name: "room", selector: { text: {} } },
+            { name: "include_linked_lung_room", selector: { boolean: {} } },
+            { name: "field_guide_path", selector: { text: {} } },
+          ],
+          extraLabelsEn: {
+            room: "Lung Room name or key (optional)",
+            include_linked_lung_room: "Include linked Lung Room",
+          },
+          extraLabelsDe: {
+            room: "Lung-Room-Name oder -Schlüssel (optional)",
+            include_linked_lung_room: "Verknüpften Lung Room einschließen",
+          },
+        });
+      },
+      cardSize: 5,
     }),
   });
 

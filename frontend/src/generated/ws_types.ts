@@ -553,6 +553,85 @@ export interface ActuatorOverviewPayload {
   empty_message?: string;
 }
 
+export type ActivityHistoryScope = "all" | "growbox" | "lung_room";
+
+export type ActivityHistoryRange = "6h" | "24h" | "7d";
+
+export type ActivityCategory = "safety" | "climate" | "irrigation" | "manual_lifecycle";
+
+export type ActivityMarkerTone = "critical" | "warning" | "info" | "neutral";
+
+export type ActivityZoneKind = "growbox" | "lung_room";
+
+export interface ActivityCategoryCountsPayload {
+  all: number;
+  safety: number;
+  climate: number;
+  irrigation: number;
+  manual_lifecycle: number;
+}
+
+export interface ActivityZoneOptionPayload {
+  kind: ActivityZoneKind;
+  id: string;
+  name: string;
+  entry_id?: string | null;
+  room_key?: string | null;
+}
+
+export interface ActivityEventItemPayload {
+  id: string;
+  timestamp_utc: string;
+  zone_kind: ActivityZoneKind;
+  zone_id: string;
+  zone_name: string;
+  category: ActivityCategory;
+  kind: string;
+  reason_key: string;
+  icon: string;
+  message: string;
+  priority?: string | null;
+  role?: string | null;
+  target_entity_id?: string | null;
+  entity_id?: string | null;
+  manual: boolean;
+  is_marker: boolean;
+  marker_tone?: ActivityMarkerTone | null;
+}
+
+export interface ActivityChartMarkerPayload {
+  id: string;
+  timestamp_utc: string;
+  tone: ActivityMarkerTone;
+  kind: string;
+  reason_key: string;
+  icon: string;
+  message: string;
+  zone_name: string;
+  priority?: string | null;
+}
+
+export interface ActivityHistoryPayload {
+  found: boolean;
+  language: string;
+  scope: ActivityHistoryScope;
+  range: ActivityHistoryRange;
+  entry_id?: string | null;
+  growbox?: string | null;
+  room_key?: string | null;
+  room_name?: string | null;
+  include_linked_lung_room: boolean;
+  markers_only: boolean;
+  recorder_unavailable: boolean;
+  truncated: boolean;
+  server_now_utc: string;
+  empty_message?: string | null;
+  category_counts: ActivityCategoryCountsPayload;
+  zones: ActivityZoneOptionPayload[];
+  items: ActivityEventItemPayload[];
+  markers: ActivityChartMarkerPayload[];
+}
+
 export interface JournalTagMeta {
   id: string;
   label: string;

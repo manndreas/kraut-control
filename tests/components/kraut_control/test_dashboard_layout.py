@@ -122,7 +122,6 @@ from custom_components.kraut_control.frontend.dashboard.guide_context import (
     _parse_substrate,
 )
 from custom_components.kraut_control.frontend.dashboard.lung_rooms_view import (
-    _build_lung_room_activity_section,
     _build_lung_rooms_view,
 )
 from custom_components.kraut_control.frontend.dashboard.sections_climate import (
@@ -185,7 +184,8 @@ async def test_sidebar_dashboard_lifecycle_camera_card_and_lux_conversion(
     assert isinstance(kc_dash, KrautControlLovelaceDashboard)
     assert kc_dash.mode == "yaml"
     info = await kc_dash.async_get_info()
-    assert info["views"] == 8
+    # Overview + Global Activity + 2*(main + journal + devices + activity) + Field Guide = 11 views
+    assert info["views"] == 11
     loaded_cfg = await kc_dash.async_load(False)
     assert loaded_cfg == {
         "title": "KrautControl",
@@ -261,11 +261,11 @@ async def test_sidebar_dashboard_lifecycle_camera_card_and_lux_conversion(
     # Overview renders unified overview-card with camera preview enabled; Growbox tab places
     # dedicated camera-card in Column 3 below Lighting (keeping Cockpit calm and improving mobile order)
     dash_cfg = build_dashboard_config(hass)
-    overview_cards = [c for sec in dash_cfg["views"][0]["sections"] for c in sec["cards"]]
+    overview_cards = [c for sec in dash_cfg["views"][0]["sections"][1:] for c in sec["cards"]]
     assert len(overview_cards) == 2
     assert all(c.get("type") == "custom:kraut-control-overview-card" for c in overview_cards)
     assert overview_cards[0].get("show_camera") is True
-    first_section_cards = dash_cfg["views"][1]["sections"][0]["cards"]
+    first_section_cards = dash_cfg["views"][2]["sections"][0]["cards"]
     assert first_section_cards[0].get("type") == "heading"
     assert first_section_cards[1].get("type") == "custom:kraut-control-status-card"
     assert first_section_cards[1].get("show_telemetry") is True
@@ -285,7 +285,7 @@ async def test_sidebar_dashboard_lifecycle_camera_card_and_lux_conversion(
         if c.get("entity") == "button.cam_tent_inspection_light_10_min"
     )
     assert inspect_tile.get("color") == "amber"
-    col3_cards = dash_cfg["views"][1]["sections"][2]["cards"]
+    col3_cards = dash_cfg["views"][2]["sections"][2]["cards"]
     assert col3_cards[-2].get("type") == "heading"
     assert col3_cards[-2].get("heading") == "Tent camera"
     assert col3_cards[-1].get("type") == "custom:kraut-control-camera-card"
@@ -336,7 +336,8 @@ async def test_sidebar_dashboard_lifecycle_camera_card_and_lux_conversion(
     for item in list(er.async_entries_for_config_entry(ent_reg, t2.entry_id)):
         ent_reg.async_remove(item.entity_id)
     sparse_dash = build_dashboard_config(hass, include_settings=True)
-    assert len(sparse_dash["views"]) == 10
+    # Overview + Global Activity + 2*(main + journal + devices + activity) + Lung Rooms + LR Activity + Guide + Settings = 14
+    assert len(sparse_dash["views"]) == 14
     lung_view = next(v for v in sparse_dash["views"] if v["path"] == "lung-rooms")
     assert lung_view["title"] == "Cam Room"
 
@@ -654,8 +655,8 @@ async def test_dashboard_tabs_and_short_card_names(hass: HomeAssistant) -> None:
     ent_reg.async_update_entity("select.growbox_andi_operating_mode", name="Custom Mode")
 
     dash = build_dashboard_config(hass, include_settings=True)
-    # Overview + 2*(main + journal + devices) + Field Guide + Settings = 9 views (5 tabs + 4 subviews)
-    assert len(dash["views"]) == 9
+    # Overview + Global Activity + 2*(main + journal + devices + activity) + Field Guide + Settings = 12 views
+    assert len(dash["views"]) == 12
     assert dash["views"][-1]["path"] == "settings"
     assert dash["views"][-1]["icon"] == "mdi:cog-outline"
     assert (
@@ -668,8 +669,8 @@ async def test_dashboard_tabs_and_short_card_names(hass: HomeAssistant) -> None:
             expected_titled = view.get("path") != "settings"
             assert view.get("show_icon_and_title") is expected_titled
 
-    tent_view = dash["views"][1]
-    devices_subview = dash["views"][3]
+    tent_view = dash["views"][2]
+    devices_subview = dash["views"][4]
     all_cards = [card for sec in tent_view["sections"] for card in sec["cards"]]
     by_entity = {
         (c.get("type"), c.get("entity")): c for c in all_cards if isinstance(c.get("entity"), str)
@@ -725,9 +726,11 @@ async def test_dashboard_tabs_and_short_card_names(hass: HomeAssistant) -> None:
     assert dash_de_override["views"][-2]["title"] == "Kraut-Guide"
     assert dash_de_override["views"][-1]["title"] == "Einstellungen"
 
-    # Multi-tent overview renders one unified custom:kraut-control-overview-card per tent (zero raw HA entity tiles)
+    # Multi-tent overview renders full-width header + one unified custom:kraut-control-overview-card per tent
     assert dash["views"][0]["max_columns"] == 2
-    overview_cards = [c for sec in dash["views"][0]["sections"] for c in sec["cards"]]
+    assert dash["views"][0]["sections"][0]["column_span"] == 2
+    assert dash["views"][0]["sections"][0]["cards"][0]["type"] == "heading"
+    overview_cards = [c for sec in dash["views"][0]["sections"][1:] for c in sec["cards"]]
     assert len(overview_cards) == 2
     assert all(c.get("type") == "custom:kraut-control-overview-card" for c in overview_cards)
     assert overview_cards[0]["growbox"] == "Growbox Andi"
@@ -750,7 +753,7 @@ async def test_dashboard_tabs_and_short_card_names(hass: HomeAssistant) -> None:
     # Multi-line reactive status card replaces single-line truncated status tiles
     status_cards = [
         c
-        for c in dash["views"][1]["sections"][0]["cards"]
+        for c in dash["views"][2]["sections"][0]["cards"]
         if c.get("entity") == "sensor.growbox_andi_controller_status"
     ]
     assert len(status_cards) == 1
@@ -1127,6 +1130,7 @@ async def test_dashboard_external_names_split_sections_and_dew_point_dedup(
         "language": "de",
         "show_header": False,
         "suppress_mold_alert_banner": True,
+        "activity_path": "lung-rooms-activity",
         "grid_options": {"columns": "full", "rows": "auto"},
     }
     room_status_card = next(
@@ -1138,40 +1142,34 @@ async def test_dashboard_external_names_split_sections_and_dew_point_dedup(
     assert "show_telemetry" not in room_status_card
     assert room_status_card["context_links"] == [{"label": "Flower Box", "path": "flower_box"}]
 
-    # 6) Activity logbook cards: full-width (column_span == 2, rows == 7) on Devices subviews
-    #    (removed from cramped Journal sidebars), compact (rows == 5) with window + room-actuator
-    #    entities on the Lung Room tab.
-    journal_logbooks = [
+    # 6) Native logbook cards are retired; unified custom:kraut-control-activity-card subviews
+    #    exist per growbox, globally, and for Lung Rooms, linked via native button heading badges.
+    all_logbooks = [
         c
         for v in dash["views"]
-        if v.get("path", "").endswith("-journal")
         for sec in v["sections"]
         for c in sec["cards"]
         if c.get("type") == "logbook"
     ]
-    assert journal_logbooks == []
-    devices_logbook_sections = [
-        sec
-        for v in dash["views"]
-        if v.get("path", "").endswith("-devices")
-        for sec in v["sections"]
-        if any(c.get("type") == "logbook" for c in sec["cards"])
-    ]
-    devices_logbooks = [
-        c for sec in devices_logbook_sections for c in sec["cards"] if c.get("type") == "logbook"
-    ]
-    room_logbooks = [
-        c for sec in room_view["sections"] for c in sec["cards"] if c.get("type") == "logbook"
-    ]
-    assert len(devices_logbooks) >= 2
-    assert all(sec.get("column_span") == 2 for sec in devices_logbook_sections)
-    assert all(c["grid_options"]["rows"] == 7 for c in devices_logbooks)
-    assert len(room_logbooks) == 1
-    assert room_logbooks[0]["grid_options"]["rows"] == 5
-    assert "binary_sensor.win_left" in room_logbooks[0]["entities"]
-    assert "binary_sensor.balcony_door" in room_logbooks[0]["entities"]
-    assert "select.grid_kwl" in room_logbooks[0]["entities"]
-    assert "switch.grid_room_dehum" in room_logbooks[0]["entities"]
+    assert all_logbooks == []
+    assert room_view["max_columns"] == 2
+    assert room_view["sections"][0]["cards"][0]["badges"][0]["type"] == "button"
+    assert room_view["sections"][0]["cards"][0]["badges"][0]["tap_action"]["navigation_path"] == (
+        "lung-rooms-activity"
+    )
+    lr_activity_view = next(v for v in dash["views"] if v["path"] == "lung-rooms-activity")
+    assert lr_activity_view["subview"] is True
+    assert lr_activity_view["back_path"] == "lung-rooms"
+    assert lr_activity_view["sections"][0]["column_span"] == 2
+    assert (
+        lr_activity_view["sections"][0]["cards"][1]["type"] == "custom:kraut-control-activity-card"
+    )
+    assert lr_activity_view["sections"][0]["cards"][1]["scope"] == "lung_room"
+    flower_activity_view = next(v for v in dash["views"] if v["path"] == "flower_box-activity")
+    assert flower_activity_view["subview"] is True
+    assert flower_activity_view["back_path"] == "flower_box"
+    assert flower_activity_view["sections"][0]["cards"][1]["scope"] == "growbox"
+    assert flower_activity_view["sections"][0]["cards"][1]["include_linked_lung_room"] is True
 
     assert await hass.config_entries.async_unload(t1.entry_id)
     assert await hass.config_entries.async_unload(t2.entry_id)
@@ -1280,11 +1278,11 @@ async def test_dashboard_12col_grid_alignment_and_lung_room_layout(
         "sensor.flower_box_projected_run_electricity_cost",
     )
 
-    # Single Lung Room: 3 balanced columns (Status+Windows+Devices | Climate | Activity);
-    # Room Tuning tiles live in Settings Hub instead, and 3rd window expands full-width
-    assert len(room_view["sections"]) == 3
+    # Single Lung Room: 2 balanced columns (Status+Windows+Devices | Climate);
+    # Room Tuning lives in Settings Hub, Activity lives on its dedicated subview, and 3rd window expands full-width.
+    assert len(room_view["sections"]) == 2
     room_by_heading = {sec["cards"][0]["heading"]: sec["cards"] for sec in room_view["sections"]}
-    assert list(room_by_heading) == ["Raumstatus", "Raumklima & Verlauf", "Aktivität"]
+    assert list(room_by_heading) == ["Raumstatus", "Raumklima & Verlauf"]
     room_status_pos = _simulate_section_rows(room_by_heading["Raumstatus"])
     assert room_status_pos["binary_sensor.balcony_door"][2] == 12
     assert any(
@@ -1383,10 +1381,12 @@ async def test_dashboard_strategy_edge_cases_live_tips_and_grid_alignment(
         if eid is not None:
             ent_reg.async_update_entity(eid, disabled_by=None)
 
-    # Overview view and standalone overview section use full-width custom:kraut-control-overview-card
+    # Overview view renders full-width header + full-width custom:kraut-control-overview-card per tent
     ov_view = build_view_config(hass, view="overview", language="en")
-    assert len(ov_view["sections"]) == 2
-    assert ov_view["sections"][0]["cards"] == [
+    assert len(ov_view["sections"]) == 3
+    assert ov_view["sections"][0]["column_span"] == 2
+    assert ov_view["sections"][0]["cards"][0]["type"] == "heading"
+    assert ov_view["sections"][1]["cards"] == [
         {
             "type": "custom:kraut-control-overview-card",
             "growbox": "Flower Box",
@@ -1497,10 +1497,12 @@ async def test_cockpit_mode_phase_guardrails_and_overview_readonly(
     """Verify confirmation-guarded mode/phase tiles in Cockpit and read-only navigation on Overview."""
     dash, t1, t2 = await _build_two_tent_layout_dashboard(hass)
 
-    # 1) All Growboxes overview: unified read-only overview-card per tent (zero interactive select tiles)
+    # 1) All Growboxes overview: top header with Activity button + unified read-only overview-card per tent
     overview = next(v for v in dash["views"] if v["path"] == "overview")
+    assert overview["sections"][0]["column_span"] == 2
+    assert overview["sections"][0]["cards"][0]["type"] == "heading"
     expected_paths = {"Flower Box": "flower_box", "Dry Box": "dry_box"}
-    for sec in overview["sections"]:
+    for sec in overview["sections"][1:]:
         assert len(sec["cards"]) == 1
         card = sec["cards"][0]
         assert card["type"] == "custom:kraut-control-overview-card"
@@ -1631,7 +1633,10 @@ async def test_standalone_dashboard_navigation_urls_and_subview_flags(
     # Built-in dashboard still emits relative paths when constructed explicitly.
     explicit_dash = build_dashboard_config(hass, language="en")
     explicit_ov = next(v for v in explicit_dash["views"] if v["path"] == "overview")
-    assert explicit_ov["sections"][0]["cards"][0]["navigation_path"] == "flower_box"
+    assert explicit_ov["sections"][0]["cards"][0]["badges"][0]["tap_action"]["navigation_path"] == (
+        "activity"
+    )
+    assert explicit_ov["sections"][1]["cards"][0]["navigation_path"] == "flower_box"
 
     assert await hass.config_entries.async_unload(t1.entry_id)
     assert await hass.config_entries.async_unload(t2.entry_id)
@@ -2062,14 +2067,18 @@ async def test_dashboard_entry_precedence_recipe_badges_fallbacks_and_export(
     t2_sparse_dev = next(
         v for v in dash_sparse["views"] if v["path"] == f"{t2_sparse_view['path']}-devices"
     )
-    # Monitor-only tents (0 bound actuators) omit the empty 24h logbook card on Devices & control.
+    # Both monitor-only and actuated tents show Regulated Devices with an Activity heading button
+    # and get their own <growbox>-activity subview without native logbook cards.
     assert len(t2_sparse_dev["sections"]) == 1
     assert t2_sparse_dev["sections"][0]["cards"][1]["type"] == "custom:kraut-control-actuators-card"
-    # Tents with bound actuators keep the 24h Activity logbook section on Devices & control.
+    assert t2_sparse_dev["sections"][0]["cards"][0]["badges"][0]["type"] == "button"
+    assert any(v["path"] == f"{t2_sparse_view['path']}-activity" for v in dash_sparse["views"])
     t1_dev = next(v for v in dash_sparse["views"] if v["path"] == "tent_1-devices")
-    assert len(t1_dev["sections"]) == 2
-    assert t1_dev["sections"][1]["column_span"] == 2
-    assert t1_dev["sections"][1]["cards"][1]["type"] == "logbook"
+    assert len(t1_dev["sections"]) == 1
+    assert t1_dev["sections"][0]["cards"][0]["badges"][0]["tap_action"]["navigation_path"] == (
+        "tent_1-activity"
+    )
+    assert any(v["path"] == "tent_1-activity" for v in dash_sparse["views"])
 
     hass.config_entries.async_update_entry(
         t_space,
@@ -2125,7 +2134,7 @@ async def test_dashboard_entry_precedence_recipe_badges_fallbacks_and_export(
         )
     await hass.async_block_till_done()
     dash_no_guide = build_dashboard_config(hass, language="en")
-    ov_card = dash_no_guide["views"][0]["sections"][0]["cards"][0]
+    ov_card = dash_no_guide["views"][0]["sections"][1]["cards"][0]
     assert ov_card["field_guide_path"] is None
 
     assert await hass.config_entries.async_unload(t_dash.entry_id)
@@ -2432,8 +2441,7 @@ async def test_dashboard_column_rebalancing_topologies_and_edge_branches(
     assert len(single_samples) == 1
     assert single_samples[0].sensor_id == "sensor.reb_t"
 
-    # 8) Helper edge branches: string sensor data, lung_room scope without room_adapters,
-    #    and activity logbook falling back to windows when room_status is missing vs empty -> None
+    # 8) Helper edge branches: string sensor data and lung_room scope without room_adapters
     labels = t_section("en", "dashboard")
     assert (
         _build_actuators_section(
@@ -2442,25 +2450,6 @@ async def test_dashboard_column_rebalancing_topologies_and_edge_branches(
             labels=labels,
             language="en",
             scope="lung_room",
-        )
-        is None
-    )
-    win_only_act = _build_lung_room_activity_section(
-        light_entry,
-        SimpleNamespace(data={"window_sensors": ["binary_sensor.win_only"]}),
-        room_key="missing_room",
-        labels=labels,
-        shared_room_status_eids={},
-    )
-    assert win_only_act is not None
-    assert win_only_act["cards"][1]["entities"] == ["binary_sensor.win_only"]
-    assert (
-        _build_lung_room_activity_section(
-            light_entry,
-            SimpleNamespace(data={}),
-            room_key="missing_room",
-            labels=labels,
-            shared_room_status_eids={},
         )
         is None
     )
@@ -2536,7 +2525,6 @@ async def test_monitor_only_tent_layout_and_lung_room_context_links_fallback(
         [mon],
         labels=t_section("en", "dashboard"),
         language="en",
-        shared_room_status_eids={},
         entry_paths={"other_id": "other"},
     )
     direct_status = next(
@@ -2877,7 +2865,9 @@ async def test_standalone_strategy_empty_settings_scoping_and_section_fallbacks(
     assert jrn_sec["column_span"] == 2
     assert jrn_sec["cards"][1]["type"] == "custom:kraut-control-journal-card"
     act_log_sec = build_section_config(hass, section="activity", growbox="Strat Lit", language="en")
-    assert act_log_sec["cards"][1]["type"] == "logbook"
+    assert act_log_sec["cards"][1]["type"] == "custom:kraut-control-activity-card"
+    assert act_log_sec["cards"][1]["scope"] == "growbox"
+    assert act_log_sec["cards"][1]["growbox"] == "Strat Lit"
 
     # Exhaust-only and circulation-only airflow sections omit subgroup subtitles
     af_exh = build_section_config(hass, section="airflow", growbox="Strat Lit", language="en")

@@ -28,11 +28,12 @@ from ...const import (
 from ...engine.irrigation import IrrigationZoneStatus
 from ...i18n import normalize_language
 from ...identifiers import entity_unique_id, entry_display_name
-from ...lung_room_siblings import lung_room_key
 from ...models import KrautControlConfigEntry, KrautControlRuntimeData
 from ..const import (
+    ACTIVITY_VIEW_PATH,
     DASHBOARD_URL_PATH,
     FIELD_GUIDE_VIEW_PATH,
+    LUNG_ROOMS_ACTIVITY_VIEW_PATH,
     LUNG_ROOMS_VIEW_PATH,
     SETTINGS_VIEW_PATH,
 )
@@ -75,9 +76,6 @@ _CARBON_FILTER_WARNING_RATIO: Final = 0.95
 _NUMERIC_INPUT_FEATURE: Final[tuple[Mapping[str, str], ...]] = (
     MappingProxyType({"type": "numeric-input", "style": "buttons"}),
 )
-# 7 rows (440 px) cleanly fits 5 full 2-line logbook entries without clipping row 6 mid-sentence.
-_LOGBOOK_ROWS: Final = 7
-_LUNG_ROOM_LOGBOOK_ROWS: Final = 5
 
 _CORE_STATUS_ALERTS: Final[
     tuple[tuple[OverviewAlertKind, OverviewAlertSeverity, str | None], ...]
@@ -198,29 +196,25 @@ def _grid_section(
     return section
 
 
-def _build_shared_room_status_eids(
-    entity_reg: er.EntityRegistry,
-    loaded_entries: Sequence[KrautControlConfigEntry],
-) -> dict[str, list[str]]:
-    """Group all tents' ``lung_room_status`` entity IDs by normalized room key for logbooks."""
-    shared_room_status_eids: dict[str, list[str]] = {}
-    for entry in loaded_entries:
-        coord = entry.runtime_data.coordinator
-        if (lung_sub := coord.lung_room_subentry) is None:
-            continue
-        room_key = opt_str(coord.room_key) or opt_str(lung_room_key(lung_sub))
-        if room_key is None:
-            continue
-        if (
-            lr_eid := _lookup_entity_id(
-                entity_reg,
-                entry.entry_id,
-                "lung_room_status",
-                subentry_id=lung_sub.subentry_id,
-            )
-        ) is not None:
-            shared_room_status_eids.setdefault(room_key, []).append(lr_eid)
-    return shared_room_status_eids
+def _activity_button_badge(
+    navigation_path: str | None,
+    *,
+    label: str,
+    text: str | None = None,
+) -> dict[str, Any] | None:
+    """Build a native HA ``button`` heading badge for Control Activity, or ``None``."""
+    clean_path = opt_str(navigation_path)
+    if clean_path is None:
+        return None
+    badge: dict[str, Any] = {
+        "type": "button",
+        "icon": "mdi:history",
+        "label": label,
+        "tap_action": {"action": "navigate", "navigation_path": clean_path},
+    }
+    if (clean_text := opt_str(text)) is not None:
+        badge["text"] = clean_text
+    return badge
 
 
 def _has_sidebar_dashboard(loaded_entries: Sequence[KrautControlConfigEntry]) -> bool:
@@ -293,14 +287,47 @@ def _subview_paths_for(view_path: str) -> tuple[str, str]:
     return (f"{view_path}-journal", f"{view_path}-devices")
 
 
+def _activity_subview_path(view_path: str) -> str:
+    """Return the Activity subview URL path for a growbox view path."""
+    return f"{view_path}-activity"
+
+
+def _lung_room_activity_subview_path(
+    room_key: str,
+    *,
+    multi_room: bool,
+    used_paths: set[str] | None = None,
+) -> str:
+    """Return a collision-free Activity subview slug for a Lung Room."""
+    if not multi_room:
+        path = LUNG_ROOMS_ACTIVITY_VIEW_PATH
+    else:
+        room_slug = _meaningful_slug(room_key) or "room"
+        path = f"{LUNG_ROOMS_VIEW_PATH}-{room_slug}-activity"
+        if used_paths is not None and path in used_paths:
+            counter = 2
+            while f"{LUNG_ROOMS_VIEW_PATH}-{room_slug}-{counter}-activity" in used_paths:
+                counter += 1
+            path = f"{LUNG_ROOMS_VIEW_PATH}-{room_slug}-{counter}-activity"
+    if used_paths is not None:
+        used_paths.add(path)
+    return path
+
+
 def _paths_available(base: str, used_paths: set[str]) -> bool:
-    """Return True when ``base`` and its journal/devices subview paths are all unused."""
+    """Return True when ``base`` and its journal/devices/activity subview paths are all unused."""
     journal_p, devices_p = _subview_paths_for(base)
-    return base not in used_paths and journal_p not in used_paths and devices_p not in used_paths
+    activity_p = _activity_subview_path(base)
+    return (
+        base not in used_paths
+        and journal_p not in used_paths
+        and devices_p not in used_paths
+        and activity_p not in used_paths
+    )
 
 
 def _pick_unique_view_path(base_path: str, entry_id_slug: str, used_paths: set[str]) -> str:
-    """Choose a collision-free view slug whose main, journal, and devices paths are unused."""
+    """Choose a collision-free view slug whose main, journal, devices, and activity paths fit."""
     candidates = (
         base_path,
         f"{base_path}-{entry_id_slug[-_ENTRY_ID_SUFFIX_LEN:]}",
@@ -324,13 +351,13 @@ def _build_entry_paths(
     show_guide_tab: bool,
 ) -> dict[str, str]:
     """Generate unique Lovelace view path slugs per growbox without colliding with built-in tabs."""
-    # Reserve built-in tab slugs and check each tent's main/-journal/-devices triple together
-    # so user tent names (e.g. "Overview") never collide with generated Lovelace paths.
+    # Reserve built-in tab/subview slugs and check each tent's main/-journal/-devices/-activity
+    # tuple together so user tent names never collide with generated Lovelace paths.
     used_paths: set[str] = {SETTINGS_VIEW_PATH}
     if len(loaded_entries) >= 2:
-        used_paths.add(OVERVIEW_VIEW_PATH)
+        used_paths.update((OVERVIEW_VIEW_PATH, ACTIVITY_VIEW_PATH))
     if has_lung_rooms:
-        used_paths.add(LUNG_ROOMS_VIEW_PATH)
+        used_paths.update((LUNG_ROOMS_VIEW_PATH, LUNG_ROOMS_ACTIVITY_VIEW_PATH))
     if show_guide_tab:
         used_paths.add(FIELD_GUIDE_VIEW_PATH)
 
@@ -341,7 +368,7 @@ def _build_entry_paths(
         base_path = _meaningful_slug(name) or entry_id_slug
         view_path = _pick_unique_view_path(base_path, entry_id_slug, used_paths)
         journal_p, devices_p = _subview_paths_for(view_path)
-        used_paths.update((view_path, journal_p, devices_p))
+        used_paths.update((view_path, journal_p, devices_p, _activity_subview_path(view_path)))
         entry_paths[entry.entry_id] = view_path
     return entry_paths
 

@@ -313,6 +313,7 @@ def test_cockpit_section_builds_full_layout_clones_nav_and_avoids_yaml_anchors(
         nav_card=shared_nav,
         journal_path="  bloom-journal  ",
         devices_path="  bloom-devices  ",
+        activity_path="  bloom-activity  ",
         lung_room_path="  lung-rooms  ",
         field_guide_path="  field-guide  ",
         standalone=True,
@@ -349,9 +350,16 @@ def test_cockpit_section_builds_full_layout_clones_nav_and_avoids_yaml_anchors(
                 "entity": phase_day.entity_id,
                 "name": _DE_LABELS["badge_day"],
                 "state_content": ["name", "state"],
-            }
+            },
+            {
+                "type": "button",
+                "icon": "mdi:history",
+                "label": _DE_LABELS["open_activity"],
+                "tap_action": {"action": "navigate", "navigation_path": "bloom-activity"},
+            },
         ],
     }
+    assert len(sec2["cards"][0]["badges"]) == 1
 
     status_card = cards[1]
     assert status_card["type"] == "custom:kraut-control-status-card"
@@ -659,8 +667,10 @@ def test_canopy_physics_section_dew_spread_badge_recipes_and_non_finite_guard(
         name="Leaf Box",
         labels=_EN_LABELS,
         language="en",
+        activity_path="  leaf_box-activity  ",
     )
     assert sec_full is not None
+    assert sec_full["cards"][1]["activity_path"] == "leaf_box-activity"
     badges = sec_full["cards"][0]["badges"]
     assert badges == [
         {
@@ -957,6 +967,7 @@ def test_actuators_section_guards_unloaded_scopes_paths_and_column_span(
         scope="  TENT  ",
         column_span=2,
         field_guide_path="  /kraut-control/field-guide  ",
+        activity_path="  monitor_tent-activity  ",
     )
     assert sec_tent == {
         "type": "grid",
@@ -967,6 +978,18 @@ def test_actuators_section_guards_unloaded_scopes_paths_and_column_span(
                 "heading": _DE_LABELS["actuators"],
                 "heading_style": "title",
                 "icon": "mdi:devices",
+                "badges": [
+                    {
+                        "type": "button",
+                        "icon": "mdi:history",
+                        "label": _DE_LABELS["open_activity"],
+                        "text": _DE_LABELS["subview_activity"],
+                        "tap_action": {
+                            "action": "navigate",
+                            "navigation_path": "monitor_tent-activity",
+                        },
+                    }
+                ],
             },
             {
                 "type": "custom:kraut-control-actuators-card",

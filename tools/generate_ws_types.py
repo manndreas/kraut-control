@@ -39,6 +39,7 @@ SCHEMA_MODULES: Final[tuple[str, ...]] = (
     "common.py",
     "guide.py",
     "actuators.py",
+    "activity.py",
     "journal.py",
     "climate.py",
     "irrigation.py",

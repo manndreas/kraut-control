@@ -881,3 +881,33 @@ Original idea numbers are preserved so references from
      `source_mother_run_id`, `source_mother_label`) selectable in the **Run &
      Maintenance** card's **New run** confirm bar and exported in
      `grow-report.v1` JSON/Markdown reports.
+
+### 74. Unified Control Activity History & Climate-Chart Event Markers
+
+- **Status:** `Implemented` (`Unreleased`)
+- **Effort:** `M`
+- **Summary:** Replaced the scattered native Home Assistant `logbook` cards
+  with a unified Material 3 `custom:kraut-control-activity-card` and curated
+  Climate History chart markers:
+  1. **Zero-write-overhead backend:** Combined a dedicated-`HassKey` live
+     in-memory ringbuffer (`maxlen=300`) with an indexed read-only HA Recorder
+     query (`async_query_activity_events`), canonical ULID deduplication,
+     shared Lung-Room zone attribution fixes (exclusions, calibrations,
+     deduplicated `lung_room_mold_ceiling`, and rising-edge
+     `paused_window_open`), and scoped async WebSocket commands
+     (`kraut_control/activity_history` & `subscribe_activity_history`) with
+     separate `activity` and `activity_marker` push topics.
+  2. **Consistent subviews & calm 2-column Lung Room:** Added native Home
+     Assistant `heading` button badges in the Growbox Cockpit, **Devices &
+     Control**, **Lung Room**, and multi-tent **Overview** linking to dedicated
+     `<tent>-activity`, `lung-rooms-activity` (per-room on multi-room setups),
+     and global `activity` subviews, slimming Lung Rooms to a balanced 2-column
+     layout while keeping the Lung-Room Status Card's zero-WS invariant intact.
+  3. **Material 3 Activity Card & Climate-Chart Markers:** Built
+     `custom:kraut-control-activity-card` (`6h / 24h / 7d`, mutually exclusive
+     **Safety / Climate / Irrigation / Manual & Phases** filters, zone
+     switching, day-grouped keyed timeline with scroll/focus-safe live-push
+     buffering, and `more-info` drill-downs) plus distortion-free HTML-overlay
+     clustered event markers on `custom:kraut-control-climate-chart-card` with
+     pointer/touch mid-gap matching, keyboard Voronoi scrubbing, and Zero-CLS
+     baseline preservation.

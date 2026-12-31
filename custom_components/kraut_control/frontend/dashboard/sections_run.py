@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from typing import TYPE_CHECKING, Any, Final
+from typing import Any, Final
 
 from homeassistant.config_entries import ConfigSubentry
 from homeassistant.helpers import entity_registry as er
@@ -14,30 +14,23 @@ from ...const import DEFAULT_NAME
 from ...engine.models import GrowthPhase, RunType, normalize_run_type
 from ...i18n import normalize_language
 from ...identifiers import entry_display_name
-from ...lung_room_siblings import lung_room_key
 from ...models import KrautControlConfigEntry
 from ..field_guide import cockpit_guide_heading
 from .common import (
-    _LOGBOOK_ROWS,
     _active_coordinator,
     _full_width_custom_card,
     _grid_section,
     _heading_card,
     _is_enabled_in_registry,
-    _lookup_entity_id,
     _pack_tile_pair,
     _resolve_field_guide_nav_path,
     _show_field_guide,
     _tile_if_present,
 )
 
-if TYPE_CHECKING:
-    from ...coordinator import KrautControlCoordinator
-
 _POST_HARVEST_PHASES: Final[frozenset[GrowthPhase]] = frozenset(
     {GrowthPhase.DRYING, GrowthPhase.CURING}
 )
-_LOGBOOK_HOURS_TO_SHOW: Final = 24
 _ENERGY_TILE_PAIRS: Final[tuple[tuple[tuple[str, str], tuple[str, str]], ...]] = (
     (("run_energy", "tile_run_energy"), ("lifetime_energy", "tile_total_energy")),
     (
@@ -50,60 +43,6 @@ _ENERGY_TILE_PAIRS: Final[tuple[tuple[tuple[str, str], tuple[str, str]], ...]] =
 def _has_valid_subentries(subentries: Sequence[ConfigSubentry]) -> bool:
     """Return True when at least one subentry carries a non-empty identifier."""
     return any(opt_str(sub.subentry_id) is not None for sub in subentries)
-
-
-def _append_logbook_entity(
-    entities: list[str],
-    seen: set[str],
-    entity_reg: er.EntityRegistry,
-    raw_entity_id: object,
-) -> None:
-    """Append a non-empty, enabled, case-insensitively deduplicated entity ID."""
-    entity_id = opt_str(raw_entity_id)
-    if entity_id is None:
-        return
-    key = entity_id.lower()
-    if key in seen or not _is_enabled_in_registry(entity_reg, entity_id):
-        return
-    seen.add(key)
-    entities.append(entity_id)
-
-
-def _collect_logbook_entities(
-    entity_reg: er.EntityRegistry,
-    entry: KrautControlConfigEntry,
-    coord: KrautControlCoordinator,
-    shared_room_status_eids: Mapping[str, Sequence[str]],
-) -> list[str]:
-    """Collect deduplicated, enabled logbook entity IDs for one growbox."""
-    entities: list[str] = []
-    seen: set[str] = set()
-    _append_logbook_entity(
-        entities,
-        seen,
-        entity_reg,
-        _lookup_entity_id(entity_reg, entry.entry_id, "status"),
-    )
-    if (lung_sub := coord.lung_room_subentry) is not None and (
-        room_key := opt_str(coord.room_key) or opt_str(lung_room_key(lung_sub))
-    ) is not None:
-        for room_eid in shared_room_status_eids.get(room_key, ()):
-            _append_logbook_entity(entities, seen, entity_reg, room_eid)
-    for irr_sub in coord.irrigation_zone_subentries:
-        if opt_str(irr_sub.subentry_id) is None:
-            continue
-        _append_logbook_entity(
-            entities,
-            seen,
-            entity_reg,
-            _lookup_entity_id(
-                entity_reg,
-                entry.entry_id,
-                "irrigation_status",
-                subentry_id=irr_sub.subentry_id,
-            ),
-        )
-    return entities
 
 
 def _build_irrigation_section(
@@ -297,34 +236,37 @@ def _build_field_guide_tip_section(
     return _grid_section([heading, tip_card])
 
 
-def _build_activity_log_section(
-    entity_reg: er.EntityRegistry,
-    entry: KrautControlConfigEntry,
+def _build_activity_section(
     *,
     labels: Mapping[str, str],
-    shared_room_status_eids: Mapping[str, Sequence[str]],
+    language: str,
+    scope: str = "growbox",
+    growbox: str | None = None,
+    room: str | None = None,
+    include_linked_lung_room: bool | None = None,
+    field_guide_path: str | None = None,
     column_span: int | None = None,
-) -> dict[str, Any] | None:
-    """Build native Home Assistant 24-hour Activity Log section."""
-    if opt_str(entry.entry_id) is None or (coord := _active_coordinator(entry)) is None:
-        return None
-    logbook_entities = _collect_logbook_entities(
-        entity_reg,
-        entry,
-        coord,
-        shared_room_status_eids,
-    )
-    if not logbook_entities:
-        return None
+) -> dict[str, Any]:
+    """Build unified Control Activity section backed by ``custom:kraut-control-activity-card``."""
+    card: dict[str, object] = {
+        "type": "custom:kraut-control-activity-card",
+        "scope": scope,
+        "default_range": "24h",
+        "language": normalize_language(language),
+        "show_header": False,
+        "field_guide_path": opt_str(field_guide_path),
+        "grid_options": {"columns": "full", "rows": "auto"},
+    }
+    if (clean_growbox := opt_str(growbox)) is not None:
+        card["growbox"] = clean_growbox
+    if (clean_room := opt_str(room)) is not None:
+        card["room"] = clean_room
+    if include_linked_lung_room is not None:
+        card["include_linked_lung_room"] = include_linked_lung_room is True
     return _grid_section(
         [
             _heading_card(labels["activity"], "mdi:history"),
-            {
-                "type": "logbook",
-                "entities": logbook_entities,
-                "hours_to_show": _LOGBOOK_HOURS_TO_SHOW,
-                "grid_options": {"columns": "full", "rows": _LOGBOOK_ROWS},
-            },
+            card,
         ],
         column_span=column_span,
     )

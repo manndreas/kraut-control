@@ -341,6 +341,8 @@ const _LOADERS: Readonly<Record<CardTagName, () => Promise<CustomElementConstruc
     (await import("./camera/camera-card.ts")).KrautControlCameraCard,
   "kraut-control-settings-card": async () =>
     (await import("./settings/settings-card.ts")).KrautControlSettingsCard,
+  "kraut-control-activity-card": async () =>
+    (await import("./activity/activity-card.ts")).KrautControlActivityCard,
 };
 
 export function registerAllLazyCards(): void {

@@ -5,6 +5,18 @@ Run ``python tools/generate_ws_types.py`` (or ``make ws-types``) after editing
 any schema here to regenerate ``frontend/src/generated/ws_types.ts``.
 """
 
+from .activity import (
+    ActivityCategory,
+    ActivityCategoryCountsPayload,
+    ActivityChartMarkerPayload,
+    ActivityEventItemPayload,
+    ActivityHistoryPayload,
+    ActivityHistoryRange,
+    ActivityHistoryScope,
+    ActivityMarkerTone,
+    ActivityZoneKind,
+    ActivityZoneOptionPayload,
+)
 from .actuators import (
     ActuatorLimitInfo,
     ActuatorOverviewDevice,
@@ -194,6 +206,16 @@ from .status import (
 __all__ = [
     "AcknowledgeFireShutdownPayload",
     "ActiveEntrySummary",
+    "ActivityCategory",
+    "ActivityCategoryCountsPayload",
+    "ActivityChartMarkerPayload",
+    "ActivityEventItemPayload",
+    "ActivityHistoryPayload",
+    "ActivityHistoryRange",
+    "ActivityHistoryScope",
+    "ActivityMarkerTone",
+    "ActivityZoneKind",
+    "ActivityZoneOptionPayload",
     "ActuatorCapacityState",
     "ActuatorControlState",
     "ActuatorLimitInfo",

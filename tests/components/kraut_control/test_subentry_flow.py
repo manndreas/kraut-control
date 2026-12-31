@@ -638,11 +638,12 @@ async def test_lung_room_reconfigure_sibling_sync_clamping_and_dashboard_dedup(
     assert synced_sub_b2.data[CONF_MIN_ROOM_TEMP_C] == 21.5
     assert synced_sub_b2.data[CONF_MAX_ROOM_TEMP_C] == 22.0
 
-    # Shared Lung Room deduplicates across Tent A & Tent B (2 rooms -> 6 sections, not 9)
+    # Shared Lung Room deduplicates across Tent A & Tent B (2 rooms -> 4 sections in 2-col layout)
     shared_dash = build_dashboard_config(hass)
     lr_view = next(v for v in shared_dash["views"] if v["path"] == "lung-rooms")
     assert lr_view["title"] == "Lung Rooms"
-    assert len(lr_view["sections"]) == 6
+    assert lr_view["max_columns"] == 2
+    assert len(lr_view["sections"]) == 4
     room_status_card = next(
         c
         for c in lr_view["sections"][0]["cards"]
@@ -650,25 +651,25 @@ async def test_lung_room_reconfigure_sibling_sync_clamping_and_dashboard_dedup(
     )
     assert "Veg Tent" in room_status_card["context_subtitle"]
     assert "Flower Tent" in room_status_card["context_subtitle"]
-    # Shared Lung Room Activity card (Col 3, including shared room actuator) + both tents' Journal Activity cards
-    shared_lr_logbook = next(
-        c for c in lr_view["sections"][2]["cards"] if c.get("type") == "logbook"
+    # Dedicated multi-room Lung Room Activity subviews + per-tent Activity subviews (zero native logbook)
+    assert all(
+        c.get("type") != "logbook"
+        for v in shared_dash["views"]
+        for s in v["sections"]
+        for c in s["cards"]
     )
-    assert "select.meltem_basement" in shared_lr_logbook["entities"]
-    shared_status_eids = [
-        eid for eid in shared_lr_logbook["entities"] if eid != "select.meltem_basement"
+    lr_act_views = [
+        v
+        for v in shared_dash["views"]
+        if v["path"].startswith("lung-rooms-") and v["path"].endswith("-activity")
     ]
-    assert len(shared_status_eids) == 2
-    veg_devices = next(v for v in shared_dash["views"] if v["path"] == "veg_tent-devices")
-    flower_devices = next(v for v in shared_dash["views"] if v["path"] == "flower_tent-devices")
-    veg_lb = next(
-        c for s in veg_devices["sections"] for c in s["cards"] if c.get("type") == "logbook"
-    )
-    flower_lb = next(
-        c for s in flower_devices["sections"] for c in s["cards"] if c.get("type") == "logbook"
-    )
-    assert set(shared_status_eids) <= set(veg_lb["entities"])
-    assert set(shared_status_eids) <= set(flower_lb["entities"])
+    assert len(lr_act_views) == 2
+    assert all(v["back_path"] == "lung-rooms" for v in lr_act_views)
+    assert all(v["sections"][0]["cards"][1]["scope"] == "lung_room" for v in lr_act_views)
+    veg_activity = next(v for v in shared_dash["views"] if v["path"] == "veg_tent-activity")
+    flower_activity = next(v for v in shared_dash["views"] if v["path"] == "flower_tent-activity")
+    assert veg_activity["sections"][0]["cards"][1]["include_linked_lung_room"] is True
+    assert flower_activity["sections"][0]["cards"][1]["include_linked_lung_room"] is True
 
 
 async def test_irrigation_zone_subentry_validation_create_and_reconfigure(

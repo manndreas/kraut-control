@@ -21,8 +21,9 @@ from ...lung_room_siblings import lung_room_key, normalize_lung_room_name
 from ...models import KrautControlConfigEntry
 from ..const import LUNG_ROOMS_VIEW_PATH
 from .common import (
-    _LUNG_ROOM_LOGBOOK_ROWS,
     _active_coordinator,
+    _activity_button_badge,
+    _activity_subview_path,
     _external_entity_tile,
     _fallback_grid_section,
     _grid_section,
@@ -30,11 +31,14 @@ from .common import (
     _is_enabled_in_registry,
     _lookup_entity_entry,
     _lookup_entity_id,
+    _lung_room_activity_subview_path,
     _pack_variable_tiles,
     _resolve_dashboard_nav_path,
     _resolve_entry_in_list,
     _scoped_entity_registry_cache,
+    _subview_paths_for,
 )
+from .sections_run import _build_activity_section
 
 if TYPE_CHECKING:
     from ...coordinator import KrautControlCoordinator
@@ -44,8 +48,7 @@ _LUNG_ROOM_CLIMATE_SENSOR_KEYS: Final[tuple[str, ...]] = (
     "lung_room_humidity",
     "lung_room_vpd",
 )
-_LOGBOOK_HOURS_TO_SHOW: Final = 24
-_VIEW_MAX_COLUMNS: Final = 3
+_VIEW_MAX_COLUMNS: Final = 2
 
 
 class _WindowSensorSubentry(Protocol):
@@ -214,6 +217,8 @@ def _build_lung_room_status_section(
     language: str = "en",
     field_guide_path: str | None = None,
     context_links: Sequence[Mapping[str, str]] | None = None,
+    activity_path: str | None = None,
+    column_span: int | None = None,
 ) -> dict[str, Any]:
     """Build Column 1: Lung Room status card (or Markdown fallback), windows, and devices."""
     resolved_lang = normalize_language(language)
@@ -223,10 +228,16 @@ def _build_lung_room_status_section(
     resolved_tent_names = opt_str(tent_names) or resolved_primary_tent
     psid = opt_str(primary_sub.subentry_id)
 
+    activity_badge = _activity_button_badge(
+        activity_path,
+        label=labels["open_activity"],
+        text=labels["subview_activity"],
+    )
     status_cards: list[dict[str, object]] = [
         _heading_card(
             resolved_room_title if multi_room is True else labels["lung_room_overview"],
             "mdi:home-thermometer-outline",
+            badges=[activity_badge] if activity_badge is not None else None,
         )
     ]
     room_status_eid = (
@@ -303,7 +314,7 @@ def _build_lung_room_status_section(
                 },
             ]
         )
-    return _grid_section(status_cards)
+    return _grid_section(status_cards, column_span=column_span)
 
 
 def _build_lung_room_climate_section(
@@ -314,6 +325,7 @@ def _build_lung_room_climate_section(
     primary_tent_name: str,
     labels: Mapping[str, str],
     language: str,
+    activity_path: str | None = None,
 ) -> dict[str, Any] | None:
     """Build Column 2: Lung Room climate history chart when at least one sensor is enabled."""
     clean_psid = opt_str(psid)
@@ -326,59 +338,107 @@ def _build_lung_room_climate_section(
     )
     if not has_chart_sensor:
         return None
+    chart_card: dict[str, object] = {
+        "type": "custom:kraut-control-climate-chart-card",
+        "growbox": opt_str(primary_tent_name) or entry_display_name(primary_entry),
+        "scope": "lung_room",
+        "default_metric": "temp",
+        "language": normalize_language(language),
+        "show_header": False,
+        "suppress_mold_alert_banner": True,
+        "grid_options": {"columns": "full", "rows": "auto"},
+    }
+    if (clean_activity_path := opt_str(activity_path)) is not None:
+        chart_card["activity_path"] = clean_activity_path
     return _grid_section(
         [
             _heading_card(labels["lung_room_climate"], "mdi:thermometer-lines"),
-            {
-                "type": "custom:kraut-control-climate-chart-card",
-                "growbox": opt_str(primary_tent_name) or entry_display_name(primary_entry),
-                "scope": "lung_room",
-                "default_metric": "temp",
-                "language": normalize_language(language),
-                "show_header": False,
-                "suppress_mold_alert_banner": True,
-                "grid_options": {"columns": "full", "rows": "auto"},
-            },
+            chart_card,
         ]
     )
 
 
-def _build_lung_room_activity_section(
-    primary_entry: KrautControlConfigEntry,
-    primary_sub: _WindowSensorSubentry,
+def _group_lung_room_members(
+    entries: Sequence[KrautControlConfigEntry],
+) -> dict[str, list[_LungRoomMember]]:
+    """Group active Lung Room members by normalized room key preserving discovery order."""
+    groups: dict[str, list[_LungRoomMember]] = {}
+    for member in _collect_lung_room_members(entries):
+        groups.setdefault(member.room_key, []).append(member)
+    return groups
+
+
+def _seed_used_paths(entry_paths: Mapping[str, str] | None) -> set[str]:
+    """Collect growbox view and subview slugs so multi-room activity paths never collide."""
+    if not entry_paths:
+        return set()
+    used: set[str] = set()
+    for raw_path in entry_paths.values():
+        if (clean := opt_str(raw_path)) is not None:
+            journal_p, devices_p = _subview_paths_for(clean)
+            used.update((clean, journal_p, devices_p, _activity_subview_path(clean)))
+    return used
+
+
+def _resolve_lung_room_activity_paths(
+    groups: Mapping[str, Sequence[_LungRoomMember]],
     *,
-    room_key: str,
+    entry_paths: Mapping[str, str] | None = None,
+) -> dict[str, str]:
+    """Map each Lung Room key to its collision-free Activity subview path."""
+    is_multi = len(groups) > 1
+    used_paths = _seed_used_paths(entry_paths)
+    return {
+        room_key: _lung_room_activity_subview_path(
+            room_key,
+            multi_room=is_multi,
+            used_paths=used_paths,
+        )
+        for room_key in groups
+    }
+
+
+def _build_lung_room_activity_subviews(
+    entries: Sequence[KrautControlConfigEntry],
+    *,
+    entry_paths: Mapping[str, str] | None,
     labels: Mapping[str, str],
-    shared_room_status_eids: Mapping[str, Sequence[str]],
-    entity_reg: er.EntityRegistry | None = None,
-) -> dict[str, Any] | None:
-    """Build Column 3: 24-hour Lung Room Activity logbook (Room Tuning lives in Settings)."""
-    coord = _active_coordinator(primary_entry)
-    if coord is None:
-        return None
-    activity_eids: list[str] = []
-    seen: set[str] = set()
-    if (clean_room_key := opt_str(room_key)) is not None:
-        for status_eid in shared_room_status_eids.get(clean_room_key, ()):
-            _append_unique_entity_id(activity_eids, seen, status_eid, entity_reg=entity_reg)
-    for win_eid in _extract_window_entity_ids(primary_sub):
-        _append_unique_entity_id(activity_eids, seen, win_eid, entity_reg=entity_reg)
-    for room_adapter in coord.room_adapters.values():
-        for adapter_eid in room_adapter.watched_entity_ids:
-            _append_unique_entity_id(activity_eids, seen, adapter_eid, entity_reg=entity_reg)
-    if not activity_eids:
-        return None
-    return _grid_section(
-        [
-            _heading_card(labels["activity"], "mdi:history"),
+    language: str,
+    field_guide_path: str | None = None,
+) -> list[dict[str, Any]]:
+    """Build dedicated Control Activity subview(s) for each configured Lung Room."""
+    resolved_lang = normalize_language(language)
+    clean_guide_path = opt_str(field_guide_path)
+    groups = _group_lung_room_members(entries)
+    activity_paths = _resolve_lung_room_activity_paths(groups, entry_paths=entry_paths)
+    subviews: list[dict[str, Any]] = []
+    for room_key, members in groups.items():
+        primary = _select_primary_member(members)
+        room_title = _lung_room_title(primary.subentry)
+        primary_tent_name = entry_display_name(primary.entry)
+        subviews.append(
             {
-                "type": "logbook",
-                "entities": activity_eids,
-                "hours_to_show": _LOGBOOK_HOURS_TO_SHOW,
-                "grid_options": {"columns": "full", "rows": _LUNG_ROOM_LOGBOOK_ROWS},
-            },
-        ]
-    )
+                "type": "sections",
+                "subview": True,
+                "back_path": LUNG_ROOMS_VIEW_PATH,
+                "title": f"{room_title} · {labels['subview_activity']}",
+                "path": activity_paths[room_key],
+                "icon": "mdi:history",
+                "max_columns": 2,
+                "sections": [
+                    _build_activity_section(
+                        labels=labels,
+                        language=resolved_lang,
+                        scope="lung_room",
+                        growbox=primary_tent_name,
+                        room=room_key,
+                        field_guide_path=clean_guide_path,
+                        column_span=2,
+                    )
+                ],
+            }
+        )
+    return subviews
 
 
 def _build_lung_rooms_view(
@@ -387,25 +447,26 @@ def _build_lung_rooms_view(
     *,
     labels: Mapping[str, str],
     language: str,
-    shared_room_status_eids: Mapping[str, Sequence[str]],
-    include_activity: bool = True,
     show_single_room_heading: bool = False,
     field_guide_path: str | None = None,
     entry_paths: Mapping[str, str] | None = None,
+    room_activity_paths: Mapping[str, str] | None = None,
     standalone: bool = False,
     sidebar_enabled: bool = True,
     show_icon_and_title: bool = True,
 ) -> dict[str, Any]:
-    """Build a capability-gated, room-key-deduplicated Lung Room(s) dashboard tab."""
+    """Build a capability-gated, room-key-deduplicated 2-column Lung Room(s) dashboard tab."""
     resolved_lang = normalize_language(language)
     clean_guide_path = opt_str(field_guide_path)
     standalone_flag = standalone is True
     sidebar_flag = sidebar_enabled is True
-    activity_flag = include_activity is True
 
-    groups: dict[str, list[_LungRoomMember]] = {}
-    for member in _collect_lung_room_members(entries):
-        groups.setdefault(member.room_key, []).append(member)
+    groups = _group_lung_room_members(entries)
+    resolved_activity_paths = (
+        room_activity_paths
+        if room_activity_paths is not None
+        else _resolve_lung_room_activity_paths(groups, entry_paths=entry_paths)
+    )
 
     sections: list[dict[str, Any]] = []
     room_titles: list[str] = []
@@ -422,6 +483,27 @@ def _build_lung_rooms_view(
             standalone=standalone_flag,
             sidebar_enabled=sidebar_flag,
         )
+        raw_activity_path = resolved_activity_paths.get(room_key)
+        activity_nav = (
+            _resolve_dashboard_nav_path(
+                raw_activity_path,
+                standalone=standalone_flag,
+                sidebar_enabled=sidebar_flag,
+            )
+            if raw_activity_path is not None
+            else None
+        )
+        climate_section = _build_lung_room_climate_section(
+            entity_reg,
+            primary.entry,
+            primary.subentry_id,
+            primary_tent_name=primary_tent_name,
+            labels=labels,
+            language=resolved_lang,
+            activity_path=activity_nav,
+        )
+        # Span full width when a multi-room layout has no climate chart so rooms never split rows.
+        status_span = 2 if len(groups) > 1 and climate_section is None else None
         sections.append(
             _build_lung_room_status_section(
                 entity_reg,
@@ -435,34 +517,12 @@ def _build_lung_rooms_view(
                 language=resolved_lang,
                 field_guide_path=clean_guide_path,
                 context_links=context_links,
+                activity_path=activity_nav,
+                column_span=status_span,
             )
         )
-        if (
-            climate_section := _build_lung_room_climate_section(
-                entity_reg,
-                primary.entry,
-                primary.subentry_id,
-                primary_tent_name=primary_tent_name,
-                labels=labels,
-                language=resolved_lang,
-            )
-        ) is not None:
+        if climate_section is not None:
             sections.append(climate_section)
-        if (
-            activity_flag
-            and (
-                activity_section := _build_lung_room_activity_section(
-                    primary.entry,
-                    primary.subentry,
-                    room_key=room_key,
-                    labels=labels,
-                    shared_room_status_eids=shared_room_status_eids,
-                    entity_reg=entity_reg,
-                )
-            )
-            is not None
-        ):
-            sections.append(activity_section)
 
     title = room_titles[0] if len(room_titles) == 1 else labels["lung_rooms_tab"]
     return {
@@ -532,7 +592,6 @@ def _build_lung_room_section(
     room: str | None,
     labels: Mapping[str, str],
     language: str,
-    shared_room_status_eids: Mapping[str, Sequence[str]],
     field_guide_path: str | None = None,
     entry_paths: Mapping[str, str] | None = None,
     standalone: bool = True,
@@ -552,19 +611,20 @@ def _build_lung_room_section(
     if isinstance(selection, str):
         return _fallback_grid_section(selection)
 
-    # Reuse the view builder and flatten into one grid section: show the room name (no tab title)
-    # and omit the tall logbook to keep standalone custom-dashboard sections compact.
+    # Compute activity paths across all loaded rooms so multi-room links stay exact when filtered.
+    all_groups = _group_lung_room_members(loaded_entries)
+    room_activity_paths = _resolve_lung_room_activity_paths(all_groups, entry_paths=entry_paths)
+
     with _scoped_entity_registry_cache():
         lung_view = _build_lung_rooms_view(
             entity_reg,
             selection,
             labels=labels,
             language=language,
-            shared_room_status_eids=shared_room_status_eids,
-            include_activity=False,
             show_single_room_heading=True,
             field_guide_path=field_guide_path,
             entry_paths=entry_paths,
+            room_activity_paths=room_activity_paths,
             standalone=standalone is True,
             sidebar_enabled=sidebar_enabled is True,
         )

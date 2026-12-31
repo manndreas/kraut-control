@@ -18,9 +18,12 @@ from custom_components.kraut_control.const import (
     SUBENTRY_TYPE_LUNG_ROOM,
 )
 from custom_components.kraut_control.engine.models import OperatingMode
-from custom_components.kraut_control.frontend.const import LUNG_ROOMS_VIEW_PATH
+from custom_components.kraut_control.frontend.const import (
+    LUNG_ROOMS_ACTIVITY_VIEW_PATH,
+    LUNG_ROOMS_VIEW_PATH,
+)
 from custom_components.kraut_control.frontend.dashboard.lung_rooms_view import (
-    _build_lung_room_activity_section,
+    _build_lung_room_activity_subviews,
     _build_lung_room_climate_section,
     _build_lung_room_section,
     _build_lung_room_status_section,
@@ -535,182 +538,104 @@ def test_climate_section_guards_and_sensor_gating(hass: HomeAssistant) -> None:
 
 
 # ---------------------------------------------------------------------------
-# _build_lung_room_activity_section
+# _build_lung_room_activity_subviews
 # ---------------------------------------------------------------------------
 
 
-def test_activity_section_guards_deduplicates_and_filters_registry_disabled(
+def test_lung_room_activity_subviews_single_multi_and_collision_guard(
     hass: HomeAssistant,
 ) -> None:
-    """Collect deduplicated, enabled status/window/adapter entities and guard inactive entries."""
-    entity_reg = er.async_get(hass)
-    disabled_status = _register_external_entity(
-        entity_reg,
-        domain="sensor",
-        unique_id="act_disabled_status",
-        object_id="act_disabled_status",
-        disabled_by=er.RegistryEntryDisabler.USER,
+    """Emit dedicated Lung Room Activity subviews for single and multi-room setups."""
+    sub_base = _make_lung_subentry(
+        subentry_id="lr_act_base",
+        title="Basement",
+        data={CONF_ROOM_NAME: "Basement"},
     )
-    disabled_win = _register_external_entity(
-        entity_reg,
-        domain="binary_sensor",
-        unique_id="act_disabled_win",
-        object_id="act_disabled_win",
-        disabled_by=er.RegistryEntryDisabler.USER,
+    sub_attic = _make_lung_subentry(
+        subentry_id="lr_act_attic",
+        title="Attic",
+        data={CONF_ROOM_NAME: "Attic"},
     )
-    enabled_fan = _register_external_entity(
-        entity_reg,
-        domain="fan",
-        unique_id="act_enabled_fan",
-        object_id="act_enabled_fan",
-    )
-    disabled_dehum = _register_external_entity(
-        entity_reg,
-        domain="switch",
-        unique_id="act_disabled_dehum",
-        object_id="act_disabled_dehum",
-        disabled_by=er.RegistryEntryDisabler.USER,
-    )
-
-    sub = _make_lung_subentry(
-        subentry_id="lr_act_1",
-        data={
-            CONF_WINDOW_SENSORS: [
-                "binary_sensor.win_main",
-                "BINARY_SENSOR.WIN_MAIN",
-                disabled_win.entity_id,
-            ]
-        },
-    )
-
-    # Inactive / unloading entries return None cleanly.
-    unloaded = _make_entry(hass, entry_id="01LRACT_UNLOAD000001", runtime_data=None)
-    unloading = _make_entry(
+    tent_a = _make_entry(
         hass,
-        entry_id="01LRACT_TEARDOWN0002",
-        runtime_data=make_runtime_data(is_unloading=True, lung_room_subentry=sub),
-    )
-    for bad in (unloaded, unloading):
-        assert (
-            _build_lung_room_activity_section(
-                bad,
-                sub,
-                room_key="basement",
-                labels=_EN_LABELS,
-                shared_room_status_eids={"basement": ["sensor.room_status"]},
-                entity_reg=entity_reg,
-            )
-            is None
-        )
-
-    active = _make_entry(
-        hass,
-        entry_id="01LRACT_ACTIVE000003",
+        name="Tent A",
+        entry_id="01LRACT_A00000000001",
         runtime_data=make_runtime_data(
-            lung_room_subentry=sub,
-            room_adapters={
-                "vent": _make_adapter(
-                    "   ",
-                    enabled_fan.entity_id,
-                    enabled_fan.entity_id.upper(),
-                    "BINARY_SENSOR.WIN_MAIN",
-                ),
-                "dehum": _make_adapter(disabled_dehum.entity_id.upper(), None),
-            },
+            operating_mode=OperatingMode.AUTOPILOT,
+            lung_room_subentry=sub_base,
+            room_key="basement",
+        ),
+    )
+    tent_b = _make_entry(
+        hass,
+        name="Tent B",
+        entry_id="01LRACT_B00000000002",
+        runtime_data=make_runtime_data(
+            operating_mode=OperatingMode.AUTOPILOT,
+            lung_room_subentry=sub_attic,
+            room_key="attic",
         ),
     )
 
-    shared_map = MappingProxyType(
-        {
-            "basement": (
-                "  ",
-                "  sensor.room_status_a  ",
-                "SENSOR.ROOM_STATUS_A",
-                disabled_status.entity_id,
-            ),
-            "": ("sensor.must_not_match_blank_key",),
-        }
-    )
-
-    sec = _build_lung_room_activity_section(
-        active,
-        sub,
-        room_key="  basement  ",
+    # Single Lung Room uses LUNG_ROOMS_ACTIVITY_VIEW_PATH with back_path to lung-rooms.
+    single = _build_lung_room_activity_subviews(
+        [tent_a],
+        entry_paths={tent_a.entry_id: "tent_a"},
         labels=_EN_LABELS,
-        shared_room_status_eids=shared_map,
-        entity_reg=entity_reg,
+        language="en-US",
+        field_guide_path="field-guide",
     )
-    assert sec == {
-        "type": "grid",
-        "cards": [
+    assert len(single) == 1
+    assert single[0] == {
+        "type": "sections",
+        "subview": True,
+        "back_path": LUNG_ROOMS_VIEW_PATH,
+        "title": f"Basement · {_EN_LABELS['subview_activity']}",
+        "path": LUNG_ROOMS_ACTIVITY_VIEW_PATH,
+        "icon": "mdi:history",
+        "max_columns": 2,
+        "sections": [
             {
-                "type": "heading",
-                "heading": _EN_LABELS["activity"],
-                "heading_style": "title",
-                "icon": "mdi:history",
-            },
-            {
-                "type": "logbook",
-                "entities": [
-                    "sensor.room_status_a",
-                    "binary_sensor.win_main",
-                    enabled_fan.entity_id,
+                "type": "grid",
+                "column_span": 2,
+                "cards": [
+                    {
+                        "type": "heading",
+                        "heading": _EN_LABELS["activity"],
+                        "heading_style": "title",
+                        "icon": "mdi:history",
+                    },
+                    {
+                        "type": "custom:kraut-control-activity-card",
+                        "scope": "lung_room",
+                        "growbox": "Tent A",
+                        "room": "basement",
+                        "default_range": "24h",
+                        "language": "en",
+                        "show_header": False,
+                        "field_guide_path": "field-guide",
+                        "grid_options": {"columns": "full", "rows": "auto"},
+                    },
                 ],
-                "hours_to_show": 24,
-                "grid_options": {"columns": "full", "rows": 5},
-            },
+            }
         ],
     }
 
-    # Blank room_key skips shared_room_status_eids lookup (never matches "" key) and still
-    # collects window + adapter entities; when none survive, returns None.
-    blank_key_sec = _build_lung_room_activity_section(
-        active,
-        sub,
-        room_key="   ",
-        labels=_EN_LABELS,
-        shared_room_status_eids=shared_map,
-        entity_reg=entity_reg,
+    # Multi Lung Room: each room gets its own slugged subview; collides safely with growbox paths.
+    multi = _build_lung_room_activity_subviews(
+        [tent_a, tent_b],
+        entry_paths={tent_a.entry_id: "lung-rooms-basement", tent_b.entry_id: "   "},
+        labels=_DE_LABELS,
+        language="de-AT",
+        field_guide_path="   ",
     )
-    assert blank_key_sec is not None
-    assert blank_key_sec["cards"][1]["entities"] == [
-        "binary_sensor.win_main",
-        enabled_fan.entity_id,
+    assert [sv["path"] for sv in multi] == [
+        "lung-rooms-basement-2-activity",
+        "lung-rooms-attic-activity",
     ]
-
-    empty_entry = _make_entry(
-        hass,
-        entry_id="01LRACT_EMPTY0000004",
-        runtime_data=make_runtime_data(
-            lung_room_subentry=_make_lung_subentry(subentry_id="lr_empty", data={}),
-            room_adapters={"dehum": _make_adapter(disabled_dehum.entity_id)},
-        ),
-    )
-    assert (
-        _build_lung_room_activity_section(
-            empty_entry,
-            SimpleNamespace(data={CONF_WINDOW_SENSORS: [disabled_win.entity_id]}),
-            room_key="basement",
-            labels=_EN_LABELS,
-            shared_room_status_eids={"basement": [disabled_status.entity_id]},
-            entity_reg=entity_reg,
-        )
-        is None
-    )
-
-    # Backwards-compatible call without entity_reg preserves duck-typed window sensors.
-    legacy_sec = _build_lung_room_activity_section(
-        empty_entry,
-        SimpleNamespace(data={CONF_WINDOW_SENSORS: "binary_sensor.legacy_win"}),
-        room_key="missing",
-        labels=_EN_LABELS,
-        shared_room_status_eids={},
-    )
-    assert legacy_sec is not None
-    assert legacy_sec["cards"][1]["entities"] == [
-        "binary_sensor.legacy_win",
-        disabled_dehum.entity_id,
-    ]
+    assert multi[0]["title"] == f"Basement · {_DE_LABELS['subview_activity']}"
+    assert multi[1]["sections"][0]["cards"][1]["room"] == "attic"
+    assert multi[1]["sections"][0]["cards"][1]["field_guide_path"] is None
 
 
 # ---------------------------------------------------------------------------
@@ -821,7 +746,6 @@ def test_lung_rooms_view_filters_entries_deduplicates_selects_active_controller_
         ],
         labels=_EN_LABELS,
         language="en-US",
-        shared_room_status_eids={"basement_room": [status_reg.entity_id]},
         field_guide_path="field-guide",
         entry_paths={
             standby_tent.entry_id: "standby_tent",
@@ -836,13 +760,26 @@ def test_lung_rooms_view_filters_entries_deduplicates_selects_active_controller_
     assert view["path"] == LUNG_ROOMS_VIEW_PATH
     assert view["title"] == "Basement Room"
     assert view["show_icon_and_title"] is True
-    assert view["max_columns"] == 3
-    assert len(view["sections"]) == 3
+    assert view["max_columns"] == 2
+    assert len(view["sections"]) == 2
 
     # Column 1 reflects Active Tent as controller while preserving both tents in order.
     col1_cards = view["sections"][0]["cards"]
     assert col1_cards[0]["heading"] == _EN_LABELS["lung_room_overview"]
+    assert col1_cards[0]["badges"] == [
+        {
+            "type": "button",
+            "icon": "mdi:history",
+            "label": _EN_LABELS["open_activity"],
+            "text": _EN_LABELS["subview_activity"],
+            "tap_action": {
+                "action": "navigate",
+                "navigation_path": LUNG_ROOMS_ACTIVITY_VIEW_PATH,
+            },
+        }
+    ]
     assert col1_cards[1]["entity"] == status_reg.entity_id
+    assert "show_telemetry" not in col1_cards[1]
     assert col1_cards[1]["context_subtitle"] == _EN_LABELS["lung_room_tents_plain"].format(
         tents="Standby Tent, Active Tent"
     )
@@ -852,17 +789,13 @@ def test_lung_rooms_view_filters_entries_deduplicates_selects_active_controller_
     ]
     assert col1_cards[-1]["growbox"] == "Active Tent"
     assert view["sections"][1]["cards"][1]["growbox"] == "Active Tent"
-    assert view["sections"][2]["cards"][1]["entities"] == [
-        status_reg.entity_id,
-        "binary_sensor.cellar_win",
-        "fan.basement_hrv",
-    ]
+    assert view["sections"][1]["cards"][1]["activity_path"] == LUNG_ROOMS_ACTIVITY_VIEW_PATH
 
 
 def test_lung_rooms_view_multi_room_empty_paths_strict_bools_and_yaml_anchors(
     hass: HomeAssistant,
 ) -> None:
-    """Verify multi-room tab title, fallback to first member, path edge cases, and strict bools."""
+    """Verify multi-room tab title, column_span=2 without climate, path edge cases, and bools."""
     entity_reg = er.async_get(hass)
 
     # Empty / inactive input yields empty sections with generic tab title.
@@ -871,7 +804,6 @@ def test_lung_rooms_view_multi_room_empty_paths_strict_bools_and_yaml_anchors(
         [],
         labels=_EN_LABELS,
         language="en",
-        shared_room_status_eids={},
         show_icon_and_title=cast(Any, "true"),
     )
     assert empty_view == {
@@ -880,11 +812,11 @@ def test_lung_rooms_view_multi_room_empty_paths_strict_bools_and_yaml_anchors(
         "path": LUNG_ROOMS_VIEW_PATH,
         "icon": "mdi:home-thermometer-outline",
         "show_icon_and_title": False,
-        "max_columns": 3,
+        "max_columns": 2,
         "sections": [],
     }
 
-    # Two distinct rooms, both in ADVISOR mode (fallback to members[0]), with no climate/activity.
+    # Two distinct rooms, both in ADVISOR mode (fallback to members[0]), with no climate chart.
     sub_one = _make_lung_subentry(
         subentry_id="lr_multi_1",
         title="   ",
@@ -933,8 +865,6 @@ def test_lung_rooms_view_multi_room_empty_paths_strict_bools_and_yaml_anchors(
         [tent_one, tent_two],
         labels=_EN_LABELS,
         language="en",
-        shared_room_status_eids={},
-        include_activity=True,  # activity still omitted because no entities exist
         entry_paths={
             tent_one.entry_id: "   ",  # blank raw path skipped
             tent_two.entry_id: "///",  # slash-only path resolves to None and skipped
@@ -943,25 +873,47 @@ def test_lung_rooms_view_multi_room_empty_paths_strict_bools_and_yaml_anchors(
         sidebar_enabled=True,
     )
     assert multi_view["title"] == _EN_LABELS["lung_rooms_tab"]
+    assert multi_view["max_columns"] == 2
     assert len(multi_view["sections"]) == 2
+    # Multi-room sections without climate chart span both columns so rooms never split rows.
+    assert multi_view["sections"][0]["column_span"] == 2
+    assert multi_view["sections"][1]["column_span"] == 2
     assert multi_view["sections"][0]["cards"][0]["heading"] == "lr_multi_1"
+    assert multi_view["sections"][0]["cards"][0]["badges"][0]["tap_action"]["navigation_path"] == (
+        "/kraut-control/lung-rooms-lr_multi_1-activity"
+    )
     assert multi_view["sections"][1]["cards"][0]["heading"] == "Attic Room"
+    assert multi_view["sections"][1]["cards"][0]["badges"][0]["tap_action"]["navigation_path"] == (
+        "/kraut-control/lung-rooms-attic_room-activity"
+    )
     assert "context_links" not in multi_view["sections"][0]["cards"][1]
     assert "context_links" not in multi_view["sections"][1]["cards"][1]
 
-    # Non-bool include_activity / show_single_room_heading must be treated strictly as False.
-    single_strict = _build_lung_rooms_view(
+    # Standalone with sidebar disabled omits activity button badge cleanly.
+    no_sidebar = _build_lung_rooms_view(
         entity_reg,
         [tent_two],
         labels=_EN_LABELS,
         language="en",
-        shared_room_status_eids={"attic_room": ["sensor.attic_status"]},
-        include_activity=cast(Any, "yes"),
+        standalone=True,
+        sidebar_enabled=False,
         show_single_room_heading=cast(Any, 1),
         entry_paths=None,
     )
-    assert len(single_strict["sections"]) == 1
-    assert single_strict["sections"][0]["cards"][0]["heading"] == _EN_LABELS["lung_room_overview"]
+    assert len(no_sidebar["sections"]) == 1
+    assert "column_span" not in no_sidebar["sections"][0]
+    assert no_sidebar["sections"][0]["cards"][0]["heading"] == _EN_LABELS["lung_room_overview"]
+    assert "badges" not in no_sidebar["sections"][0]["cards"][0]
+
+    # Missing room key in caller-supplied room_activity_paths omits activity badge safely.
+    missing_path_view = _build_lung_rooms_view(
+        entity_reg,
+        [tent_two],
+        labels=_EN_LABELS,
+        language="en",
+        room_activity_paths={},
+    )
+    assert "badges" not in missing_path_view["sections"][0]["cards"][0]
 
     dumped = yaml_dump(multi_view)
     assert "&id" not in dumped
@@ -992,7 +944,6 @@ def test_lung_room_section_filtering_shared_expansion_and_fallbacks(
         room=None,
         labels=_EN_LABELS,
         language="en",
-        shared_room_status_eids={},
     )
     assert no_rooms == {
         "type": "grid",
@@ -1079,7 +1030,6 @@ def test_lung_room_section_filtering_shared_expansion_and_fallbacks(
         room="None",
         labels=_EN_LABELS,
         language="en",
-        shared_room_status_eids={},
     )
     assert none_miss == {
         "type": "grid",
@@ -1099,23 +1049,28 @@ def test_lung_room_section_filtering_shared_expansion_and_fallbacks(
         room="  basement  ",
         labels=_EN_LABELS,
         language="en",
-        shared_room_status_eids={"basement": ["sensor.should_be_omitted_logbook"]},
         entry_paths=entry_paths,
         standalone=True,
         sidebar_enabled=True,
     )
     assert by_room_alias["type"] == "grid"
     assert by_room_alias["cards"][0]["heading"] == "Cellar Alias"
+    # Multi-room setup resolves the room-specific activity subview slug even when filtered to 1 room.
+    assert by_room_alias["cards"][0]["badges"][0]["tap_action"]["navigation_path"] == (
+        "/kraut-control/lung-rooms-basement-activity"
+    )
     status_card = by_room_alias["cards"][1]
     assert status_card["context_links"] == [
         {"label": "Tent A1", "path": "/kraut-control/tent_a1"},
         {"label": "Tent A2", "path": "/kraut-control/tent_a2"},
     ]
-    # Flattened section includes climate chart and omits tall logbook.
-    assert any(
-        card.get("type") == "custom:kraut-control-climate-chart-card"
+    # Flattened section includes climate chart with activity_path and no native logbook.
+    chart_card = next(
+        card
         for card in by_room_alias["cards"]
+        if card.get("type") == "custom:kraut-control-climate-chart-card"
     )
+    assert chart_card["activity_path"] == "/kraut-control/lung-rooms-basement-activity"
     assert all(card.get("type") != "logbook" for card in by_room_alias["cards"])
 
     # 3) room filter matches emoji room by exact display name AND by case-insensitive ULID key.
@@ -1127,12 +1082,12 @@ def test_lung_room_section_filtering_shared_expansion_and_fallbacks(
             room=room_query,
             labels=_EN_LABELS,
             language="en",
-            shared_room_status_eids={},
             entry_paths=entry_paths,
             standalone=True,
             sidebar_enabled=False,
         )
         assert by_fire["cards"][0]["heading"] == "🔥"
+        assert "badges" not in by_fire["cards"][0]
         assert "context_links" not in by_fire["cards"][1]
 
     # 4) growbox filter expands to all tents sharing that growbox's room; unknown growbox fails closed.
@@ -1143,7 +1098,6 @@ def test_lung_room_section_filtering_shared_expansion_and_fallbacks(
         room="   ",
         labels=_EN_LABELS,
         language="en",
-        shared_room_status_eids={},
         entry_paths=entry_paths,
         standalone=False,
     )
@@ -1159,7 +1113,6 @@ def test_lung_room_section_filtering_shared_expansion_and_fallbacks(
         room=None,
         labels=_EN_LABELS,
         language="en",
-        shared_room_status_eids={},
     )
     assert missing_gb == {
         "type": "grid",
@@ -1179,7 +1132,6 @@ def test_lung_room_section_filtering_shared_expansion_and_fallbacks(
         room=cast(Any, 456),
         labels=_EN_LABELS,
         language="en",
-        shared_room_status_eids={},
         entry_paths=entry_paths,
         standalone=cast(Any, "yes"),
         sidebar_enabled=cast(Any, "yes"),

@@ -22,6 +22,8 @@ from .const import SIGNAL_FRONTEND_UPDATE
 
 __all__ = [
     "ALL_SUBSCRIPTION_TOPICS",
+    "FRONTEND_TOPIC_ACTIVITY",
+    "FRONTEND_TOPIC_ACTIVITY_MARKER",
     "FRONTEND_TOPIC_ALL",
     "FRONTEND_TOPIC_CONFIG",
     "FRONTEND_TOPIC_JOURNAL",
@@ -79,12 +81,21 @@ def _decrement_subscription_count(connection: websocket_api.ActiveConnection) ->
             _ACTIVE_SUBSCRIPTIONS_BY_ID[conn_id] = current - 1
 
 
-type FrontendUpdateTopic = Literal["all", "tick", "journal", "config"]
+type FrontendUpdateTopic = Literal[
+    "all",
+    "tick",
+    "journal",
+    "config",
+    "activity",
+    "activity_marker",
+]
 
 FRONTEND_TOPIC_ALL: Final[FrontendUpdateTopic] = "all"
 FRONTEND_TOPIC_TICK: Final[FrontendUpdateTopic] = "tick"
 FRONTEND_TOPIC_JOURNAL: Final[FrontendUpdateTopic] = "journal"
 FRONTEND_TOPIC_CONFIG: Final[FrontendUpdateTopic] = "config"
+FRONTEND_TOPIC_ACTIVITY: Final[FrontendUpdateTopic] = "activity"
+FRONTEND_TOPIC_ACTIVITY_MARKER: Final[FrontendUpdateTopic] = "activity_marker"
 ALL_SUBSCRIPTION_TOPICS: Final[frozenset[FrontendUpdateTopic]] = frozenset(
     {FRONTEND_TOPIC_TICK, FRONTEND_TOPIC_JOURNAL}
 )
@@ -94,6 +105,8 @@ _TOPICS_BY_NAME: Final[Mapping[str, FrontendUpdateTopic]] = MappingProxyType(
         FRONTEND_TOPIC_TICK: FRONTEND_TOPIC_TICK,
         FRONTEND_TOPIC_JOURNAL: FRONTEND_TOPIC_JOURNAL,
         FRONTEND_TOPIC_CONFIG: FRONTEND_TOPIC_CONFIG,
+        FRONTEND_TOPIC_ACTIVITY: FRONTEND_TOPIC_ACTIVITY,
+        FRONTEND_TOPIC_ACTIVITY_MARKER: FRONTEND_TOPIC_ACTIVITY_MARKER,
     }
 )
 _WILDCARD_TOPICS: Final[frozenset[FrontendUpdateTopic]] = frozenset(

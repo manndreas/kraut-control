@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from types import MappingProxyType, SimpleNamespace
+from types import SimpleNamespace
 from typing import Any, cast
 
 import pytest
@@ -16,17 +16,15 @@ from custom_components.kraut_control.const import (
     CONF_BINDING_POWER_SENSOR,
     CONF_POWER_SENSOR,
     CONF_PUMP_POWER_SENSOR,
-    CONF_ROOM_NAME,
     CONF_SHOW_FIELD_GUIDE,
     DEFAULT_NAME,
     SUBENTRY_TYPE_CURING_CONTAINER,
     SUBENTRY_TYPE_DEVICE_BINDING,
     SUBENTRY_TYPE_IRRIGATION_ZONE,
-    SUBENTRY_TYPE_LUNG_ROOM,
 )
 from custom_components.kraut_control.engine.models import GrowthPhase
 from custom_components.kraut_control.frontend.dashboard.sections_run import (
-    _build_activity_log_section,
+    _build_activity_section,
     _build_drying_and_curing_section,
     _build_energy_section,
     _build_field_guide_tip_section,
@@ -579,121 +577,22 @@ def test_field_guide_tip_section_disabled_force_and_omitted_nav(hass: HomeAssist
 
 
 # ---------------------------------------------------------------------------
-# _build_activity_log_section
+# _build_activity_section
 # ---------------------------------------------------------------------------
 
 
-def test_activity_log_section_guards_unloaded_blank_ids_and_empty_entities(
-    hass: HomeAssistant,
-) -> None:
-    """Return None when entry_id is blank, coordinator is inactive, or no entities qualify."""
-    entity_reg = er.async_get(hass)
-
-    blank_id = _make_loaded_entry(hass, entry_id="   ", runtime_data=make_runtime_data())
-    unloaded = _make_loaded_entry(hass, entry_id="01ACT_UNLOAD000001", runtime_data=None)
-    unloading = _make_loaded_entry(
-        hass,
-        entry_id="01ACT_UNLOADING002",
-        runtime_data=make_runtime_data(is_unloading=True),
-    )
-    empty_entities = _make_loaded_entry(
-        hass,
-        entry_id="01ACT_EMPTY0000003",
-        runtime_data=make_runtime_data(
-            lung_room_subentry=make_subentry(
-                subentry_type=SUBENTRY_TYPE_LUNG_ROOM,
-                subentry_id="",
-                title="   ",
-                data={CONF_ROOM_NAME: "   "},
-            ),
-            room_key="   ",
-            irrigation_zones=(
-                make_subentry(
-                    subentry_type=SUBENTRY_TYPE_IRRIGATION_ZONE, subentry_id="   ", title="Broken"
-                ),
-            ),
-        ),
-    )
-
-    for entry in (blank_id, unloaded, unloading, empty_entities):
-        assert (
-            _build_activity_log_section(
-                entity_reg,
-                entry,
-                labels=_EN_LABELS,
-                shared_room_status_eids={},
-            )
-            is None
-        )
-
-
-def test_activity_log_section_deduplicates_filters_disabled_and_resolves_room_keys(
-    hass: HomeAssistant,
-) -> None:
-    """Collect status, shared room, and zone entities with deduplication and room_key fallback."""
-    entity_reg = er.async_get(hass)
-
-    lung_sub = make_subentry(
-        subentry_type=SUBENTRY_TYPE_LUNG_ROOM,
-        subentry_id="lr_1",
-        title="Basement",
-        data={CONF_ROOM_NAME: "Basement Room"},
-    )
-    zone_ok = make_subentry(
-        subentry_type=SUBENTRY_TYPE_IRRIGATION_ZONE, subentry_id="iz_1", title="Zone 1"
-    )
-    zone_missing = make_subentry(
-        subentry_type=SUBENTRY_TYPE_IRRIGATION_ZONE, subentry_id="iz_missing", title="Zone 2"
-    )
-    zone_blank = make_subentry(
-        subentry_type=SUBENTRY_TYPE_IRRIGATION_ZONE, subentry_id="  ", title="Broken"
-    )
-
-    # Whitespace coord.room_key falls back cleanly to lung_room_key(lung_sub) == "basement_room".
-    entry = _make_loaded_entry(
-        hass,
-        entry_id="01ACT_FULL00000001",
-        runtime_data=make_runtime_data(
-            lung_room_subentry=lung_sub,
-            room_key="   ",
-            irrigation_zones=(zone_blank, zone_ok, zone_missing),
-        ),
-    )
-
-    status_reg = register_entity(entity_reg, entry=entry, domain="sensor", key="status")
-    irr_reg = register_entity(
-        entity_reg, entry=entry, domain="sensor", key="irrigation_status", subentry_id="iz_1"
-    )
-    disabled_room_status = register_entity(
-        entity_reg,
-        entry=entry,
-        domain="sensor",
-        key="lung_room_status",
-        subentry_id="lr_disabled",
-        disabled_by=er.RegistryEntryDisabler.USER,
-    )
-
-    shared_map = MappingProxyType(
-        {
-            "basement_room": (
-                "  ",
-                f"  {status_reg.entity_id.upper()}  ",
-                "sensor.partner_room_status",
-                "SENSOR.PARTNER_ROOM_STATUS",
-                disabled_room_status.entity_id,
-                "sensor.second_room_status",
-            ),
-        }
-    )
-
-    sec = _build_activity_log_section(
-        entity_reg,
-        entry,
+def test_activity_section_supports_growbox_global_and_lung_room_scopes() -> None:
+    """Build custom:kraut-control-activity-card sections across all scopes without YAML anchors."""
+    growbox_sec = _build_activity_section(
         labels=_EN_LABELS,
-        shared_room_status_eids=shared_map,
+        language="en-US",
+        scope="growbox",
+        growbox="  Bloom Box  ",
+        include_linked_lung_room=True,
+        field_guide_path="  field-guide  ",
         column_span=2,
     )
-    assert sec == {
+    assert growbox_sec == {
         "type": "grid",
         "column_span": 2,
         "cards": [
@@ -704,39 +603,56 @@ def test_activity_log_section_deduplicates_filters_disabled_and_resolves_room_ke
                 "icon": "mdi:history",
             },
             {
-                "type": "logbook",
-                "entities": [
-                    status_reg.entity_id,
-                    "sensor.partner_room_status",
-                    "sensor.second_room_status",
-                    irr_reg.entity_id,
-                ],
-                "hours_to_show": 24,
-                "grid_options": {"columns": "full", "rows": 7},
+                "type": "custom:kraut-control-activity-card",
+                "scope": "growbox",
+                "growbox": "Bloom Box",
+                "include_linked_lung_room": True,
+                "default_range": "24h",
+                "language": "en",
+                "show_header": False,
+                "field_guide_path": "field-guide",
+                "grid_options": {"columns": "full", "rows": "auto"},
             },
         ],
     }
 
-    # Explicit coord.room_key takes precedence over lung_room_key(lung_sub), and invalid span omitted.
-    explicit_entry = _make_loaded_entry(
-        hass,
-        entry_id="01ACT_EXPLICIT0002",
-        runtime_data=make_runtime_data(
-            lung_room_subentry=lung_sub,
-            room_key="custom_room_key",
-        ),
-    )
-    sec_explicit = _build_activity_log_section(
-        entity_reg,
-        explicit_entry,
+    global_sec = _build_activity_section(
         labels=_DE_LABELS,
-        shared_room_status_eids={"custom_room_key": ["sensor.explicit_room_status"]},
+        language="de-AT",
+        scope="all",
+        growbox="   ",
+        room="   ",
+        field_guide_path="   ",
         column_span=0,
     )
-    assert sec_explicit is not None
-    assert "column_span" not in sec_explicit
-    assert sec_explicit["cards"][0]["heading"] == _DE_LABELS["activity"]
-    assert sec_explicit["cards"][1]["entities"] == ["sensor.explicit_room_status"]
+    assert "column_span" not in global_sec
+    assert global_sec["cards"][0]["heading"] == _DE_LABELS["activity"]
+    assert global_sec["cards"][1] == {
+        "type": "custom:kraut-control-activity-card",
+        "scope": "all",
+        "default_range": "24h",
+        "language": "de",
+        "show_header": False,
+        "field_guide_path": None,
+        "grid_options": {"columns": "full", "rows": "auto"},
+    }
+
+    room_sec = _build_activity_section(
+        labels=_EN_LABELS,
+        language="en",
+        scope="lung_room",
+        growbox="Bloom Box",
+        room="  basement  ",
+        column_span=2,
+    )
+    assert room_sec["cards"][1]["scope"] == "lung_room"
+    assert room_sec["cards"][1]["growbox"] == "Bloom Box"
+    assert room_sec["cards"][1]["room"] == "basement"
+    assert "include_linked_lung_room" not in room_sec["cards"][1]
+
+    dumped = yaml_dump([growbox_sec, global_sec, room_sec])
+    assert "&id" not in dumped
+    assert "*id" not in dumped
 
 
 def test_energy_section_uses_rolling_30d_tile_label_for_mother_runs(
