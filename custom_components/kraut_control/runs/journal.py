@@ -30,6 +30,11 @@ from .export_schema import (
     ExportJournalMedia,
     ExportTrichomeReading,
 )
+from .recorder_queries import (
+    async_query_statistics_during_period,
+    extract_stat_rows,
+    get_recorder_instance,
+)
 
 if TYPE_CHECKING:
     from homeassistant.components.recorder import Recorder
@@ -237,31 +242,27 @@ async def _async_backfill_from_statistics(
     target_utc: datetime,
     found: dict[str, float],
 ) -> None:
-    try:
-        from homeassistant.components.recorder.statistics import statistics_during_period
-
-        for period, half_window in _LTS_FALLBACK_WINDOWS:
-            if not missing:
-                break
-            start_utc, end_utc = _clamped_window(target_utc, half_window)
-            raw_stats = await recorder.async_add_executor_job(
-                statistics_during_period,
-                hass,
-                start_utc,
-                end_utc,
-                set(missing.values()),
-                period,
-                None,
-                {"mean"},
-            )
-            if isinstance(raw_stats, Mapping):
-                for key, eid in list(missing.items()):
-                    val = _pick_closest_stat_mean(raw_stats.get(eid) or (), target_utc)
-                    if val is not None:
-                        found[key] = val
-                        missing.pop(key, None)
-    except Exception as err:  # noqa: BLE001 - optional Recorder LTS backfill may fail
-        _LOGGER.debug("Recorder statistics backfill unavailable: %s", err)
+    for period, half_window in _LTS_FALLBACK_WINDOWS:
+        if not missing:
+            break
+        start_utc, end_utc = _clamped_window(target_utc, half_window)
+        raw_stats = await async_query_statistics_during_period(
+            hass,
+            start_utc=start_utc,
+            end_utc=end_utc,
+            statistic_ids=set(missing.values()),
+            period=period,
+            types={"mean"},
+            context="climate backfill",
+            recorder=recorder,
+        )
+        if raw_stats is None:
+            continue
+        for key, eid in list(missing.items()):
+            val = _pick_closest_stat_mean(extract_stat_rows(raw_stats, eid), target_utc)
+            if val is not None:
+                found[key] = val
+                missing.pop(key, None)
 
 
 async def async_backfill_climate_context(
@@ -293,13 +294,7 @@ async def async_backfill_climate_context(
     if target is None:
         return None, None, None
 
-    try:
-        from homeassistant.components.recorder import get_instance
-
-        recorder = get_instance(hass)
-    except Exception as err:  # noqa: BLE001 - Recorder integration may be disabled or absent
-        _LOGGER.debug("Recorder instance unavailable for climate backfill: %s", err)
-        return None, None, None
+    recorder = get_recorder_instance(hass, context="climate backfill")
     if recorder is None:
         return None, None, None
 

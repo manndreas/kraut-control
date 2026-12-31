@@ -17,6 +17,7 @@ from ..const import (
     DEFAULT_QUIET_MAX_FAN_PCT,
 )
 from .appliances import (
+    TentAppliancePlan,
     apply_heat_limited_light_dimming,
     compute_heat_limited_light_cut,
     compute_tent_appliance_plan,
@@ -30,12 +31,18 @@ from .climate_needs import ClimateNeeds, evaluate_climate_needs
 from .counters import evaluate_limited_actuators
 from .cycle_guards import guarded_binary_command
 from .exhaust_and_air import (
+    ExhaustPlan,
     compute_circulation_commands,
     compute_exhaust_plan,
     update_exhaust_saturation,
 )
 from .fusion import is_zone_stratified
-from .lung_demand import LungDemandSignals, build_lung_room_demand, standby_lung_demand
+from .lung_demand import (
+    LungDemandOutcome,
+    LungDemandSignals,
+    build_lung_room_demand,
+    standby_lung_demand,
+)
 from .models import (
     ActuatorCommand,
     ActuatorRole,
@@ -261,23 +268,14 @@ def _build_tending_plan(
     )
 
 
-def _evaluate_plan_diagnostics(
+def _evaluate_limit_relevance(
     ctx: TickContext,
     needs: ClimateNeeds,
     *,
     commands: tuple[ActuatorCommand, ...],
-    min_exhaust: float,
-    desired_exhaust: float,
-    exhaust_fan_saturated: bool,
     circ_limit_oob: bool,
-    effective_light_level_pct: float,
-    climate_conflict: ClimateConflict | None,
-) -> _PlanDiagnostics:
-    """Evaluate per-role limit relevance timers and capacity/oversizing diagnostics."""
-    snapshot = ctx.snapshot
-    cfg = snapshot.config
-    targets = snapshot.targets
-
+) -> tuple[tuple[LimitedActuatorSummary, ...], tuple[tuple[str, float], ...], bool, bool]:
+    """Evaluate per-role actuator limit relevance and user-cap flags."""
     exhaust_upper_oob = (
         needs.need_cooling
         or needs.need_drying
@@ -307,7 +305,7 @@ def _evaluate_plan_diagnostics(
     )
     limited_actuators, limit_binding_seconds = evaluate_limited_actuators(
         commands,
-        prev_binding_seconds=snapshot.counters.limit_binding_seconds,
+        prev_binding_seconds=ctx.snapshot.counters.limit_binding_seconds,
         out_of_band_by_role={
             ActuatorRole.EXHAUST_FAN.value: exhaust_limit_oob,
             ActuatorRole.CIRCULATION_FAN.value: circ_limit_oob,
@@ -322,9 +320,15 @@ def _evaluate_plan_diagnostics(
             }
         ),
     )
+    return limited_actuators, limit_binding_seconds, exhaust_user_capped, light_limit_oob
 
-    light_ppfd_saturated = (
-        cfg.light_intensity_mode is LightIntensityMode.PPFD_TARGET
+
+def _is_light_ppfd_saturated(ctx: TickContext, effective_light_level_pct: float) -> bool:
+    """Return True when PPFD-target grow light is at full output yet still below low PPFD."""
+    snapshot = ctx.snapshot
+    targets = snapshot.targets
+    return (
+        snapshot.config.light_intensity_mode is LightIntensityMode.PPFD_TARGET
         and ctx.photo_win.is_lights_on
         and ctx.light_decision.turn_on
         and ctx.light_decision.limit is None
@@ -337,11 +341,29 @@ def _evaluate_plan_diagnostics(
         and targets.target_ppfd_umol is not None
         and snapshot.growbox.ppfd_umol < targets.target_ppfd_umol.low
     )
-    exhaust_in_band = (
-        not needs.need_cooling
-        and not needs.need_heating
-        and not needs.need_drying
-        and not needs.need_humidifying
+
+
+def _evaluate_plan_diagnostics(
+    ctx: TickContext,
+    needs: ClimateNeeds,
+    *,
+    commands: tuple[ActuatorCommand, ...],
+    min_exhaust: float,
+    desired_exhaust: float,
+    exhaust_fan_saturated: bool,
+    circ_limit_oob: bool,
+    effective_light_level_pct: float,
+    climate_conflict: ClimateConflict | None,
+) -> _PlanDiagnostics:
+    """Evaluate per-role limit relevance timers and capacity/oversizing diagnostics."""
+    snapshot = ctx.snapshot
+    limited_actuators, limit_binding_seconds, exhaust_user_capped, light_limit_oob = (
+        _evaluate_limit_relevance(
+            ctx,
+            needs,
+            commands=commands,
+            circ_limit_oob=circ_limit_oob,
+        )
     )
     if snapshot.operating_mode is OperatingMode.ADVISOR:
         # Advisor never dispatches planned commands; skip command-based capacity/cycle counting.
@@ -355,6 +377,12 @@ def _evaluate_plan_diagnostics(
             light_limit_oob=light_limit_oob,
         )
 
+    exhaust_in_band = (
+        not needs.need_cooling
+        and not needs.need_heating
+        and not needs.need_drying
+        and not needs.need_humidifying
+    )
     capacity_outcome = evaluate_capacity_diagnostics(
         snapshot.counters,
         CapacityTickSignals(
@@ -383,7 +411,7 @@ def _evaluate_plan_diagnostics(
             exhaust_user_capped=exhaust_user_capped,
             circ_user_capped=circ_limit_oob,
             light_user_capped=light_limit_oob,
-            light_ppfd_saturated=light_ppfd_saturated,
+            light_ppfd_saturated=_is_light_ppfd_saturated(ctx, effective_light_level_pct),
             light_thermal_dimming=(
                 ctx.light_decision.thermal_dimming_active
                 or ctx.light_decision.thermal_shutoff_active
@@ -430,12 +458,8 @@ def _derive_climate_conflict(
     return None
 
 
-def compute_climate_and_fan_plan(ctx: TickContext) -> ClimatePlanResult:
-    """Compute coordinated grow-light, exhaust, circulation, appliance, and lung-room plan."""
-    snapshot = ctx.snapshot
-    cfg = snapshot.config
-    targets = snapshot.targets
-    now = snapshot.now_utc
+def _build_base_light_and_leak_commands(ctx: TickContext) -> list[ActuatorCommand]:
+    """Emit base grow-light commands plus P0 irrigation valve lockouts when a leak is active."""
     commands: list[ActuatorCommand] = [
         ActuatorCommand(
             actuator_id=light.actuator_id,
@@ -448,7 +472,6 @@ def compute_climate_and_fan_plan(ctx: TickContext) -> ClimatePlanResult:
         )
         for light in ctx.light_actuators
     ]
-
     if ctx.leak_detected:
         commands.extend(
             ActuatorCommand(
@@ -459,9 +482,255 @@ def compute_climate_and_fan_plan(ctx: TickContext) -> ClimatePlanResult:
                 priority=PriorityTier.P0_LIFE_AND_FLOOD_SAFETY,
                 reason_key="emergency_leak_lockout",
             )
-            for valve in by_role(snapshot.actuators, ActuatorRole.IRRIGATION_VALVE)
+            for valve in by_role(ctx.snapshot.actuators, ActuatorRole.IRRIGATION_VALVE)
         )
+    return commands
 
+
+def _resolve_exhaust_authority_exhaustion(
+    ctx: TickContext,
+    needs: ClimateNeeds,
+    exhaust_plan: ExhaustPlan,
+    *,
+    exhaust_fan_saturated: bool,
+) -> tuple[bool, bool]:
+    """Return ``(cooling_authority_used_up, drying_authority_used_up)`` for active staging."""
+    fan_capped_zero = exhaust_plan.effective_fan_cap <= 0.0
+    cooling_authority_used_up = needs.need_cooling and (
+        needs.cooling_gradient_exhausted
+        or needs.high_temp_override
+        or ctx.light_decision.thermal_shutoff_active
+        or exhaust_fan_saturated
+        or fan_capped_zero
+        or (exhaust_plan.hold_constrained and needs.can_vent_cool)
+    )
+    drying_authority_used_up = needs.need_drying and (
+        needs.drying_gradient_exhausted
+        or needs.mold_risk
+        or exhaust_fan_saturated
+        or fan_capped_zero
+        or (exhaust_plan.hold_constrained and needs.can_vent_dry)
+    )
+    return cooling_authority_used_up, drying_authority_used_up
+
+
+def _build_lung_demand_signals(
+    ctx: TickContext,
+    needs: ClimateNeeds,
+    exhaust_plan: ExhaustPlan,
+    app_plan: TentAppliancePlan,
+    *,
+    cooling_authority_used_up: bool,
+    drying_authority_used_up: bool,
+    has_heater: bool,
+    has_hum: bool,
+) -> LungDemandSignals:
+    """Assemble coupled Lung-Room demand signals from evaluated tent needs and staging."""
+    return LungDemandSignals(
+        growbox_id=ctx.growbox_id,
+        is_lights_on=ctx.photo_win.is_lights_on,
+        lung_metrics=ctx.lung_metrics,
+        window_open=ctx.debounced_lung_window_open,
+        need_cooling=needs.need_cooling,
+        need_heating=needs.need_heating,
+        need_drying=needs.need_drying,
+        need_humidifying=needs.need_humidifying,
+        mold_risk=needs.mold_risk,
+        dehum_heat_blocked=app_plan.dehum_heat_blocked,
+        cooling_saturated=cooling_authority_used_up,
+        drying_saturated=drying_authority_used_up,
+        high_temp_override=(needs.high_temp_override or ctx.light_decision.thermal_shutoff_active),
+        dry_cooling_constrained=exhaust_plan.dry_cooling_constrained,
+        cooling_vs_humidity_share=needs.cooling_vs_humidity_share,
+        temp_err=needs.temp_err,
+        dt_seconds=ctx.dt_seconds,
+        effective_temp_band=needs.temp_band,
+        suppress_room_heat=needs.suppress_heater,
+        suppress_room_cool=needs.suppress_cooler,
+        has_tent_heater=has_heater,
+        has_tent_humidifier=has_hum,
+        tent_humidifier_blocked=app_plan.hum_exhaust_blocked,
+        vpd_err=needs.vpd_err,
+        rh_deficit=needs.rh_deficit,
+        co2_ppm=ctx.snapshot.growbox.co2_ppm,
+    )
+
+
+def _build_unmet_demand_flags(
+    ctx: TickContext,
+    needs: ClimateNeeds,
+    app_plan: TentAppliancePlan,
+    diagnostics: _PlanDiagnostics,
+    *,
+    exhaust_can_move_air: bool,
+    cooling_authority_used_up: bool,
+    drying_authority_used_up: bool,
+    climate_conflict: ClimateConflict | None,
+    circ_limit_oob: bool,
+    stratified_now: bool,
+) -> UnmetDemandFlags:
+    """Build per-axis unmet-demand and user-cap flags for telemetry counters."""
+    return UnmetDemandFlags(
+        dehum=drying_authority_used_up
+        and not app_plan.actual_dehum_on
+        and not (app_plan.cooler_for_dehum and app_plan.actual_cooler_on),
+        hum=(
+            needs.need_humidifying
+            and not app_plan.actual_hum_on
+            and not app_plan.vpd_headroom_defers_hum
+        ),
+        heat=(
+            needs.need_heating
+            and not app_plan.actual_heater_on
+            and not (needs.passive_heat_sufficient and exhaust_can_move_air)
+        ),
+        cool=(
+            (cooling_authority_used_up and not app_plan.actual_cooler_on)
+            or needs.high_temp_override
+            or ctx.light_decision.thermal_shutoff_active
+        ),
+        heat_humidity_conflict=climate_conflict == "cooling_vs_humidifying",
+        user_capped_exhaust=diagnostics.exhaust_user_capped,
+        user_capped_circulation=circ_limit_oob,
+        user_capped_light=diagnostics.light_limit_oob,
+        stratified=stratified_now,
+    )
+
+
+def _assemble_climate_plan_result(
+    ctx: TickContext,
+    needs: ClimateNeeds,
+    exhaust_plan: ExhaustPlan,
+    app_plan: TentAppliancePlan,
+    lung_outcome: LungDemandOutcome,
+    *,
+    commands: tuple[ActuatorCommand, ...],
+    min_exhaust: float,
+    exhaust_can_move_air: bool,
+    exhaust_saturated_seconds: float,
+    exhaust_fan_saturated: bool,
+    cooling_authority_used_up: bool,
+    drying_authority_used_up: bool,
+    heat_limited_light_cut_pct: float,
+    effective_light_level_pct: float,
+    stratified_now: bool,
+    circ_limit_oob: bool,
+    has_cooler: bool,
+    has_heater: bool,
+    has_dehum: bool,
+    has_hum: bool,
+    safety_events: Sequence[SafetyEvent],
+) -> ClimatePlanResult:
+    """Resolve headline status, diagnostics, unmet flags, and final ``ClimatePlanResult``."""
+    snapshot = ctx.snapshot
+    climate_conflict = _derive_climate_conflict(
+        ctx,
+        needs,
+        has_dehum=has_dehum,
+        dehum_heat_blocked=app_plan.dehum_heat_blocked,
+        dry_cooling_constrained=exhaust_plan.dry_cooling_constrained,
+        hot_intake_drying_constrained=exhaust_plan.hot_intake_drying_constrained,
+    )
+    # Drying equilibrium requires passive exhaust effort as well as idle appliances.
+    exhaust_active_drying = (
+        snapshot.targets.phase is GrowthPhase.DRYING
+        and needs.need_drying
+        and needs.can_vent_dry
+        and exhaust_can_move_air
+        and (
+            exhaust_plan.desired_exhaust > min_exhaust + _DRYING_PASSIVE_EXHAUST_MARGIN_PCT
+            or exhaust_plan.pi_integral > _DRYING_PASSIVE_PI_INTEGRAL_LIMIT
+        )
+    )
+    status, reason, prio = resolve_headline_status(
+        HeadlineSignals(
+            snapshot=snapshot,
+            light_thermal_shutoff=ctx.light_decision.thermal_shutoff_active,
+            leak_detected=ctx.leak_detected,
+            empty_tank_detected=ctx.empty_tank_detected,
+            manual_inspection_active=ctx.manual_inspection_active,
+            lung_window_open=ctx.debounced_lung_window_open,
+            in_pre_dark_purge=needs.pre_dark_purge_active,
+            want_cooler=has_cooler and (app_plan.want_cooler or app_plan.actual_cooler_on),
+            need_cooling=needs.need_cooling,
+            can_vent_cool=needs.can_vent_cool and exhaust_can_move_air,
+            want_heater=has_heater and (app_plan.want_heater or app_plan.actual_heater_on),
+            need_heating=needs.need_heating,
+            can_vent_heat_sufficient=needs.passive_heat_sufficient and exhaust_can_move_air,
+            want_dehum=has_dehum and (app_plan.want_dehum or app_plan.actual_dehum_on),
+            need_drying=needs.need_drying,
+            can_vent_dry=needs.can_vent_dry and exhaust_can_move_air,
+            mold_risk=needs.mold_risk,
+            want_hum=has_hum and (app_plan.want_hum or app_plan.actual_hum_on),
+            need_humidifying=needs.need_humidifying,
+            has_grow_metrics=ctx.grow_metrics is not None,
+            missing_temp_failsafe=needs.missing_temp_failsafe,
+        )
+    )
+    diagnostics = _evaluate_plan_diagnostics(
+        ctx,
+        needs,
+        commands=commands,
+        min_exhaust=min_exhaust,
+        desired_exhaust=exhaust_plan.desired_exhaust,
+        exhaust_fan_saturated=exhaust_fan_saturated,
+        circ_limit_oob=circ_limit_oob,
+        effective_light_level_pct=effective_light_level_pct,
+        climate_conflict=climate_conflict,
+    )
+    return ClimatePlanResult(
+        commands=commands,
+        status=status,
+        headline_reason=reason,
+        active_priority=prio,
+        climate_loop=ClimateLoopState(
+            pi_integral_error=round(exhaust_plan.pi_integral, 4),
+            exhaust_saturated_seconds=round(exhaust_saturated_seconds, 2),
+            cooler_latched=app_plan.cooler_latched,
+            heater_latched=app_plan.heater_latched,
+            dehumidifier_latched=app_plan.dehumidifier_latched,
+            humidifier_latched=app_plan.humidifier_latched,
+            lung_cool_assist_latched=lung_outcome.cool_assist_latched,
+            lung_dehum_assist_latched=lung_outcome.dehum_assist_latched,
+            lung_cool_setpoint_offset_c=lung_outcome.cool_setpoint_offset_c,
+            room_to_tent_gain=lung_outcome.room_to_tent_gain,
+            lung_cool_baseline_room_temp_c=lung_outcome.cool_baseline_room_temp_c,
+            lung_cool_baseline_tent_temp_c=lung_outcome.cool_baseline_tent_temp_c,
+            lung_cool_no_benefit=lung_outcome.cool_no_benefit,
+            heat_limited_light_cut_pct=heat_limited_light_cut_pct,
+        ),
+        effective_light_level_pct=effective_light_level_pct,
+        lung_demand=lung_outcome.demand,
+        active_moisture_intervention=(
+            app_plan.actual_hum_on or app_plan.actual_dehum_on or exhaust_active_drying
+        ),
+        unmet_flags=_build_unmet_demand_flags(
+            ctx,
+            needs,
+            app_plan,
+            diagnostics,
+            exhaust_can_move_air=exhaust_can_move_air,
+            cooling_authority_used_up=cooling_authority_used_up,
+            drying_authority_used_up=drying_authority_used_up,
+            climate_conflict=climate_conflict,
+            circ_limit_oob=circ_limit_oob,
+            stratified_now=stratified_now,
+        ),
+        safety_events=tuple(safety_events),
+        climate_conflict=climate_conflict,
+        limited_actuators=diagnostics.limited_actuators,
+        limit_binding_seconds=diagnostics.limit_binding_seconds,
+        saturation_active_seconds=diagnostics.saturation_active_seconds,
+        role_load=diagnostics.role_load,
+        capacity_states=diagnostics.capacity_states,
+    )
+
+
+def compute_climate_and_fan_plan(ctx: TickContext) -> ClimatePlanResult:
+    """Compute coordinated grow-light, exhaust, circulation, appliance, and lung-room plan."""
+    snapshot = ctx.snapshot
+    now = snapshot.now_utc
+    commands = _build_base_light_and_leak_commands(ctx)
     min_exhaust, max_exhaust, comfort_max_exhaust, in_quiet = _resolve_exhaust_bounds(snapshot)
 
     # P0 emergencies override tending pauses so leak lockouts and thermal purges stay active.
@@ -477,7 +746,7 @@ def compute_climate_and_fan_plan(ctx: TickContext) -> ClimatePlanResult:
     has_heater = has_active_role(snapshot.actuators, ActuatorRole.HEATER, now)
     has_dehum = has_active_role(snapshot.actuators, ActuatorRole.DEHUMIDIFIER, now)
     has_hum = has_active_role(snapshot.actuators, ActuatorRole.HUMIDIFIER, now)
-    has_heating_or_dehum = has_heater or has_dehum or cfg.lung_room_has_heater
+    has_heating_or_dehum = has_heater or has_dehum or snapshot.config.lung_room_has_heater
 
     plan_safety_events: list[SafetyEvent] = []
     needs = evaluate_climate_needs(
@@ -494,41 +763,27 @@ def compute_climate_and_fan_plan(ctx: TickContext) -> ClimatePlanResult:
         comfort_max_exhaust=comfort_max_exhaust,
         has_heating_or_dehum=has_heating_or_dehum,
     )
-    desired_exhaust = exhaust_plan.desired_exhaust
-    effective_fan_cap = exhaust_plan.effective_fan_cap
-    pi_integral = exhaust_plan.pi_integral
     commands.extend(exhaust_plan.commands)
 
     # Do not report passive cooling/heating/drying when exhaust is held at baseline or capped to 0%.
     exhaust_retaining = exhaust_plan.exhaust_reason == "retain_heat_or_moisture"
-    exhaust_can_move_air = not exhaust_retaining and effective_fan_cap > 0.0
+    exhaust_can_move_air = not exhaust_retaining and exhaust_plan.effective_fan_cap > 0.0
     exhaust_saturated_seconds, exhaust_fan_saturated = update_exhaust_saturation(
         snapshot.counters.climate_loop.exhaust_saturated_seconds,
         has_exhaust=has_exhaust,
         needs_cooling_or_drying=needs.need_cooling or needs.need_drying,
         exhaust_retaining=exhaust_retaining,
         hold_constrained=exhaust_plan.hold_constrained,
-        desired_exhaust=desired_exhaust,
-        effective_fan_cap=effective_fan_cap,
+        desired_exhaust=exhaust_plan.desired_exhaust,
+        effective_fan_cap=exhaust_plan.effective_fan_cap,
         dt_seconds=ctx.dt_seconds,
     )
-
-    cooling_authority_used_up = needs.need_cooling and (
-        needs.cooling_gradient_exhausted
-        or needs.high_temp_override
-        or ctx.light_decision.thermal_shutoff_active
-        or exhaust_fan_saturated
-        or effective_fan_cap <= 0.0
-        or (exhaust_plan.hold_constrained and needs.can_vent_cool)
+    cooling_authority_used_up, drying_authority_used_up = _resolve_exhaust_authority_exhaustion(
+        ctx,
+        needs,
+        exhaust_plan,
+        exhaust_fan_saturated=exhaust_fan_saturated,
     )
-    drying_authority_used_up = needs.need_drying and (
-        needs.drying_gradient_exhausted
-        or needs.mold_risk
-        or exhaust_fan_saturated
-        or effective_fan_cap <= 0.0
-        or (exhaust_plan.hold_constrained and needs.can_vent_dry)
-    )
-
     heat_limited_light_cut_pct = compute_heat_limited_light_cut(
         ctx,
         needs,
@@ -561,158 +816,40 @@ def compute_climate_and_fan_plan(ctx: TickContext) -> ClimatePlanResult:
         drying_authority_used_up=drying_authority_used_up,
     )
     commands.extend(app_plan.commands)
-
     lung_outcome = build_lung_room_demand(
         snapshot,
-        LungDemandSignals(
-            growbox_id=ctx.growbox_id,
-            is_lights_on=ctx.photo_win.is_lights_on,
-            lung_metrics=ctx.lung_metrics,
-            window_open=ctx.debounced_lung_window_open,
-            need_cooling=needs.need_cooling,
-            need_heating=needs.need_heating,
-            need_drying=needs.need_drying,
-            need_humidifying=needs.need_humidifying,
-            mold_risk=needs.mold_risk,
-            dehum_heat_blocked=app_plan.dehum_heat_blocked,
-            cooling_saturated=cooling_authority_used_up,
-            drying_saturated=drying_authority_used_up,
-            high_temp_override=(
-                needs.high_temp_override or ctx.light_decision.thermal_shutoff_active
-            ),
-            dry_cooling_constrained=exhaust_plan.dry_cooling_constrained,
-            cooling_vs_humidity_share=needs.cooling_vs_humidity_share,
-            temp_err=needs.temp_err,
-            dt_seconds=ctx.dt_seconds,
-            effective_temp_band=needs.temp_band,
-            suppress_room_heat=needs.suppress_heater,
-            suppress_room_cool=needs.suppress_cooler,
-            has_tent_heater=has_heater,
-            has_tent_humidifier=has_hum,
-            tent_humidifier_blocked=app_plan.hum_exhaust_blocked,
-            vpd_err=needs.vpd_err,
-            rh_deficit=needs.rh_deficit,
-            co2_ppm=snapshot.growbox.co2_ppm,
+        _build_lung_demand_signals(
+            ctx,
+            needs,
+            exhaust_plan,
+            app_plan,
+            cooling_authority_used_up=cooling_authority_used_up,
+            drying_authority_used_up=drying_authority_used_up,
+            has_heater=has_heater,
+            has_hum=has_hum,
         ),
         plan_safety_events,
     )
-
-    climate_conflict = _derive_climate_conflict(
+    return _assemble_climate_plan_result(
         ctx,
         needs,
-        has_dehum=has_dehum,
-        dehum_heat_blocked=app_plan.dehum_heat_blocked,
-        dry_cooling_constrained=exhaust_plan.dry_cooling_constrained,
-        hot_intake_drying_constrained=exhaust_plan.hot_intake_drying_constrained,
-    )
-
-    # Drying equilibrium requires passive exhaust effort as well as idle appliances.
-    exhaust_active_drying = (
-        targets.phase is GrowthPhase.DRYING
-        and needs.need_drying
-        and needs.can_vent_dry
-        and exhaust_can_move_air
-        and (
-            desired_exhaust > min_exhaust + _DRYING_PASSIVE_EXHAUST_MARGIN_PCT
-            or pi_integral > _DRYING_PASSIVE_PI_INTEGRAL_LIMIT
-        )
-    )
-
-    status, reason, prio = resolve_headline_status(
-        HeadlineSignals(
-            snapshot=snapshot,
-            light_thermal_shutoff=ctx.light_decision.thermal_shutoff_active,
-            leak_detected=ctx.leak_detected,
-            empty_tank_detected=ctx.empty_tank_detected,
-            manual_inspection_active=ctx.manual_inspection_active,
-            lung_window_open=ctx.debounced_lung_window_open,
-            in_pre_dark_purge=needs.pre_dark_purge_active,
-            want_cooler=has_cooler and (app_plan.want_cooler or app_plan.actual_cooler_on),
-            need_cooling=needs.need_cooling,
-            can_vent_cool=needs.can_vent_cool and exhaust_can_move_air,
-            want_heater=has_heater and (app_plan.want_heater or app_plan.actual_heater_on),
-            need_heating=needs.need_heating,
-            can_vent_heat_sufficient=needs.passive_heat_sufficient and exhaust_can_move_air,
-            want_dehum=has_dehum and (app_plan.want_dehum or app_plan.actual_dehum_on),
-            need_drying=needs.need_drying,
-            can_vent_dry=needs.can_vent_dry and exhaust_can_move_air,
-            mold_risk=needs.mold_risk,
-            want_hum=has_hum and (app_plan.want_hum or app_plan.actual_hum_on),
-            need_humidifying=needs.need_humidifying,
-            has_grow_metrics=ctx.grow_metrics is not None,
-            missing_temp_failsafe=needs.missing_temp_failsafe,
-        )
-    )
-
-    final_commands = tuple(commands)
-    diagnostics = _evaluate_plan_diagnostics(
-        ctx,
-        needs,
-        commands=final_commands,
+        exhaust_plan,
+        app_plan,
+        lung_outcome,
+        commands=tuple(commands),
         min_exhaust=min_exhaust,
-        desired_exhaust=desired_exhaust,
+        exhaust_can_move_air=exhaust_can_move_air,
+        exhaust_saturated_seconds=exhaust_saturated_seconds,
         exhaust_fan_saturated=exhaust_fan_saturated,
+        cooling_authority_used_up=cooling_authority_used_up,
+        drying_authority_used_up=drying_authority_used_up,
+        heat_limited_light_cut_pct=heat_limited_light_cut_pct,
+        effective_light_level_pct=effective_light_level_pct,
+        stratified_now=stratified_now,
         circ_limit_oob=circ_limit_oob,
-        effective_light_level_pct=effective_light_level_pct,
-        climate_conflict=climate_conflict,
-    )
-
-    return ClimatePlanResult(
-        commands=final_commands,
-        status=status,
-        headline_reason=reason,
-        active_priority=prio,
-        climate_loop=ClimateLoopState(
-            pi_integral_error=round(pi_integral, 4),
-            exhaust_saturated_seconds=round(exhaust_saturated_seconds, 2),
-            cooler_latched=app_plan.cooler_latched,
-            heater_latched=app_plan.heater_latched,
-            dehumidifier_latched=app_plan.dehumidifier_latched,
-            humidifier_latched=app_plan.humidifier_latched,
-            lung_cool_assist_latched=lung_outcome.cool_assist_latched,
-            lung_dehum_assist_latched=lung_outcome.dehum_assist_latched,
-            lung_cool_setpoint_offset_c=lung_outcome.cool_setpoint_offset_c,
-            room_to_tent_gain=lung_outcome.room_to_tent_gain,
-            lung_cool_baseline_room_temp_c=lung_outcome.cool_baseline_room_temp_c,
-            lung_cool_baseline_tent_temp_c=lung_outcome.cool_baseline_tent_temp_c,
-            lung_cool_no_benefit=lung_outcome.cool_no_benefit,
-            heat_limited_light_cut_pct=heat_limited_light_cut_pct,
-        ),
-        effective_light_level_pct=effective_light_level_pct,
-        lung_demand=lung_outcome.demand,
-        active_moisture_intervention=(
-            app_plan.actual_hum_on or app_plan.actual_dehum_on or exhaust_active_drying
-        ),
-        unmet_flags=UnmetDemandFlags(
-            dehum=drying_authority_used_up
-            and not app_plan.actual_dehum_on
-            and not (app_plan.cooler_for_dehum and app_plan.actual_cooler_on),
-            hum=(
-                needs.need_humidifying
-                and not app_plan.actual_hum_on
-                and not app_plan.vpd_headroom_defers_hum
-            ),
-            heat=(
-                needs.need_heating
-                and not app_plan.actual_heater_on
-                and not (needs.passive_heat_sufficient and exhaust_can_move_air)
-            ),
-            cool=(
-                (cooling_authority_used_up and not app_plan.actual_cooler_on)
-                or needs.high_temp_override
-                or ctx.light_decision.thermal_shutoff_active
-            ),
-            heat_humidity_conflict=climate_conflict == "cooling_vs_humidifying",
-            user_capped_exhaust=diagnostics.exhaust_user_capped,
-            user_capped_circulation=circ_limit_oob,
-            user_capped_light=diagnostics.light_limit_oob,
-            stratified=stratified_now,
-        ),
-        safety_events=tuple(plan_safety_events),
-        climate_conflict=climate_conflict,
-        limited_actuators=diagnostics.limited_actuators,
-        limit_binding_seconds=diagnostics.limit_binding_seconds,
-        saturation_active_seconds=diagnostics.saturation_active_seconds,
-        role_load=diagnostics.role_load,
-        capacity_states=diagnostics.capacity_states,
+        has_cooler=has_cooler,
+        has_heater=has_heater,
+        has_dehum=has_dehum,
+        has_hum=has_hum,
+        safety_events=plan_safety_events,
     )

@@ -774,17 +774,40 @@ def _compute_circulation_limit(
     )
 
 
-def compute_circulation_commands(
+@dataclass(frozen=True, slots=True)
+class _CirculationBounds:
+    """Resolved circulation fan speed bounds and regime eligibility flags."""
+
+    raw_max_circ: float
+    quiet_circ_cap: float
+    effective_min_circ: float
+    comfort_max_circ: float
+    raw_drying_cap: float
+    p1_override: bool
+    is_drying_locked: bool
+    rh_boost: bool
+
+
+@dataclass(frozen=True, slots=True)
+class _CirculationRegime:
+    """Selected circulation setpoint, priority, reason, and optional breeze speed."""
+
+    circ_pct: float
+    circ_reason: str
+    circ_prio: PriorityTier
+    unconstrained_boost_pct: float = 100.0
+    breeze_pct: float | None = None
+
+
+def _resolve_circulation_bounds(
     snapshot: TickSnapshot,
     *,
     rh_tent: float | None,
     mold_risk: bool,
     in_quiet: bool,
-    heat_boost: bool = False,
-    high_temp_override: bool = False,
-    stratification_boost: bool = False,
-) -> tuple[list[ActuatorCommand], bool]:
-    """Compute canopy circulation breeze commands and climate-OOB limit relevance flag."""
+    high_temp_override: bool,
+) -> _CirculationBounds:
+    """Normalize circulation bounds, flowering anti-stagnation floor, and drying/RH flags."""
     cfg = snapshot.config
     targets = snapshot.targets
     raw_min_circ = clamp_pct(cfg.min_circulation_pct, default=DEFAULT_MIN_CIRCULATION_PCT)
@@ -821,7 +844,6 @@ def compute_circulation_commands(
         if (in_quiet and not p1_override)
         else max(effective_min_circ, raw_max_circ)
     )
-
     # Drying caps airflow to avoid case-hardening buds; mold_risk still enforces minimum
     # anti-stagnation breeze to prevent botrytis pockets.
     is_drying_locked = (
@@ -837,79 +859,152 @@ def compute_circulation_commands(
         raw_max_circ,
         clamp_pct(cfg.drying_circulation_pct, default=DEFAULT_DRYING_CIRCULATION_PCT),
     )
-    unconstrained_boost_pct = 100.0
-    breeze_pct: float | None = None
-    if is_drying_locked:
+    return _CirculationBounds(
+        raw_max_circ=raw_max_circ,
+        quiet_circ_cap=quiet_circ_cap,
+        effective_min_circ=effective_min_circ,
+        comfort_max_circ=comfort_max_circ,
+        raw_drying_cap=raw_drying_cap,
+        p1_override=p1_override,
+        is_drying_locked=is_drying_locked,
+        rh_boost=rh_boost,
+    )
+
+
+def _classify_circulation_regime(
+    snapshot: TickSnapshot,
+    bounds: _CirculationBounds,
+    *,
+    mold_risk: bool,
+    in_quiet: bool,
+    heat_boost: bool,
+    high_temp_override: bool,
+    stratification_boost: bool,
+) -> _CirculationRegime:
+    """Classify the active circulation regime, target speed, priority, and breeze modulation."""
+    if bounds.is_drying_locked:
         drying_cap = (
-            min(raw_drying_cap, quiet_circ_cap) if (in_quiet and not mold_risk) else raw_drying_cap
+            min(bounds.raw_drying_cap, bounds.quiet_circ_cap)
+            if (in_quiet and not mold_risk)
+            else bounds.raw_drying_cap
         )
         circ_pct = round(
             max(DEFAULT_FLOWER_MIN_SAFE_CIRCULATION_PCT, drying_cap) if mold_risk else drying_cap,
             1,
         )
-        circ_reason = "drying_gentle_anti_case_hardening"
-        circ_prio = (
-            PriorityTier.P1_CROP_AND_MOLD_GUARD if mold_risk else PriorityTier.P3_AGRONOMIC_TARGET
+        return _CirculationRegime(
+            circ_pct=circ_pct,
+            circ_reason="drying_gentle_anti_case_hardening",
+            circ_prio=(
+                PriorityTier.P1_CROP_AND_MOLD_GUARD
+                if mold_risk
+                else PriorityTier.P3_AGRONOMIC_TARGET
+            ),
         )
-    elif mold_risk or high_temp_override:
-        circ_pct = round(max(effective_min_circ, raw_max_circ), 1)
-        circ_reason = "humidity_spike_canopy_boost" if mold_risk else "heat_spike_canopy_boost"
-        circ_prio = PriorityTier.P1_CROP_AND_MOLD_GUARD
+    if mold_risk or high_temp_override:
+        return _CirculationRegime(
+            circ_pct=round(max(bounds.effective_min_circ, bounds.raw_max_circ), 1),
+            circ_reason="humidity_spike_canopy_boost" if mold_risk else "heat_spike_canopy_boost",
+            circ_prio=PriorityTier.P1_CROP_AND_MOLD_GUARD,
+        )
     # +3% RH hysteresis prevents hunting between baseline and canopy boost on sensor noise.
-    elif rh_boost or heat_boost:
-        circ_pct = round(comfort_max_circ, 1)
-        circ_reason = "humidity_spike_canopy_boost" if rh_boost else "heat_spike_canopy_boost"
-        circ_prio = PriorityTier.P3_AGRONOMIC_TARGET
-    elif stratification_boost:
+    if bounds.rh_boost or heat_boost:
+        return _CirculationRegime(
+            circ_pct=round(bounds.comfort_max_circ, 1),
+            circ_reason=(
+                "humidity_spike_canopy_boost" if bounds.rh_boost else "heat_spike_canopy_boost"
+            ),
+            circ_prio=PriorityTier.P3_AGRONOMIC_TARGET,
+        )
+    if stratification_boost:
         # Proportional P3 mixing boost (+15..+30 pp) on vertical ΔT/ΔRH; respects quiet cap.
         strat_step = _compute_stratification_boost_step_pct(snapshot.growbox)
-        unconstrained_boost_pct = round(min(100.0, effective_min_circ + strat_step), 1)
-        circ_pct = round(min(comfort_max_circ, unconstrained_boost_pct), 1)
-        circ_reason = "stratification_mixing_boost"
-        circ_prio = PriorityTier.P3_AGRONOMIC_TARGET
-    else:
-        circ_pct = round(effective_min_circ, 1)
-        circ_reason = "canopy_baseline_breeze"
-        circ_prio = PriorityTier.P3_AGRONOMIC_TARGET
-        if (
-            cfg.circulation_breeze_variation
-            and circ_pct > 0.0
-            and (comfort_max_circ - effective_min_circ) >= DEFAULT_BREEZE_VARIATION_STEP_PCT
-        ):
-            breeze_pct = _compute_breeze_variation_pct(
-                now_utc=snapshot.now_utc,
-                base_pct=circ_pct,
-                min_pct=effective_min_circ,
-                max_pct=comfort_max_circ,
-            )
+        unconstrained = round(min(100.0, bounds.effective_min_circ + strat_step), 1)
+        return _CirculationRegime(
+            circ_pct=round(min(bounds.comfort_max_circ, unconstrained), 1),
+            circ_reason="stratification_mixing_boost",
+            circ_prio=PriorityTier.P3_AGRONOMIC_TARGET,
+            unconstrained_boost_pct=unconstrained,
+        )
 
-    circ_limit = _compute_circulation_limit(
-        is_drying_locked=is_drying_locked,
-        boost_needed=(
-            mold_risk or high_temp_override or rh_boost or heat_boost or stratification_boost
-        ),
-        unconstrained_boost_pct=unconstrained_boost_pct,
-        in_quiet=in_quiet,
-        p1_override=p1_override,
+    baseline_pct = round(bounds.effective_min_circ, 1)
+    breeze_pct: float | None = None
+    if (
+        snapshot.config.circulation_breeze_variation
+        and baseline_pct > 0.0
+        and (bounds.comfort_max_circ - bounds.effective_min_circ)
+        >= DEFAULT_BREEZE_VARIATION_STEP_PCT
+    ):
+        breeze_pct = _compute_breeze_variation_pct(
+            now_utc=snapshot.now_utc,
+            base_pct=baseline_pct,
+            min_pct=bounds.effective_min_circ,
+            max_pct=bounds.comfort_max_circ,
+        )
+    return _CirculationRegime(
+        circ_pct=baseline_pct,
+        circ_reason="canopy_baseline_breeze",
+        circ_prio=PriorityTier.P3_AGRONOMIC_TARGET,
+        breeze_pct=breeze_pct,
+    )
+
+
+def compute_circulation_commands(
+    snapshot: TickSnapshot,
+    *,
+    rh_tent: float | None,
+    mold_risk: bool,
+    in_quiet: bool,
+    heat_boost: bool = False,
+    high_temp_override: bool = False,
+    stratification_boost: bool = False,
+) -> tuple[list[ActuatorCommand], bool]:
+    """Compute canopy circulation breeze commands and climate-OOB limit relevance flag."""
+    bounds = _resolve_circulation_bounds(
+        snapshot,
+        rh_tent=rh_tent,
         mold_risk=mold_risk,
-        raw_max_circ=raw_max_circ,
-        raw_drying_cap=raw_drying_cap,
-        circ_pct=circ_pct,
+        in_quiet=in_quiet,
+        high_temp_override=high_temp_override,
+    )
+    regime = _classify_circulation_regime(
+        snapshot,
+        bounds,
+        mold_risk=mold_risk,
+        in_quiet=in_quiet,
+        heat_boost=heat_boost,
+        high_temp_override=high_temp_override,
+        stratification_boost=stratification_boost,
+    )
+    circ_limit = _compute_circulation_limit(
+        is_drying_locked=bounds.is_drying_locked,
+        boost_needed=(
+            mold_risk or high_temp_override or bounds.rh_boost or heat_boost or stratification_boost
+        ),
+        unconstrained_boost_pct=regime.unconstrained_boost_pct,
+        in_quiet=in_quiet,
+        p1_override=bounds.p1_override,
+        mold_risk=mold_risk,
+        raw_max_circ=bounds.raw_max_circ,
+        raw_drying_cap=bounds.raw_drying_cap,
+        circ_pct=regime.circ_pct,
     )
 
     commands: list[ActuatorCommand] = []
     for circ in by_role(snapshot.actuators, ActuatorRole.CIRCULATION_FAN):
         # Never duty-cycle pure on/off switch fans for breeze variation (relay wear + mold safety).
-        use_breeze = breeze_pct is not None and not circ.is_binary
-        cmd_pct = breeze_pct if use_breeze and breeze_pct is not None else circ_pct
-        cmd_reason = "canopy_breeze_variation" if use_breeze else circ_reason
+        use_breeze = regime.breeze_pct is not None and not circ.is_binary
+        cmd_pct = (
+            regime.breeze_pct if use_breeze and regime.breeze_pct is not None else regime.circ_pct
+        )
+        cmd_reason = "canopy_breeze_variation" if use_breeze else regime.circ_reason
         commands.append(
             ActuatorCommand(
                 actuator_id=circ.actuator_id,
                 role=ActuatorRole.CIRCULATION_FAN,
                 turn_on=cmd_pct > 0.0,
                 level_pct=cmd_pct,
-                priority=circ_prio,
+                priority=regime.circ_prio,
                 reason_key=cmd_reason,
                 limit=circ_limit,
             )
@@ -917,6 +1012,6 @@ def compute_circulation_commands(
     circ_limit_oob = (
         bool(commands)
         and circ_limit is not None
-        and (mold_risk or high_temp_override or heat_boost or rh_boost)
+        and (mold_risk or high_temp_override or heat_boost or bounds.rh_boost)
     )
     return commands, circ_limit_oob

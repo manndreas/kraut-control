@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import logging
 import math
 from collections import Counter
 from collections.abc import Iterator, Mapping, Sequence
@@ -61,6 +60,7 @@ from ..export_schema import (
     ExportStatisticsResolution,
 )
 from ..journal import parse_stat_start_utc
+from ..recorder_queries import async_query_statistics_during_period, extract_stat_rows
 
 __all__ = [
     "LUNG_STAT_KEYS",
@@ -69,8 +69,6 @@ __all__ = [
     "build_statistics_warning",
     "resolve_entry_lights_on_time",
 ]
-
-_LOGGER: Final = logging.getLogger(__name__)
 
 TENT_STAT_KEYS: Final[tuple[str, ...]] = (
     "canopy_temperature",
@@ -601,46 +599,6 @@ def _resolve_entity_unit(hass: HomeAssistant, entity_id: str) -> str | None:
     return None
 
 
-async def _async_fetch_raw_statistics(
-    hass: HomeAssistant,
-    *,
-    start_utc: datetime,
-    end_utc: datetime,
-    stat_ids: set[str],
-    resolution: ExportStatisticsResolution,
-) -> Mapping[str, object] | None:
-    """Query HA Recorder LTS in the recorder executor, returning ``None`` if unavailable."""
-    try:
-        from homeassistant.components.recorder import get_instance
-        from homeassistant.components.recorder.statistics import (
-            statistics_during_period,
-        )
-
-        recorder = get_instance(hass)
-    except Exception as err:  # noqa: BLE001 - Recorder integration may be disabled or absent
-        _LOGGER.debug("Recorder instance unavailable for export statistics: %s", err)
-        return None
-    if recorder is None:
-        return None
-
-    try:
-        raw_stats = await recorder.async_add_executor_job(
-            statistics_during_period,
-            hass,
-            start_utc,
-            end_utc,
-            stat_ids,
-            resolution,
-            None,
-            {"mean", "min", "max", "change"},
-        )
-    except Exception as err:  # noqa: BLE001 - Recorder DB errors degrade stats cleanly
-        _LOGGER.debug("Recorder statistics query unavailable: %s", err)
-        return None
-
-    return raw_stats if isinstance(raw_stats, Mapping) else None
-
-
 async def _async_query_period_statistics(
     hass: HomeAssistant,
     *,
@@ -664,20 +622,22 @@ async def _async_query_period_statistics(
     if not stat_ids:
         return True, {}
 
-    raw_stats = await _async_fetch_raw_statistics(
+    raw_stats = await async_query_statistics_during_period(
         hass,
         start_utc=start_utc,
         end_utc=end_utc,
-        stat_ids=stat_ids,
-        resolution=resolution,
+        statistic_ids=stat_ids,
+        period=resolution,
+        types={"mean", "min", "max", "change"},
+        context="export statistics",
     )
     if raw_stats is None:
         return False, {}
 
     result: ExportStatistics = {}
     for metric_key, entity_id in metric_entities.items():
-        rows = raw_stats.get(entity_id)
-        if not isinstance(rows, Sequence) or isinstance(rows, (str, bytes)) or not rows:
+        rows = extract_stat_rows(raw_stats, entity_id)
+        if not rows:
             continue
         unit = _resolve_entity_unit(hass, entity_id)
         if resolution == STATISTICS_RESOLUTION_HOUR:
