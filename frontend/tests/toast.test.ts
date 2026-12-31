@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { afterEach, describe, test, vi } from "vitest";
+import { afterEach, describe, onTestFinished as registerCleanup, test, vi } from "vitest";
 
 import { dismissFallbackToast, showToast, type ToastKind } from "../src/toast.ts";
 
@@ -8,12 +8,6 @@ interface NotificationRecord {
   duration: number;
   bubbles: boolean;
   composed: boolean;
-}
-
-const cleanups: Array<() => void> = [];
-
-function registerCleanup(fn: () => void): void {
-  cleanups.push(fn);
 }
 
 function listenWindowNotifications(): NotificationRecord[] {
@@ -50,9 +44,6 @@ afterEach(() => {
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
     dismissFallbackToast();
-    while (cleanups.length > 0) {
-      cleanups.pop()?.();
-    }
   }
 });
 

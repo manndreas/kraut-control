@@ -24,6 +24,17 @@ from http.client import HTTPMessage
 from pathlib import Path
 from typing import IO, Final, Literal, override
 
+from tools._gha_io import (
+    append_github_file,
+    env_or_arg,
+    resolve_github_output,
+    resolve_optional_path,
+    validate_repo,
+)
+from tools._gha_io import (
+    emit_github_outputs as _emit_gha_outputs,
+)
+
 REPO_ROOT: Final = Path(__file__).resolve().parent.parent
 DEFAULT_PYPROJECT_PATH: Final = REPO_ROOT / "pyproject.toml"
 
@@ -70,7 +81,6 @@ EXCLUDED_COMPAT_DEV_PACKAGES: Final[frozenset[str]] = frozenset(
     }
 )
 
-_REPO_RE: Final = re.compile(r"^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$")
 _SHA_RE: Final = re.compile(r"^[0-9a-f]{40}$")
 _MARKER_KEY_RE: Final = re.compile(r"^[A-Za-z0-9._+-]+$")
 _DOMAIN_RE: Final = re.compile(r"^[a-z0-9_]+$")
@@ -184,31 +194,9 @@ class IssueAction:
     marker: str
 
 
-def _resolve_optional_path(explicit: str | None, env_var: str) -> Path | None:
-    raw = os.environ.get(env_var, "") if explicit is None else explicit
-    cleaned = raw.strip()
-    return Path(cleaned) if cleaned else None
-
-
 def emit_github_outputs(entries: Mapping[str, str], github_output: Path | None) -> None:
     """Write ``key=value`` lines to ``GITHUB_OUTPUT`` when configured and echo to stdout."""
-    lines: list[str] = []
-    for key, value in entries.items():
-        if "\n" in key or "\r" in key or "\n" in value or "\r" in value:
-            raise ScheduledCIError(f"Invalid newline in GitHub output entry {key!r}.")
-        lines.append(f"{key}={value}")
-
-    if github_output is not None:
-        try:
-            with github_output.open("a", encoding="utf-8") as handle:
-                handle.write("\n".join(lines) + "\n")
-        except OSError as exc:
-            raise ScheduledCIError(
-                f"Failed to write GITHUB_OUTPUT ({github_output}): {exc}"
-            ) from exc
-
-    for line in lines:
-        print(line)
+    _emit_gha_outputs(entries, github_output, error_cls=ScheduledCIError)
 
 
 def write_step_summary(markdown: str, summary_path: Path | None) -> None:
@@ -216,8 +204,7 @@ def write_step_summary(markdown: str, summary_path: Path | None) -> None:
     if summary_path is None:
         return
     try:
-        with summary_path.open("a", encoding="utf-8") as handle:
-            handle.write(markdown.rstrip() + "\n")
+        append_github_file(summary_path, markdown.rstrip() + "\n")
     except OSError as exc:
         raise ScheduledCIError(
             f"Failed to write GITHUB_STEP_SUMMARY ({summary_path}): {exc}"
@@ -225,10 +212,7 @@ def write_step_summary(markdown: str, summary_path: Path | None) -> None:
 
 
 def _validate_repo(repo: str) -> str:
-    cleaned = repo.strip()
-    if not _REPO_RE.fullmatch(cleaned) or ".." in cleaned:
-        raise ScheduledCIError(f"Invalid GitHub repository {repo!r}; expected 'owner/name'.")
-    return cleaned
+    return validate_repo(repo, error_cls=ScheduledCIError)
 
 
 def _validate_marker_key(marker_key: str) -> str:
@@ -1696,29 +1680,23 @@ def _build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def _env_or_arg(value: str | None, env_var: str, default: str = "") -> str:
-    if value is not None:
-        return value
-    return os.environ.get(env_var, default)
-
-
 def _dispatch_ha_report(args: argparse.Namespace) -> int:
-    channel = _env_or_arg(args.channel, "HA_CHANNEL")
-    version = _env_or_arg(args.version, "HA_VERSION")
-    pinned_version = _env_or_arg(args.pinned_version, "HA_PINNED_VERSION")
-    marker_key = _env_or_arg(args.marker_key, "HA_MARKER_KEY")
-    run_url = _env_or_arg(args.run_url, "RUN_URL")
-    repo = _env_or_arg(args.repo, "GITHUB_REPOSITORY")
+    channel = env_or_arg(args.channel, "HA_CHANNEL")
+    version = env_or_arg(args.version, "HA_VERSION")
+    pinned_version = env_or_arg(args.pinned_version, "HA_PINNED_VERSION")
+    marker_key = env_or_arg(args.marker_key, "HA_MARKER_KEY")
+    run_url = env_or_arg(args.run_url, "RUN_URL")
+    repo = env_or_arg(args.repo, "GITHUB_REPOSITORY")
     job_results = {
-        "pytest": _env_or_arg(args.pytest_result, "PYTEST_RESULT"),
-        "hassfest": _env_or_arg(args.hassfest_result, "HASSFEST_RESULT"),
-        "frontend_browser": _env_or_arg(args.frontend_browser_result, "FRONTEND_BROWSER_RESULT"),
+        "pytest": env_or_arg(args.pytest_result, "PYTEST_RESULT"),
+        "hassfest": env_or_arg(args.hassfest_result, "HASSFEST_RESULT"),
+        "frontend_browser": env_or_arg(args.frontend_browser_result, "FRONTEND_BROWSER_RESULT"),
     }
     excerpt = ""
     if args.log_file is not None and args.log_file.is_file():
         excerpt = extract_log_excerpt(args.log_file.read_text(encoding="utf-8", errors="replace"))
     else:
-        raw_b64 = _env_or_arg(args.excerpt_b64, "FAILURE_EXCERPT_B64")
+        raw_b64 = env_or_arg(args.excerpt_b64, "FAILURE_EXCERPT_B64")
         if raw_b64.strip():
             excerpt = decode_excerpt_b64(raw_b64)
 
@@ -1731,7 +1709,7 @@ def _dispatch_ha_report(args: argparse.Namespace) -> int:
         job_results=job_results,
         repo=repo,
         excerpt=excerpt,
-        summary_path=_resolve_optional_path(args.summary_file, "GITHUB_STEP_SUMMARY"),
+        summary_path=resolve_optional_path(args.summary_file, "GITHUB_STEP_SUMMARY"),
         dry_run=bool(args.dry_run),
     )
     return 0
@@ -1741,15 +1719,15 @@ def _dispatch_link_report(args: argparse.Namespace) -> int:
     if args.report_file is not None:
         report = parse_lychee_report(args.report_file)
     else:
-        raw_b64 = _env_or_arg(args.report_b64, "LINK_REPORT_B64")
+        raw_b64 = env_or_arg(args.report_b64, "LINK_REPORT_B64")
         report = unpack_link_report(raw_b64)
 
     report_link_check(
         report,
-        check_result=_env_or_arg(args.check_result, "CHECK_RESULT", "success"),
-        run_url=_env_or_arg(args.run_url, "RUN_URL"),
-        repo=_env_or_arg(args.repo, "GITHUB_REPOSITORY"),
-        summary_path=_resolve_optional_path(args.summary_file, "GITHUB_STEP_SUMMARY"),
+        check_result=env_or_arg(args.check_result, "CHECK_RESULT", "success"),
+        run_url=env_or_arg(args.run_url, "RUN_URL"),
+        repo=env_or_arg(args.repo, "GITHUB_REPOSITORY"),
+        summary_path=resolve_optional_path(args.summary_file, "GITHUB_STEP_SUMMARY"),
         dry_run=bool(args.dry_run),
     )
     return 0
@@ -1758,15 +1736,15 @@ def _dispatch_link_report(args: argparse.Namespace) -> int:
 def _dispatch(args: argparse.Namespace) -> int:
     command = str(args.command)
     if command == "resolve-channels":
-        event_name = _env_or_arg(args.event_name, "EVENT_NAME")
-        input_channel = _env_or_arg(args.input_channel, "INPUT_CHANNEL")
+        event_name = env_or_arg(args.event_name, "EVENT_NAME")
+        input_channel = env_or_arg(args.input_channel, "INPUT_CHANNEL")
         run_beta, run_dev = resolve_channels(event_name, input_channel)
         emit_github_outputs(
             {
                 "run_beta": "true" if run_beta else "false",
                 "run_dev": "true" if run_dev else "false",
             },
-            _resolve_optional_path(args.github_output, "GITHUB_OUTPUT"),
+            resolve_github_output(args.github_output),
         )
         return 0
 
@@ -1774,7 +1752,7 @@ def _dispatch(args: argparse.Namespace) -> int:
         target = resolve_ha_target(str(args.channel), pyproject_path=args.pyproject)
         emit_github_outputs(
             target.to_outputs(prefix=str(args.prefix)),
-            _resolve_optional_path(args.github_output, "GITHUB_OUTPUT"),
+            resolve_github_output(args.github_output),
         )
         return 0
 
@@ -1787,7 +1765,7 @@ def _dispatch(args: argparse.Namespace) -> int:
         encoded = encode_excerpt_file(args.log_file)
         emit_github_outputs(
             {str(args.output_key): encoded},
-            _resolve_optional_path(args.github_output, "GITHUB_OUTPUT"),
+            resolve_github_output(args.github_output),
         )
         return 0
 
@@ -1801,7 +1779,7 @@ def _dispatch(args: argparse.Namespace) -> int:
                 str(args.output_key): pack_link_report(report),
                 "broken_count": str(report.broken_count),
             },
-            _resolve_optional_path(args.github_output, "GITHUB_OUTPUT"),
+            resolve_github_output(args.github_output),
         )
         return 0
 

@@ -33,9 +33,10 @@ from custom_components.kraut_control.engine import (
 from custom_components.kraut_control.models import (
     DATA_DOMAIN,
     KrautControlDomainData,
-    KrautControlRuntimeData,
 )
 from custom_components.kraut_control.system_health import async_register, system_health_info
+
+from ._stubs import make_runtime_data
 
 _NOW_UTC = datetime(2026, 6, 15, 12, 0, tzinfo=UTC)
 
@@ -87,22 +88,6 @@ def _make_coordinator_data(
         irrigation_zones=irrigation_zones if irrigation_zones is not None else {},
         sensor_degraded=sensor_degraded,
         in_startup_grace=in_startup_grace,
-    )
-
-
-def _make_runtime_data(
-    *,
-    operating_mode: OperatingMode = OperatingMode.AUTOPILOT,
-    data: GrowboxCoordinatorData | None = None,
-    is_unloading: bool = False,
-) -> KrautControlRuntimeData:
-    return KrautControlRuntimeData(
-        store=cast(Any, object()),
-        state=cast(Any, SimpleNamespace(operating_mode=operating_mode)),
-        startup_grace=cast(Any, object()),
-        override_tracker=cast(Any, object()),
-        adapters={},
-        coordinator=cast(Any, SimpleNamespace(data=data, is_unloading=is_unloading)),
     )
 
 
@@ -200,7 +185,7 @@ async def test_inactive_unloading_and_missing_runtime_entries_excluded() -> None
         _make_entry(
             "e_unloading",
             title="Unloading Tent",
-            runtime_data=_make_runtime_data(
+            runtime_data=make_runtime_data(
                 operating_mode=OperatingMode.AUTOPILOT,
                 data=unloading_data,
                 is_unloading=True,
@@ -217,7 +202,7 @@ async def test_inactive_unloading_and_missing_runtime_entries_excluded() -> None
     active_entry = _make_entry(
         "e_active",
         title="Healthy Tent",
-        runtime_data=_make_runtime_data(
+        runtime_data=make_runtime_data(
             operating_mode=OperatingMode.STANDBY,
             data=_make_coordinator_data(),
         ),
@@ -239,7 +224,7 @@ async def test_operating_modes_and_none_coordinator_data() -> None:
         _make_entry(
             "e_auto",
             title="Auto",
-            runtime_data=_make_runtime_data(
+            runtime_data=make_runtime_data(
                 operating_mode=OperatingMode.AUTOPILOT,
                 data=_make_coordinator_data(),
             ),
@@ -247,7 +232,7 @@ async def test_operating_modes_and_none_coordinator_data() -> None:
         _make_entry(
             "e_manual",
             title="Manual",
-            runtime_data=_make_runtime_data(
+            runtime_data=make_runtime_data(
                 operating_mode=OperatingMode.MANUAL,
                 data=_make_coordinator_data(),
             ),
@@ -255,7 +240,7 @@ async def test_operating_modes_and_none_coordinator_data() -> None:
         _make_entry(
             "e_advisor",
             title="Advisor",
-            runtime_data=_make_runtime_data(
+            runtime_data=make_runtime_data(
                 operating_mode=OperatingMode.ADVISOR,
                 data=_make_coordinator_data(),
             ),
@@ -263,7 +248,7 @@ async def test_operating_modes_and_none_coordinator_data() -> None:
         _make_entry(
             "e_standby",
             title="Standby",
-            runtime_data=_make_runtime_data(
+            runtime_data=make_runtime_data(
                 operating_mode=OperatingMode.STANDBY,
                 data=_make_coordinator_data(),
             ),
@@ -271,7 +256,7 @@ async def test_operating_modes_and_none_coordinator_data() -> None:
         _make_entry(
             "e_pending",
             title="Pending First Tick",
-            runtime_data=_make_runtime_data(
+            runtime_data=make_runtime_data(
                 operating_mode=OperatingMode.AUTOPILOT,
                 data=None,
             ),
@@ -295,7 +280,7 @@ async def test_display_name_and_blank_zone_name_fallbacks() -> None:
             "e_conf_name",
             title="Stale Title",
             conf_name="  Canopy Box  ",
-            runtime_data=_make_runtime_data(
+            runtime_data=make_runtime_data(
                 data=_make_coordinator_data(
                     sensor_degraded=True,
                     irrigation_zones={
@@ -317,7 +302,7 @@ async def test_display_name_and_blank_zone_name_fallbacks() -> None:
             "e_title_fallback",
             title="  Title Fallback  ",
             conf_name="   ",
-            runtime_data=_make_runtime_data(
+            runtime_data=make_runtime_data(
                 data=_make_coordinator_data(
                     status=ControllerStatus.EMERGENCY_THERMAL_CUTOFF,
                     sensor_degraded=True,
@@ -328,7 +313,7 @@ async def test_display_name_and_blank_zone_name_fallbacks() -> None:
             "e_default_fallback",
             title="   ",
             conf_name="",
-            runtime_data=_make_runtime_data(
+            runtime_data=make_runtime_data(
                 data=_make_coordinator_data(sensor_degraded=True),
             ),
         ),
@@ -352,7 +337,7 @@ async def test_deterministic_ordering_independent_of_input_order() -> None:
     entry_zulu = _make_entry(
         "e_z",
         title="Zulu Tent",
-        runtime_data=_make_runtime_data(
+        runtime_data=make_runtime_data(
             data=_make_coordinator_data(
                 status=ControllerStatus.EMERGENCY_LEAK_LOCKOUT,
                 sensor_degraded=True,
@@ -374,7 +359,7 @@ async def test_deterministic_ordering_independent_of_input_order() -> None:
     entry_alpha = _make_entry(
         "e_a",
         title="alpha tent",
-        runtime_data=_make_runtime_data(
+        runtime_data=make_runtime_data(
             data=_make_coordinator_data(
                 sensor_degraded=True,
                 irrigation_zones={
@@ -395,7 +380,7 @@ async def test_deterministic_ordering_independent_of_input_order() -> None:
     entry_tie_b = _make_entry(
         "e_tie_2",
         title="Clone Box",
-        runtime_data=_make_runtime_data(
+        runtime_data=make_runtime_data(
             data=_make_coordinator_data(
                 status=ControllerStatus.EMERGENCY_THERMAL_CUTOFF,
             )
@@ -404,7 +389,7 @@ async def test_deterministic_ordering_independent_of_input_order() -> None:
     entry_tie_a = _make_entry(
         "e_tie_1",
         title="Clone Box",
-        runtime_data=_make_runtime_data(
+        runtime_data=make_runtime_data(
             data=_make_coordinator_data(
                 status=ControllerStatus.EMERGENCY_LEAK_LOCKOUT,
             )
@@ -453,7 +438,7 @@ async def test_all_safety_lockouts_non_lockouts_and_startup_grace() -> None:
         _make_entry(
             "e_1",
             title="Tent A",
-            runtime_data=_make_runtime_data(
+            runtime_data=make_runtime_data(
                 data=_make_coordinator_data(
                     status=ControllerStatus.FAULT_EMPTY_TANK,
                     sensor_degraded=True,
@@ -465,7 +450,7 @@ async def test_all_safety_lockouts_non_lockouts_and_startup_grace() -> None:
         _make_entry(
             "e_2",
             title="Tent B",
-            runtime_data=_make_runtime_data(
+            runtime_data=make_runtime_data(
                 data=_make_coordinator_data(
                     status=ControllerStatus.EMERGENCY_THERMAL_CUTOFF,
                     sensor_degraded=False,
@@ -496,7 +481,7 @@ async def test_shared_lung_room_count_read_only() -> None:
     entry = _make_entry(
         "e_1",
         title="Room Tent",
-        runtime_data=_make_runtime_data(data=_make_coordinator_data()),
+        runtime_data=make_runtime_data(data=_make_coordinator_data()),
     )
 
     # Missing DATA_DOMAIN -> 0, and hass.data remains untouched.
@@ -541,7 +526,7 @@ async def test_language_normalization_for_none_label(
     entry = _make_entry(
         "e_1",
         title="Locale Tent",
-        runtime_data=_make_runtime_data(data=_make_coordinator_data()),
+        runtime_data=make_runtime_data(data=_make_coordinator_data()),
     )
     hass = _make_hass([entry], language=language, include_config=include_config)
 

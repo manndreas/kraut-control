@@ -28,7 +28,12 @@ import type {
   IrrigationOverviewPayload,
   IrrigationZonePayload,
 } from "../src/types.ts";
-import { createMockHass, mountCard, settle } from "./dom_helper.ts";
+import {
+  createMockHass,
+  mountCard,
+  shadowRootOf as requireShadowRoot,
+  settle,
+} from "./dom_helper.ts";
 import {
   makeIrrigationPayload as makePayload,
   makeIrrigationZone as makeZone,
@@ -55,12 +60,6 @@ function createDeferred<T = void>(): Deferred<T> {
     rejectFn = reject;
   });
   return { promise, resolve: resolveFn, reject: rejectFn };
-}
-
-function requireShadowRoot(el: HTMLElement): ShadowRoot {
-  const root = el.shadowRoot;
-  assert.ok(root, "expected element to have an open shadowRoot");
-  return root;
 }
 
 function requireEl<T extends Element = HTMLElement>(root: ParentNode, selector: string): T {

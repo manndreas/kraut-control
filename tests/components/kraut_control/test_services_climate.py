@@ -37,7 +37,7 @@ from custom_components.kraut_control.services.const import (
     ATTR_TARGET_TIME,
 )
 
-from ._helpers import make_growbox_entry, status_entity_id
+from ._helpers import setup_tent, status_entity_id
 
 
 def _call(hass: HomeAssistant, service: str, data: dict[str, Any]) -> ServiceCall:
@@ -53,25 +53,17 @@ async def _setup_growbox(
     exhaust_fan: str | None = None,
     lights_on_time: str = "06:00:00",
 ) -> MockConfigEntry:
-    temp_eid = f"sensor.clim_svc_t_{suffix}"
-    hum_eid = f"sensor.clim_svc_h_{suffix}"
-    hass.states.async_set(temp_eid, "24.0")
-    hass.states.async_set(hum_eid, "55.0")
-    if exhaust_fan is not None:
-        hass.states.async_set(exhaust_fan, "on", {"percentage": 40})
-    entry = make_growbox_entry(
+    return await setup_tent(
+        hass,
         entry_id=entry_id,
         unique_id=f"clim_svc_{suffix}",
         name=name,
-        temp_sensors=(temp_eid,),
-        humidity_sensors=(hum_eid,),
+        temp_sensor=f"sensor.clim_svc_t_{suffix}",
+        humidity_sensor=f"sensor.clim_svc_h_{suffix}",
         exhaust_fan=exhaust_fan,
+        exhaust_fan_attrs={"percentage": 40},
         lights_on_time=lights_on_time,
     )
-    entry.add_to_hass(hass)
-    assert await hass.config_entries.async_setup(entry.entry_id)
-    await hass.async_block_till_done()
-    return entry
 
 
 def test_module_exports_and_set_actuator_exclusion_schema() -> None:

@@ -11,7 +11,6 @@ from typing import Any, cast
 from unittest.mock import PropertyMock, patch
 
 import pytest
-from homeassistant.components import websocket_api
 from homeassistant.const import EVENT_HOMEASSISTANT_STOP
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.dispatcher import (
@@ -34,12 +33,7 @@ from custom_components.kraut_control.frontend.subscriptions import (
     subscribe_widget_payload,
 )
 
-from ._helpers import FakeWsConnection
-
-
-def _as_ws_conn(conn: FakeWsConnection) -> websocket_api.ActiveConnection:
-    """Narrow ``FakeWsConnection`` to ``ActiveConnection`` for strict mypy checks."""
-    return cast(websocket_api.ActiveConnection, conn)
+from ._helpers import FakeWsConnection, as_ws_conn
 
 
 async def _drain_loop(hass: HomeAssistant) -> None:
@@ -204,7 +198,7 @@ async def test_subscribe_requires_exactly_one_builder(hass: HomeAssistant) -> No
     base_stop_listeners = _stop_listener_count(hass)
 
     with pytest.raises(ValueError, match="Exactly one"):
-        subscribe_widget_payload(hass, _as_ws_conn(conn), 1)
+        subscribe_widget_payload(hass, as_ws_conn(conn), 1)
 
     async def _async_builder() -> dict[str, object]:
         return {"ok": True}
@@ -212,7 +206,7 @@ async def test_subscribe_requires_exactly_one_builder(hass: HomeAssistant) -> No
     with pytest.raises(ValueError, match="Exactly one"):
         subscribe_widget_payload(
             hass,
-            _as_ws_conn(conn),
+            as_ws_conn(conn),
             2,
             build_payload=lambda: {"ok": True},
             async_build_payload=_async_builder,
@@ -244,7 +238,7 @@ async def test_sync_subscription_coalesces_deduplicates_and_cleans_up(
         }
 
     conn = FakeWsConnection()
-    sub = _WidgetSubscription(hass, _as_ws_conn(conn), 11, build_payload=_builder)
+    sub = _WidgetSubscription(hass, as_ws_conn(conn), 11, build_payload=_builder)
     sub.start()
     # Second start() is an idempotent no-op and must not duplicate listeners.
     sub.start()
@@ -304,10 +298,10 @@ async def test_duplicate_msg_id_and_send_result_failure_prevent_leaks(
         second_builds += 1
         return {"entry_id": "box_1", "owner": "second", "n": second_builds}
 
-    subscribe_widget_payload(hass, _as_ws_conn(conn), 42, build_payload=_first)
+    subscribe_widget_payload(hass, as_ws_conn(conn), 42, build_payload=_first)
     async_notify_frontend_update(hass, entry_id="box_1", topic=FRONTEND_TOPIC_TICK)
     # Replace msg_id 42 while subscription 1 still has a pending timer.
-    subscribe_widget_payload(hass, _as_ws_conn(conn), 42, build_payload=_second)
+    subscribe_widget_payload(hass, as_ws_conn(conn), 42, build_payload=_second)
     await _drain_loop(hass)
     assert first_builds == 1
     assert second_builds == 1
@@ -319,7 +313,7 @@ async def test_duplicate_msg_id_and_send_result_failure_prevent_leaks(
 
     conn.subscriptions[42]()
     conn.subscriptions[42] = _broken_unsub
-    subscribe_widget_payload(hass, _as_ws_conn(conn), 42, build_payload=_second)
+    subscribe_widget_payload(hass, as_ws_conn(conn), 42, build_payload=_second)
     assert _dispatcher_listener_count(hass) == 1
     conn.subscriptions[42]()
     assert _dispatcher_listener_count(hass) == 0
@@ -339,7 +333,7 @@ async def test_duplicate_msg_id_and_send_result_failure_prevent_leaks(
         with pytest.raises(type(exc)):
             subscribe_widget_payload(
                 hass,
-                _as_ws_conn(bad_conn),
+                as_ws_conn(bad_conn),
                 99,
                 build_payload=lambda: {"entry_id": "box_1"},
             )
@@ -365,7 +359,7 @@ async def test_hass_stop_and_is_stopping_prevent_timer_and_task_leaks(
         sync_calls += 1
         return {"entry_id": "box_1", "n": sync_calls}
 
-    subscribe_widget_payload(hass, _as_ws_conn(conn), 51, build_payload=_sync_builder)
+    subscribe_widget_payload(hass, as_ws_conn(conn), 51, build_payload=_sync_builder)
     async_notify_frontend_update(hass, entry_id="box_1", topic=FRONTEND_TOPIC_TICK)
 
     # 2) Async subscription with an in-flight awaiting task
@@ -377,7 +371,7 @@ async def test_hass_stop_and_is_stopping_prevent_timer_and_task_leaks(
         await blocked.wait()
         return {"entry_id": "box_1", "n": 1}
 
-    subscribe_widget_payload(hass, _as_ws_conn(conn), 52, async_build_payload=_blocking_builder)
+    subscribe_widget_payload(hass, as_ws_conn(conn), 52, async_build_payload=_blocking_builder)
     await asyncio.wait_for(started.wait(), timeout=2.0)
     assert _dispatcher_listener_count(hass) == 2
     assert _stop_listener_count(hass) == base_stop_listeners + 2
@@ -404,7 +398,7 @@ async def test_hass_stop_and_is_stopping_prevent_timer_and_task_leaks(
         return {"entry_id": "box_1"}
 
     with patch.object(type(hass), "is_stopping", new_callable=PropertyMock, return_value=True):
-        subscribe_widget_payload(hass, _as_ws_conn(stop_conn), 53, build_payload=_should_not_run)
+        subscribe_widget_payload(hass, as_ws_conn(stop_conn), 53, build_payload=_should_not_run)
 
     assert builder_called is False
     assert stop_conn.results == []
@@ -437,7 +431,7 @@ async def test_entry_scoping_blank_signals_and_resolver_isolation(
     conn = FakeWsConnection()
     subscribe_widget_payload(
         hass,
-        _as_ws_conn(conn),
+        as_ws_conn(conn),
         61,
         build_payload=_single_builder,
         on_non_tick_signal=_on_non_tick,
@@ -476,7 +470,7 @@ async def test_entry_scoping_blank_signals_and_resolver_isolation(
     multi_conn = FakeWsConnection()
     subscribe_widget_payload(
         hass,
-        _as_ws_conn(multi_conn),
+        as_ws_conn(multi_conn),
         62,
         build_payload=_multi_builder,
         resolve_target_entry_ids=lambda: members,
@@ -514,14 +508,14 @@ async def test_resolver_and_callback_exception_isolation_and_cancelled_propagati
     conn = FakeWsConnection()
     subscribe_widget_payload(
         hass,
-        _as_ws_conn(conn),
+        as_ws_conn(conn),
         71,
         build_payload=lambda: {"found": False},
         resolve_target_entry_id=_bad_single_resolver,
     )
     subscribe_widget_payload(
         hass,
-        _as_ws_conn(conn),
+        as_ws_conn(conn),
         72,
         build_payload=lambda: {"found": False},
         resolve_target_entry_ids=_bad_multi_resolver,
@@ -537,7 +531,7 @@ async def test_resolver_and_callback_exception_isolation_and_cancelled_propagati
     with pytest.raises(asyncio.CancelledError):
         subscribe_widget_payload(
             hass,
-            _as_ws_conn(conn),
+            as_ws_conn(conn),
             73,
             build_payload=lambda: {"found": False},
             resolve_target_entry_id=_cancel_resolver,
@@ -557,7 +551,7 @@ async def test_resolver_and_callback_exception_isolation_and_cancelled_propagati
     err_conn = FakeWsConnection()
     subscribe_widget_payload(
         hass,
-        _as_ws_conn(err_conn),
+        as_ws_conn(err_conn),
         74,
         build_payload=_seq_builder,
         on_non_tick_signal=_failing_non_tick,
@@ -568,7 +562,7 @@ async def test_resolver_and_callback_exception_isolation_and_cancelled_propagati
 
     cancel_sub = _WidgetSubscription(
         hass,
-        _as_ws_conn(err_conn),
+        as_ws_conn(err_conn),
         75,
         build_payload=_seq_builder,
         on_non_tick_signal=lambda: (_ for _ in ()).throw(asyncio.CancelledError()),
@@ -590,7 +584,7 @@ async def test_digest_send_flush_and_unsub_error_isolation(
     unhashable_conn = FakeWsConnection()
     subscribe_widget_payload(
         hass,
-        _as_ws_conn(unhashable_conn),
+        as_ws_conn(unhashable_conn),
         81,
         build_payload=lambda: {"entry_id": "box_1", "mixed": {1: "a", "b": 2}},
     )
@@ -611,7 +605,7 @@ async def test_digest_send_flush_and_unsub_error_isolation(
     flaky_conn = _FlakySendConn()
     subscribe_widget_payload(
         hass,
-        _as_ws_conn(flaky_conn),
+        as_ws_conn(flaky_conn),
         82,
         build_payload=lambda: {"entry_id": "box_1", "value": 1},
     )
@@ -633,7 +627,7 @@ async def test_digest_send_flush_and_unsub_error_isolation(
             raise asyncio.CancelledError
         return {"entry_id": "box_1", "mode": fail_mode}
 
-    flush_sub = _WidgetSubscription(hass, _as_ws_conn(flush_conn), 83, build_payload=_mode_builder)
+    flush_sub = _WidgetSubscription(hass, as_ws_conn(flush_conn), 83, build_payload=_mode_builder)
     flush_sub.start()
     fail_mode = "runtime"
     flush_sub._flush()
@@ -679,7 +673,7 @@ async def test_send_message_and_unsub_propagate_cancelled_error(
     with pytest.raises(asyncio.CancelledError):
         subscribe_widget_payload(
             hass,
-            _as_ws_conn(cancel_send_conn),
+            as_ws_conn(cancel_send_conn),
             84,
             build_payload=lambda: {"entry_id": "box_1"},
         )
@@ -688,7 +682,7 @@ async def test_send_message_and_unsub_propagate_cancelled_error(
     cancel_unsub_conn = FakeWsConnection()
     cancel_unsub_sub = _WidgetSubscription(
         hass,
-        _as_ws_conn(cancel_unsub_conn),
+        as_ws_conn(cancel_unsub_conn),
         85,
         build_payload=lambda: {"entry_id": "box_1"},
     )
@@ -725,7 +719,7 @@ async def test_async_subscription_eager_rerun_cancel_and_mid_dispatch_unsubscrib
 
     eager_sub = _WidgetSubscription(
         hass,
-        _as_ws_conn(eager_conn),
+        as_ws_conn(eager_conn),
         91,
         async_build_payload=_eager_builder,
     )
@@ -751,7 +745,7 @@ async def test_async_subscription_eager_rerun_cancel_and_mid_dispatch_unsubscrib
 
     susp_sub = _WidgetSubscription(
         hass,
-        _as_ws_conn(susp_conn),
+        as_ws_conn(susp_conn),
         92,
         async_build_payload=_suspending_builder,
         resolve_target_entry_id=lambda: "box_s",
@@ -792,7 +786,7 @@ async def test_async_subscription_eager_rerun_cancel_and_mid_dispatch_unsubscrib
 
     cancel_sub = _WidgetSubscription(
         hass,
-        _as_ws_conn(cancel_conn),
+        as_ws_conn(cancel_conn),
         96,
         async_build_payload=_cancel_builder,
         resolve_target_entry_id=lambda: "box_c",
@@ -818,7 +812,7 @@ async def test_async_subscription_eager_rerun_cancel_and_mid_dispatch_unsubscrib
 
     self_sub = _WidgetSubscription(
         hass,
-        _as_ws_conn(self_unsub_conn),
+        as_ws_conn(self_unsub_conn),
         93,
         async_build_payload=_unsubscribing_builder,
     )
@@ -846,7 +840,7 @@ async def test_async_subscription_eager_rerun_cancel_and_mid_dispatch_unsubscrib
 
         target_sub = _WidgetSubscription(
             hass,
-            _as_ws_conn(race_conn),
+            as_ws_conn(race_conn),
             94,
             build_payload=lambda: {"entry_id": "box_r"},
             on_non_tick_signal=_mark_non_tick,
@@ -875,7 +869,7 @@ async def test_schedule_coalesced_sanitizes_bad_module_delay(
 
     sub = _WidgetSubscription(
         hass,
-        _as_ws_conn(conn),
+        as_ws_conn(conn),
         95,
         build_payload=lambda: {"entry_id": "box_d"},
     )

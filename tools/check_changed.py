@@ -13,6 +13,16 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Final, TextIO, TypedDict
 
+from tools._gha_io import (
+    append_github_file,
+    env_or_arg,
+    resolve_github_output,
+    resolve_optional_path,
+)
+from tools._gha_io import (
+    emit_github_outputs as _emit_gha_outputs,
+)
+
 REPO_ROOT: Final[Path] = Path(__file__).resolve().parent.parent
 _EXIT_USAGE: Final[int] = 2
 _MAX_REPORTED_HYGIENE_ITEMS: Final[int] = 10
@@ -107,8 +117,6 @@ class _CliArgs(argparse.Namespace):
     dry_run: bool = False
     hygiene: bool = False
     github_output: bool = False
-    github_outputs: bool = False
-    screenshot_staleness: bool = False
     event_name: str | None = None
     base_sha: str | None = None
     head_sha: str | None = None
@@ -464,22 +472,6 @@ def select_targets(
     return targets, flags["docs_only_py"]
 
 
-def _append_text(path: Path, content: str) -> None:
-    """Append UTF-8 text to ``path`` without following symlinks, preserving line boundaries."""
-    if path.is_symlink():
-        raise OSError(f"Refusing to write through symlink: {path}")
-    flags = os.O_RDWR | os.O_CREAT | os.O_APPEND | _O_NOFOLLOW | _O_BINARY
-    fd = os.open(path, flags, 0o600)
-    payload = content.encode("utf-8", errors="replace")
-    with os.fdopen(fd, "r+b") as fh:
-        fh.seek(0, os.SEEK_END)
-        if fh.tell() > 0:
-            fh.seek(-1, os.SEEK_END)
-            if fh.read(1) != b"\n":
-                payload = b"\n" + payload
-        fh.write(payload)
-
-
 def _format_stale_screenshot_summary(ui_changed: Sequence[str]) -> str:
     """Build a fenced Markdown details block safe against backticks or newlines in paths."""
     safe_paths = [p.replace("\r", "\\r").replace("\n", "\\n") for p in ui_changed]
@@ -509,7 +501,7 @@ def _emit_screenshot_staleness(changed: Sequence[str], *, step_summary: Path | N
     else:
         summary = "Screenshot staleness check: no unreflected UI/locale changes detected.\n"
     if step_summary is not None:
-        _append_text(step_summary, summary)
+        append_github_file(step_summary, summary)
 
 
 def emit_github_outputs(
@@ -520,7 +512,6 @@ def emit_github_outputs(
     github_output: Path | None,
     step_summary: Path | None,
     repo_root: Path | None = None,
-    include_screenshot_staleness: bool = True,
 ) -> ChangeFlags:
     """Compute CI path flags + non-blocking screenshot staleness hint for GitHub Actions."""
     changed = (
@@ -529,20 +520,20 @@ def emit_github_outputs(
         else []
     )
     flags = classify_changes(changed, event_name=event_name)
-    lines = [f"{k}={'true' if v else 'false'}" for k, v in flags.items()]
-    for line in lines:
-        print(line)
-    if github_output is not None:
-        _append_text(github_output, "\n".join(lines) + "\n")
+    _emit_gha_outputs(
+        {k: "true" if v else "false" for k, v in flags.items()},
+        github_output,
+        error_cls=OSError,
+    )
 
-    if event_name == "pull_request" and include_screenshot_staleness:
+    if event_name == "pull_request":
         _emit_screenshot_staleness(changed, step_summary=step_summary)
 
     return flags
 
 
 def _build_parser() -> argparse.ArgumentParser:
-    # Disable prefix abbreviation so `--github-output` vs `--github-outputs` stay unambiguous.
+    # Disable prefix abbreviation so unknown long flags fail fast instead of silently matching.
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument("--base", default="main", help="Base ref to diff against (default: main)")
     parser.add_argument("--quiet", action="store_true", help="Enable compact AI-friendly output")
@@ -569,16 +560,6 @@ def _build_parser() -> argparse.ArgumentParser:
             "screenshot-staleness summary in one git diff pass."
         ),
     )
-    mode.add_argument(
-        "--github-outputs",
-        action="store_true",
-        help="Emit CI path-filter outputs to GITHUB_OUTPUT without screenshot staleness output.",
-    )
-    mode.add_argument(
-        "--screenshot-staleness",
-        action="store_true",
-        help="Emit a non-blocking GitHub notice/summary when UI/locale changed without screenshots.",
-    )
     parser.add_argument(
         "--event-name",
         default=None,
@@ -599,9 +580,9 @@ def _build_parser() -> argparse.ArgumentParser:
 
 def _resolve_ci_event_and_shas(args: _CliArgs) -> tuple[str, str, str]:
     """Resolve CI event name and base/head SHAs from explicit CLI flags or environment variables."""
-    event_name = os.environ.get("EVENT_NAME", "") if args.event_name is None else args.event_name
-    base_sha = (os.environ.get("BASE_SHA", "") if args.base_sha is None else args.base_sha).strip()
-    head_sha = (os.environ.get("HEAD_SHA", "") if args.head_sha is None else args.head_sha).strip()
+    event_name = env_or_arg(args.event_name, "EVENT_NAME")
+    base_sha = env_or_arg(args.base_sha, "BASE_SHA").strip()
+    head_sha = env_or_arg(args.head_sha, "HEAD_SHA").strip()
     if event_name == "pull_request" and bool(base_sha) != bool(head_sha):
         raise ValueError("--base-sha and --head-sha must either both be provided or both omitted")
     return event_name, base_sha, head_sha
@@ -618,38 +599,17 @@ def _run_tool(cmd: Sequence[str], *, cwd: Path, env: dict[str, str]) -> int:
 
 
 def _dispatch_ci_mode(args: _CliArgs) -> int:
-    out_env = os.environ.get("GITHUB_OUTPUT", "").strip()
-    sum_env = os.environ.get("GITHUB_STEP_SUMMARY", "").strip()
-    github_output = Path(out_env) if out_env else None
-    step_summary = Path(sum_env) if sum_env else None
+    github_output = resolve_github_output()
+    step_summary = resolve_optional_path(None, "GITHUB_STEP_SUMMARY")
     try:
         event_name, base_sha, head_sha = _resolve_ci_event_and_shas(args)
-        if args.github_output:
-            emit_github_outputs(
-                event_name=event_name,
-                base_sha=base_sha,
-                head_sha=head_sha,
-                github_output=github_output,
-                step_summary=step_summary,
-            )
-            return 0
-        if args.github_outputs:
-            emit_github_outputs(
-                event_name=event_name,
-                base_sha=base_sha,
-                head_sha=head_sha,
-                github_output=github_output,
-                step_summary=None,
-                include_screenshot_staleness=False,
-            )
-            return 0
-        if event_name == "pull_request":
-            changed = (
-                collect_pr_changed_files(base_sha, head_sha)
-                if base_sha and head_sha
-                else collect_changed_files(args.base)
-            )
-            _emit_screenshot_staleness(changed, step_summary=step_summary)
+        emit_github_outputs(
+            event_name=event_name,
+            base_sha=base_sha,
+            head_sha=head_sha,
+            github_output=github_output,
+            step_summary=step_summary,
+        )
         return 0
     except ValueError as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
@@ -721,7 +681,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             return 1
         return 0
 
-    if args.github_output or args.github_outputs or args.screenshot_staleness:
+    if args.github_output:
         return _dispatch_ci_mode(args)
 
     return _run_local_checks(args)

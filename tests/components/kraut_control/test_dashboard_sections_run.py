@@ -7,11 +7,10 @@ from types import MappingProxyType, SimpleNamespace
 from typing import Any, cast
 
 import pytest
-from homeassistant.config_entries import ConfigEntryState, ConfigSubentry
+from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 from homeassistant.util.yaml import dump as yaml_dump
-from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.kraut_control.const import (
     CONF_BINDING_POWER_SENSOR,
@@ -20,7 +19,6 @@ from custom_components.kraut_control.const import (
     CONF_ROOM_NAME,
     CONF_SHOW_FIELD_GUIDE,
     DEFAULT_NAME,
-    DOMAIN,
     SUBENTRY_TYPE_CURING_CONTAINER,
     SUBENTRY_TYPE_DEVICE_BINDING,
     SUBENTRY_TYPE_IRRIGATION_ZONE,
@@ -37,65 +35,15 @@ from custom_components.kraut_control.frontend.dashboard.sections_run import (
     _build_run_lifecycle_section,
 )
 from custom_components.kraut_control.i18n import t_section
-from custom_components.kraut_control.identifiers import entity_unique_id
 from custom_components.kraut_control.models import (
     KrautControlConfigEntry,
-    KrautControlRuntimeData,
 )
 
 from ._helpers import make_growbox_entry
+from ._stubs import make_runtime_data, make_subentry, register_entity
 
 _EN_LABELS: Mapping[str, str] = t_section("en", "dashboard")
 _DE_LABELS: Mapping[str, str] = t_section("de", "dashboard")
-
-
-def _make_subentry(
-    subentry_type: str,
-    *,
-    subentry_id: str,
-    title: str = "",
-    data: Mapping[str, object] | None = None,
-) -> ConfigSubentry:
-    """Create a typed ``ConfigSubentry`` stub for section builder tests."""
-    return ConfigSubentry(
-        data=MappingProxyType(dict(data or {})),
-        subentry_type=subentry_type,
-        title=title,
-        unique_id=subentry_id or None,
-        subentry_id=subentry_id,
-    )
-
-
-def _make_runtime_data(
-    *,
-    is_unloading: bool = False,
-    active_phase: GrowthPhase = GrowthPhase.EARLY_FLOWER,
-    run_type: str = "standard",
-    irrigation_zones: tuple[ConfigSubentry, ...] = (),
-    curing_containers: tuple[ConfigSubentry, ...] = (),
-    lung_room_subentry: ConfigSubentry | None = None,
-    room_key: str | None = None,
-) -> KrautControlRuntimeData:
-    """Build a ``KrautControlRuntimeData`` backed by a minimal coordinator stub."""
-    fake_coord = SimpleNamespace(
-        is_unloading=is_unloading,
-        stored_state=SimpleNamespace(
-            active_phase=active_phase,
-            current_run_metadata=SimpleNamespace(run_type=run_type),
-        ),
-        irrigation_zone_subentries=irrigation_zones,
-        curing_container_subentries=curing_containers,
-        lung_room_subentry=lung_room_subentry,
-        room_key=room_key,
-    )
-    return KrautControlRuntimeData(
-        store=cast(Any, SimpleNamespace()),
-        state=cast(Any, SimpleNamespace()),
-        startup_grace=cast(Any, SimpleNamespace()),
-        override_tracker=cast(Any, SimpleNamespace()),
-        adapters={},
-        coordinator=cast(Any, fake_coord),
-    )
 
 
 def _make_loaded_entry(
@@ -124,27 +72,6 @@ def _make_loaded_entry(
     return cast(KrautControlConfigEntry, entry)
 
 
-def _register_entity(
-    entity_reg: er.EntityRegistry,
-    *,
-    config_entry: MockConfigEntry | KrautControlConfigEntry,
-    domain: str,
-    key: str,
-    subentry_id: str | None = None,
-    disabled_by: er.RegistryEntryDisabler | None = None,
-    original_name: str | None = None,
-) -> er.RegistryEntry:
-    """Register one KrautControl entity in HA's ``EntityRegistry``."""
-    return entity_reg.async_get_or_create(
-        domain,
-        DOMAIN,
-        entity_unique_id(config_entry.entry_id, key, subentry_id=subentry_id),
-        config_entry=config_entry,
-        disabled_by=disabled_by,
-        original_name=original_name,
-    )
-
-
 # ---------------------------------------------------------------------------
 # _build_irrigation_section
 # ---------------------------------------------------------------------------
@@ -154,14 +81,18 @@ def test_irrigation_section_returns_none_when_unloaded_unloading_or_without_vali
     hass: HomeAssistant,
 ) -> None:
     """Omit irrigation section on unloaded/unloading entries and empty/blank-ID zones."""
-    zone = _make_subentry(SUBENTRY_TYPE_IRRIGATION_ZONE, subentry_id="zone_1", title="Zone 1")
-    blank_zone = _make_subentry(SUBENTRY_TYPE_IRRIGATION_ZONE, subentry_id="   ", title="Broken")
+    zone = make_subentry(
+        subentry_type=SUBENTRY_TYPE_IRRIGATION_ZONE, subentry_id="zone_1", title="Zone 1"
+    )
+    blank_zone = make_subentry(
+        subentry_type=SUBENTRY_TYPE_IRRIGATION_ZONE, subentry_id="   ", title="Broken"
+    )
 
     not_loaded = _make_loaded_entry(
         hass,
         entry_id="01IRR_NOTLOADED000001",
         state=ConfigEntryState.NOT_LOADED,
-        runtime_data=_make_runtime_data(irrigation_zones=(zone,)),
+        runtime_data=make_runtime_data(irrigation_zones=(zone,)),
     )
     no_runtime = _make_loaded_entry(hass, entry_id="01IRR_NORUNTIME000002", runtime_data=None)
     wrong_runtime = _make_loaded_entry(
@@ -172,17 +103,17 @@ def test_irrigation_section_returns_none_when_unloaded_unloading_or_without_vali
     unloading = _make_loaded_entry(
         hass,
         entry_id="01IRR_UNLOADING000004",
-        runtime_data=_make_runtime_data(is_unloading=True, irrigation_zones=(zone,)),
+        runtime_data=make_runtime_data(is_unloading=True, irrigation_zones=(zone,)),
     )
     no_zones = _make_loaded_entry(
         hass,
         entry_id="01IRR_NOZONES00000005",
-        runtime_data=_make_runtime_data(irrigation_zones=()),
+        runtime_data=make_runtime_data(irrigation_zones=()),
     )
     only_blank_zone = _make_loaded_entry(
         hass,
         entry_id="01IRR_BLANKZONE000006",
-        runtime_data=_make_runtime_data(irrigation_zones=(blank_zone,)),
+        runtime_data=make_runtime_data(irrigation_zones=(blank_zone,)),
     )
 
     for entry in (not_loaded, no_runtime, wrong_runtime, unloading, no_zones, only_blank_zone):
@@ -201,12 +132,16 @@ def test_irrigation_section_builds_card_with_strict_alerts_and_normalized_inputs
     hass: HomeAssistant,
 ) -> None:
     """Build irrigation section with normalized growbox/language and strict bool alert flag."""
-    blank_zone = _make_subentry(SUBENTRY_TYPE_IRRIGATION_ZONE, subentry_id=" ", title="Blank")
-    valid_zone = _make_subentry(SUBENTRY_TYPE_IRRIGATION_ZONE, subentry_id="zone_1", title="Bed A")
+    blank_zone = make_subentry(
+        subentry_type=SUBENTRY_TYPE_IRRIGATION_ZONE, subentry_id=" ", title="Blank"
+    )
+    valid_zone = make_subentry(
+        subentry_type=SUBENTRY_TYPE_IRRIGATION_ZONE, subentry_id="zone_1", title="Bed A"
+    )
     entry = _make_loaded_entry(
         hass,
         name="Canopy Box",
-        runtime_data=_make_runtime_data(irrigation_zones=(blank_zone, valid_zone)),
+        runtime_data=make_runtime_data(irrigation_zones=(blank_zone, valid_zone)),
     )
 
     sec_default = _build_irrigation_section(
@@ -264,8 +199,12 @@ def test_irrigation_section_builds_card_with_strict_alerts_and_normalized_inputs
 
 def test_drying_and_curing_section_gating_and_unloaded_guards(hass: HomeAssistant) -> None:
     """Gate drying/curing on active coordinator, valid containers, or post-harvest phase."""
-    blank_jar = _make_subentry(SUBENTRY_TYPE_CURING_CONTAINER, subentry_id="", title="Empty")
-    valid_jar = _make_subentry(SUBENTRY_TYPE_CURING_CONTAINER, subentry_id="jar_1", title="Jar 1")
+    blank_jar = make_subentry(
+        subentry_type=SUBENTRY_TYPE_CURING_CONTAINER, subentry_id="", title="Empty"
+    )
+    valid_jar = make_subentry(
+        subentry_type=SUBENTRY_TYPE_CURING_CONTAINER, subentry_id="jar_1", title="Jar 1"
+    )
 
     unloaded = _make_loaded_entry(hass, entry_id="01CURE_UNLOAD000001", runtime_data=None)
     assert (
@@ -276,7 +215,7 @@ def test_drying_and_curing_section_gating_and_unloaded_guards(hass: HomeAssistan
     veg_no_jars = _make_loaded_entry(
         hass,
         entry_id="01CURE_VEG000000002",
-        runtime_data=_make_runtime_data(
+        runtime_data=make_runtime_data(
             active_phase=GrowthPhase.EARLY_VEG,
             curing_containers=(blank_jar,),
         ),
@@ -290,7 +229,7 @@ def test_drying_and_curing_section_gating_and_unloaded_guards(hass: HomeAssistan
         post_entry = _make_loaded_entry(
             hass,
             entry_id=f"01CURE_{post_phase.value.upper()}00003",
-            runtime_data=_make_runtime_data(active_phase=post_phase, curing_containers=()),
+            runtime_data=make_runtime_data(active_phase=post_phase, curing_containers=()),
         )
         sec = _build_drying_and_curing_section(
             post_entry,
@@ -305,7 +244,7 @@ def test_drying_and_curing_section_gating_and_unloaded_guards(hass: HomeAssistan
         hass,
         entry_id="01CURE_JAR000000004",
         name="Jar Tent",
-        runtime_data=_make_runtime_data(
+        runtime_data=make_runtime_data(
             active_phase=GrowthPhase.EARLY_VEG,
             curing_containers=(valid_jar,),
         ),
@@ -483,16 +422,12 @@ def test_energy_section_packs_tile_pairs_and_filters_disabled_power_badges(
     assert _build_energy_section(entity_reg, entry, labels=_EN_LABELS) is None
 
     # Register 3 of 4 energy/cost entities: first pair has 2 tiles (6+6), second has 1 (full).
-    run_e = _register_entity(entity_reg, config_entry=entry, domain="sensor", key="run_energy")
-    life_e = _register_entity(
-        entity_reg, config_entry=entry, domain="sensor", key="lifetime_energy"
-    )
-    cost_e = _register_entity(
-        entity_reg, config_entry=entry, domain="sensor", key="run_electricity_cost"
-    )
-    _register_entity(
+    run_e = register_entity(entity_reg, entry=entry, domain="sensor", key="run_energy")
+    life_e = register_entity(entity_reg, entry=entry, domain="sensor", key="lifetime_energy")
+    cost_e = register_entity(entity_reg, entry=entry, domain="sensor", key="run_electricity_cost")
+    register_entity(
         entity_reg,
-        config_entry=entry,
+        entry=entry,
         domain="sensor",
         key="projected_run_electricity_cost",
         disabled_by=er.RegistryEntryDisabler.USER,
@@ -532,9 +467,7 @@ def test_energy_section_packs_tile_pairs_and_filters_disabled_power_badges(
         entry_id="01ENERGY000000000002",
         options={CONF_POWER_SENSOR: disabled_plug.entity_id},
     )
-    _register_entity(
-        entity_reg, config_entry=only_disabled_entry, domain="sensor", key="run_energy"
-    )
+    register_entity(entity_reg, entry=only_disabled_entry, domain="sensor", key="run_energy")
     sec_no_badges = _build_energy_section(entity_reg, only_disabled_entry, labels=_EN_LABELS)
     assert sec_no_badges is not None
     assert "badges" not in sec_no_badges["cards"][0]
@@ -656,26 +589,28 @@ def test_activity_log_section_guards_unloaded_blank_ids_and_empty_entities(
     """Return None when entry_id is blank, coordinator is inactive, or no entities qualify."""
     entity_reg = er.async_get(hass)
 
-    blank_id = _make_loaded_entry(hass, entry_id="   ", runtime_data=_make_runtime_data())
+    blank_id = _make_loaded_entry(hass, entry_id="   ", runtime_data=make_runtime_data())
     unloaded = _make_loaded_entry(hass, entry_id="01ACT_UNLOAD000001", runtime_data=None)
     unloading = _make_loaded_entry(
         hass,
         entry_id="01ACT_UNLOADING002",
-        runtime_data=_make_runtime_data(is_unloading=True),
+        runtime_data=make_runtime_data(is_unloading=True),
     )
     empty_entities = _make_loaded_entry(
         hass,
         entry_id="01ACT_EMPTY0000003",
-        runtime_data=_make_runtime_data(
-            lung_room_subentry=_make_subentry(
-                SUBENTRY_TYPE_LUNG_ROOM,
+        runtime_data=make_runtime_data(
+            lung_room_subentry=make_subentry(
+                subentry_type=SUBENTRY_TYPE_LUNG_ROOM,
                 subentry_id="",
                 title="   ",
                 data={CONF_ROOM_NAME: "   "},
             ),
             room_key="   ",
             irrigation_zones=(
-                _make_subentry(SUBENTRY_TYPE_IRRIGATION_ZONE, subentry_id="   ", title="Broken"),
+                make_subentry(
+                    subentry_type=SUBENTRY_TYPE_IRRIGATION_ZONE, subentry_id="   ", title="Broken"
+                ),
             ),
         ),
     )
@@ -698,40 +633,40 @@ def test_activity_log_section_deduplicates_filters_disabled_and_resolves_room_ke
     """Collect status, shared room, and zone entities with deduplication and room_key fallback."""
     entity_reg = er.async_get(hass)
 
-    lung_sub = _make_subentry(
-        SUBENTRY_TYPE_LUNG_ROOM,
+    lung_sub = make_subentry(
+        subentry_type=SUBENTRY_TYPE_LUNG_ROOM,
         subentry_id="lr_1",
         title="Basement",
         data={CONF_ROOM_NAME: "Basement Room"},
     )
-    zone_ok = _make_subentry(SUBENTRY_TYPE_IRRIGATION_ZONE, subentry_id="iz_1", title="Zone 1")
-    zone_missing = _make_subentry(
-        SUBENTRY_TYPE_IRRIGATION_ZONE, subentry_id="iz_missing", title="Zone 2"
+    zone_ok = make_subentry(
+        subentry_type=SUBENTRY_TYPE_IRRIGATION_ZONE, subentry_id="iz_1", title="Zone 1"
     )
-    zone_blank = _make_subentry(SUBENTRY_TYPE_IRRIGATION_ZONE, subentry_id="  ", title="Broken")
+    zone_missing = make_subentry(
+        subentry_type=SUBENTRY_TYPE_IRRIGATION_ZONE, subentry_id="iz_missing", title="Zone 2"
+    )
+    zone_blank = make_subentry(
+        subentry_type=SUBENTRY_TYPE_IRRIGATION_ZONE, subentry_id="  ", title="Broken"
+    )
 
     # Whitespace coord.room_key falls back cleanly to lung_room_key(lung_sub) == "basement_room".
     entry = _make_loaded_entry(
         hass,
         entry_id="01ACT_FULL00000001",
-        runtime_data=_make_runtime_data(
+        runtime_data=make_runtime_data(
             lung_room_subentry=lung_sub,
             room_key="   ",
             irrigation_zones=(zone_blank, zone_ok, zone_missing),
         ),
     )
 
-    status_reg = _register_entity(entity_reg, config_entry=entry, domain="sensor", key="status")
-    irr_reg = _register_entity(
-        entity_reg,
-        config_entry=entry,
-        domain="sensor",
-        key="irrigation_status",
-        subentry_id="iz_1",
+    status_reg = register_entity(entity_reg, entry=entry, domain="sensor", key="status")
+    irr_reg = register_entity(
+        entity_reg, entry=entry, domain="sensor", key="irrigation_status", subentry_id="iz_1"
     )
-    disabled_room_status = _register_entity(
+    disabled_room_status = register_entity(
         entity_reg,
-        config_entry=entry,
+        entry=entry,
         domain="sensor",
         key="lung_room_status",
         subentry_id="lr_disabled",
@@ -786,7 +721,7 @@ def test_activity_log_section_deduplicates_filters_disabled_and_resolves_room_ke
     explicit_entry = _make_loaded_entry(
         hass,
         entry_id="01ACT_EXPLICIT0002",
-        runtime_data=_make_runtime_data(
+        runtime_data=make_runtime_data(
             lung_room_subentry=lung_sub,
             room_key="custom_room_key",
         ),
@@ -812,16 +747,13 @@ def test_energy_section_uses_rolling_30d_tile_label_for_mother_runs(
     mother_entry = _make_loaded_entry(
         hass,
         entry_id="01ENERGY_MOTHER00001",
-        runtime_data=_make_runtime_data(
+        runtime_data=make_runtime_data(
             active_phase=GrowthPhase.EARLY_VEG,
             run_type="mother",
         ),
     )
-    proj_e = _register_entity(
-        entity_reg,
-        config_entry=mother_entry,
-        domain="sensor",
-        key="projected_run_electricity_cost",
+    proj_e = register_entity(
+        entity_reg, entry=mother_entry, domain="sensor", key="projected_run_electricity_cost"
     )
 
     sec_en = _build_energy_section(entity_reg, mother_entry, labels=_EN_LABELS)

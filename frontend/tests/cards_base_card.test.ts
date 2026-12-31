@@ -11,12 +11,7 @@ import {
 import type { CardMeta } from "../src/cards/meta.ts";
 import type { HomeAssistant } from "../src/types.ts";
 import { cleanupDom, createMockHass, settle } from "./dom_helper.ts";
-
-async function flushMicrotasks(): Promise<void> {
-  await Promise.resolve();
-  await Promise.resolve();
-  await Promise.resolve();
-}
+import { flushMicrotasks } from "./helpers/async.ts";
 
 interface DummyConfig extends WidgetCardBaseConfig {
   readonly compact?: boolean;

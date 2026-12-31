@@ -11,7 +11,6 @@ import pytest
 from homeassistant import config_entries
 from homeassistant.components.fan import FanEntityFeature
 from homeassistant.components.sensor import SensorDeviceClass
-from homeassistant.config_entries import ConfigSubentry
 from homeassistant.const import CONF_NAME
 from homeassistant.core import HomeAssistant, ServiceCall
 from homeassistant.data_entry_flow import FlowResultType
@@ -155,6 +154,7 @@ from custom_components.kraut_control.repairs.flows import (
 from custom_components.kraut_control.repairs.issues import CONF_REPLACEMENT_ENTITY
 
 from ._helpers import make_growbox_entry, register_recording_services
+from ._stubs import make_subentry
 
 
 def _tent_step1_payload(
@@ -190,24 +190,6 @@ def _make_subentry_dict(
         "unique_id": unique_id,
         "data": MappingProxyType(dict(data)),
     }
-
-
-def _make_subentry(
-    *,
-    subentry_id: str,
-    subentry_type: str,
-    title: str,
-    unique_id: str,
-    data: Mapping[str, object],
-) -> ConfigSubentry:
-    """Build a ``ConfigSubentry`` for direct binding resolution tests."""
-    return ConfigSubentry(
-        subentry_id=subentry_id,
-        subentry_type=subentry_type,
-        title=title,
-        unique_id=unique_id,
-        data=MappingProxyType(dict(data)),
-    )
 
 
 def _register_device_entities(
@@ -641,7 +623,7 @@ async def test_ambiguous_same_device_grouping_and_subentry_binding_edge_cases(
     assert any(r.code == "ambiguous_device_binding" for r in report.recommendations)
 
     # Adding an explicit device_binding subentry resolves the ambiguity immediately!
-    sub = _make_subentry(
+    sub = make_subentry(
         subentry_id="01KRAUTBINDINGRESOLVE0000",
         subentry_type=SUBENTRY_TYPE_DEVICE_BINDING,
         title="Alpha Fan",
@@ -688,14 +670,14 @@ async def test_ambiguous_same_device_grouping_and_subentry_binding_edge_cases(
     assert len(two_sw_res.bindings) == 3
 
     # 3) Two irrigation zones sharing one pump where the second adds pump_power_sensor
-    irr_z1 = _make_subentry(
+    irr_z1 = make_subentry(
         subentry_id="01KRAUTIRRZ1000000000000",
         subentry_type=SUBENTRY_TYPE_IRRIGATION_ZONE,
         title="Zone 1",
         unique_id="irrigation_zone:zone_1",
         data={CONF_IRRIGATION_ACTUATOR: "switch.shared_pump"},
     )
-    irr_z2 = _make_subentry(
+    irr_z2 = make_subentry(
         subentry_id="01KRAUTIRRZ2000000000000",
         subentry_type=SUBENTRY_TYPE_IRRIGATION_ZONE,
         title="Zone 2",
@@ -711,14 +693,14 @@ async def test_ambiguous_same_device_grouping_and_subentry_binding_edge_cases(
     assert irr_res.bindings[0].power_sensor_shared is False
 
     # 4) Empty control in device_binding / irrigation subentries + single-device mode pairing
-    bad_bind_sub = _make_subentry(
+    bad_bind_sub = make_subentry(
         subentry_id="01KRAUTBADBIND0000000000",
         subentry_type=SUBENTRY_TYPE_DEVICE_BINDING,
         title="Empty",
         unique_id="device_binding:empty",
         data={CONF_BINDING_POWER_SENSOR: "sensor.unused_w"},
     )
-    bad_irr_sub = _make_subentry(
+    bad_irr_sub = make_subentry(
         subentry_id="01KRAUTBADIRR00000000000",
         subentry_type=SUBENTRY_TYPE_IRRIGATION_ZONE,
         title="Empty Zone",

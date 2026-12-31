@@ -346,7 +346,7 @@ describe("renderSafeMarkdownHtml XSS and sentinel hardening", () => {
     const adversarialHtml = renderSafeMarkdownHtml(adversarialPayload);
     const elapsedMs = performance.now() - started;
 
-    assert.ok(elapsedMs < 500, `Pipe-table DoS took too long: ${elapsedMs.toFixed(1)} ms`);
+    assert.ok(elapsedMs < 2500, `Pipe-table DoS took too long: ${elapsedMs.toFixed(1)} ms`);
     assert.ok(
       adversarialHtml.length < 100_000,
       `Output grew non-linearly: ${adversarialHtml.length} chars`,

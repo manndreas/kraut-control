@@ -26,7 +26,6 @@ from custom_components.kraut_control.const import (
     OPT_LIGHT_INTENSITY_MODE,
     OPT_MANUAL_TARGET_MODE,
 )
-from custom_components.kraut_control.coordinator import KrautControlCoordinator
 from custom_components.kraut_control.engine import (
     ActuatorRole,
     GrowthPhase,
@@ -45,6 +44,8 @@ from custom_components.kraut_control.select import (
     KrautControlSelectDescription,
     async_setup_entry,
 )
+
+from ._stubs import FakeEntityCoordinator, as_coordinator
 
 
 class _LegacyStrEnum(str, Enum):  # noqa: UP042
@@ -79,8 +80,8 @@ class _BrokenStrObject:
         raise AssertionError(msg)
 
 
-class _FakeCoordinator:
-    """Minimal typed stand-in for ``KrautControlCoordinator`` used by select entity tests."""
+class _FakeCoordinator(FakeEntityCoordinator):
+    """Typed stand-in adding phase-option helpers for select entity tests."""
 
     def __init__(
         self,
@@ -92,16 +93,17 @@ class _FakeCoordinator:
         custom_recipes: tuple[str, ...] = (),
         last_update_success: bool = True,
     ) -> None:
-        self.hass = hass
-        self.entry = entry
-        self.lung_room_subentry = None
-        self.last_update_success = last_update_success
-        self.stored_state = stored_state or StoredGrowboxState()
+        super().__init__(
+            hass,
+            entry,
+            stored_state=stored_state,
+            last_update_success=last_update_success,
+            lung_room_subentry=None,
+        )
         self._display_name = display_name
         self.custom_recipes: set[str] = set(custom_recipes)
         self.async_set_operating_mode = AsyncMock()
         self.async_select_phase_option = AsyncMock()
-        self.async_update_option_value = AsyncMock()
 
     def growbox_display_name(self) -> str:
         """Return configured growbox display name."""
@@ -119,11 +121,6 @@ class _FakeCoordinator:
         if recipe_id is not None and recipe_id in self.custom_recipes:
             return f"recipe:{recipe_id}"
         return self.stored_state.active_phase.value
-
-
-def _as_coordinator(fake: _FakeCoordinator) -> KrautControlCoordinator:
-    """Cast the lightweight test double to ``KrautControlCoordinator`` for strict typing."""
-    return cast(KrautControlCoordinator, fake)
 
 
 def _make_entry(
@@ -191,7 +188,7 @@ def test_module_exports_constants_and_catalog_descriptions(hass: HomeAssistant) 
     # entity_cleanup.py inspects capability_fn by object identity to prune non-dimmable entities.
     assert light_desc.capability_fn is has_dimmable_grow_light
 
-    coord = _as_coordinator(_FakeCoordinator(hass, _make_entry(grow_light=None)))
+    coord = as_coordinator(_FakeCoordinator(hass, _make_entry(grow_light=None)))
     assert manual_desc.capability_fn(coord) is True
     default_desc = KrautControlSelectDescription(
         key="custom_select",
@@ -211,7 +208,7 @@ async def test_async_setup_entry_gates_light_intensity_mode_by_dimmability(
 
     async def _collect(entry: MockConfigEntry) -> list[SelectEntity]:
         fake = _FakeCoordinator(hass, entry)
-        entry.runtime_data = SimpleNamespace(coordinator=_as_coordinator(fake))
+        entry.runtime_data = SimpleNamespace(coordinator=as_coordinator(fake))
         added: list[Entity] = []
 
         def _add_entities(
@@ -277,7 +274,7 @@ async def test_operating_mode_select_reads_writes_and_validates(hass: HomeAssist
     """Verify operating-mode options, state tracking, enum handling, and validation errors."""
     state = StoredGrowboxState(operating_mode=OperatingMode.AUTOPILOT)
     fake = _FakeCoordinator(hass, _make_entry(), display_name="Alpha Tent", stored_state=state)
-    entity = KrautControlOperatingModeSelect(_as_coordinator(fake))
+    entity = KrautControlOperatingModeSelect(as_coordinator(fake))
 
     assert entity.unique_id == "entry_select_1_operating_mode"
     assert entity.translation_key == "operating_mode"
@@ -340,7 +337,7 @@ async def test_growth_phase_select_supports_custom_recipes_and_validation(
         stored_state=state,
         custom_recipes=("sub_b", "sub_a"),
     )
-    entity = KrautControlGrowthPhaseSelect(_as_coordinator(fake))
+    entity = KrautControlGrowthPhaseSelect(as_coordinator(fake))
 
     assert entity.unique_id == "entry_select_1_growth_phase"
     assert entity.translation_key == "growth_phase"
@@ -424,7 +421,7 @@ async def test_config_select_manual_target_mode_fallbacks_and_writes(
     entry = _make_entry(options={})
     entry.add_to_hass(hass)
     fake = _FakeCoordinator(hass, entry, display_name="Gamma Tent")
-    entity = KrautControlConfigSelect(_as_coordinator(fake), desc)
+    entity = KrautControlConfigSelect(as_coordinator(fake), desc)
 
     assert entity.unique_id == "entry_select_1_manual_target_mode"
     assert entity.translation_key == "manual_target_mode"
@@ -503,7 +500,7 @@ async def test_config_select_light_intensity_mode_ppfd_gating(hass: HomeAssistan
     entry = _make_entry(options={})
     entry.add_to_hass(hass)
     fake = _FakeCoordinator(hass, entry, display_name="Delta Tent")
-    entity = KrautControlConfigSelect(_as_coordinator(fake), desc)
+    entity = KrautControlConfigSelect(as_coordinator(fake), desc)
 
     # Absent, blank, whitespace-only, or non-string PPFD sensor values never unlock ppfd_target.
     for missing_sensor in (None, "", "   ", False, True, 123, ["sensor.ppfd"]):
@@ -561,7 +558,7 @@ async def test_config_select_empty_and_custom_dynamic_options_edge_cases(
     entry = _make_entry(options={"custom_opt": "stale"})
     entry.add_to_hass(hass)
     fake = _FakeCoordinator(hass, entry, display_name="Edge Tent")
-    coord = _as_coordinator(fake)
+    coord = as_coordinator(fake)
 
     empty_desc = KrautControlSelectDescription(
         key="empty_select",
@@ -624,7 +621,7 @@ def test_growth_phase_select_filters_mother_options_and_keeps_current(
         "veg_rec": SimpleNamespace(data={CONF_BASE_PHASE: GrowthPhase.LATE_VEG.value}),
         "flower_rec": SimpleNamespace(data={CONF_BASE_PHASE: GrowthPhase.EARLY_FLOWER.value}),
     }
-    entity = KrautControlGrowthPhaseSelect(_as_coordinator(fake))
+    entity = KrautControlGrowthPhaseSelect(as_coordinator(fake))
 
     opts = entity.options
     assert set(opts) == {p.value for p in MOTHER_ALLOWED_PHASES} | {"recipe:veg_rec"}

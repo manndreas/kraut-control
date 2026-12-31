@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import io
 import json
-import math
 import os
 import re
 import secrets
@@ -19,6 +18,12 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Final
 
+from ._utils import (
+    format_seconds,
+    sanitize_error_text,
+    strip_terminal_escapes,
+    validate_positive_timeout,
+)
 from .archives import (
     build_clean_tar_gz,
     collect_directory_hashes,
@@ -44,13 +49,6 @@ __all__ = [
 
 # ASCII C0, DEL, and C1 control ranges (blocks NUL crashes and terminal escape injection).
 _CONTROL_CHAR_RE: Final[re.Pattern[str]] = re.compile(r"[\x00-\x1f\x7f-\x9f]")
-_CONTROL_RUN_RE: Final[re.Pattern[str]] = re.compile(r"[\x00-\x1f\x7f-\x9f]+")
-_ANSI_STRING_RE: Final[re.Pattern[str]] = re.compile(
-    r"(?:\x1b[PX^_\]]|[\x90\x98\x9d-\x9f])[^\x07\x1b\x9c\r\n]*(?:\x07|\x1b\\|\x9c)?"
-)
-_ANSI_CSI_RE: Final[re.Pattern[str]] = re.compile(r"(?:\x1b\[|\x9b)[0-?]*[ -/]*[@-~]")
-_ANSI_ESC_RE: Final[re.Pattern[str]] = re.compile(r"\x1b[\x20-\x2f]*[\x30-\x7e]")
-_NON_PRINTABLE_OUTPUT_CHAR_RE: Final[re.Pattern[str]] = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f]")
 _WINDOWS_DRIVE_RE: Final[re.Pattern[str]] = re.compile(r"\A[A-Za-z]:")
 _VALID_DOMAIN_RE: Final[re.Pattern[str]] = re.compile(r"\A[a-z0-9](?:[a-z0-9_]*[a-z0-9])?\Z")
 _VALID_HEX_DIGEST_RE: Final[re.Pattern[str]] = re.compile(r"\A[0-9a-f]+\Z")
@@ -83,32 +81,6 @@ _INSPECT_SECTION_TRANSITIONS: Final[dict[str, str | None]] = {
     "FILES_BEGIN": "files",
     "FILES_END": None,
 }
-
-
-def _strip_escape_sequences(text: str) -> str:
-    without_strings = _ANSI_STRING_RE.sub("", text)
-    without_csi = _ANSI_CSI_RE.sub("", without_strings)
-    return _ANSI_ESC_RE.sub("", without_csi)
-
-
-def _strip_terminal_escapes(text: str) -> str:
-    """Remove ANSI/VT sequences and non-whitespace control chars (preserving newlines/tabs)."""
-    return _NON_PRINTABLE_OUTPUT_CHAR_RE.sub("", _strip_escape_sequences(text))
-
-
-def _sanitize_error_text(text: str) -> str:
-    """Collapse ANSI escapes and control characters into a single-line safe summary."""
-    return _CONTROL_RUN_RE.sub(" ", _strip_escape_sequences(text)).strip()
-
-
-def _format_seconds(seconds: float) -> str:
-    return f"{int(seconds)}s" if seconds.is_integer() else f"{seconds:g}s"
-
-
-def _validate_positive_timeout(value: float, *, name: str) -> float:
-    if isinstance(value, bool) or not math.isfinite(value) or value <= 0:
-        raise DeployConfigError(f"{name} must be a finite positive number of seconds.")
-    return float(value)
 
 
 def _validate_domain(domain: str) -> str:
@@ -198,7 +170,7 @@ def _validate_ha_cli_subcommand(
         if not arg or _CONTROL_CHAR_RE.search(arg):
             raise DeployConfigError(f"Invalid HA CLI argument: {arg!r}")
         validated_args.append(arg)
-    return tuple(validated_args), _validate_positive_timeout(timeout, name="timeout")
+    return tuple(validated_args), validate_positive_timeout(timeout, name="timeout")
 
 
 def _validate_local_config_dir(config_dir: str) -> Path:
@@ -308,7 +280,7 @@ class LocalTransport:
             return RemoteState(installed=True, version=version, files=files)
         except (DeployConfigError, OSError) as err:
             raise DeployRuntimeError(
-                f"Failed to inspect target directory {target}: {_sanitize_error_text(str(err))}"
+                f"Failed to inspect target directory {target}: {sanitize_error_text(str(err))}"
             ) from err
 
     def backup_remote(self, domain: str, destination_archive: Path) -> bool:
@@ -334,7 +306,7 @@ class LocalTransport:
             archive_bytes = build_clean_tar_gz(target, files)
         except (DeployConfigError, OSError) as err:
             raise DeployRuntimeError(
-                f"Failed to create local backup of {target}: {_sanitize_error_text(str(err))}"
+                f"Failed to create local backup of {target}: {sanitize_error_text(str(err))}"
             ) from err
         write_atomic_archive(destination_archive, archive_bytes)
         return True
@@ -526,7 +498,7 @@ class SshTransport:
         stdin_bytes: bytes | None = None,
         timeout: float = SSH_TIMEOUT_SECONDS,
     ) -> subprocess.CompletedProcess[bytes]:
-        validated_timeout = _validate_positive_timeout(timeout, name="timeout")
+        validated_timeout = validate_positive_timeout(timeout, name="timeout")
         cmd = [*self._base_ssh_cmd(), remote_command]
         env = os.environ.copy()
         env.pop("_HA_DEPLOY_SSH_PW", None)
@@ -558,10 +530,10 @@ class SshTransport:
             raise DeployRuntimeError("OpenSSH 'ssh' executable was not found on PATH.") from err
         except subprocess.TimeoutExpired as err:
             raise DeployRuntimeError(
-                f"SSH command timed out after {_format_seconds(validated_timeout)}."
+                f"SSH command timed out after {format_seconds(validated_timeout)}."
             ) from err
         except OSError as err:
-            detail = _sanitize_error_text(self._redact(str(err))) or type(err).__name__
+            detail = sanitize_error_text(self._redact(str(err))) or type(err).__name__
             raise DeployRuntimeError(f"Failed to execute OpenSSH 'ssh': {detail}") from err
         finally:
             if temp_askpass_dir is not None:
@@ -571,7 +543,7 @@ class SshTransport:
         if proc.returncode == 0:
             return
         stderr_raw = self._redact(proc.stderr.decode("utf-8", errors="replace"))
-        stderr_text = _sanitize_error_text(stderr_raw)[:_MAX_SSH_ERROR_CHARS]
+        stderr_text = sanitize_error_text(stderr_raw)[:_MAX_SSH_ERROR_CHARS]
         raise DeployRuntimeError(
             f"SSH {action} failed (exit {proc.returncode}): {stderr_text or 'no details'}"
         )
@@ -579,7 +551,7 @@ class SshTransport:
     def _emit_remote_warnings(self, stderr_bytes: bytes) -> None:
         for line in stderr_bytes.decode("utf-8", errors="replace").splitlines():
             if line.startswith("WARNING:"):
-                print(_sanitize_error_text(self._redact(line)), file=sys.stderr)
+                print(sanitize_error_text(self._redact(line)), file=sys.stderr)
 
     def inspect_remote(self, domain: str) -> RemoteState:
         return self.inspect_subdir(f"custom_components/{_validate_domain(domain)}")
@@ -839,8 +811,8 @@ echo "DEPLOY_OK count=$ACTUAL_COUNT"
             self._check_ssh_rc(proc, "ha CLI execution")
         return (
             proc.returncode,
-            _strip_terminal_escapes(self._redact(proc.stdout.decode("utf-8", errors="replace"))),
-            _strip_terminal_escapes(self._redact(proc.stderr.decode("utf-8", errors="replace"))),
+            strip_terminal_escapes(self._redact(proc.stdout.decode("utf-8", errors="replace"))),
+            strip_terminal_escapes(self._redact(proc.stderr.decode("utf-8", errors="replace"))),
         )
 
 
@@ -855,7 +827,7 @@ def parse_remote_inspect_output(output: str) -> RemoteState:
     if header == "STATUS=MISSING":
         return RemoteState(installed=False, version=None, files={})
     if header != "STATUS=PRESENT":
-        safe_header = _sanitize_error_text(lines[0])[:200]
+        safe_header = sanitize_error_text(lines[0])[:200]
         raise DeployRuntimeError(f"Unexpected remote inspection output: {safe_header!r}")
 
     manifest_lines: list[str] = []
@@ -883,7 +855,7 @@ def parse_remote_inspect_output(output: str) -> RemoteState:
     try:
         return RemoteState(installed=True, version=version, files=files)
     except DeployConfigError as err:
-        safe_err = _sanitize_error_text(str(err))
+        safe_err = sanitize_error_text(str(err))
         raise DeployRuntimeError(
             f"Remote inspection returned invalid file metadata: {safe_err}"
         ) from err

@@ -908,3 +908,52 @@ class TestWaitForHaRestart:
             )
         assert all(t > 0 for t in observed_timeouts)
         assert len(observed_timeouts) == 2
+
+    def test_ha_api_strips_osc_dcs_apc_escapes_across_errors_config_and_logs(self) -> None:
+        client, mock_opener = _make_client()
+
+        # 1) HTTP error body strips OSC/DCS/APC/ESC sequences cleanly.
+        osc_dcs_apc = (
+            "\x1b]0;evil-title\x07\x1bPdcs-secret\x1b\\\x1b_apc-secret\x1b\\"
+            "bad\x1b[31m payload\x1b7"
+        )
+        mock_opener.open.side_effect = _make_http_error(
+            "https://ha.local:8123/api/",
+            500,
+            "Internal Server Error",
+            body=osc_dcs_apc.encode("utf-8"),
+        )
+        with pytest.raises(models.DeployRuntimeError) as exc_info:
+            client.check_api_root()
+        err_msg = str(exc_info.value)
+        assert "bad payload" in err_msg
+        assert "evil-title" not in err_msg
+        assert "dcs-secret" not in err_msg
+        assert "apc-secret" not in err_msg
+        assert "\x1b" not in err_msg
+
+        # 2) check_config strips OSC/DCS/APC sequences while preserving multiline layout.
+        mock_opener.open.side_effect = None
+        mock_opener.open.return_value = _RecordingResponse(
+            200,
+            json.dumps(
+                {
+                    "result": "invalid",
+                    "errors": (
+                        "\x1b]2;win-title\x07line1\n\x1bPdcs\x1b\\\x1b_apc\x1b\\line2\x1b[33m!"
+                    ),
+                }
+            ),
+        )
+        valid, errors = client.check_config()
+        assert valid is False
+        assert errors == "line1\nline2!"
+
+        # 3) filter_domain_log_lines strips OSC/DCS/APC sequences before header matching.
+        raw_log = (
+            "\x1b]0;title\x072026-12-31 10:00:00.000 ERROR (MainThread) "
+            "[custom_components.kraut_control] \x1bPdcs\x1b\\\x1b_apc\x1b\\boom\n"
+        )
+        assert ha_api.filter_domain_log_lines(raw_log, "kraut_control") == [
+            "2026-12-31 10:00:00.000 ERROR (MainThread) [custom_components.kraut_control] boom"
+        ]

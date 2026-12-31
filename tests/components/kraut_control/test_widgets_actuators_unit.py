@@ -54,6 +54,7 @@ from custom_components.kraut_control.i18n import t_section
 from custom_components.kraut_control.identifiers import entity_unique_id
 
 from ._helpers import assert_matches_typeddict
+from ._stubs import StubAdapter
 
 _NOW_UTC = datetime(2026, 6, 15, 12, 0, tzinfo=UTC)
 
@@ -102,52 +103,6 @@ class _FakeHass:
 def _make_hass(states: _FakeStates | None = None) -> tuple[HomeAssistant, _FakeStates]:
     store = states if states is not None else _FakeStates()
     return cast(HomeAssistant, _FakeHass(store)), store
-
-
-class _StubAdapter:
-    """Configurable adapter stub for deterministic unit testing."""
-
-    def __init__(
-        self,
-        *,
-        actuator_id: str,
-        role: ActuatorRole,
-        watched_entity_ids: tuple[object, ...] = (),
-        snapshot: ActuatorStateSnapshot | None = None,
-        capability: str = "variable",
-        mode_conflict: bool = False,
-        converged: bool = True,
-        display_name: str | None = None,
-        power_sensor_entity_id: str | None = None,
-    ) -> None:
-        self.actuator_id = actuator_id
-        self.role = role
-        self.watched_entity_ids = watched_entity_ids
-        self._snapshot = snapshot or ActuatorStateSnapshot(
-            actuator_id=actuator_id,
-            role=role,
-            is_on=False,
-            level_pct=0.0,
-        )
-        self._capability = capability
-        self._mode_conflict = mode_conflict
-        self._converged = converged
-        self.display_name = display_name
-        self.power_sensor_entity_id = power_sensor_entity_id
-
-    def read_snapshot(self, *, now_utc: datetime) -> ActuatorStateSnapshot:
-        assert now_utc.tzinfo is UTC
-        return self._snapshot
-
-    def has_controller_mode_conflict(self) -> bool:
-        return self._mode_conflict
-
-    def ui_capability_kind(self) -> str:
-        return self._capability
-
-    def is_converged_with(self, cmd: ActuatorCommand) -> bool:
-        del cmd
-        return self._converged
 
 
 def _make_ctx(
@@ -339,7 +294,7 @@ def test_uis_speed_entity_id_resolves_underlying_number_even_when_role_prefixed(
     # _first_watched_entity_id skips blank entries and returns None when none are usable.
     blank_stub = cast(
         HardwareAdapter,
-        _StubAdapter(
+        StubAdapter(
             actuator_id="fan.blank",
             role=ActuatorRole.EXHAUST_FAN,
             watched_entity_ids=("  ", None, ""),
@@ -398,7 +353,7 @@ def test_is_adapter_unavailable_normalizes_watched_entity_ids() -> None:
 
     padded_ok = cast(
         HardwareAdapter,
-        _StubAdapter(
+        StubAdapter(
             actuator_id="fan.exh",
             role=ActuatorRole.EXHAUST_FAN,
             watched_entity_ids=("", "   ", None, "  FAN.EXH  ", " select.exh_mode "),
@@ -408,7 +363,7 @@ def test_is_adapter_unavailable_normalizes_watched_entity_ids() -> None:
 
     empty_watched = cast(
         HardwareAdapter,
-        _StubAdapter(
+        StubAdapter(
             actuator_id="fan.none",
             role=ActuatorRole.EXHAUST_FAN,
             watched_entity_ids=(),
@@ -1227,7 +1182,7 @@ def test_limits_capacity_and_utc_override_sanitization() -> None:
     # _build_limit_payload rejects blocked/non-finite/overflow and clamps/normalizes -0.0.
     stub_exh = cast(
         HardwareAdapter,
-        _StubAdapter(actuator_id="fan.exh", role=ActuatorRole.EXHAUST_FAN),
+        StubAdapter(actuator_id="fan.exh", role=ActuatorRole.EXHAUST_FAN),
     )
     for bad_limit in (
         LimitInfo("user_max", float("nan"), 50.0),
@@ -1523,7 +1478,7 @@ def test_build_actuator_overview_not_found_cold_boot_and_live_contract() -> None
         entity_id="switch.pump_1",
         role=ActuatorRole.IRRIGATION_VALVE,
     )
-    dual_heat = _StubAdapter(
+    dual_heat = StubAdapter(
         actuator_id="  climate.dual  ",
         role=ActuatorRole.HEATER,
         watched_entity_ids=("climate.dual",),
@@ -1540,7 +1495,7 @@ def test_build_actuator_overview_not_found_cold_boot_and_live_contract() -> None
         display_name="   ",
         power_sensor_entity_id="  sensor.dual_w  ",
     )
-    dual_cool = _StubAdapter(
+    dual_cool = StubAdapter(
         actuator_id="cooler:Climate.Dual",
         role=ActuatorRole.COOLER,
         watched_entity_ids=("climate.dual",),
@@ -1555,7 +1510,7 @@ def test_build_actuator_overview_not_found_cold_boot_and_live_contract() -> None
         ),
         capability="temperature",
     )
-    held_fan = _StubAdapter(
+    held_fan = StubAdapter(
         actuator_id="fan.held",
         role=ActuatorRole.CIRCULATION_FAN,
         watched_entity_ids=("fan.held",),

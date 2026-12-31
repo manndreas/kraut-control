@@ -1054,76 +1054,12 @@ def test_main_hygiene_failure_and_github_output_cli(
     )
     assert "--base-sha and --head-sha" in capsys.readouterr().err
 
-    # --github-outputs emits scope flags without screenshot staleness summary
-    monkeypatch.undo()
-    gh_out_only = tmp_path / "out_only.txt"
-    gh_sum_only = tmp_path / "sum_only.md"
-    monkeypatch.setenv("GITHUB_OUTPUT", str(gh_out_only))
-    monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(gh_sum_only))
-    monkeypatch.setattr(
-        check_changed,
-        "collect_pr_changed_files",
-        lambda *_a, **_kw: ["frontend/src/cards/status/status-card.ts"],
-    )
-    assert (
-        check_changed.main(
-            [
-                "--github-outputs",
-                "--event-name",
-                "pull_request",
-                "--base-sha",
-                "aaa",
-                "--head-sha",
-                "bbb",
-            ]
-        )
-        == 0
-    )
-    assert "frontend=true\n" in gh_out_only.read_text(encoding="utf-8")
-    assert not gh_sum_only.exists()
-    assert "::notice" not in capsys.readouterr().out
-
-    # --screenshot-staleness emits notice/summary on PR (with SHAs or --base fallback) and is a no-op on push
-    assert (
-        check_changed.main(
-            [
-                "--screenshot-staleness",
-                "--event-name",
-                "pull_request",
-                "--base-sha",
-                "aaa",
-                "--head-sha",
-                "bbb",
-            ]
-        )
-        == 0
-    )
-    assert "Screenshots May Be Stale" in gh_sum_only.read_text(encoding="utf-8")
-    assert "::notice title=Screenshots may be stale::" in capsys.readouterr().out
-
-    gh_sum_fallback = tmp_path / "sum_fallback.md"
-    monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(gh_sum_fallback))
-    monkeypatch.setattr(check_changed, "collect_changed_files", lambda _b: ["docs/SETUP.md"])
-    assert (
-        check_changed.main(
-            [
-                "--screenshot-staleness",
-                "--event-name",
-                "pull_request",
-                "--base-sha",
-                "",
-                "--head-sha",
-                "",
-            ]
-        )
-        == 0
-    )
-    assert "no unreflected UI/locale changes" in gh_sum_fallback.read_text(encoding="utf-8")
-
-    gh_sum_push = tmp_path / "sum_push.md"
-    monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(gh_sum_push))
-    assert check_changed.main(["--screenshot-staleness", "--event-name", "push"]) == 0
-    assert not gh_sum_push.exists()
+    # Removed legacy flags fail fast with argparse exit code 2 (and allow_abbrev=False stays on).
+    for legacy_flag in ("--github-outputs", "--screenshot-staleness", "--github-out"):
+        with pytest.raises(SystemExit) as exc_info:
+            check_changed.main([legacy_flag])
+        assert exc_info.value.code == 2
+        capsys.readouterr()
 
 
 def test_main_local_selective_checks_and_docs_only_pytest(

@@ -266,6 +266,15 @@ export async function mountCard<T extends MountableCard, TConfig = CardConfigOf<
   return el;
 }
 
+export function shadowRootOf(el: Element, context?: string): ShadowRoot {
+  const root = el.shadowRoot;
+  if (!root) {
+    const ctx = context ?? `<${el.tagName.toLowerCase()}>`;
+    throw new Error(`Expected shadowRoot to be attached on ${ctx}`);
+  }
+  return root;
+}
+
 export interface ObjectUrlStub {
   created: string[];
   revoked: string[];

@@ -5,7 +5,6 @@ from __future__ import annotations
 import contextlib
 import http.client
 import json
-import math
 import re
 import ssl
 import time
@@ -15,6 +14,12 @@ import urllib.request
 from collections.abc import Callable, Mapping
 from typing import IO, Final, NoReturn, override
 
+from ._utils import (
+    format_seconds,
+    sanitize_error_text,
+    strip_terminal_escapes,
+    validate_positive_timeout,
+)
 from .models import (
     HA_API_LONG_TIMEOUT_SECONDS,
     HA_API_TIMEOUT_SECONDS,
@@ -35,9 +40,7 @@ _HA_LOG_HEADER_RE: Final[re.Pattern[str]] = re.compile(
     r"^\d{4}-\d{2}-\d{2}(?:[ T]\d{2}:\d{2}:\d{2}(?:[.,]\d+)?(?:Z|[+-]\d{2}:?\d{2})?)?\s+"
     r"(DEBUG|INFO|WARNING|ERROR|CRITICAL)\b"
 )
-_ANSI_ESCAPE_RE: Final[re.Pattern[str]] = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]")
 _CONTROL_CHAR_RE: Final[re.Pattern[str]] = re.compile(r"[\x00-\x1f\x7f-\x9f]+")
-_NON_PRINTABLE_LOG_CHAR_RE: Final[re.Pattern[str]] = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f]")
 _AUTH_HEADER_RE: Final[re.Pattern[str]] = re.compile(
     r"(?i)\b((?:proxy-)?authorization\s*[:=]\s*(?:bearer|basic|token)\s+|bearer\s+)[^\s,;\"']+"
 )
@@ -63,26 +66,6 @@ _SHUTDOWN_ERROR_RE: Final[re.Pattern[str]] = re.compile(
     r"|returned http (?:502|503|504)\b",
     re.IGNORECASE,
 )
-
-
-def _strip_terminal_escapes(text: str) -> str:
-    """Remove ANSI CSI sequences and non-whitespace control chars (preserving newlines/tabs)."""
-    return _NON_PRINTABLE_LOG_CHAR_RE.sub("", _ANSI_ESCAPE_RE.sub("", text))
-
-
-def _sanitize_error_text(text: str) -> str:
-    """Collapse control characters and ANSI escapes into a single-line safe summary."""
-    return _CONTROL_CHAR_RE.sub(" ", _ANSI_ESCAPE_RE.sub("", text)).strip()
-
-
-def _validate_positive_timeout(value: float, *, name: str) -> float:
-    if isinstance(value, bool) or not math.isfinite(value) or value <= 0:
-        raise DeployConfigError(f"{name} must be a finite positive number of seconds.")
-    return float(value)
-
-
-def _format_seconds(seconds: float) -> str:
-    return f"{int(seconds)}s" if seconds.is_integer() else f"{seconds:g}s"
 
 
 def _build_api_url(origin: str, path: str) -> str:
@@ -244,7 +227,7 @@ class HaApiClient:
     ) -> tuple[int, str]:
         if not _HTTP_METHOD_RE.fullmatch(method):
             raise DeployConfigError(f"Invalid HTTP method: {method!r}")
-        validated_timeout = _validate_positive_timeout(timeout, name="timeout")
+        validated_timeout = validate_positive_timeout(timeout, name="timeout")
         url = _build_api_url(self._cfg.origin, path)
         headers = {"Authorization": f"Bearer {self._cfg.token}"}
         payload: bytes | None = None
@@ -252,7 +235,7 @@ class HaApiClient:
             try:
                 payload = json.dumps(dict(body), allow_nan=False).encode("utf-8")
             except (TypeError, ValueError) as err:
-                safe_err = _sanitize_error_text(self._redact(str(err)))
+                safe_err = sanitize_error_text(self._redact(str(err)))
                 raise DeployConfigError(
                     f"Home Assistant API {method} {path} request body is not valid JSON: {safe_err}"
                 ) from err
@@ -272,15 +255,15 @@ class HaApiClient:
                 return int(resp.status), raw.decode("utf-8", errors="replace")
         except urllib.error.HTTPError as err:
             raw_detail = _safe_read_http_error(err)
-            detail = _sanitize_error_text(self._redact(raw_detail))
+            detail = sanitize_error_text(self._redact(raw_detail))
             if not detail:
-                detail = _sanitize_error_text(self._redact(str(err.reason)))
+                detail = sanitize_error_text(self._redact(str(err.reason)))
             raise DeployRuntimeError(
                 f"Home Assistant API {method} {path} returned HTTP {err.code}: "
                 f"{detail[:_MAX_HA_ERROR_SUMMARY_CHARS]}"
             ) from err
         except (urllib.error.URLError, http.client.HTTPException, TimeoutError, OSError) as err:
-            err_msg = _sanitize_error_text(self._redact(str(err))) or type(err).__name__
+            err_msg = sanitize_error_text(self._redact(str(err))) or type(err).__name__
             hint = ""
             err_lower = err_msg.lower()
             if self._cfg.origin.startswith("https://") and (
@@ -332,7 +315,7 @@ class HaApiClient:
                 components=components,
             )
         except DeployConfigError as err:
-            safe_err = _sanitize_error_text(self._redact(str(err)))
+            safe_err = sanitize_error_text(self._redact(str(err)))
             raise DeployRuntimeError(
                 f"Home Assistant /api/config returned invalid instance metadata: {safe_err}"
             ) from err
@@ -347,7 +330,7 @@ class HaApiClient:
         errors = parsed.get("errors")
         if errors is None or errors == "":
             return result == "valid", None
-        return result == "valid", _strip_terminal_escapes(self._redact(str(errors)))
+        return result == "valid", strip_terminal_escapes(self._redact(str(errors)))
 
     def trigger_restart(self) -> bool:
         """Trigger ``POST /api/services/homeassistant/restart``; return True if shutdown dropped HTTP."""
@@ -388,7 +371,7 @@ def _group_ha_log_records(error_log: str) -> list[tuple[str, list[str]]]:
     current_level: str | None = None
     current_lines: list[str] = []
     for raw_line in error_log.splitlines():
-        cleaned = _strip_terminal_escapes(raw_line)
+        cleaned = strip_terminal_escapes(raw_line)
         match = _HA_LOG_HEADER_RE.match(cleaned)
         if match:
             if current_level is not None:
@@ -439,8 +422,8 @@ def wait_for_ha_restart(
     monotonic_fn: Callable[[], float] = time.monotonic,
 ) -> HaInstanceInfo:
     """Wait for Home Assistant Core to actually restart and return to ``RUNNING`` state."""
-    validated_timeout = _validate_positive_timeout(timeout_seconds, name="timeout_seconds")
-    validated_poll = _validate_positive_timeout(poll_interval, name="poll_interval")
+    validated_timeout = validate_positive_timeout(timeout_seconds, name="timeout_seconds")
+    validated_poll = validate_positive_timeout(poll_interval, name="poll_interval")
     deadline = monotonic_fn() + validated_timeout
     remaining = validated_timeout
 
@@ -462,7 +445,7 @@ def wait_for_ha_restart(
         sleep_fn(min(interval, remaining))
         remaining = deadline - monotonic_fn()
 
-    formatted_timeout = _format_seconds(validated_timeout)
+    formatted_timeout = format_seconds(validated_timeout)
     if not saw_down:
         raise DeployRuntimeError(
             f"Timed out after {formatted_timeout}: Home Assistant never left RUNNING state."

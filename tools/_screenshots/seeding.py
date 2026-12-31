@@ -27,6 +27,7 @@ from zoneinfo import ZoneInfo
 
 import aiohttp
 
+from tools._atomic_io import write_text_atomic
 from tools._screenshots.fixtures import (
     FixturePreset,
     GrowboxFixtureSpec,
@@ -41,7 +42,6 @@ from tools._screenshots.imaging import (
     _ensure_existing_regular_file,
     _ensure_regular_or_missing,
     _remove_path_safely,
-    _write_text_atomically,
 )
 
 __all__ = (
@@ -559,7 +559,7 @@ def _stage_demo_config_dir(
         raise ValueError(
             f"Demo configuration {cfg_src} must explicitly bind http.server_host to loopback"
         )
-    _write_text_atomically(staging_dir / "configuration.yaml", cfg_text)
+    write_text_atomic(staging_dir / "configuration.yaml", cfg_text)
 
     for img_path in sorted(src_dir.glob("hops_tent*.jpg")):
         try:
@@ -568,7 +568,7 @@ def _stage_demo_config_dir(
             continue
         _copy_file_atomically(img_path, staging_dir / img_path.name)
 
-    _write_text_atomically(staging_dir / "automations.yaml", "[]\n")
+    write_text_atomic(staging_dir / "automations.yaml", "[]\n")
     _install_demo_custom_components(staging_dir / "custom_components", fixture_dir)
     return staging_dir
 
@@ -595,7 +595,7 @@ def _prepare_demo_dir(target_dir: Path | None = None) -> Path:
     _ensure_existing_directory(DEMO_CONFIG_DIR)
     _ensure_existing_directory(DEMO_AI_TASK_FIXTURE_DIR)
     _cleanup_demo_dir(DEMO_CONFIG_DIR)
-    _write_text_atomically(DEMO_CONFIG_DIR / "automations.yaml", "[]\n")
+    write_text_atomic(DEMO_CONFIG_DIR / "automations.yaml", "[]\n")
     _install_demo_custom_components(
         DEMO_CONFIG_DIR / "custom_components",
         DEMO_AI_TASK_FIXTURE_DIR,
@@ -1443,7 +1443,7 @@ def _patch_tent_1_store(
     unmet["heat_humidity_conflict_hours"] = 0.8
     unmet["stratification_hours"] = 4.2
 
-    _write_text_atomically(store_path, json.dumps(raw, indent=2) + "\n")
+    write_text_atomic(store_path, json.dumps(raw, indent=2) + "\n")
 
 
 def _store_path_for_entry(entry_id: str, *, demo_dir: Path | None = None) -> Path:
@@ -1536,7 +1536,7 @@ def _patch_drying_tent_store(store_path: Path) -> None:
     counters["stability_score_ema"] = 96.4
     counters["run_stability_sum_hours"] = 9254.4
     counters["run_stability_hours"] = 96.0
-    _write_text_atomically(store_path, json.dumps(raw, indent=2) + "\n")
+    write_text_atomic(store_path, json.dumps(raw, indent=2) + "\n")
 
 
 async def _seed_drying_tent_state(

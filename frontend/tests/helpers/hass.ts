@@ -16,10 +16,17 @@ import type {
 } from "../../src/types.ts";
 
 export {
+  createMockHass,
+  type MockHassResult,
+  type RecordedServiceCall,
+} from "../fixtures/payloads.ts";
+
+export {
   captureEvents,
   createDeferred,
   type Deferred,
   type EventCapture,
+  flushMicrotasks,
   settle,
 } from "./async.ts";
 

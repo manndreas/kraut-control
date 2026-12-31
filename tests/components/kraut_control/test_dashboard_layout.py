@@ -12,7 +12,6 @@ import pytest
 from freezegun.api import FrozenDateTimeFactory
 from homeassistant import config_entries
 from homeassistant.components import frontend as ha_frontend
-from homeassistant.components import websocket_api
 from homeassistant.components.fan import FanEntityFeature
 from homeassistant.components.lovelace import LovelaceData
 from homeassistant.components.lovelace.const import LOVELACE_DATA, MODE_STORAGE
@@ -139,6 +138,7 @@ from custom_components.kraut_control.telemetry import read_sensor_list
 
 from ._helpers import (
     FakeWsConnection,
+    as_ws_conn,
     create_tent,
     get_shared_room,
     has_shared_room,
@@ -156,11 +156,6 @@ def _make_lovelace_data() -> LovelaceData:
         resources=ResourceYAMLCollection([]),
         yaml_dashboards={},
     )
-
-
-def _as_ws_conn(conn: FakeWsConnection) -> websocket_api.ActiveConnection:
-    """Cast a ``FakeWsConnection`` test double to ``ActiveConnection`` for handler calls."""
-    return cast(websocket_api.ActiveConnection, conn)
 
 
 async def test_sidebar_dashboard_lifecycle_camera_card_and_lux_conversion(
@@ -2390,21 +2385,21 @@ async def test_dashboard_column_rebalancing_topologies_and_edge_branches(
     non_admin_conn = FakeWsConnection(is_admin=False)
     _ws_handle_dashboard_config(
         hass,
-        _as_ws_conn(non_admin_conn),
+        as_ws_conn(non_admin_conn),
         {"id": 101, "type": "kraut_control/dashboard_config", "language": "en"},
     )
     assert all(v["path"] != "settings" for v in non_admin_conn.results[0][1]["views"])
     none_user_conn = FakeWsConnection(is_admin=None)
     _ws_handle_dashboard_config(
         hass,
-        _as_ws_conn(none_user_conn),
+        as_ws_conn(none_user_conn),
         {"id": 102, "type": "kraut_control/dashboard_config", "language": "en"},
     )
     assert all(v["path"] != "settings" for v in none_user_conn.results[0][1]["views"])
     admin_conn = FakeWsConnection(is_admin=True)
     _ws_handle_dashboard_config(
         hass,
-        _as_ws_conn(admin_conn),
+        as_ws_conn(admin_conn),
         {"id": 103, "type": "kraut_control/dashboard_config", "language": "en"},
     )
     assert admin_conn.results[0][1]["views"][-1]["path"] == "settings"
@@ -2413,7 +2408,7 @@ async def test_dashboard_column_rebalancing_topologies_and_edge_branches(
     offsets_conn = FakeWsConnection(is_admin=True)
     _ws_handle_dashboard_config(
         hass,
-        _as_ws_conn(offsets_conn),
+        as_ws_conn(offsets_conn),
         {
             "id": 99,
             "type": "kraut_control/dashboard_config",

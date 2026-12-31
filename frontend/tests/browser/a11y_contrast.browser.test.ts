@@ -81,6 +81,7 @@ import {
   renderedBackground,
   renderedBorderColor,
   renderedForeground,
+  requireShadow,
   setupBrowserSuite,
   tipHitbox,
   waitForShadow,
@@ -280,16 +281,6 @@ function requireElement<T extends Element>(el: T | null | undefined, label: stri
     throw new Error(`${label}: element missing`);
   }
   return el;
-}
-
-function requireShadow(host: Element, label?: string): ShadowRoot {
-  const root = host.shadowRoot;
-  const ctx = label ?? `<${host.tagName.toLowerCase()}>`;
-  expect(root, `${ctx}: shadowRoot missing`).not.toBeNull();
-  if (!root) {
-    throw new Error(`${ctx}: shadowRoot missing`);
-  }
-  return root;
 }
 
 function queryRequired<T extends Element = HTMLElement>(

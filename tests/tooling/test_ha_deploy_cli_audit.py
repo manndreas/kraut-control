@@ -10,7 +10,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from tools._ha_deploy import archives, cli, ha_api, models, transports
+from tools._ha_deploy import _utils, archives, cli, ha_api, models, transports
 
 _DEPLOY_ENV_VARS = (
     "DEPLOY_TRANSPORT",
@@ -150,16 +150,16 @@ class TestExportsAndPureHelpers:
         ],
     )
     def test_format_seconds_preserves_subsecond_values(self, seconds: float, expected: str) -> None:
-        assert cli._format_seconds(seconds) == expected
+        assert _utils.format_seconds(seconds) == expected
 
     @pytest.mark.parametrize("bad_value", [True, False, 0, 0.0, -1.5, float("nan"), float("inf")])
     def test_validate_positive_timeout_rejects_invalid_values(self, bad_value: float) -> None:
         with pytest.raises(models.DeployConfigError, match="finite positive"):
-            cli._validate_positive_timeout(bad_value, name="timeout")
+            _utils.validate_positive_timeout(bad_value, name="timeout")
 
     def test_validate_positive_timeout_accepts_positive_numbers(self) -> None:
-        assert cli._validate_positive_timeout(0.25, name="timeout") == 0.25
-        assert cli._validate_positive_timeout(5, name="timeout") == 5.0
+        assert _utils.validate_positive_timeout(0.25, name="timeout") == 0.25
+        assert _utils.validate_positive_timeout(5, name="timeout") == 5.0
 
     @pytest.mark.parametrize(
         ("raw_version", "expected"),

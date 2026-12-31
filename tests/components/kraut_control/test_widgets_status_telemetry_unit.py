@@ -9,6 +9,7 @@ from typing import Any, cast
 from unittest.mock import MagicMock, patch
 
 import pytest
+from homeassistant.config_entries import ConfigSubentry
 from homeassistant.const import STATE_OFF, STATE_ON, STATE_UNAVAILABLE, STATE_UNKNOWN
 from homeassistant.core import HomeAssistant, State
 
@@ -20,6 +21,7 @@ from custom_components.kraut_control.const import (
     CONF_POWER_SENSOR,
     CONF_ROOM_NAME,
     CONF_TENT_DOOR_SENSOR,
+    SUBENTRY_TYPE_LUNG_ROOM,
 )
 from custom_components.kraut_control.engine import (
     ActuatorCommand,
@@ -53,6 +55,7 @@ from custom_components.kraut_control.frontend.widgets.common import (
 )
 
 from ._helpers import assert_matches_typeddict
+from ._stubs import make_subentry
 
 _NOW_UTC = datetime(2026, 6, 15, 23, 30, tzinfo=UTC)
 
@@ -118,19 +121,6 @@ def _make_metrics(
         leaf_dew_point_spread_c=8.1,
         absolute_humidity_g_m3=absolute_humidity_g_m3,
         condensation_risk=False,
-    )
-
-
-def _make_subentry(
-    subentry_id: str = "lr_1",
-    *,
-    title: str = "Lung Room",
-    data: dict[str, object] | None = None,
-) -> SimpleNamespace:
-    return SimpleNamespace(
-        subentry_id=subentry_id,
-        title=title,
-        data=dict(data) if data is not None else {},
     )
 
 
@@ -209,7 +199,7 @@ def _make_ctx(
     stored_counters: PersistentCounters | None = None,
     operating_mode: OperatingMode = OperatingMode.AUTOPILOT,
     adapters: dict[str, Any] | None = None,
-    lung_sub: SimpleNamespace | None = None,
+    lung_sub: ConfigSubentry | None = None,
     controller_config: ControllerConfig | None = None,
     entity_lookup: dict[tuple[str, str | None], str | None] | None = None,
     nav_paths: WidgetNavPaths | None = None,
@@ -527,7 +517,9 @@ def test_build_climate_actuator_chips_grouping_sorting_and_fallbacks() -> None:
         ),
         capacity_states=(("circulation_fan", "at_capacity"),),
     )
-    lung_sub = _make_subentry("lr_9", title="Basement")
+    lung_sub = make_subentry(
+        subentry_id="lr_9", subentry_type=SUBENTRY_TYPE_LUNG_ROOM, title="Basement"
+    )
     ctx, _ = _make_ctx(hass, coordinator_data=data, adapters=adapters, lung_sub=lung_sub)
 
     seen_calls: list[tuple[str, str | None, frozenset[str]]] = []
@@ -630,8 +622,9 @@ def test_build_lung_room_context_edge_cases_and_room_name_fallbacks() -> None:
     assert st._build_lung_room_context(ctx_none, nav=ctx_none.nav_paths()) is None
 
     # 2) Cold boot (data is None) + CONF_ROOM_NAME=None -> falls back to trimmed subentry title
-    lung_sub_none_name = _make_subentry(
-        "lr_1",
+    lung_sub_none_name = make_subentry(
+        subentry_id="lr_1",
+        subentry_type=SUBENTRY_TYPE_LUNG_ROOM,
         title="  Cellar  ",
         data={CONF_ROOM_NAME: None},
     )
@@ -653,7 +646,12 @@ def test_build_lung_room_context_edge_cases_and_room_name_fallbacks() -> None:
     assert_matches_typeddict(cold_lr, StatusLungRoomContext, label="lung_room_cold")
 
     # 3) Blank room name + blank title -> ""; non-finite & subtraction overflow fail closed
-    lung_sub_blank = _make_subentry("lr_2", title="   ", data={CONF_ROOM_NAME: "   "})
+    lung_sub_blank = make_subentry(
+        subentry_id="lr_2",
+        subentry_type=SUBENTRY_TYPE_LUNG_ROOM,
+        title="   ",
+        data={CONF_ROOM_NAME: "   "},
+    )
     overflow_data = _make_data(
         growbox=ZoneEnvironment(ZoneKind.GROWBOX, 25.0, 60.0),
         lung_room=ZoneEnvironment(ZoneKind.LUNG_ROOM, float("nan"), float("inf")),
@@ -687,7 +685,12 @@ def test_build_lung_room_context_edge_cases_and_room_name_fallbacks() -> None:
     ctx_pole, _ = _make_ctx(
         hass,
         coordinator_data=pole_data,
-        lung_sub=_make_subentry("lr_3", title="T", data={CONF_ROOM_NAME: "  Polar Room  "}),
+        lung_sub=make_subentry(
+            subentry_id="lr_3",
+            subentry_type=SUBENTRY_TYPE_LUNG_ROOM,
+            title="T",
+            data={CONF_ROOM_NAME: "  Polar Room  "},
+        ),
     )
     pole_lr = st._build_lung_room_context(ctx_pole, nav=ctx_pole.nav_paths())
     assert pole_lr is not None
@@ -711,7 +714,9 @@ def test_build_lung_room_context_edge_cases_and_room_name_fallbacks() -> None:
     ctx_good, _ = _make_ctx(
         hass,
         coordinator_data=good_data,
-        lung_sub=_make_subentry("lr_4", title="Room"),
+        lung_sub=make_subentry(
+            subentry_id="lr_4", subentry_type=SUBENTRY_TYPE_LUNG_ROOM, title="Room"
+        ),
     )
     good_lr = st._build_lung_room_context(ctx_good, nav=ctx_good.nav_paths())
     assert good_lr is not None
@@ -1080,7 +1085,12 @@ def test_full_payload_quiet_hours_akf_lung_room_and_canopy_sensor_loss() -> None
         quiet_hours_start=time(22, 0),
         quiet_hours_end=time(7, 0),
     )
-    lung_sub = _make_subentry("lr_1", title="Grow Room", data={CONF_ROOM_NAME: "Grow Room"})
+    lung_sub = make_subentry(
+        subentry_id="lr_1",
+        subentry_type=SUBENTRY_TYPE_LUNG_ROOM,
+        title="Grow Room",
+        data={CONF_ROOM_NAME: "Grow Room"},
+    )
     ctx, build_cfg_mock = _make_ctx(
         hass,
         entry_data=entry_data,

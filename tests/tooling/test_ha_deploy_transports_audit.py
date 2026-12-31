@@ -17,7 +17,7 @@ from unittest.mock import patch
 
 import pytest
 
-from tools._ha_deploy import archives, models, transports
+from tools._ha_deploy import _utils, archives, models, transports
 
 
 def _make_tar_gz_entries(entries: list[tuple[str, bytes, bytes, str]]) -> bytes:
@@ -89,8 +89,8 @@ class TestExportsHelpersAndValidation:
         assert local_t.describe_target() == f"local:{tmp_path}"
         assert ssh_t.describe_target() == "ssh://root@ha.local:22/config"
 
-        assert transports._format_seconds(5.0) == "5s"
-        assert transports._format_seconds(0.5) == "0.5s"
+        assert _utils.format_seconds(5.0) == "5s"
+        assert _utils.format_seconds(0.5) == "0.5s"
         assert transports._normalize_posix_dir("/") == "/"
         assert transports._normalize_posix_dir("/config/") == "/config"
         assert transports._join_posix("/", "themes") == "/themes"
@@ -102,8 +102,8 @@ class TestExportsHelpersAndValidation:
         assert "/" not in slug
 
         raw_ansi = "\x1b]0;evil-title\x07\x1b[31merr\x1b[0m\tcol\nline2\x00\x85\x1b]2;st\x1b\\ok"
-        assert transports._strip_terminal_escapes(raw_ansi) == "err\tcol\nline2ok"
-        assert transports._sanitize_error_text(raw_ansi) == "err col line2 ok"
+        assert _utils.strip_terminal_escapes(raw_ansi) == "err\tcol\nline2ok"
+        assert _utils.sanitize_error_text(raw_ansi) == "err col line2 ok"
 
     def test_local_transport_init_rejects_invalid_config_dir(self, tmp_path: Path) -> None:
         real_dir = tmp_path / "real"

@@ -6,7 +6,7 @@ import math
 from collections.abc import Mapping
 from dataclasses import replace
 from datetime import UTC, datetime, time, timedelta
-from types import MappingProxyType, SimpleNamespace
+from types import SimpleNamespace
 from typing import cast
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -62,7 +62,6 @@ from custom_components.kraut_control.const import (
 from custom_components.kraut_control.coordinator import (
     GrowboxCoordinatorData,
     IrrigationZoneRuntime,
-    KrautControlCoordinator,
 )
 from custom_components.kraut_control.coordinator.config import (
     compute_clamped_lung_room_update,
@@ -159,14 +158,10 @@ from custom_components.kraut_control.sensor import (
 from custom_components.kraut_control.settings_catalog import TUNING_BOUNDS
 
 from ._helpers import make_growbox_entry
+from ._stubs import as_coordinator, make_subentry
 
 _DEFAULT_NOW = datetime(2026, 6, 15, 12, 0, tzinfo=UTC)
 _NOMINAL_METRICS = compute_psychrometrics(24.0, 52.0, leaf_temp_c=23.0)
-
-
-def _as_coordinator(stub: object) -> KrautControlCoordinator:
-    """Narrow a lightweight coordinator test double without scattering ``# type: ignore``."""
-    return cast(KrautControlCoordinator, stub)
 
 
 def _make_tick_result(
@@ -250,22 +245,6 @@ def _make_coordinator_data(
         room_manual_holds=room_manual_holds if room_manual_holds is not None else {},
         room_exclusions=room_exclusions if room_exclusions is not None else {},
         device_fault_reasons=device_fault_reasons,
-    )
-
-
-def _make_subentry(
-    sub_id: str,
-    sub_type: str,
-    data: Mapping[str, object],
-    *,
-    title: str = "",
-) -> ConfigSubentry:
-    return ConfigSubentry(
-        data=MappingProxyType(dict(data)),
-        subentry_id=sub_id,
-        subentry_type=sub_type,
-        title=title,
-        unique_id=f"{sub_type}:{sub_id}",
     )
 
 
@@ -429,7 +408,7 @@ def test_projected_run_cost_sensor_cache_keys_on_values_not_object_id() -> None:
         stored_state=SimpleNamespace(active_phase=GrowthPhase.EARLY_VEG),
         data=data,
     )
-    sensor = KrautControlProjectedRunCostSensor(_as_coordinator(coord))
+    sensor = KrautControlProjectedRunCostSensor(as_coordinator(coord))
     first = sensor._compute_projection()
     assert first.projection is not None
     # Same object id(data) with updated energy MUST recompute instead of hitting stale id(data) cache
@@ -531,7 +510,7 @@ async def test_write_shared_room_settings_suppression_safety(hass: HomeAssistant
             return True
         return False
 
-    origin_coord = _as_coordinator(
+    origin_coord = as_coordinator(
         SimpleNamespace(
             entry=origin_entry,
             room_key="basement",
@@ -797,7 +776,7 @@ def test_evaluate_growbox_alerts_carbon_filter_and_tuning_bounds() -> None:
             CONF_CARBON_FILTER_INSTALLED: True,
         },
     )
-    coord_stub = _as_coordinator(
+    coord_stub = as_coordinator(
         SimpleNamespace(
             entry=akf_entry,
             lung_room_subentry=None,
@@ -812,7 +791,7 @@ def test_evaluate_growbox_alerts_carbon_filter_and_tuning_bounds() -> None:
     assert empty_snap.carbon_filter_replace is None
 
     # Cold-start parity (data=None): overdue AKF wear in stored_state still produces replace alert
-    coord_cold_akf = _as_coordinator(
+    coord_cold_akf = as_coordinator(
         SimpleNamespace(
             entry=akf_entry,
             stored_state=SimpleNamespace(
@@ -1173,27 +1152,44 @@ def test_reservoir_drift_light_leaks_and_alert_matrix() -> None:
         is True
     )
 
-    lung_sub = _make_subentry("sub_lung", SUBENTRY_TYPE_LUNG_ROOM, {CONF_ROOM_NAME: "Basement"})
-    irr_locked = _make_subentry(
-        "z_locked", SUBENTRY_TYPE_IRRIGATION_ZONE, {CONF_ZONE_NAME: "Bed A"}
+    lung_sub = make_subentry(
+        subentry_id="sub_lung",
+        subentry_type=SUBENTRY_TYPE_LUNG_ROOM,
+        data={CONF_ROOM_NAME: "Basement"},
     )
-    irr_unavail = _make_subentry("z_unavail", SUBENTRY_TYPE_IRRIGATION_ZONE, {}, title="Bed B")
-    irr_healthy = _make_subentry(
-        "z_healthy", SUBENTRY_TYPE_IRRIGATION_ZONE, {CONF_ZONE_NAME: "Bed Healthy"}
+    irr_locked = make_subentry(
+        subentry_id="z_locked",
+        subentry_type=SUBENTRY_TYPE_IRRIGATION_ZONE,
+        data={CONF_ZONE_NAME: "Bed A"},
     )
-    irr_missing = _make_subentry(
-        "z_missing", SUBENTRY_TYPE_IRRIGATION_ZONE, {CONF_ZONE_NAME: "Bed C"}
+    irr_unavail = make_subentry(
+        subentry_id="z_unavail", subentry_type=SUBENTRY_TYPE_IRRIGATION_ZONE, data={}, title="Bed B"
     )
-    jar_ok = _make_subentry(
-        "jar_ok", SUBENTRY_TYPE_CURING_CONTAINER, {CONF_CONTAINER_NAME: "Jar 1"}
+    irr_healthy = make_subentry(
+        subentry_id="z_healthy",
+        subentry_type=SUBENTRY_TYPE_IRRIGATION_ZONE,
+        data={CONF_ZONE_NAME: "Bed Healthy"},
     )
-    jar_burp = _make_subentry(
-        "jar_burp",
-        SUBENTRY_TYPE_CURING_CONTAINER,
-        {CONF_CONTAINER_NAME: "Jar 2", CONF_BURP_ALERT_RH_PCT: 64.0},
+    irr_missing = make_subentry(
+        subentry_id="z_missing",
+        subentry_type=SUBENTRY_TYPE_IRRIGATION_ZONE,
+        data={CONF_ZONE_NAME: "Bed C"},
     )
-    jar_missing_snap = _make_subentry(
-        "jar_nosnap", SUBENTRY_TYPE_CURING_CONTAINER, {}, title="Jar 3"
+    jar_ok = make_subentry(
+        subentry_id="jar_ok",
+        subentry_type=SUBENTRY_TYPE_CURING_CONTAINER,
+        data={CONF_CONTAINER_NAME: "Jar 1"},
+    )
+    jar_burp = make_subentry(
+        subentry_id="jar_burp",
+        subentry_type=SUBENTRY_TYPE_CURING_CONTAINER,
+        data={CONF_CONTAINER_NAME: "Jar 2", CONF_BURP_ALERT_RH_PCT: 64.0},
+    )
+    jar_missing_snap = make_subentry(
+        subentry_id="jar_nosnap",
+        subentry_type=SUBENTRY_TYPE_CURING_CONTAINER,
+        data={},
+        title="Jar 3",
     )
 
     high_room_metrics = compute_psychrometrics(21.0, 72.0, leaf_temp_c=20.0)
@@ -1239,7 +1235,7 @@ def test_reservoir_drift_light_leaks_and_alert_matrix() -> None:
         in_startup_grace=False,
         device_fault_reasons=("exhaust_no_power",),
     )
-    coord = _as_coordinator(
+    coord = as_coordinator(
         SimpleNamespace(
             entry=MockConfigEntry(domain=DOMAIN, data={}),
             lung_room_subentry=lung_sub,
@@ -1294,8 +1290,11 @@ def test_lung_room_key_emoji_and_punctuation_fallback_avoids_collisions() -> Non
     """Emoji and punctuation-only Lung Room names fall back to immutable subentry IDs."""
 
     def _sub(sub_id: str, room_name: str, title: str = "") -> ConfigSubentry:
-        return _make_subentry(
-            sub_id, SUBENTRY_TYPE_LUNG_ROOM, {CONF_ROOM_NAME: room_name}, title=title
+        return make_subentry(
+            subentry_id=sub_id,
+            subentry_type=SUBENTRY_TYPE_LUNG_ROOM,
+            data={CONF_ROOM_NAME: room_name},
+            title=title,
         )
 
     emoji_key = lung_room_key(_sub("sub_emoji", "🌿🌿"))
@@ -2001,7 +2000,7 @@ def test_evaluate_phase_plan_status_shared_read_model() -> None:
     """evaluate_phase_plan_status computes due state, cold-start fallback, and resolved plan."""
     now = datetime(2026, 6, 20, 12, 0, tzinfo=UTC)
     phase_start = now - timedelta(days=20)
-    coord_stub = _as_coordinator(
+    coord_stub = as_coordinator(
         SimpleNamespace(
             entry=MockConfigEntry(
                 domain=DOMAIN,
@@ -2028,7 +2027,7 @@ def test_evaluate_phase_plan_status_shared_read_model() -> None:
     assert status.phase_plan_days["early_veg"] == 14
 
     # Cold-start path (data=None) uses stored_state.counters.phase_started_at and reports not-due cleanly
-    cold_stub = _as_coordinator(
+    cold_stub = as_coordinator(
         SimpleNamespace(
             entry=MockConfigEntry(
                 domain=DOMAIN,
@@ -2089,30 +2088,28 @@ def test_collect_curing_container_states_live_and_fallback_sanitization(
 ) -> None:
     """Curing container states sanitize snapshot values and fall back to live HA states."""
     now = _DEFAULT_NOW
-    sub_snap = _make_subentry(
-        "jar_snap",
-        SUBENTRY_TYPE_CURING_CONTAINER,
-        {CONF_CONTAINER_NAME: "Snap Jar"},
+    sub_snap = make_subentry(
+        subentry_id="jar_snap",
+        subentry_type=SUBENTRY_TYPE_CURING_CONTAINER,
+        data={CONF_CONTAINER_NAME: "Snap Jar"},
     )
-    sub_fallback = _make_subentry(
-        "jar_live",
-        SUBENTRY_TYPE_CURING_CONTAINER,
-        {
+    sub_fallback = make_subentry(
+        subentry_id="jar_live",
+        subentry_type=SUBENTRY_TYPE_CURING_CONTAINER,
+        data={
             CONF_CONTAINER_HUMIDITY_SENSOR: "sensor.jar_live_rh",
             CONF_CONTAINER_TEMP_SENSOR: "sensor.jar_live_temp",
             CONF_BURP_ALERT_RH_PCT: 63.0,
         },
         title="Live Jar",
     )
-    sub_unnamed = _make_subentry(
-        "jar_id_only",
-        SUBENTRY_TYPE_CURING_CONTAINER,
-        {},
+    sub_unnamed = make_subentry(
+        subentry_id="jar_id_only", subentry_type=SUBENTRY_TYPE_CURING_CONTAINER, data={}
     )
     hass.states.async_set("sensor.jar_live_rh", "65.0")
     hass.states.async_set("sensor.jar_live_temp", "19.5")
 
-    coord = _as_coordinator(
+    coord = as_coordinator(
         SimpleNamespace(
             curing_container_subentries=[sub_snap, sub_fallback, sub_unnamed],
         )

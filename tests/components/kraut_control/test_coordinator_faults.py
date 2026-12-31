@@ -54,18 +54,9 @@ from custom_components.kraut_control.engine import (
 )
 from custom_components.kraut_control.engine.models import SafetyEvent
 
+from ._stubs import StubAdapter, make_subentry
+
 _NOW = datetime(2026, 6, 15, 12, 0, tzinfo=UTC)
-
-
-@dataclass(slots=True)
-class _StubAdapter:
-    watched_entity_ids: tuple[str, ...] = ()
-    last_dispatch_failed: bool = False
-    mode_entity_id: str | None = None
-    mode_conflict: bool = False
-
-    def has_controller_mode_conflict(self) -> bool:
-        return self.mode_conflict
 
 
 @dataclass(slots=True)
@@ -146,20 +137,6 @@ def _make_entry(
     return entry
 
 
-def _make_subentry(
-    subentry_id: str,
-    subentry_type: str,
-    data: dict[str, object],
-) -> ConfigSubentry:
-    return ConfigSubentry(
-        subentry_id=subentry_id,
-        subentry_type=subentry_type,
-        title=subentry_id,
-        unique_id=f"{subentry_type}:{subentry_id}",
-        data=MappingProxyType(data),
-    )
-
-
 def test_public_exports_and_startup_grace_short_circuit(hass: HomeAssistant) -> None:
     """Startup grace suppresses all fault checks without querying the room arbiter."""
     assert faults_mod.__all__ == (
@@ -175,7 +152,7 @@ def test_public_exports_and_startup_grace_short_circuit(hass: HomeAssistant) -> 
         mismatch=True,
     )
     adapters = {
-        "fan.exh": _StubAdapter(
+        "fan.exh": StubAdapter(
             watched_entity_ids=("fan.exh",),
             last_dispatch_failed=True,
             mode_conflict=True,
@@ -187,10 +164,11 @@ def test_public_exports_and_startup_grace_short_circuit(hass: HomeAssistant) -> 
         adapters=adapters,
         domain_arbiter=arbiter,
         room_key="cellar",
-        lung_sub=_make_subentry(
-            "lr1",
-            SUBENTRY_TYPE_LUNG_ROOM,
-            {CONF_ROOM_TEMP_SENSORS: ["sensor.missing_rt"]},
+        lung_sub=make_subentry(
+            subentry_id="lr1",
+            subentry_type=SUBENTRY_TYPE_LUNG_ROOM,
+            data={CONF_ROOM_TEMP_SENSORS: ["sensor.missing_rt"]},
+            title="lr1",
         ),
         temp_res=FusedChannelResult(
             value=None, unavailable_sensor_ids=("sensor.t1",), degraded=True
@@ -214,15 +192,17 @@ def test_healthy_tick_and_none_now_utc_produce_no_faults(hass: HomeAssistant) ->
     _set_state_with_age(hass, "sensor.vwc1", "45.0", now_utc=_NOW, age_seconds=5000.0)
     hass.states.async_set("fan.exh", "on")
 
-    lung_sub = _make_subentry(
-        "lr1",
-        SUBENTRY_TYPE_LUNG_ROOM,
-        {CONF_ROOM_TEMP_SENSORS: ["sensor.rt1"]},
+    lung_sub = make_subentry(
+        subentry_id="lr1",
+        subentry_type=SUBENTRY_TYPE_LUNG_ROOM,
+        data={CONF_ROOM_TEMP_SENSORS: ["sensor.rt1"]},
+        title="lr1",
     )
-    irr_sub = _make_subentry(
-        "z1",
-        SUBENTRY_TYPE_IRRIGATION_ZONE,
-        {CONF_SOIL_MOISTURE_SENSOR: "sensor.vwc1"},
+    irr_sub = make_subentry(
+        subentry_id="z1",
+        subentry_type=SUBENTRY_TYPE_IRRIGATION_ZONE,
+        data={CONF_SOIL_MOISTURE_SENSOR: "sensor.vwc1"},
+        title="z1",
     )
     entry = _make_entry(
         data={CONF_TEMP_SENSORS: ["sensor.t1"], CONF_HUMIDITY_SENSORS: ["sensor.h1"]},
@@ -232,7 +212,7 @@ def test_healthy_tick_and_none_now_utc_produce_no_faults(hass: HomeAssistant) ->
     reasons, entities, _ = collect_device_fault_details(
         hass,
         entry=entry,
-        adapters={"fan.exh": _StubAdapter(watched_entity_ids=("fan.exh",))},
+        adapters={"fan.exh": StubAdapter(watched_entity_ids=("fan.exh",))},
         domain_arbiter=_StubArbiter(),
         room_key="cellar",
         lung_sub=lung_sub,
@@ -364,30 +344,30 @@ def test_adapter_faults_unavailable_failed_dispatch_and_mode_conflict(
     hass.states.async_set("fan.uis_ws", "on")
 
     adapters = {
-        "fan.ok": _StubAdapter(
+        "fan.ok": StubAdapter(
             watched_entity_ids=("  Fan.OK  ", "switch.unknown_pwr", "fan.missing", "fan.missing"),
             last_dispatch_failed=True,
         ),
-        "cooler:climate.empty_watched": _StubAdapter(
+        "cooler:climate.empty_watched": StubAdapter(
             watched_entity_ids=(),
             last_dispatch_failed=True,
         ),
-        "number.uis_speed": _StubAdapter(
+        "number.uis_speed": StubAdapter(
             watched_entity_ids=("number.uis_speed",),
             mode_entity_id="  Select.UIS_Mode  ",
             mode_conflict=True,
         ),
-        "cooler:climate.dual_split": _StubAdapter(
+        "cooler:climate.dual_split": StubAdapter(
             watched_entity_ids=("climate.dual_split",),
             mode_entity_id=None,
             mode_conflict=True,
         ),
-        "fan.uis_ws": _StubAdapter(
+        "fan.uis_ws": StubAdapter(
             watched_entity_ids=("fan.uis_ws",),
             mode_entity_id="   ",
             mode_conflict=True,
         ),
-        "   ": _StubAdapter(
+        "   ": StubAdapter(
             watched_entity_ids=(),
             mode_entity_id=None,
             mode_conflict=True,
@@ -436,13 +416,14 @@ def test_lung_room_sensor_guards_arbiter_and_room_power_faults(hass: HomeAssista
 
     # 1) Bare string sensor value and corrupt non-list humidity value (dict/bytes/int/None).
     for corrupt_rh in (b"sensor.bad_bytes", bytearray(b"sensor.bad"), {"sensor.dict_key": 1}, 42):
-        lung_bare = _make_subentry(
-            "lr_bare",
-            SUBENTRY_TYPE_LUNG_ROOM,
-            {
+        lung_bare = make_subentry(
+            subentry_id="lr_bare",
+            subentry_type=SUBENTRY_TYPE_LUNG_ROOM,
+            data={
                 CONF_ROOM_TEMP_SENSORS: "  Sensor.Room_Stale  ",
                 CONF_ROOM_HUMIDITY_SENSORS: corrupt_rh,
             },
+            title="lr_bare",
         )
         # Non-UTC timezone offset normalizes via ensure_utc so staleness compares accurately.
         now_cest = _NOW.astimezone(timezone(timedelta(hours=2)))
@@ -464,10 +445,10 @@ def test_lung_room_sensor_guards_arbiter_and_room_power_faults(hass: HomeAssista
 
     # 2) Duplicate sensors across temp/humidity lists, blanks, arbiter faults, and role-prefixed
     #    room power faults.
-    lung_multi = _make_subentry(
-        "lr_multi",
-        SUBENTRY_TYPE_LUNG_ROOM,
-        {
+    lung_multi = make_subentry(
+        subentry_id="lr_multi",
+        subentry_type=SUBENTRY_TYPE_LUNG_ROOM,
+        data={
             CONF_ROOM_TEMP_SENSORS: [
                 "",
                 "   ",
@@ -481,6 +462,7 @@ def test_lung_room_sensor_guards_arbiter_and_room_power_faults(hass: HomeAssista
                 "  Sensor.Room_Stale  ",
             ],
         },
+        title="lr_multi",
     )
     arbiter = _StubArbiter(
         unavailable=("  Switch.Room_Hum  ", "", "switch.room_hum"),
@@ -556,18 +538,20 @@ def test_referenced_sensors_dedup_monitor_only_and_auxiliary_isolation(
     hass.states.async_set("camera.aux_cam", STATE_UNAVAILABLE)
     hass.states.async_set("sensor.jar_unavail_rh", STATE_UNAVAILABLE)
 
-    lung_sub = _make_subentry(
-        "lr1",
-        SUBENTRY_TYPE_LUNG_ROOM,
-        {
+    lung_sub = make_subentry(
+        subentry_id="lr1",
+        subentry_type=SUBENTRY_TYPE_LUNG_ROOM,
+        data={
             CONF_ROOM_TEMP_SENSORS: ["sensor.rt_bad"],
             CONF_WINDOW_SENSORS: ["  Binary_Sensor.Win_Bad  "],
         },
+        title="lr1",
     )
-    jar_sub = _make_subentry(
-        "jar1",
-        SUBENTRY_TYPE_CURING_CONTAINER,
-        {CONF_CONTAINER_HUMIDITY_SENSOR: "sensor.jar_unavail_rh"},
+    jar_sub = make_subentry(
+        subentry_id="jar1",
+        subentry_type=SUBENTRY_TYPE_CURING_CONTAINER,
+        data={CONF_CONTAINER_HUMIDITY_SENSOR: "sensor.jar_unavail_rh"},
+        title="jar1",
     )
     entry = _make_entry(
         data={
@@ -641,42 +625,50 @@ def test_optional_and_subentry_stale_sensor_faults(hass: HomeAssistant) -> None:
     hass.states.async_set("sensor.jar_offline", STATE_UNAVAILABLE)
 
     # Deliberately insert subentries in reverse ID order to verify deterministic subentry sorting.
-    irr_b = _make_subentry(
-        "z_b",
-        SUBENTRY_TYPE_IRRIGATION_ZONE,
-        {
+    irr_b = make_subentry(
+        subentry_id="z_b",
+        subentry_type=SUBENTRY_TYPE_IRRIGATION_ZONE,
+        data={
             CONF_SOIL_MOISTURE_SENSOR: "sensor.fresh_vwc",
             CONF_EC_SENSOR: "  Sensor.Shared_EC  ",
             CONF_PH_SENSOR: "sensor.z_b_ph",
             CONF_WATER_TEMP_SENSOR: "sensor.z_b_wtemp",
         },
+        title="z_b",
     )
-    irr_a = _make_subentry(
-        "z_a",
-        SUBENTRY_TYPE_IRRIGATION_ZONE,
-        {
+    irr_a = make_subentry(
+        subentry_id="z_a",
+        subentry_type=SUBENTRY_TYPE_IRRIGATION_ZONE,
+        data={
             CONF_SOIL_MOISTURE_SENSOR: "sensor.z_a_vwc",
             CONF_EC_SENSOR: "sensor.shared_ec",
         },
+        title="z_a",
     )
-    jar_sub = _make_subentry(
-        "jar_1",
-        SUBENTRY_TYPE_CURING_CONTAINER,
-        {
+    jar_sub = make_subentry(
+        subentry_id="jar_1",
+        subentry_type=SUBENTRY_TYPE_CURING_CONTAINER,
+        data={
             CONF_CONTAINER_HUMIDITY_SENSOR: "sensor.jar_rh",
             CONF_CONTAINER_TEMP_SENSOR: "sensor.jar_temp",
         },
+        title="jar_1",
     )
-    jar_overlap = _make_subentry(
-        "jar_2",
-        SUBENTRY_TYPE_CURING_CONTAINER,
-        {
+    jar_overlap = make_subentry(
+        subentry_id="jar_2",
+        subentry_type=SUBENTRY_TYPE_CURING_CONTAINER,
+        data={
             CONF_CONTAINER_HUMIDITY_SENSOR: "sensor.jar_shared_with_opt",
             CONF_CONTAINER_TEMP_SENSOR: "sensor.jar_offline",
         },
+        title="jar_2",
     )
-    recipe_sub = _make_subentry("rec_1", SUBENTRY_TYPE_PHASE_RECIPE, {})
-    binding_sub = _make_subentry("bind_1", SUBENTRY_TYPE_DEVICE_BINDING, {})
+    recipe_sub = make_subentry(
+        subentry_id="rec_1", subentry_type=SUBENTRY_TYPE_PHASE_RECIPE, data={}, title="rec_1"
+    )
+    binding_sub = make_subentry(
+        subentry_id="bind_1", subentry_type=SUBENTRY_TYPE_DEVICE_BINDING, data={}, title="bind_1"
+    )
 
     entry = _make_entry(
         options={
@@ -723,15 +715,17 @@ def test_optional_and_subentry_stale_sensor_faults(hass: HomeAssistant) -> None:
     overlap_entry = _make_entry(
         options={CONF_CO2_SENSOR: "sensor.jar_shared_with_opt"},
         subentries=(
-            _make_subentry(
-                "0_jar_first",
-                SUBENTRY_TYPE_CURING_CONTAINER,
-                {CONF_CONTAINER_HUMIDITY_SENSOR: "sensor.jar_shared_with_opt"},
+            make_subentry(
+                subentry_id="0_jar_first",
+                subentry_type=SUBENTRY_TYPE_CURING_CONTAINER,
+                data={CONF_CONTAINER_HUMIDITY_SENSOR: "sensor.jar_shared_with_opt"},
+                title="0_jar_first",
             ),
-            _make_subentry(
-                "1_irr_second",
-                SUBENTRY_TYPE_IRRIGATION_ZONE,
-                {CONF_EC_SENSOR: "sensor.jar_shared_with_opt"},
+            make_subentry(
+                subentry_id="1_irr_second",
+                subentry_type=SUBENTRY_TYPE_IRRIGATION_ZONE,
+                data={CONF_EC_SENSOR: "sensor.jar_shared_with_opt"},
+                title="1_irr_second",
             ),
         ),
     )
@@ -754,15 +748,17 @@ def test_optional_and_subentry_stale_sensor_faults(hass: HomeAssistant) -> None:
     # Also test stricter threshold updating an existing looser entry (jar visited before irr).
     jar_then_irr_entry = _make_entry(
         subentries=(
-            _make_subentry(
-                "a_jar",
-                SUBENTRY_TYPE_CURING_CONTAINER,
-                {CONF_CONTAINER_HUMIDITY_SENSOR: "sensor.jar_shared_with_opt"},
+            make_subentry(
+                subentry_id="a_jar",
+                subentry_type=SUBENTRY_TYPE_CURING_CONTAINER,
+                data={CONF_CONTAINER_HUMIDITY_SENSOR: "sensor.jar_shared_with_opt"},
+                title="a_jar",
             ),
-            _make_subentry(
-                "b_irr",
-                SUBENTRY_TYPE_IRRIGATION_ZONE,
-                {CONF_EC_SENSOR: "sensor.jar_shared_with_opt"},
+            make_subentry(
+                subentry_id="b_irr",
+                subentry_type=SUBENTRY_TYPE_IRRIGATION_ZONE,
+                data={CONF_EC_SENSOR: "sensor.jar_shared_with_opt"},
+                title="b_irr",
             ),
         ),
     )
@@ -999,13 +995,14 @@ def test_lung_room_outliers_and_probe_spread_surface_in_device_faults(
     _set_state_with_age(hass, "sensor.rh_a", "40.0", now_utc=_NOW, age_seconds=10.0)
     _set_state_with_age(hass, "sensor.rh_b", "62.0", now_utc=_NOW, age_seconds=10.0)
 
-    lung_sub = _make_subentry(
-        "lr_outliers",
-        SUBENTRY_TYPE_LUNG_ROOM,
-        {
+    lung_sub = make_subentry(
+        subentry_id="lr_outliers",
+        subentry_type=SUBENTRY_TYPE_LUNG_ROOM,
+        data={
             CONF_ROOM_TEMP_SENSORS: ["sensor.rt_oob"],
             CONF_ROOM_HUMIDITY_SENSORS: ["sensor.rh_a", "sensor.rh_b"],
         },
+        title="lr_outliers",
     )
     entry = _make_entry(
         data={CONF_TEMP_SENSORS: ["sensor.t1"], CONF_HUMIDITY_SENSORS: ["sensor.h1"]},

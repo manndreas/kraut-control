@@ -11,7 +11,7 @@ import sys
 import zipfile
 from collections.abc import Mapping
 from dataclasses import replace as dc_replace
-from datetime import UTC, datetime, time, timedelta, tzinfo
+from datetime import UTC, datetime, time, timedelta
 from pathlib import Path
 from types import MappingProxyType
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -84,20 +84,8 @@ from custom_components.kraut_control.runs.snapshots import build_timelapse_gif
 from tools.generate_export_schema import OUTPUT_PATH
 
 from ._helpers import create_tent, invoke_zip_view, make_growbox_entry, status_entity_id
+from ._stubs import NullOffsetTz
 from .test_export_schema import _assert_payload_matches_typeddicts, _validate_against_schema
-
-
-class _NullOffsetTz(tzinfo):
-    """Minimal tzinfo returning ``None`` offsets to test ``astimezone`` ValueError fallback."""
-
-    def utcoffset(self, dt: datetime | None) -> timedelta | None:
-        return None
-
-    def dst(self, dt: datetime | None) -> timedelta | None:
-        return None
-
-    def tzname(self, dt: datetime | None) -> str | None:
-        return "NULL"
 
 
 def _make_recorder_mock(
@@ -625,7 +613,7 @@ def test_climate_csv_and_markdown_formatting_edge_cases() -> None:
                 }
             }
         },
-        local_tz=_NullOffsetTz(),
+        local_tz=NullOffsetTz(),
     )
     assert null_tz_csv is not None
     null_rows = list(csv.DictReader(io.StringIO(null_tz_csv)))

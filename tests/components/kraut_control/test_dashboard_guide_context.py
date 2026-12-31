@@ -11,11 +11,10 @@ from types import MappingProxyType, SimpleNamespace
 from typing import Any, cast
 
 import pytest
-from homeassistant.config_entries import ConfigEntryDisabler, ConfigEntryState, ConfigSubentry
+from homeassistant.config_entries import ConfigEntryDisabler, ConfigEntryState
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 from homeassistant.util.yaml import dump as yaml_dump
-from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.kraut_control.const import (
     CONF_AI_TASK_ENTITY,
@@ -38,7 +37,6 @@ from custom_components.kraut_control.const import (
     DEFAULT_AUTOFLOWER_HOURS_ON,
     DEFAULT_CURING_JAR_BURP_RH_PCT,
     DEFAULT_PULSE_SECONDS,
-    DOMAIN,
     OPT_DAY_TEMP_OFFSET_C,
     SUBENTRY_TYPE_CURING_CONTAINER,
     SUBENTRY_TYPE_IRRIGATION_ZONE,
@@ -47,7 +45,6 @@ from custom_components.kraut_control.const import (
 )
 from custom_components.kraut_control.engine.models import (
     ActionHintState,
-    EffectivePhaseTargets,
     GrowthPhase,
     PersistentCounters,
     RangeBand,
@@ -94,7 +91,6 @@ from custom_components.kraut_control.frontend.schemas import (
     TentTargets,
     TentZoneEntityRef,
 )
-from custom_components.kraut_control.identifiers import entity_unique_id
 from custom_components.kraut_control.models import (
     KrautControlConfigEntry,
     KrautControlRuntimeData,
@@ -102,6 +98,7 @@ from custom_components.kraut_control.models import (
 from custom_components.kraut_control.persistence import AiJournalMetadata, RunJournalEntry
 
 from ._helpers import assert_matches_typeddict, make_growbox_entry
+from ._stubs import make_runtime_data, make_subentry, register_entity
 
 _DEFAULT_RUNTIME_SENTINEL: object = object()
 
@@ -128,23 +125,6 @@ def _assert_strict_json_safe(payload: object) -> None:
     _assert_no_negative_zero(payload)
 
 
-def _make_subentry(
-    subentry_type: str,
-    *,
-    subentry_id: str,
-    title: str = "",
-    data: Mapping[str, object] | None = None,
-) -> ConfigSubentry:
-    """Create a typed ``ConfigSubentry`` stub for guide context tests."""
-    return ConfigSubentry(
-        data=MappingProxyType(dict(data or {})),
-        subentry_type=subentry_type,
-        title=title,
-        unique_id=subentry_id or None,
-        subentry_id=subentry_id,
-    )
-
-
 def _make_tick_data(
     *,
     growbox: ZoneEnvironment | None = None,
@@ -160,58 +140,6 @@ def _make_tick_data(
     return SimpleNamespace(
         snapshot=SimpleNamespace(growbox=gb, lung_room=lung_room),
         result=SimpleNamespace(counters=counters or PersistentCounters()),
-    )
-
-
-def _make_runtime_data(
-    *,
-    is_unloading: bool = False,
-    active_phase: GrowthPhase = GrowthPhase.EARLY_FLOWER,
-    custom_recipe_subentry_id: str | None = None,
-    custom_recipes: Mapping[str, ConfigSubentry] | None = None,
-    irrigation_zones: tuple[ConfigSubentry, ...] = (),
-    curing_containers: tuple[ConfigSubentry, ...] = (),
-    lung_room_subentry: ConfigSubentry | None = None,
-    data: object = None,
-    stored_counters: PersistentCounters | None = None,
-    journal: list[RunJournalEntry] | None = None,
-    effective_targets: EffectivePhaseTargets | None = None,
-    lights_on: object = True,
-    camera_block_key: str | None = None,
-    entry_ref: object = None,
-) -> KrautControlRuntimeData:
-    """Build ``KrautControlRuntimeData`` backed by a configurable coordinator stub."""
-    targets = effective_targets or resolve_effective_targets(active_phase)
-    stored_state = SimpleNamespace(
-        active_phase=active_phase,
-        custom_recipe_subentry_id=custom_recipe_subentry_id,
-        counters=stored_counters or PersistentCounters(),
-        current_run_journal=list(journal) if journal is not None else [],
-        run_history=[],
-    )
-    coord = SimpleNamespace(
-        entry=entry_ref,
-        is_unloading=is_unloading,
-        data=data,
-        stored_state=stored_state,
-        custom_recipe_subentries=dict(custom_recipes or {}),
-        irrigation_zone_subentries=irrigation_zones,
-        curing_container_subentries=curing_containers,
-        lung_room_subentry=lung_room_subentry,
-        adapters={},
-        room_adapters={},
-        room_key=None,
-        build_effective_targets=lambda: targets,
-        is_currently_lights_on=lambda: lights_on,
-        camera_capture_block_key=lambda: camera_block_key,
-    )
-    return KrautControlRuntimeData(
-        store=cast(Any, SimpleNamespace()),
-        state=cast(Any, stored_state),
-        startup_grace=cast(Any, SimpleNamespace()),
-        override_tracker=cast(Any, SimpleNamespace()),
-        adapters={},
-        coordinator=cast(Any, coord),
     )
 
 
@@ -248,32 +176,13 @@ def _make_entry(
         object.__setattr__(entry, "state", state)
     object.__setattr__(entry, "disabled_by", disabled_by)
     if runtime_data is _DEFAULT_RUNTIME_SENTINEL:
-        rt = _make_runtime_data(entry_ref=entry)
+        rt = make_runtime_data(entry_ref=entry)
         entry.runtime_data = rt
     elif runtime_data is not None:
         entry.runtime_data = cast(Any, runtime_data)
         if isinstance(runtime_data, KrautControlRuntimeData):
             cast(Any, runtime_data.coordinator).entry = entry
     return cast(KrautControlConfigEntry, entry)
-
-
-def _register_entity(
-    entity_reg: er.EntityRegistry,
-    *,
-    entry: KrautControlConfigEntry,
-    domain: str,
-    key: str,
-    subentry_id: str | None = None,
-    disabled_by: er.RegistryEntryDisabler | None = None,
-) -> er.RegistryEntry:
-    """Register one KrautControl entity in HA's ``EntityRegistry``."""
-    return entity_reg.async_get_or_create(
-        domain,
-        DOMAIN,
-        entity_unique_id(entry.entry_id, key, subentry_id=subentry_id),
-        config_entry=cast(MockConfigEntry, entry),
-        disabled_by=disabled_by,
-    )
 
 
 # ---------------------------------------------------------------------------
@@ -298,7 +207,7 @@ def test_active_coordinator_and_primitive_coercion_helpers(hass: HomeAssistant) 
     unloading = _make_entry(
         hass,
         entry_id="01GC_UNLOADING005",
-        runtime_data=_make_runtime_data(is_unloading=True),
+        runtime_data=make_runtime_data(is_unloading=True),
     )
     active = _make_entry(hass, entry_id="01GC_ACTIVE000006")
 
@@ -325,20 +234,20 @@ def test_active_coordinator_and_primitive_coercion_helpers(hass: HomeAssistant) 
     assert _parse_substrate("   ") is None
     assert _parse_substrate(123) is None
 
-    sub_data = _make_subentry(
-        SUBENTRY_TYPE_IRRIGATION_ZONE,
+    sub_data = make_subentry(
+        subentry_type=SUBENTRY_TYPE_IRRIGATION_ZONE,
         subentry_id="z1",
         title="Fallback Title",
         data={CONF_ZONE_NAME: "  Primary Bed  "},
     )
-    sub_none = _make_subentry(
-        SUBENTRY_TYPE_IRRIGATION_ZONE,
+    sub_none = make_subentry(
+        subentry_type=SUBENTRY_TYPE_IRRIGATION_ZONE,
         subentry_id="z2",
         title="  Title Label  ",
         data={CONF_ZONE_NAME: None},
     )
-    sub_blank = _make_subentry(
-        SUBENTRY_TYPE_IRRIGATION_ZONE,
+    sub_blank = make_subentry(
+        subentry_type=SUBENTRY_TYPE_IRRIGATION_ZONE,
         subentry_id="z3",
         title="   ",
         data={CONF_ZONE_NAME: "   "},
@@ -389,20 +298,20 @@ def test_entry_substrates_recipes_pulses_and_burps_handle_inactive_and_malformed
     assert _entry_curing_burps(inactive) == []
 
     zones = (
-        _make_subentry(
-            SUBENTRY_TYPE_IRRIGATION_ZONE,
+        make_subentry(
+            subentry_type=SUBENTRY_TYPE_IRRIGATION_ZONE,
             subentry_id="   ",
             title="Blank ID",
             data={CONF_SUBSTRATE_TYPE: "coco_rockwool"},
         ),
-        _make_subentry(
-            SUBENTRY_TYPE_IRRIGATION_ZONE,
+        make_subentry(
+            subentry_type=SUBENTRY_TYPE_IRRIGATION_ZONE,
             subentry_id="z_unknown",
             title="Bad Sub",
             data={CONF_SUBSTRATE_TYPE: "hydro_invalid"},
         ),
-        _make_subentry(
-            SUBENTRY_TYPE_IRRIGATION_ZONE,
+        make_subentry(
+            subentry_type=SUBENTRY_TYPE_IRRIGATION_ZONE,
             subentry_id="z_coco_1",
             title="Title Zone 1",
             data={
@@ -411,8 +320,8 @@ def test_entry_substrates_recipes_pulses_and_burps_handle_inactive_and_malformed
                 CONF_PULSE_SECONDS: float("nan"),
             },
         ),
-        _make_subentry(
-            SUBENTRY_TYPE_IRRIGATION_ZONE,
+        make_subentry(
+            subentry_type=SUBENTRY_TYPE_IRRIGATION_ZONE,
             subentry_id="z_coco_2",
             title="   ",
             data={
@@ -421,8 +330,8 @@ def test_entry_substrates_recipes_pulses_and_burps_handle_inactive_and_malformed
                 CONF_PULSE_SECONDS: "-0.0",
             },
         ),
-        _make_subentry(
-            SUBENTRY_TYPE_IRRIGATION_ZONE,
+        make_subentry(
+            subentry_type=SUBENTRY_TYPE_IRRIGATION_ZONE,
             subentry_id="z_living",
             title="Living",
             data={
@@ -433,33 +342,33 @@ def test_entry_substrates_recipes_pulses_and_burps_handle_inactive_and_malformed
         ),
     )
     jars = (
-        _make_subentry(
-            SUBENTRY_TYPE_CURING_CONTAINER,
+        make_subentry(
+            subentry_type=SUBENTRY_TYPE_CURING_CONTAINER,
             subentry_id="  ",
             title="Blank Jar",
             data={CONF_CONTAINER_NAME: "Ignored", CONF_BURP_ALERT_RH_PCT: 62.0},
         ),
-        _make_subentry(
-            SUBENTRY_TYPE_CURING_CONTAINER,
+        make_subentry(
+            subentry_type=SUBENTRY_TYPE_CURING_CONTAINER,
             subentry_id="jar_1",
             title="Jar Title",
             data={CONF_CONTAINER_NAME: None, CONF_BURP_ALERT_RH_PCT: float("inf")},
         ),
-        _make_subentry(
-            SUBENTRY_TYPE_CURING_CONTAINER,
+        make_subentry(
+            subentry_type=SUBENTRY_TYPE_CURING_CONTAINER,
             subentry_id="jar_2",
             title="   ",
             data={CONF_CONTAINER_NAME: "   ", CONF_BURP_ALERT_RH_PCT: "-0.0"},
         ),
     )
-    recipe_ok = _make_subentry(
-        SUBENTRY_TYPE_PHASE_RECIPE,
+    recipe_ok = make_subentry(
+        subentry_type=SUBENTRY_TYPE_PHASE_RECIPE,
         subentry_id="rec_1",
         title="Fallback Recipe",
         data={CONF_RECIPE_NAME: "  Cool Bloom  "},
     )
-    recipe_blank = _make_subentry(
-        SUBENTRY_TYPE_PHASE_RECIPE,
+    recipe_blank = make_subentry(
+        subentry_type=SUBENTRY_TYPE_PHASE_RECIPE,
         subentry_id="   ",
         title="   ",
         data={CONF_RECIPE_NAME: "   "},
@@ -468,7 +377,7 @@ def test_entry_substrates_recipes_pulses_and_burps_handle_inactive_and_malformed
     entry = _make_entry(
         hass,
         entry_id="01GC_SUBS000001",
-        runtime_data=_make_runtime_data(
+        runtime_data=make_runtime_data(
             irrigation_zones=zones,
             curing_containers=jars,
             custom_recipe_subentry_id="  rec_1  ",
@@ -564,7 +473,7 @@ def test_entry_effective_targets_and_deviations_fallback_and_strict_bools(
             CONF_DAY_LEAF_TEMP_OFFSET_C: float("nan"),
             CONF_NIGHT_LEAF_TEMP_OFFSET_C: True,
         },
-        runtime_data=_make_runtime_data(
+        runtime_data=make_runtime_data(
             active_phase=GrowthPhase.SEEDLING,
             effective_targets=default_targets,
         ),
@@ -577,7 +486,7 @@ def test_entry_effective_targets_and_deviations_fallback_and_strict_bools(
         hass,
         entry_id="01GC_DEV_OVER04",
         options={CONF_DAY_LEAF_TEMP_OFFSET_C: -2.5},
-        runtime_data=_make_runtime_data(
+        runtime_data=make_runtime_data(
             active_phase=GrowthPhase.EARLY_FLOWER,
             effective_targets=resolve_effective_targets(GrowthPhase.EARLY_FLOWER),
         ),
@@ -602,7 +511,7 @@ def test_entry_live_telemetry_cold_boot_non_finite_neg_zero_and_offsets(
     cold = _make_entry(
         hass,
         entry_id="01GC_TEL_COLD02",
-        runtime_data=_make_runtime_data(data=None),
+        runtime_data=make_runtime_data(data=None),
     )
     assert _entry_live_telemetry(cold) is None
 
@@ -610,7 +519,7 @@ def test_entry_live_telemetry_cold_boot_non_finite_neg_zero_and_offsets(
     full = _make_entry(
         hass,
         entry_id="01GC_TEL_FULL03",
-        runtime_data=_make_runtime_data(
+        runtime_data=make_runtime_data(
             active_phase=GrowthPhase.EARLY_FLOWER,
             data=_make_tick_data(
                 growbox=ZoneEnvironment(
@@ -644,7 +553,7 @@ def test_entry_live_telemetry_cold_boot_non_finite_neg_zero_and_offsets(
     neg_zero = _make_entry(
         hass,
         entry_id="01GC_TEL_NEGZ04",
-        runtime_data=_make_runtime_data(
+        runtime_data=make_runtime_data(
             active_phase=GrowthPhase.DRYING,
             data=_make_tick_data(
                 growbox=ZoneEnvironment(
@@ -680,7 +589,7 @@ def test_entry_live_telemetry_cold_boot_non_finite_neg_zero_and_offsets(
         hass,
         entry_id="01GC_TEL_NAN005",
         options={CONF_DAY_LEAF_TEMP_OFFSET_C: -0.04},
-        runtime_data=_make_runtime_data(
+        runtime_data=make_runtime_data(
             effective_targets=nan_targets,
             lights_on=True,
             data=_make_tick_data(
@@ -711,7 +620,7 @@ def test_entry_live_telemetry_cold_boot_non_finite_neg_zero_and_offsets(
         hass,
         entry_id="01GC_TEL_NIGHT6",
         options={CONF_NIGHT_LEAF_TEMP_OFFSET_C: -0.5},
-        runtime_data=_make_runtime_data(
+        runtime_data=make_runtime_data(
             lights_on="yes",
             effective_targets=resolve_effective_targets(GrowthPhase.DRYING),
             data=_make_tick_data(
@@ -747,39 +656,43 @@ def test_entity_collectors_filter_inactive_disabled_blank_and_normalize_labels(
     assert _collect_jar_guide_entities(entity_reg, inactive) == []
     assert _collect_tent_guide_entities(entity_reg, inactive) == {}
 
-    zone_blank = _make_subentry(SUBENTRY_TYPE_IRRIGATION_ZONE, subentry_id="  ", title="Blank")
-    zone_empty = _make_subentry(
-        SUBENTRY_TYPE_IRRIGATION_ZONE,
+    zone_blank = make_subentry(
+        subentry_type=SUBENTRY_TYPE_IRRIGATION_ZONE, subentry_id="  ", title="Blank"
+    )
+    zone_empty = make_subentry(
+        subentry_type=SUBENTRY_TYPE_IRRIGATION_ZONE,
         subentry_id="z_empty",
         title="No Probes",
         data={CONF_ZONE_NAME: "No Probes", CONF_SUBSTRATE_TYPE: "living_soil"},
     )
-    zone_full = _make_subentry(
-        SUBENTRY_TYPE_IRRIGATION_ZONE,
+    zone_full = make_subentry(
+        subentry_type=SUBENTRY_TYPE_IRRIGATION_ZONE,
         subentry_id="z_full",
         title="Title Fallback",
         data={CONF_ZONE_NAME: None, CONF_SUBSTRATE_TYPE: " COCO_ROCKWOOL "},
     )
-    zone_bad_sub = _make_subentry(
-        SUBENTRY_TYPE_IRRIGATION_ZONE,
+    zone_bad_sub = make_subentry(
+        subentry_type=SUBENTRY_TYPE_IRRIGATION_ZONE,
         subentry_id="z_bad_sub",
         title="   ",
         data={CONF_ZONE_NAME: "   ", CONF_SUBSTRATE_TYPE: None},
     )
-    jar_blank = _make_subentry(SUBENTRY_TYPE_CURING_CONTAINER, subentry_id=" ", title="Blank")
-    jar_missing = _make_subentry(
-        SUBENTRY_TYPE_CURING_CONTAINER,
-        subentry_id="jar_missing",
-        title="No Sensor",
+    jar_blank = make_subentry(
+        subentry_type=SUBENTRY_TYPE_CURING_CONTAINER, subentry_id=" ", title="Blank"
     )
-    jar_ok = _make_subentry(
-        SUBENTRY_TYPE_CURING_CONTAINER,
+    jar_missing = make_subentry(
+        subentry_type=SUBENTRY_TYPE_CURING_CONTAINER, subentry_id="jar_missing", title="No Sensor"
+    )
+    jar_ok = make_subentry(
+        subentry_type=SUBENTRY_TYPE_CURING_CONTAINER,
         subentry_id="jar_ok",
         title="Jar Title",
         data={CONF_CONTAINER_NAME: None, CONF_BURP_ALERT_RH_PCT: "-0.0"},
     )
-    lung_ok = _make_subentry(SUBENTRY_TYPE_LUNG_ROOM, subentry_id="lr_1", title="Room")
-    lung_blank = _make_subentry(SUBENTRY_TYPE_LUNG_ROOM, subentry_id="   ", title="Blank Room")
+    lung_ok = make_subentry(subentry_type=SUBENTRY_TYPE_LUNG_ROOM, subentry_id="lr_1", title="Room")
+    lung_blank = make_subentry(
+        subentry_type=SUBENTRY_TYPE_LUNG_ROOM, subentry_id="   ", title="Blank Room"
+    )
 
     # External registered PPFD entities: one enabled, one user-disabled.
     enabled_ppfd = entity_reg.async_get_or_create(
@@ -800,49 +713,49 @@ def test_entity_collectors_filter_inactive_disabled_blank_and_normalize_labels(
         hass,
         entry_id="01GC_ENT_FULL02",
         options={CONF_PPFD_SENSOR: f"  {enabled_ppfd.entity_id.upper()}  "},
-        runtime_data=_make_runtime_data(
+        runtime_data=make_runtime_data(
             irrigation_zones=(zone_blank, zone_empty, zone_full, zone_bad_sub),
             curing_containers=(jar_blank, jar_missing, jar_ok),
             lung_room_subentry=lung_ok,
         ),
     )
 
-    status_e = _register_entity(entity_reg, entry=entry, domain="sensor", key="status")
-    temp_e = _register_entity(entity_reg, entry=entry, domain="sensor", key="canopy_temperature")
-    _register_entity(
+    status_e = register_entity(entity_reg, entry=entry, domain="sensor", key="status")
+    temp_e = register_entity(entity_reg, entry=entry, domain="sensor", key="canopy_temperature")
+    register_entity(
         entity_reg,
         entry=entry,
         domain="sensor",
         key="canopy_humidity",
         disabled_by=er.RegistryEntryDisabler.USER,
     )
-    room_t = _register_entity(
+    room_t = register_entity(
         entity_reg,
         entry=entry,
         domain="sensor",
         key="lung_room_temperature",
         subentry_id="lr_1",
     )
-    vwc_e = _register_entity(
+    vwc_e = register_entity(
         entity_reg, entry=entry, domain="sensor", key="soil_moisture", subentry_id="z_full"
     )
-    ec_e = _register_entity(
+    ec_e = register_entity(
         entity_reg, entry=entry, domain="sensor", key="reservoir_ec", subentry_id="z_full"
     )
-    ph_e = _register_entity(
+    ph_e = register_entity(
         entity_reg, entry=entry, domain="sensor", key="reservoir_ph", subentry_id="z_full"
     )
-    wt_e = _register_entity(
+    wt_e = register_entity(
         entity_reg,
         entry=entry,
         domain="sensor",
         key="reservoir_water_temperature",
         subentry_id="z_full",
     )
-    vwc_bad = _register_entity(
+    vwc_bad = register_entity(
         entity_reg, entry=entry, domain="sensor", key="soil_moisture", subentry_id="z_bad_sub"
     )
-    jar_rh = _register_entity(
+    jar_rh = register_entity(
         entity_reg,
         entry=entry,
         domain="sensor",
@@ -896,7 +809,7 @@ def test_entity_collectors_filter_inactive_disabled_blank_and_normalize_labels(
         hass,
         entry_id="01GC_ENT_DIS003",
         options={CONF_PPFD_SENSOR: disabled_ppfd.entity_id},
-        runtime_data=_make_runtime_data(lung_room_subentry=lung_blank),
+        runtime_data=make_runtime_data(lung_room_subentry=lung_blank),
     )
     assert _collect_tent_guide_entities(entity_reg, entry_disabled_ppfd) == {}
 
@@ -905,7 +818,7 @@ def test_entity_collectors_filter_inactive_disabled_blank_and_normalize_labels(
         hass,
         entry_id="01GC_ENT_UNREG4",
         options={CONF_PPFD_SENSOR: "  sensor.external_unregistered_ppfd  "},
-        runtime_data=_make_runtime_data(lung_room_subentry=None),
+        runtime_data=make_runtime_data(lung_room_subentry=None),
     )
     assert _collect_tent_guide_entities(entity_reg, entry_unreg_ppfd) == {
         "ppfd": "sensor.external_unregistered_ppfd"
@@ -1013,7 +926,7 @@ def test_latest_ai_check_summary_orders_by_timestamp_and_sanitizes_fields(
     no_ai_entry = _make_entry(
         hass,
         entry_id="01GC_AI_NONE02",
-        runtime_data=_make_runtime_data(journal=[non_ai, blank_ai]),
+        runtime_data=make_runtime_data(journal=[non_ai, blank_ai]),
     )
     assert _latest_ai_check_summary(no_ai_entry) is None
 
@@ -1051,7 +964,7 @@ def test_latest_ai_check_summary_orders_by_timestamp_and_sanitizes_fields(
     ai_entry = _make_entry(
         hass,
         entry_id="01GC_AI_ORDER3",
-        runtime_data=_make_runtime_data(journal=[non_ai, newer_first, older_second, tie_winner]),
+        runtime_data=make_runtime_data(journal=[non_ai, newer_first, older_second, tie_winner]),
     )
     summary = _latest_ai_check_summary(ai_entry)
     assert summary == {
@@ -1076,7 +989,7 @@ def test_latest_ai_check_summary_orders_by_timestamp_and_sanitizes_fields(
     ai_entry2 = _make_entry(
         hass,
         entry_id="01GC_AI_CLAMP4",
-        runtime_data=_make_runtime_data(journal=[valid_ai]),
+        runtime_data=make_runtime_data(journal=[valid_ai]),
     )
     summary2 = _latest_ai_check_summary(ai_entry2)
     assert summary2 is not None
@@ -1112,7 +1025,7 @@ def test_build_tent_guide_context_covers_inactive_ai_camera_dark_guard_and_schem
             CONF_PROPAGATION_DOME_USED: "true",
         },
         extra_data={CONF_CARBON_FILTER_INSTALLED: None},
-        runtime_data=_make_runtime_data(data=None, lights_on=False),
+        runtime_data=make_runtime_data(data=None, lights_on=False),
     )
     minimal_ctx = _build_tent_guide_context(
         entity_reg,
@@ -1137,7 +1050,7 @@ def test_build_tent_guide_context_covers_inactive_ai_camera_dark_guard_and_schem
         hass,
         entry_id="01GC_CTX_AINOC2",
         options={CONF_AI_TASK_ENTITY: "  ai_task.ollama  ", CONF_TENT_CAMERAS: []},
-        runtime_data=_make_runtime_data(camera_block_key=None),
+        runtime_data=make_runtime_data(camera_block_key=None),
     )
     ctx_no_cam = _build_tent_guide_context(
         entity_reg, ai_no_cam, journal_view_path="  box-journal "
@@ -1164,7 +1077,7 @@ def test_build_tent_guide_context_covers_inactive_ai_camera_dark_guard_and_schem
                 {"entity_id": "image.side_cam"},
             ],
         },
-        runtime_data=_make_runtime_data(
+        runtime_data=make_runtime_data(
             active_phase=GrowthPhase.LATE_FLOWER,
             effective_targets=resolve_effective_targets(GrowthPhase.LATE_FLOWER),
             lights_on=False,
@@ -1211,7 +1124,7 @@ def test_build_field_guide_kwargs_handles_empty_inactive_cold_boot_and_nav_paths
     unloading = _make_entry(
         hass,
         entry_id="01GC_KW_UNL0001",
-        runtime_data=_make_runtime_data(is_unloading=True),
+        runtime_data=make_runtime_data(is_unloading=True),
     )
     empty_kw = _build_field_guide_kwargs(
         hass,
@@ -1241,7 +1154,7 @@ def test_build_field_guide_kwargs_handles_empty_inactive_cold_boot_and_nav_paths
         entry_id="   ",
         name="Detached Tent",
         options={CONF_DAY_LEAF_TEMP_OFFSET_C: -3.0},
-        runtime_data=_make_runtime_data(
+        runtime_data=make_runtime_data(
             active_phase=GrowthPhase.EARLY_FLOWER,
             data=None,
             stored_counters=PersistentCounters(
@@ -1274,7 +1187,7 @@ def test_build_field_guide_kwargs_handles_empty_inactive_cold_boot_and_nav_paths
         hass,
         entry_id="01GC_KW_HASS002",
         name="Registered Tent",
-        runtime_data=_make_runtime_data(
+        runtime_data=make_runtime_data(
             active_phase=GrowthPhase.EARLY_VEG,
             data=_make_tick_data(
                 growbox=ZoneEnvironment(
@@ -1289,7 +1202,7 @@ def test_build_field_guide_kwargs_handles_empty_inactive_cold_boot_and_nav_paths
         hass,
         entry_id="01GC_KW_UNLIST3",
         name="Unlisted Tent",
-        runtime_data=_make_runtime_data(active_phase=GrowthPhase.EARLY_VEG),
+        runtime_data=make_runtime_data(active_phase=GrowthPhase.EARLY_VEG),
         add_to_hass=False,
     )
     kw_unlisted = _build_field_guide_kwargs(
@@ -1352,7 +1265,7 @@ async def test_build_field_guide_payload_empty_language_focus_and_contract_parit
             CONF_REGISTER_SIDEBAR_DASHBOARD: True,
             CONF_AUTOFLOWER_HOURS_ON: DEFAULT_AUTOFLOWER_HOURS_ON,
         },
-        runtime_data=_make_runtime_data(
+        runtime_data=make_runtime_data(
             active_phase=GrowthPhase.EARLY_VEG,
             data=_make_tick_data(
                 growbox=ZoneEnvironment(
@@ -1372,11 +1285,11 @@ async def test_build_field_guide_payload_empty_language_focus_and_contract_parit
             CONF_AUTOFLOWER_HOURS_ON: 20.0,
             OPT_DAY_TEMP_OFFSET_C: 1.0,
         },
-        runtime_data=_make_runtime_data(
+        runtime_data=make_runtime_data(
             active_phase=GrowthPhase.LATE_FLOWER,
             irrigation_zones=(
-                _make_subentry(
-                    SUBENTRY_TYPE_IRRIGATION_ZONE,
+                make_subentry(
+                    subentry_type=SUBENTRY_TYPE_IRRIGATION_ZONE,
                     subentry_id="z_b1",
                     title="Zone B",
                     data={CONF_SUBSTRATE_TYPE: "coco_rockwool"},
@@ -1395,7 +1308,7 @@ async def test_build_field_guide_payload_empty_language_focus_and_contract_parit
         hass,
         entry_id="01GC_PAY_UNL003",
         name="Unloading Tent",
-        runtime_data=_make_runtime_data(is_unloading=True),
+        runtime_data=make_runtime_data(is_unloading=True),
     )
 
     # Blank growbox keeps default order (Alpha first); unloading tent excluded.

@@ -8,7 +8,7 @@ import math
 import os
 import sys
 import types
-from datetime import UTC, datetime, time, timedelta, timezone, tzinfo
+from datetime import UTC, datetime, time, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Literal
@@ -68,19 +68,7 @@ from custom_components.kraut_control.runs.snapshots import (
 )
 
 from ._helpers import make_jpeg_bytes
-
-
-class _NullOffsetTz(tzinfo):
-    """Timezone stub returning None from utcoffset() to test naive-like datetime handling."""
-
-    def utcoffset(self, dt: datetime | None) -> timedelta | None:
-        return None
-
-    def dst(self, dt: datetime | None) -> timedelta | None:
-        return None
-
-    def tzname(self, dt: datetime | None) -> str | None:
-        return "NULL"
+from ._stubs import NullOffsetTz
 
 
 def _make_entry(
@@ -481,7 +469,7 @@ def test_select_due_snapshot_slot_four_slots_24h_and_dst_edge_cases() -> None:
             photoperiod=PhotoperiodWindow(True, 100.0, 620.0, False),
             local_time=time(10, 0),
             local_date="2026-06-15",
-            local_dt=datetime(2026, 6, 15, 10, 0, tzinfo=_NullOffsetTz()),
+            local_dt=datetime(2026, 6, 15, 10, 0, tzinfo=NullOffsetTz()),
         )
         == "2026-06-15"
     )

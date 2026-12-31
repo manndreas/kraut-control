@@ -21,6 +21,7 @@ import {
   makeJournalSnapshotItem,
   makeJournalTimelineItem,
 } from "./fixtures/payloads.ts";
+import { flushMicrotasks } from "./helpers/async.ts";
 
 class FakeHost extends EventTarget implements ReactiveControllerHost {
   public controllers: ReactiveController[] = [];
@@ -77,12 +78,6 @@ function createDeferred<T>(): Deferred<T> {
       rejectFn?.(reason);
     },
   };
-}
-
-async function flushMicrotasks(turns = 6): Promise<void> {
-  for (let i = 0; i < turns; i += 1) {
-    await Promise.resolve();
-  }
 }
 
 const noopWS: HomeAssistant["callWS"] = async <T = unknown>(): Promise<T> => ({}) as T;

@@ -11,14 +11,12 @@ from homeassistant.config_entries import ConfigEntryState, ConfigSubentry
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 from homeassistant.util.yaml import dump as yaml_dump
-from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.kraut_control.const import (
     CONF_BASE_PHASE,
     CONF_HUMIDITY_SENSORS,
     CONF_TEMP_SENSORS,
     CONF_TENT_CAMERAS,
-    DOMAIN,
     SUBENTRY_TYPE_PHASE_RECIPE,
 )
 from custom_components.kraut_control.engine.models import ManualTargetMode, OperatingMode
@@ -36,13 +34,12 @@ from custom_components.kraut_control.frontend.dashboard.sections_climate import 
     _manual_axis_visibility,
 )
 from custom_components.kraut_control.i18n import t_section
-from custom_components.kraut_control.identifiers import entity_unique_id
 from custom_components.kraut_control.models import (
     KrautControlConfigEntry,
-    KrautControlRuntimeData,
 )
 
 from ._helpers import make_growbox_entry
+from ._stubs import make_runtime_data, register_entity
 
 _EN_LABELS: Mapping[str, str] = t_section("en", "dashboard")
 _DE_LABELS: Mapping[str, str] = t_section("de", "dashboard")
@@ -64,36 +61,6 @@ def _make_recipe_subentry(
         title=title,
         unique_id=subentry_id or None,
         subentry_id=subentry_id,
-    )
-
-
-def _make_runtime_data(
-    *,
-    is_unloading: bool = False,
-    adapters: Mapping[str, object] | None = None,
-    room_adapters: Mapping[str, object] | None = None,
-    min_dew_point_spread_c: object = 3.0,
-    custom_recipe_subentries: Mapping[str, ConfigSubentry] | None = None,
-) -> KrautControlRuntimeData:
-    """Build a ``KrautControlRuntimeData`` backed by a minimal coordinator stub."""
-    fake_targets = SimpleNamespace(min_dew_point_spread_c=min_dew_point_spread_c)
-    fake_coord = SimpleNamespace(
-        is_unloading=is_unloading,
-        adapters=dict(adapters or {}),
-        room_adapters=dict(room_adapters or {}),
-        custom_recipe_subentries=dict(custom_recipe_subentries or {}),
-        lung_room_subentry=None,
-        irrigation_zone_subentries=(),
-        curing_container_subentries=(),
-        build_effective_targets=lambda: fake_targets,
-    )
-    return KrautControlRuntimeData(
-        store=cast(Any, SimpleNamespace()),
-        state=cast(Any, SimpleNamespace()),
-        startup_grace=cast(Any, SimpleNamespace()),
-        override_tracker=cast(Any, SimpleNamespace()),
-        adapters={},
-        coordinator=cast(Any, fake_coord),
     )
 
 
@@ -123,31 +90,6 @@ def _make_loaded_entry(
     if runtime_data is not None:
         entry.runtime_data = runtime_data
     return cast(KrautControlConfigEntry, entry)
-
-
-def _register_entity(
-    entity_reg: er.EntityRegistry,
-    *,
-    config_entry: MockConfigEntry | KrautControlConfigEntry,
-    domain: str,
-    key: str,
-    subentry_id: str | None = None,
-    disabled_by: er.RegistryEntryDisabler | None = None,
-    original_name: str | None = None,
-    name: str | None = None,
-) -> er.RegistryEntry:
-    """Register one KrautControl entity in HA's ``EntityRegistry``."""
-    reg = entity_reg.async_get_or_create(
-        domain,
-        DOMAIN,
-        entity_unique_id(config_entry.entry_id, key, subentry_id=subentry_id),
-        config_entry=config_entry,
-        disabled_by=disabled_by,
-        original_name=original_name,
-    )
-    if name is not None:
-        reg = entity_reg.async_update_entity(reg.entity_id, name=name)
-    return reg
 
 
 # ---------------------------------------------------------------------------
@@ -218,9 +160,9 @@ def test_manual_target_tiles_gates_entities_night_drop_and_fresh_dicts(
     assert _build_manual_target_tiles(entity_reg, entry) == []
 
     # Disabled operating_mode also yields empty list.
-    op_reg = _register_entity(
+    op_reg = register_entity(
         entity_reg,
-        config_entry=entry,
+        entry=entry,
         domain="select",
         key="operating_mode",
         disabled_by=er.RegistryEntryDisabler.USER,
@@ -229,24 +171,18 @@ def test_manual_target_tiles_gates_entities_night_drop_and_fresh_dicts(
 
     # Re-enable operating_mode while manual_target_mode stays disabled.
     entity_reg.async_update_entity(op_reg.entity_id, disabled_by=None)
-    axis_reg = _register_entity(
+    axis_reg = register_entity(
         entity_reg,
-        config_entry=entry,
+        entry=entry,
         domain="select",
         key="manual_target_mode",
         disabled_by=er.RegistryEntryDisabler.USER,
     )
-    temp_reg = _register_entity(
-        entity_reg, config_entry=entry, domain="number", key="manual_target_temp"
-    )
-    vpd_reg = _register_entity(
-        entity_reg, config_entry=entry, domain="number", key="manual_target_vpd"
-    )
-    rh_reg = _register_entity(
-        entity_reg, config_entry=entry, domain="number", key="manual_target_rh"
-    )
-    drop_reg = _register_entity(
-        entity_reg, config_entry=entry, domain="number", key="manual_night_temp_drop"
+    temp_reg = register_entity(entity_reg, entry=entry, domain="number", key="manual_target_temp")
+    vpd_reg = register_entity(entity_reg, entry=entry, domain="number", key="manual_target_vpd")
+    rh_reg = register_entity(entity_reg, entry=entry, domain="number", key="manual_target_rh")
+    drop_reg = register_entity(
+        entity_reg, entry=entry, domain="number", key="manual_night_temp_drop"
     )
 
     no_axis_tiles = _build_manual_target_tiles(entity_reg, entry)
@@ -308,7 +244,7 @@ def test_cockpit_section_guards_unloaded_unloading_and_foreign_runtime(
             hass,
             entry_id="01COCKPIT_NOTLOAD0001",
             state=ConfigEntryState.NOT_LOADED,
-            runtime_data=_make_runtime_data(adapters={"light.main": object()}),
+            runtime_data=make_runtime_data(adapters={"light.main": object()}),
         ),
         _make_loaded_entry(
             hass,
@@ -323,18 +259,15 @@ def test_cockpit_section_guards_unloaded_unloading_and_foreign_runtime(
         _make_loaded_entry(
             hass,
             entry_id="01COCKPIT_UNLOAD00004",
-            runtime_data=_make_runtime_data(
-                is_unloading=True,
-                adapters={"light.main": object()},
-            ),
+            runtime_data=make_runtime_data(is_unloading=True, adapters={"light.main": object()}),
         ),
     )
 
     for entry in cases:
-        _register_entity(entity_reg, config_entry=entry, domain="sensor", key="status")
-        _register_entity(entity_reg, config_entry=entry, domain="button", key="maintenance_pause")
-        inspect_reg = _register_entity(
-            entity_reg, config_entry=entry, domain="button", key="inspection_light"
+        register_entity(entity_reg, entry=entry, domain="sensor", key="status")
+        register_entity(entity_reg, entry=entry, domain="button", key="maintenance_pause")
+        inspect_reg = register_entity(
+            entity_reg, entry=entry, domain="button", key="inspection_light"
         )
 
         sec = _build_cockpit_section(entity_reg, entry, name="Tent", labels=_EN_LABELS)
@@ -356,22 +289,14 @@ def test_cockpit_section_builds_full_layout_clones_nav_and_avoids_yaml_anchors(
         entry_id="01COCKPIT_FULL0000001",
         name="Bloom Box",
         options={CONF_TENT_CAMERAS: [{"entity_id": "camera.bloom_cam"}]},
-        runtime_data=_make_runtime_data(adapters={"fan.exhaust": object()}),
+        runtime_data=make_runtime_data(adapters={"fan.exhaust": object()}),
     )
-    phase_day = _register_entity(entity_reg, config_entry=entry, domain="sensor", key="phase_day")
-    status_reg = _register_entity(entity_reg, config_entry=entry, domain="sensor", key="status")
-    mode_reg = _register_entity(
-        entity_reg, config_entry=entry, domain="select", key="operating_mode"
-    )
-    phase_reg = _register_entity(
-        entity_reg, config_entry=entry, domain="select", key="growth_phase"
-    )
-    pause_reg = _register_entity(
-        entity_reg, config_entry=entry, domain="button", key="maintenance_pause"
-    )
-    inspect_reg = _register_entity(
-        entity_reg, config_entry=entry, domain="button", key="inspection_light"
-    )
+    phase_day = register_entity(entity_reg, entry=entry, domain="sensor", key="phase_day")
+    status_reg = register_entity(entity_reg, entry=entry, domain="sensor", key="status")
+    mode_reg = register_entity(entity_reg, entry=entry, domain="select", key="operating_mode")
+    phase_reg = register_entity(entity_reg, entry=entry, domain="select", key="growth_phase")
+    pause_reg = register_entity(entity_reg, entry=entry, domain="button", key="maintenance_pause")
+    inspect_reg = register_entity(entity_reg, entry=entry, domain="button", key="inspection_light")
 
     shared_nav: dict[str, object] = {
         "type": "custom:kraut-control-nav-card",
@@ -498,15 +423,15 @@ def test_cockpit_section_edge_flags_room_adapters_and_blank_paths(
         hass,
         entry_id="01COCKPIT_ROOM0000001",
         name="Room-Backed Box",
-        runtime_data=_make_runtime_data(room_adapters={"fan.room": object()}),
+        runtime_data=make_runtime_data(room_adapters={"fan.room": object()}),
     )
-    pause_reg = _register_entity(
-        entity_reg, config_entry=room_entry, domain="button", key="maintenance_pause"
+    pause_reg = register_entity(
+        entity_reg, entry=room_entry, domain="button", key="maintenance_pause"
     )
     # Disabled phase_day omits heading badges cleanly.
-    _register_entity(
+    register_entity(
         entity_reg,
-        config_entry=room_entry,
+        entry=room_entry,
         domain="sensor",
         key="phase_day",
         disabled_by=er.RegistryEntryDisabler.USER,
@@ -551,11 +476,9 @@ def test_cockpit_section_edge_flags_room_adapters_and_blank_paths(
         entry_id="01COCKPIT_MON00000002",
         name="Monitor Tent",
         options={CONF_TENT_CAMERAS: [{"entity_id": "camera.mon_cam"}]},
-        runtime_data=_make_runtime_data(),
+        runtime_data=make_runtime_data(),
     )
-    _register_entity(
-        entity_reg, config_entry=monitor_entry, domain="button", key="maintenance_pause"
-    )
+    register_entity(entity_reg, entry=monitor_entry, domain="button", key="maintenance_pause")
     sec_mon = _build_cockpit_section(
         entity_reg,
         monitor_entry,
@@ -623,27 +546,27 @@ def test_canopy_physics_section_guards_unloaded_blank_id_and_missing_sensors(
     """Return None when entry_id is blank, coordinator is inactive, or chart sensors are absent."""
     entity_reg = er.async_get(hass)
 
-    blank_id = _make_loaded_entry(hass, entry_id="   ", runtime_data=_make_runtime_data())
+    blank_id = _make_loaded_entry(hass, entry_id="   ", runtime_data=make_runtime_data())
     not_loaded = _make_loaded_entry(
         hass,
         entry_id="01CANOPY_NOTLOAD00001",
         state=ConfigEntryState.NOT_LOADED,
-        runtime_data=_make_runtime_data(),
+        runtime_data=make_runtime_data(),
     )
     unloading = _make_loaded_entry(
         hass,
         entry_id="01CANOPY_UNLOAD000002",
-        runtime_data=_make_runtime_data(is_unloading=True),
+        runtime_data=make_runtime_data(is_unloading=True),
     )
     disabled_sensors = _make_loaded_entry(
         hass,
         entry_id="01CANOPY_DISABLED0003",
-        runtime_data=_make_runtime_data(),
+        runtime_data=make_runtime_data(),
     )
     for key in ("leaf_vpd", "canopy_temperature", "canopy_humidity"):
-        _register_entity(
+        register_entity(
             entity_reg,
-            config_entry=disabled_sensors,
+            entry=disabled_sensors,
             domain="sensor",
             key=key,
             disabled_by=er.RegistryEntryDisabler.USER,
@@ -673,12 +596,12 @@ def test_canopy_physics_section_dew_spread_badge_recipes_and_non_finite_guard(
         hass,
         entry_id="01CANOPY_NOBADGE00001",
         name="Leaf Box",
-        runtime_data=_make_runtime_data(),
+        runtime_data=make_runtime_data(),
     )
-    _register_entity(entity_reg, config_entry=no_badge_entry, domain="sensor", key="leaf_vpd")
-    _register_entity(
+    register_entity(entity_reg, entry=no_badge_entry, domain="sensor", key="leaf_vpd")
+    register_entity(
         entity_reg,
-        config_entry=no_badge_entry,
+        entry=no_badge_entry,
         domain="sensor",
         key="dew_point_spread",
         disabled_by=er.RegistryEntryDisabler.USER,
@@ -722,18 +645,13 @@ def test_canopy_physics_section_dew_spread_badge_recipes_and_non_finite_guard(
     full_entry = _make_loaded_entry(
         hass,
         entry_id="01CANOPY_BADGE0000002",
-        runtime_data=_make_runtime_data(
-            min_dew_point_spread_c=2.5,
-            custom_recipe_subentries=recipes,
+        runtime_data=make_runtime_data(
+            effective_targets=SimpleNamespace(min_dew_point_spread_c=2.5), custom_recipes=recipes
         ),
     )
-    _register_entity(entity_reg, config_entry=full_entry, domain="sensor", key="canopy_temperature")
-    dp_reg = _register_entity(
-        entity_reg, config_entry=full_entry, domain="sensor", key="dew_point_spread"
-    )
-    phase_reg = _register_entity(
-        entity_reg, config_entry=full_entry, domain="select", key="growth_phase"
-    )
+    register_entity(entity_reg, entry=full_entry, domain="sensor", key="canopy_temperature")
+    dp_reg = register_entity(entity_reg, entry=full_entry, domain="sensor", key="dew_point_spread")
+    phase_reg = register_entity(entity_reg, entry=full_entry, domain="select", key="growth_phase")
 
     sec_full = _build_canopy_physics_section(
         entity_reg,
@@ -786,13 +704,13 @@ def test_canopy_physics_section_dew_spread_badge_recipes_and_non_finite_guard(
     no_phase_entry = _make_loaded_entry(
         hass,
         entry_id="01CANOPY_NOPHASE00003",
-        runtime_data=_make_runtime_data(min_dew_point_spread_c=-1.0),
+        runtime_data=make_runtime_data(
+            effective_targets=SimpleNamespace(min_dew_point_spread_c=-1.0)
+        ),
     )
-    _register_entity(
-        entity_reg, config_entry=no_phase_entry, domain="sensor", key="canopy_humidity"
-    )
-    dp_zero = _register_entity(
-        entity_reg, config_entry=no_phase_entry, domain="sensor", key="dew_point_spread"
+    register_entity(entity_reg, entry=no_phase_entry, domain="sensor", key="canopy_humidity")
+    dp_zero = register_entity(
+        entity_reg, entry=no_phase_entry, domain="sensor", key="dew_point_spread"
     )
     sec_zero = _build_canopy_physics_section(
         entity_reg, no_phase_entry, name="Tent", labels=_EN_LABELS, language="en"
@@ -807,11 +725,13 @@ def test_canopy_physics_section_dew_spread_badge_recipes_and_non_finite_guard(
         bad_entry = _make_loaded_entry(
             hass,
             entry_id=f"01CANOPY_BAD_{type(bad_spread).__name__}_{bad_spread}",
-            runtime_data=_make_runtime_data(min_dew_point_spread_c=bad_spread),
+            runtime_data=make_runtime_data(
+                effective_targets=SimpleNamespace(min_dew_point_spread_c=bad_spread)
+            ),
         )
-        _register_entity(entity_reg, config_entry=bad_entry, domain="sensor", key="leaf_vpd")
-        dp_bad = _register_entity(
-            entity_reg, config_entry=bad_entry, domain="sensor", key="dew_point_spread"
+        register_entity(entity_reg, entry=bad_entry, domain="sensor", key="leaf_vpd")
+        dp_bad = register_entity(
+            entity_reg, entry=bad_entry, domain="sensor", key="dew_point_spread"
         )
         sec_bad = _build_canopy_physics_section(
             entity_reg, bad_entry, name="Tent", labels=_EN_LABELS, language="en"
@@ -852,9 +772,9 @@ def test_lighting_and_light_cycle_sections_cover_light_and_lightless_tents(
     )
 
     # Lightless with disabled DLI still returns None; enabling DLI surfaces a full-width tile.
-    dli_reg = _register_entity(
+    dli_reg = register_entity(
         entity_reg,
-        config_entry=lightless,
+        entry=lightless,
         domain="sensor",
         key="daily_light_integral",
         disabled_by=er.RegistryEntryDisabler.USER,
@@ -920,9 +840,7 @@ def test_lighting_and_light_cycle_sections_cover_light_and_lightless_tents(
     }
 
     # Adding DLI promotes it to a heading badge on lighting section.
-    lit_dli = _register_entity(
-        entity_reg, config_entry=lit, domain="sensor", key="daily_light_integral"
-    )
+    lit_dli = register_entity(entity_reg, entry=lit, domain="sensor", key="daily_light_integral")
     sec_lit_dli = _build_lighting_section(
         entity_reg, lit, name="Sun Tent", labels=_EN_LABELS, language="en"
     )
@@ -992,7 +910,7 @@ def test_actuators_section_guards_unloaded_scopes_paths_and_column_span(
     unloading = _make_loaded_entry(
         hass,
         entry_id="01ACTU_TEARDOWN0002",
-        runtime_data=_make_runtime_data(is_unloading=True, adapters={"fan.e": object()}),
+        runtime_data=make_runtime_data(is_unloading=True, adapters={"fan.e": object()}),
     )
     for bad_entry in (unloaded, unloading):
         assert (
@@ -1006,7 +924,7 @@ def test_actuators_section_guards_unloaded_scopes_paths_and_column_span(
         entry_id="01ACTU_EMPTY0000003",
         temp_sensors=(),
         humidity_sensors=(),
-        runtime_data=_make_runtime_data(),
+        runtime_data=make_runtime_data(),
     )
     for scope in (None, "all", "tent", "lung_room", "invalid"):
         assert (
@@ -1023,7 +941,7 @@ def test_actuators_section_guards_unloaded_scopes_paths_and_column_span(
         name="Monitor Tent",
         temp_sensors=("sensor.m_t",),
         humidity_sensors=(),
-        runtime_data=_make_runtime_data(),
+        runtime_data=make_runtime_data(),
     )
     assert (
         _build_actuators_section(
@@ -1069,7 +987,7 @@ def test_actuators_section_guards_unloaded_scopes_paths_and_column_span(
         name="Room Tent",
         temp_sensors=(),
         humidity_sensors=(),
-        runtime_data=_make_runtime_data(room_adapters={"fan.room": object()}),
+        runtime_data=make_runtime_data(room_adapters={"fan.room": object()}),
     )
     assert (
         _build_actuators_section(
@@ -1126,18 +1044,14 @@ def test_airflow_section_subgroups_packing_and_blank_entry_guard(hass: HomeAssis
     assert _build_airflow_section(entity_reg, entry, labels=_EN_LABELS) is None
 
     # Only quiet hours -> title heading + quiet tile, zero subgroup headings.
-    quiet_reg = _register_entity(
-        entity_reg, config_entry=entry, domain="switch", key="quiet_hours_enabled"
-    )
+    quiet_reg = register_entity(entity_reg, entry=entry, domain="switch", key="quiet_hours_enabled")
     sec_quiet = _build_airflow_section(entity_reg, entry, labels=_EN_LABELS)
     assert sec_quiet is not None
     assert len(sec_quiet["cards"]) == 2
     assert sec_quiet["cards"][1]["entity"] == quiet_reg.entity_id
 
     # Exhaust only (1 tile) -> packed full width, still no subgroup headings.
-    min_ex = _register_entity(
-        entity_reg, config_entry=entry, domain="number", key="min_exhaust_speed"
-    )
+    min_ex = register_entity(entity_reg, entry=entry, domain="number", key="min_exhaust_speed")
     sec_ex_only = _build_airflow_section(entity_reg, entry, labels=_EN_LABELS)
     assert sec_ex_only is not None
     assert all(c.get("heading_style") != "subtitle" for c in sec_ex_only["cards"])
@@ -1146,8 +1060,8 @@ def test_airflow_section_subgroups_packing_and_blank_entry_guard(hass: HomeAssis
 
     # Circulation only (disable exhaust, add breeze) -> no subgroup headings.
     entity_reg.async_update_entity(min_ex.entity_id, disabled_by=er.RegistryEntryDisabler.USER)
-    breeze_reg = _register_entity(
-        entity_reg, config_entry=entry, domain="switch", key="circulation_breeze_variation"
+    breeze_reg = register_entity(
+        entity_reg, entry=entry, domain="switch", key="circulation_breeze_variation"
     )
     sec_circ_only = _build_airflow_section(entity_reg, entry, labels=_EN_LABELS)
     assert sec_circ_only is not None
@@ -1156,14 +1070,12 @@ def test_airflow_section_subgroups_packing_and_blank_entry_guard(hass: HomeAssis
 
     # Both exhaust and circulation groups -> emit both subtitle headings (without icon key).
     entity_reg.async_update_entity(min_ex.entity_id, disabled_by=None)
-    max_ex = _register_entity(
-        entity_reg, config_entry=entry, domain="number", key="max_exhaust_speed"
+    max_ex = register_entity(entity_reg, entry=entry, domain="number", key="max_exhaust_speed")
+    min_circ = register_entity(
+        entity_reg, entry=entry, domain="number", key="min_circulation_speed"
     )
-    min_circ = _register_entity(
-        entity_reg, config_entry=entry, domain="number", key="min_circulation_speed"
-    )
-    max_circ = _register_entity(
-        entity_reg, config_entry=entry, domain="number", key="max_circulation_speed"
+    max_circ = register_entity(
+        entity_reg, entry=entry, domain="number", key="max_circulation_speed"
     )
 
     sec_full = _build_airflow_section(entity_reg, entry, labels=_DE_LABELS)
@@ -1212,12 +1124,10 @@ def test_fine_offsets_section_packs_narrow_wide_and_manual_only_layouts(
     assert _build_fine_offsets_section(entity_reg, entry, labels=_EN_LABELS) is None
 
     # Manual-only wide section (0 non-manual tiles -> _pack_wide_offset_tiles handles count == 0).
-    op_reg = _register_entity(entity_reg, config_entry=entry, domain="select", key="operating_mode")
-    axis_reg = _register_entity(
-        entity_reg, config_entry=entry, domain="select", key="manual_target_mode"
-    )
-    drop_reg = _register_entity(
-        entity_reg, config_entry=entry, domain="number", key="manual_night_temp_drop"
+    op_reg = register_entity(entity_reg, entry=entry, domain="select", key="operating_mode")
+    axis_reg = register_entity(entity_reg, entry=entry, domain="select", key="manual_target_mode")
+    drop_reg = register_entity(
+        entity_reg, entry=entry, domain="number", key="manual_night_temp_drop"
     )
     sec_manual_only = _build_fine_offsets_section(
         entity_reg, entry, labels=_EN_LABELS, column_span=2
@@ -1231,16 +1141,10 @@ def test_fine_offsets_section_packs_narrow_wide_and_manual_only_layouts(
     assert all(c["grid_options"]["columns"] == 12 for c in sec_manual_only["cards"][1:])
 
     # Register climate + 3 offset entities and inspect 1, 2, 3, and 4 wide non-manual counts.
-    climate_reg = _register_entity(
-        entity_reg, config_entry=entry, domain="climate", key="growbox_climate"
-    )
-    day_reg = _register_entity(
-        entity_reg, config_entry=entry, domain="number", key="day_temp_offset"
-    )
-    night_reg = _register_entity(
-        entity_reg, config_entry=entry, domain="number", key="night_temp_offset"
-    )
-    vpd_reg = _register_entity(entity_reg, config_entry=entry, domain="number", key="vpd_offset")
+    climate_reg = register_entity(entity_reg, entry=entry, domain="climate", key="growbox_climate")
+    day_reg = register_entity(entity_reg, entry=entry, domain="number", key="day_temp_offset")
+    night_reg = register_entity(entity_reg, entry=entry, domain="number", key="night_temp_offset")
+    vpd_reg = register_entity(entity_reg, entry=entry, domain="number", key="vpd_offset")
 
     def _non_manual_cols(sec: dict[str, Any]) -> list[int | str]:
         return [

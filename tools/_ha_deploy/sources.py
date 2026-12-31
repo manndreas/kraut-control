@@ -8,7 +8,6 @@ import hmac
 import http.client
 import io
 import json
-import math
 import os
 import re
 import shutil
@@ -23,6 +22,13 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import IO, Final, Literal, Protocol, override
 
+from ._utils import (
+    format_byte_limit,
+    sanitize_error_text,
+    strip_escape_sequences,
+    strip_terminal_escapes,
+    validate_positive_timeout,
+)
 from .archives import (
     collect_directory_hashes,
     read_manifest,
@@ -66,9 +72,7 @@ _RELEASE_TAG_RE: Final[re.Pattern[str]] = re.compile(
 _SHA256_HEX_RE: Final[re.Pattern[str]] = re.compile(r"\A[0-9a-f]{64}\Z")
 _VALID_HOST_LABEL_RE: Final[re.Pattern[str]] = re.compile(r"\A[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\Z")
 _GITHUB_TOKEN_RE: Final[re.Pattern[str]] = re.compile(r"\A[\x21-\x7e]+\Z")
-_ANSI_ESCAPE_RE: Final[re.Pattern[str]] = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]")
 _CONTROL_CHAR_RE: Final[re.Pattern[str]] = re.compile(r"[\x00-\x1f\x7f-\x9f]+")
-_NON_PRINTABLE_CHAR_RE: Final[re.Pattern[str]] = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f]")
 
 _TRUSTED_GITHUB_HOSTS: Final[frozenset[str]] = frozenset(
     {"github.com", "api.github.com", "codeload.github.com"}
@@ -93,32 +97,10 @@ class _ReleaseAsset:
     expected_sha256: str | None
 
 
-def _strip_terminal_escapes(text: str) -> str:
-    """Remove ANSI CSI sequences and non-whitespace control chars (preserving newlines/tabs)."""
-    return _NON_PRINTABLE_CHAR_RE.sub("", _ANSI_ESCAPE_RE.sub("", text))
-
-
-def _sanitize_error_text(text: str) -> str:
-    """Collapse ANSI escapes and control characters into a safe single-line summary."""
-    return _CONTROL_CHAR_RE.sub(" ", _ANSI_ESCAPE_RE.sub("", text)).strip()
-
-
 def _redact_token(text: str, token: str | None) -> str:
     if token:
         return text.replace(token, "***")
     return text
-
-
-def _format_byte_limit(max_bytes: int) -> str:
-    if max_bytes >= 1024 * 1024:
-        return f"{max_bytes // (1024 * 1024)} MiB"
-    return f"{max_bytes} bytes"
-
-
-def _validate_positive_timeout(timeout: float, *, name: str) -> float:
-    if isinstance(timeout, bool) or not math.isfinite(timeout) or timeout <= 0:
-        raise DeployConfigError(f"{name} must be a finite positive number of seconds.")
-    return float(timeout)
 
 
 def _validate_positive_int(value: int, *, name: str) -> int:
@@ -129,8 +111,8 @@ def _validate_positive_int(value: int, *, name: str) -> int:
 
 def _sanitize_url_for_error(url: str, *, redact_values: Sequence[str] = ()) -> str:
     """Return a safe single-line URL summary stripped of credentials, query, and escapes."""
-    # Strip ANSI CSI sequences before urlsplit because urlsplit trims leading ESC bytes alone.
-    stripped = _ANSI_ESCAPE_RE.sub("", url)
+    # Strip ANSI/VT sequences before urlsplit because urlsplit trims leading ESC bytes alone.
+    stripped = strip_escape_sequences(url)
     try:
         parsed = urllib.parse.urlsplit(stripped)
     except ValueError:
@@ -149,7 +131,7 @@ def _sanitize_url_for_error(url: str, *, redact_values: Sequence[str] = ()) -> s
     for secret in redact_values:
         if secret:
             summary = summary.replace(secret, "***")
-    return _sanitize_error_text(summary) or "<invalid-url>"
+    return sanitize_error_text(summary) or "<invalid-url>"
 
 
 def _is_trusted_github_url(url: str) -> bool:
@@ -300,7 +282,7 @@ def _locate_extracted_root(extract_root: Path, domain: str) -> tuple[Path, Path]
 
 def _normalize_release_tag(raw_tag: str) -> str:
     if _CONTROL_CHAR_RE.search(raw_tag):
-        safe_tag = _sanitize_error_text(raw_tag)
+        safe_tag = sanitize_error_text(raw_tag)
         raise DeployConfigError(
             f"Invalid release version {safe_tag!r}; expected 'latest' or a SemVer tag like v0.14.0."
         )
@@ -309,7 +291,7 @@ def _normalize_release_tag(raw_tag: str) -> str:
         return "latest"
     tag = cleaned if cleaned.startswith("v") else f"v{cleaned}"
     if len(tag) > _MAX_TAG_LENGTH or not _RELEASE_TAG_RE.fullmatch(tag):
-        safe_tag = _sanitize_error_text(raw_tag)
+        safe_tag = sanitize_error_text(raw_tag)
         raise DeployConfigError(
             f"Invalid release version {safe_tag!r}; expected 'latest' or a SemVer tag like v0.14.0."
         )
@@ -322,7 +304,7 @@ def _validate_github_tag_name(raw_tag: object, requested_tag: str) -> str:
     try:
         validated = _normalize_release_tag(raw_tag)
     except DeployConfigError as err:
-        safe_tag = _sanitize_error_text(raw_tag)
+        safe_tag = sanitize_error_text(raw_tag)
         raise DeployRuntimeError(f"GitHub release returned invalid tag_name: {safe_tag!r}") from err
     if validated == "latest":
         raise DeployRuntimeError("GitHub release returned unexpected literal tag_name 'latest'.")
@@ -372,7 +354,7 @@ def _check_declared_content_length(resp: object, max_bytes: int) -> None:
             if cleaned.isascii() and cleaned.isdigit() and int(cleaned) > max_bytes:
                 raise DeployRuntimeError(
                     f"Downloaded payload exceeds maximum allowed size "
-                    f"({_format_byte_limit(max_bytes)})."
+                    f"({format_byte_limit(max_bytes)})."
                 )
 
 
@@ -391,7 +373,7 @@ def _read_stream_bounded(
             break
         if len(buf) + len(chunk) > max_bytes:
             raise DeployRuntimeError(
-                f"Downloaded payload exceeds maximum allowed size ({_format_byte_limit(max_bytes)})."
+                f"Downloaded payload exceeds maximum allowed size ({format_byte_limit(max_bytes)})."
             )
         buf.extend(chunk)
         # BufferedIOBase / HTTPResponse.read(n) only returns fewer than n bytes at EOF;
@@ -408,14 +390,14 @@ def _read_bounded_http_response(
     opener: Callable[[urllib.request.Request, float], bytes] | None = None,
     max_bytes: int = MAX_ARCHIVE_BYTES,
 ) -> bytes:
-    validated_timeout = _validate_positive_timeout(timeout, name="timeout")
+    validated_timeout = validate_positive_timeout(timeout, name="timeout")
     validated_max_bytes = _validate_positive_int(max_bytes, name="max_bytes")
     if opener is not None:
         raw = opener(req, validated_timeout)
         if len(raw) > validated_max_bytes:
             raise DeployRuntimeError(
                 f"Downloaded payload exceeds maximum allowed size "
-                f"({_format_byte_limit(validated_max_bytes)})."
+                f"({format_byte_limit(validated_max_bytes)})."
             )
         return raw
     with _build_github_opener().open(req, timeout=validated_timeout) as resp:
@@ -456,14 +438,14 @@ def _fetch_github_release_metadata(
             f"GitHub API request failed with HTTP {err.code} for {spec.github_repo}."
         ) from err
     except (urllib.error.URLError, http.client.HTTPException, TimeoutError, OSError) as err:
-        detail = _sanitize_error_text(_redact_token(str(err), token)) or type(err).__name__
+        detail = sanitize_error_text(_redact_token(str(err), token)) or type(err).__name__
         raise DeployRuntimeError(
             f"Unable to reach GitHub Releases API ({detail}). Use --release-source git when offline."
         ) from err
     try:
         data: object = json.loads(raw.decode("utf-8"))
     except (json.JSONDecodeError, UnicodeDecodeError) as err:
-        detail = _sanitize_error_text(_redact_token(str(err), token))
+        detail = sanitize_error_text(_redact_token(str(err), token))
         raise DeployRuntimeError(f"GitHub Releases API returned invalid JSON: {detail}") from err
     if not isinstance(data, dict) or not isinstance(data.get("tag_name"), str):
         raise DeployRuntimeError("Unexpected response payload from GitHub Releases API.")
@@ -478,7 +460,7 @@ def _parse_asset_size(raw_size: object, asset_name: str) -> int | None:
     if raw_size > MAX_ARCHIVE_BYTES:
         raise DeployRuntimeError(
             f"Release asset {asset_name!r} exceeds maximum allowed size "
-            f"({_format_byte_limit(MAX_ARCHIVE_BYTES)})."
+            f"({format_byte_limit(MAX_ARCHIVE_BYTES)})."
         )
     return raw_size
 
@@ -547,7 +529,7 @@ def _read_regular_file_bounded(path: Path, *, max_bytes: int) -> bytes:
             raise DeployRuntimeError(f"Refusing non-regular archive path: {path}")
         if st.st_size > max_bytes:
             raise DeployRuntimeError(
-                f"Cached archive exceeds maximum allowed size ({_format_byte_limit(max_bytes)})."
+                f"Cached archive exceeds maximum allowed size ({format_byte_limit(max_bytes)})."
             )
     except BaseException:
         os.close(fd)
@@ -669,7 +651,7 @@ def prepare_github_release_payload(
             f"Failed to download release archive for {tag_name}: HTTP {err.code}."
         ) from err
     except (urllib.error.URLError, http.client.HTTPException, TimeoutError, OSError) as err:
-        detail = _sanitize_error_text(_redact_token(str(err), token)) or type(err).__name__
+        detail = sanitize_error_text(_redact_token(str(err), token)) or type(err).__name__
         raise DeployRuntimeError(
             f"Failed to download release archive for {tag_name}: {detail}"
         ) from err
@@ -732,9 +714,7 @@ def _git_capture(
             f"git command timed out after {int(_GIT_TIMEOUT_SECONDS)}s."
         ) from err
     except OSError as err:
-        raise DeployRuntimeError(
-            f"Failed to execute git: {_sanitize_error_text(str(err))}"
-        ) from err
+        raise DeployRuntimeError(f"Failed to execute git: {sanitize_error_text(str(err))}") from err
 
 
 def _git_archive_bytes(
@@ -756,15 +736,15 @@ def _git_archive_bytes(
         ) from err
     except OSError as err:
         raise DeployRuntimeError(
-            f"Failed to execute git archive: {_sanitize_error_text(str(err))}"
+            f"Failed to execute git archive: {sanitize_error_text(str(err))}"
         ) from err
     if archive_proc.returncode != 0:
-        err_text = _sanitize_error_text(archive_proc.stderr.decode("utf-8", errors="replace"))
+        err_text = sanitize_error_text(archive_proc.stderr.decode("utf-8", errors="replace"))
         raise DeployRuntimeError(f"git archive failed for {resolved_tag}: {err_text}")
     if len(archive_proc.stdout) > MAX_ARCHIVE_BYTES:
         raise DeployRuntimeError(
             f"git archive output exceeds maximum allowed size "
-            f"({_format_byte_limit(MAX_ARCHIVE_BYTES)})."
+            f"({format_byte_limit(MAX_ARCHIVE_BYTES)})."
         )
     return archive_proc.stdout
 
@@ -774,7 +754,7 @@ def resolve_latest_stable_git_tag(repo_root: Path = REPO_ROOT) -> str:
     validated_root = _validate_repo_root(repo_root)
     proc = _git_capture(["tag", "-l", "v*"], repo_root=validated_root)
     if proc.returncode != 0:
-        raise DeployRuntimeError(_sanitize_error_text(proc.stderr) or "Failed to list Git tags.")
+        raise DeployRuntimeError(sanitize_error_text(proc.stderr) or "Failed to list Git tags.")
     candidates: list[tuple[tuple[int, int, int], str]] = []
     for raw in proc.stdout.splitlines():
         tag = raw.strip()
@@ -833,16 +813,16 @@ def prepare_git_release_payload(
 
 def _validate_rollback_archive_path(archive_path: Path) -> Path:
     if _CONTROL_CHAR_RE.search(str(archive_path)):
-        safe_path = _sanitize_error_text(str(archive_path))
+        safe_path = sanitize_error_text(str(archive_path))
         raise DeployConfigError(f"Invalid rollback backup path: {safe_path!r}")
     try:
         resolved = archive_path.expanduser()
     except RuntimeError as err:
         raise DeployConfigError(
-            f"Could not expand rollback backup path: {_sanitize_error_text(str(err))}"
+            f"Could not expand rollback backup path: {sanitize_error_text(str(err))}"
         ) from err
     if _CONTROL_CHAR_RE.search(str(resolved)):
-        safe_path = _sanitize_error_text(str(resolved))
+        safe_path = sanitize_error_text(str(resolved))
         raise DeployConfigError(f"Invalid rollback backup path: {safe_path!r}")
     if resolved.is_symlink():
         raise DeployConfigError(
@@ -853,7 +833,7 @@ def _validate_rollback_archive_path(archive_path: Path) -> Path:
     if resolved.stat().st_size > MAX_ARCHIVE_BYTES:
         raise DeployConfigError(
             f"Rollback backup archive exceeds maximum allowed size "
-            f"({_format_byte_limit(MAX_ARCHIVE_BYTES)})."
+            f"({format_byte_limit(MAX_ARCHIVE_BYTES)})."
         )
     return resolved
 
@@ -893,7 +873,7 @@ def _run_frontend_build(spec: DeploySpec, repo_root: Path) -> None:
         ) from err
     except OSError as err:
         raise DeployRuntimeError(
-            f"Frontend build command failed to start: {_sanitize_error_text(str(err))}"
+            f"Frontend build command failed to start: {sanitize_error_text(str(err))}"
         ) from err
     if build_proc.returncode != 0:
         raise DeployRuntimeError("Frontend build failed; aborting deploy.")
@@ -920,10 +900,10 @@ def _run_bundle_check(spec: DeploySpec, repo_root: Path) -> None:
         ) from err
     except OSError as err:
         raise DeployConfigError(
-            f"Frontend bundle check failed to start: {_sanitize_error_text(str(err))}"
+            f"Frontend bundle check failed to start: {sanitize_error_text(str(err))}"
         ) from err
     if check_proc.returncode != 0:
-        detail = _strip_terminal_escapes(check_proc.stderr or check_proc.stdout).strip()
+        detail = strip_terminal_escapes(check_proc.stderr or check_proc.stdout).strip()
         raise DeployConfigError(
             "Frontend bundle is out of date. Run `make frontend-build` (or pass --build), "
             f"or pass --skip-build-check to bypass.\n{detail}"
@@ -967,8 +947,8 @@ def _describe_local_git_source(repo_root: Path) -> str:
         return "Local working tree"
     if branch_proc.returncode != 0 or sha_proc.returncode != 0:
         return "Local working tree"
-    branch = _sanitize_error_text(branch_proc.stdout)
-    sha = _sanitize_error_text(sha_proc.stdout)
+    branch = sanitize_error_text(branch_proc.stdout)
+    sha = sanitize_error_text(sha_proc.stdout)
     if not branch or not sha:
         return "Local working tree"
     dirty_suffix = ", dirty" if dirty_proc.returncode == 0 and dirty_proc.stdout.strip() else ""
@@ -990,7 +970,7 @@ def _build_verified_payload(
     raw_domain = manifest.get("domain")
     domain = raw_domain.strip() if isinstance(raw_domain, str) else ""
     if domain != spec.domain:
-        shown = _sanitize_error_text(repr(raw_domain))
+        shown = sanitize_error_text(repr(raw_domain))
         raise DeployConfigError(f"Manifest domain mismatch: expected {spec.domain!r}, got {shown}.")
     raw_version = manifest.get("version")
     version = raw_version.strip() if isinstance(raw_version, str) else ""

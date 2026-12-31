@@ -20,6 +20,7 @@ from typing import IO, Final, Protocol
 
 from tools._atomic_io import write_bytes_atomic
 
+from ._utils import format_byte_limit
 from .models import (
     MAX_ARCHIVE_FILES,
     MAX_EXTRACTED_BYTES,
@@ -62,12 +63,6 @@ class _BinaryReader(Protocol):
     """Minimal readable binary stream accepted by bounded copy helpers."""
 
     def read(self, size: int, /) -> bytes: ...
-
-
-def _format_byte_limit(max_bytes: int) -> str:
-    if max_bytes >= 1024 * 1024:
-        return f"{max_bytes // (1024 * 1024)} MiB"
-    return f"{max_bytes} bytes"
 
 
 def _validate_extraction_limits(
@@ -131,14 +126,14 @@ class _ExtractionTracker:
             raise DeployRuntimeError(f"Refusing archive entry with negative size: {declared_size}.")
         if self.total_bytes + declared_size > self.max_bytes:
             raise DeployRuntimeError(
-                f"Archive exceeds maximum safe extracted size ({_format_byte_limit(self.max_bytes)})."
+                f"Archive exceeds maximum safe extracted size ({format_byte_limit(self.max_bytes)})."
             )
 
     def record_bytes(self, byte_count: int) -> None:
         self.total_bytes += byte_count
         if self.total_bytes > self.max_bytes:
             raise DeployRuntimeError(
-                f"Archive exceeds maximum safe extracted size ({_format_byte_limit(self.max_bytes)})."
+                f"Archive exceeds maximum safe extracted size ({format_byte_limit(self.max_bytes)})."
             )
         if (
             self.total_bytes >= self.ratio_min_bytes

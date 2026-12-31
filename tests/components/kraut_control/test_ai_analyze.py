@@ -24,7 +24,7 @@ from custom_components.kraut_control.flows.options_schemas import FORM_PRIMARY_C
 from custom_components.kraut_control.frontend import build_dashboard_config
 from custom_components.kraut_control.services import ai as ai_service_mod
 
-from ._helpers import FakeWsConnection, make_growbox_entry, make_jpeg_bytes, make_tick
+from ._helpers import FakeWsConnection, make_growbox_entry, make_jpeg_bytes, make_tick, setup_tent
 
 
 @pytest.fixture(autouse=True)
@@ -47,29 +47,21 @@ async def _setup_tent(
     initial_phase: str = "early_flower",
     options: dict[str, Any] | None = None,
 ) -> MockConfigEntry:
-    hass.states.async_set("sensor.ai_t", "24.5")
-    hass.states.async_set("sensor.ai_h", "52.0")
-    hass.states.async_set("light.ai_led", "on")
-    hass.states.async_set("camera.ai_cam", "idle")
-    entry = make_growbox_entry(
+    return await setup_tent(
+        hass,
         entry_id=entry_id,
         unique_id=entry_id.lower(),
         name=name,
-        temp_sensors=("sensor.ai_t",),
-        humidity_sensors=("sensor.ai_h",),
-        genetics_type="photoperiod",
+        temp_sensor="sensor.ai_t",
+        humidity_sensor="sensor.ai_h",
+        temp_state="24.5",
+        humidity_state="52.0",
+        grow_light="light.ai_led",
+        extra_states={"camera.ai_cam": ("idle", None)},
         initial_phase=initial_phase,
         phase_day=14,
-        grow_light="light.ai_led",
-        lights_on_time="06:00:00",
-        carbon_filter_installed=True,
-        operating_mode="autopilot",
         options=options or {},
     )
-    entry.add_to_hass(hass)
-    assert await hass.config_entries.async_setup(entry.entry_id)
-    await hass.async_block_till_done()
-    return entry
 
 
 async def test_analyze_growbox_guards_lights_on_camera_and_capability_gating(

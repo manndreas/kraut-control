@@ -1,0 +1,55 @@
+name: Run HA Compatibility Pytest
+description: >-
+  Set up uv and Python, install a Home Assistant target channel and extra test
+  dependencies into an isolated venv, and run pytest while teeing output to
+  RUNNER_TEMP/pytest-compat.log.
+
+inputs:
+  python-version:
+    description: Python version to install via astral-sh/setup-uv.
+    required: true
+  channel:
+    description: Home Assistant compatibility channel name (beta or dev).
+    required: true
+  ha-spec:
+    description: PEP 508 requirement specifier for the Home Assistant target.
+    required: true
+  pytest-ha-spec:
+    description: PEP 508 requirement specifier for pytest-homeassistant.
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: Set up uv and Python
+      uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      with:
+        python-version: ${{ inputs.python-version }}
+
+    - name: Install Home Assistant ${{ inputs.channel }} and test dependencies
+      shell: bash
+      env:
+        PYTHON_VERSION: ${{ inputs.python-version }}
+        HA_SPEC: ${{ inputs.ha-spec }}
+        PYTEST_HA_SPEC: ${{ inputs.pytest-ha-spec }}
+      run: |
+        set -o pipefail
+        COMPAT_VENV="${RUNNER_TEMP}/.venv-compat"
+        uv venv --python "${PYTHON_VERSION}" "${COMPAT_VENV}"
+        uv pip install --python "${COMPAT_VENV}/bin/python" --prerelease=allow \
+          "${HA_SPEC}" \
+          "${PYTEST_HA_SPEC}" 2>&1 | tee "${RUNNER_TEMP}/pytest-compat.log"
+        EXTRA_DEPS_OUT="$(python3 -m tools.scheduled_ci_helpers compat-extra-deps --ha-venv "${COMPAT_VENV}")"
+        EXTRA_DEPS=()
+        if [ -n "${EXTRA_DEPS_OUT}" ]; then
+          mapfile -t EXTRA_DEPS <<< "${EXTRA_DEPS_OUT}"
+          uv pip install --python "${COMPAT_VENV}/bin/python" --prerelease=allow \
+            "${EXTRA_DEPS[@]}" 2>&1 | tee -a "${RUNNER_TEMP}/pytest-compat.log"
+        fi
+
+    - name: Run pytest against Home Assistant ${{ inputs.channel }}
+      shell: bash
+      run: |
+        set -o pipefail
+        "${RUNNER_TEMP}/.venv-compat/bin/pytest" -n auto --dist worksteal -q --no-header --tb=short \
+          2>&1 | tee "${RUNNER_TEMP}/pytest-compat.log"

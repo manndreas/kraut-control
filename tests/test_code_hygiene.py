@@ -123,6 +123,8 @@ FRONTEND_SKIP_ONLY_RE: Final = re.compile(
     r"|(?:fdescribe|fit|xdescribe|xit))\b[ \t]*\("
 )
 
+STALE_FILENAME_RE: Final = re.compile(r"(?<![a-z0-9])(?:wave|sprint)[_-]?\d+", re.IGNORECASE)
+
 ADR_REF_RE: Final = re.compile(r"\bADR-(\d+)\b")
 # Match ADR table rows ("| **ADR-N** |") rather than incidental bold mentions in prose.
 DOCUMENTED_ADR_RE: Final = re.compile(r"^\|\s*\*\*ADR-(\d+)\*\*\s*\|", re.MULTILINE)
@@ -366,6 +368,12 @@ def _scan_python_for_skips_and_reasonless_xfail(text: str) -> list[tuple[int, st
     return findings
 
 
+def _scan_filename_for_stale_label(filename: str) -> str | None:
+    """Return the matched sprint/wave label if ``filename`` embeds a stale milestone tag."""
+    match = STALE_FILENAME_RE.search(filename)
+    return match.group(0) if match is not None else None
+
+
 def test_scan_roots_and_excluded_dirs_exist() -> None:
     """Keep configured scan roots, excluded generated dirs, and ADR index valid and non-stale."""
     assert ADRS_DOC_PATH.is_file(), f"Missing ADR index document: {ADRS_DOC_PATH}"
@@ -400,6 +408,23 @@ def test_no_stale_tracking_ids_in_source_and_tests() -> None:
     assert not violations, (
         "Found stale review/backlog/roadmap IDs in code or tests "
         "(remove tracking tags and keep only 'why' comments):\n" + "\n".join(violations)
+    )
+
+
+def test_no_stale_sprint_or_wave_filenames() -> None:
+    """Forbid sprint/wave milestone labels (e.g. ``wave1b_*``) in source and test filenames."""
+    violations: list[str] = []
+    scanned = 0
+    for path in _iter_source_files(self_path=None):
+        scanned += 1
+        if (label := _scan_filename_for_stale_label(path.name)) is not None:
+            rel = path.relative_to(REPO_ROOT).as_posix()
+            violations.append(f"{rel} [stale_filename_label={label!r}]")
+
+    assert scanned > 100, "Expected to scan the full Python and TypeScript codebase"
+    assert not violations, (
+        "Found sprint/wave milestone labels in filenames "
+        "(use durable domain-based filenames instead):\n" + "\n".join(violations)
     )
 
 
@@ -758,3 +783,28 @@ def test_parse_documented_adrs_reads_table_and_rejects_duplicates() -> None:
     )
     with pytest.raises(ValueError, match=r"Duplicate ADR definitions.*\[2\]"):
         _parse_documented_adrs(duplicate_doc)
+
+
+def test_stale_filename_scanner_rejects_wave_and_sprint_labels() -> None:
+    """Verify filename guard catches wave/sprint labels and allows legitimate domain names."""
+    for bad in (
+        "wave1b_handoffs.test.ts",
+        "test_wave2_cleanup.py",
+        "wave-3-migration.ts",
+        "sprint_14_fixes.py",
+        "Sprint4.mjs",
+    ):
+        assert _scan_filename_for_stale_label(bad) is not None, (
+            f"Expected stale filename guard to reject {bad!r}"
+        )
+
+    for good in (
+        "cross_tab_handoffs.test.ts",
+        "wave_guide.py",
+        "microwave1_sensor.py",
+        "shortwave2.ts",
+        "sprint_planner.py",
+    ):
+        assert _scan_filename_for_stale_label(good) is None, (
+            f"Stale filename guard falsely rejected valid filename {good!r}"
+        )

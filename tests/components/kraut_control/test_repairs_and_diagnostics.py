@@ -1067,9 +1067,9 @@ async def test_loaded_uis_switched_repair_diagnostics_health_and_drying_conditio
 
     # Loaded tent setup for lockout repairs, diagnostics redaction, and health reporting
     hass.states.async_set("binary_sensor.leak", "off")
-    hass.states.async_set("valve.r7_z1", "closed", {"supported_features": 0})
-    hass.states.async_set("sensor.r7_vwc", "45.0")
-    tent = await create_tent(hass, "R7 Tent")
+    hass.states.async_set("valve.zone_1", "closed", {"supported_features": 0})
+    hass.states.async_set("sensor.vwc", "45.0")
+    tent = await create_tent(hass, "Repair Tent")
     irr_init = await hass.config_entries.subentries.async_init(
         (tent.entry_id, SUBENTRY_TYPE_IRRIGATION_ZONE),
         context={"source": config_entries.SOURCE_USER},
@@ -1077,11 +1077,11 @@ async def test_loaded_uis_switched_repair_diagnostics_health_and_drying_conditio
     irr_cfg = await hass.config_entries.subentries.async_configure(
         str(irr_init.get("flow_id")),
         {
-            CONF_ZONE_NAME: "R7 Zone",
-            CONF_IRRIGATION_ACTUATOR: "valve.r7_z1",
+            CONF_ZONE_NAME: "Zone 1",
+            CONF_IRRIGATION_ACTUATOR: "valve.zone_1",
             CONF_SUBSTRATE_TYPE: "coco_rockwool",
             CONF_IRRIGATION_MODE: IRRIGATION_MODE_MOISTURE_AUTOPILOT,
-            CONF_SOIL_MOISTURE_SENSOR: "sensor.r7_vwc",
+            CONF_SOIL_MOISTURE_SENSOR: "sensor.vwc",
             SECTION_IRRIGATION_SCHEDULE: {
                 CONF_INTERVAL_HOURS: 24,
                 CONF_PULSE_SECONDS: 12,
@@ -1098,26 +1098,26 @@ async def test_loaded_uis_switched_repair_diagnostics_health_and_drying_conditio
     await coord.async_refresh()
 
     # SwitchedPowerAdapter wrapping AcInfinityUisAdapter creates UIS conflict repair
-    hass.states.async_set("switch.r7_led_relay", "on")
-    hass.states.async_set("number.r7_led_uis", "6", {"min": 0, "max": 10})
-    hass.states.async_set("select.r7_led_mode", "Auto", {"options": ["Off", "On", "Auto"]})
+    hass.states.async_set("switch.led_relay", "on")
+    hass.states.async_set("number.led_uis", "6", {"min": 0, "max": 10})
+    hass.states.async_set("select.led_mode", "Auto", {"options": ["Off", "On", "Auto"]})
     inner_uis = AcInfinityUisAdapter(
         hass,
-        actuator_id="number.r7_led_uis",
+        actuator_id="number.led_uis",
         role=ActuatorRole.GROW_LIGHT,
-        speed_number_entity_id="number.r7_led_uis",
-        mode_select_entity_id="select.r7_led_mode",
+        speed_number_entity_id="number.led_uis",
+        mode_select_entity_id="select.led_mode",
     )
-    coord.adapters["number.r7_led_uis"] = SwitchedPowerAdapter(
+    coord.adapters["number.led_uis"] = SwitchedPowerAdapter(
         hass,
-        actuator_id="number.r7_led_uis",
+        actuator_id="number.led_uis",
         role=ActuatorRole.GROW_LIGHT,
-        power_switch_entity_id="switch.r7_led_relay",
+        power_switch_entity_id="switch.led_relay",
         control_adapter=inner_uis,
         override_tracker=coord.override_tracker,
     )
     sync_coordinator_repairs(coord, coord.data)
-    uis_dim_issue = f"{ISSUE_UIS_CONFLICT_PREFIX}{tent.entry_id}_number.r7_led_uis"
+    uis_dim_issue = f"{ISSUE_UIS_CONFLICT_PREFIX}{tent.entry_id}_number.led_uis"
     assert issue_reg.async_get_issue(DOMAIN, uis_dim_issue) is not None
 
     # Loaded lockout repair path + system_health P0 lockout reporting
@@ -1133,7 +1133,7 @@ async def test_loaded_uis_switched_repair_diagnostics_health_and_drying_conditio
     assert res_loaded_blocked.get("errors") == {"base": "lockout_condition_active"}
 
     health = await system_health_info(hass)
-    assert "R7 Tent (emergency_leak_lockout)" in health["active_safety_lockouts"]
+    assert "Repair Tent (emergency_leak_lockout)" in health["active_safety_lockouts"]
 
     # diagnostics redacts export_path, notes, and journal text inside runtime
     now_utc = datetime.now(tz=UTC)
@@ -1181,7 +1181,7 @@ async def test_loaded_uis_switched_repair_diagnostics_health_and_drying_conditio
         },
     )
     assert dry_cond(hass) is False
-    hass.states.async_set("binary_sensor.r7_tent_drying_equilibrium_reached", "on")
+    hass.states.async_set("binary_sensor.repair_tent_drying_equilibrium_reached", "on")
     assert dry_cond(hass) is True
 
 

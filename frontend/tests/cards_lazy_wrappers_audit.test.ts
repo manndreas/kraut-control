@@ -8,15 +8,7 @@ import {
 } from "../src/cards/lazy_wrappers.ts";
 import { CARD_METAS } from "../src/cards/meta.ts";
 import type { HomeAssistant } from "../src/types.ts";
-import { settle } from "./dom_helper.ts";
-
-function makeHass(overrides: Partial<HomeAssistant> = {}): HomeAssistant {
-  return {
-    language: "en",
-    callWS: async () => ({}) as never,
-    ...overrides,
-  };
-}
+import { createMockHass, settle } from "./dom_helper.ts";
 
 class BasicInnerCard extends HTMLElement {
   public events: string[] = [];
@@ -70,7 +62,7 @@ describe("lazy_wrappers lifecycle, races, security, and parity", () => {
     );
 
     const el = document.createElement(tag) as LovelaceCardElement;
-    const h1 = makeHass({ language: "de" });
+    const h1 = createMockHass({ language: "de" }).hass;
     el.setConfig({ type: `custom:${tag}`, growbox: "Tent 1" });
     el.hass = h1;
     assert.equal(el.hass, h1);
@@ -135,7 +127,7 @@ describe("lazy_wrappers lifecycle, races, security, and parity", () => {
 
     // Trailing config/hass updates while detached must not trigger network loads
     el.setConfig({ type: `custom:${tag}`, growbox: "After Detach" });
-    el.hass = makeHass();
+    el.hass = createMockHass().hass;
     await settle();
     assert.equal(attempts, 1);
 
@@ -324,7 +316,7 @@ describe("lazy_wrappers lifecycle, races, security, and parity", () => {
   test("assigns inner and clears cold-load chrome before attach so re-entrant connectedCallback delegates", async () => {
     const tag = "kc-audit-reentrant-connect";
     const reentrantCfg = { type: `custom:${tag}`, growbox: "Reentrant" };
-    const reentrantHass = makeHass({ language: "de" });
+    const reentrantHass = createMockHass({ language: "de" }).hass;
 
     let observedMinHeight: string | null = null;
     let observedAriaBusy: string | null = "unset";
@@ -428,13 +420,13 @@ describe("lazy_wrappers lifecycle, races, security, and parity", () => {
 
       // Still inside 15s backoff window
       now += 14_999;
-      el.hass = makeHass();
+      el.hass = createMockHass().hass;
       await settle();
       assert.equal(attempts, 1);
 
       // Cooldown expired -> next hass tick retries automatically
       now += 1;
-      el.hass = makeHass();
+      el.hass = createMockHass().hass;
       await settle();
       assert.equal(attempts, 2);
       assert.equal(el.querySelector(".kc-lazy-error"), null);
@@ -476,7 +468,7 @@ describe("lazy_wrappers lifecycle, races, security, and parity", () => {
     const el = document.createElement(tag) as LovelaceCardElement;
     // Whitespace-only config/locale fall through to trimmed hass.language " de_AT "
     el.setConfig({ type: `custom:${tag}`, language: "   " });
-    el.hass = makeHass({ locale: { language: "   " }, language: " de_AT " });
+    el.hass = createMockHass({ locale: { language: "   " }, language: " de_AT " }).hass;
     document.body.appendChild(el);
     await settle();
 

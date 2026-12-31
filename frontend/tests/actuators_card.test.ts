@@ -18,7 +18,12 @@ import type {
   ActuatorOverviewSensor,
   HomeAssistant,
 } from "../src/types.ts";
-import { createMockHass, mountCard, settle } from "./dom_helper.ts";
+import {
+  createMockHass,
+  mountCard,
+  shadowRootOf as requireShadowRoot,
+  settle,
+} from "./dom_helper.ts";
 import {
   makeActuatorDevice,
   makeActuatorSensor,
@@ -78,12 +83,6 @@ function listenNotifications(target: EventTarget = window): string[] {
     }
   });
   return messages;
-}
-
-function requireShadowRoot(el: HTMLElement): ShadowRoot {
-  const root = el.shadowRoot;
-  assert.ok(root, `Expected shadowRoot on <${el.tagName.toLowerCase()}>`);
-  return root;
 }
 
 function requireElement<T extends Element>(

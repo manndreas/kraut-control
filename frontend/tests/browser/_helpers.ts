@@ -164,6 +164,41 @@ export async function nextFrame(el?: { updateComplete?: Promise<boolean> } | nul
   });
 }
 
+/** Poll across animation frames until `predicate()` returns true or `timeoutMs` expires. */
+export async function waitForCondition(
+  host: LitHost,
+  predicate: () => boolean,
+  description: string,
+  timeoutMs = 2000,
+): Promise<void> {
+  const deadline = performance.now() + Math.max(0, timeoutMs);
+  for (;;) {
+    await nextFrame(host);
+    if (predicate()) {
+      return;
+    }
+    const remaining = deadline - performance.now();
+    if (remaining <= 0) {
+      break;
+    }
+    await new Promise<void>((resolve) => setTimeout(resolve, Math.min(10, remaining)));
+  }
+  throw new Error(
+    `Timed out after ${timeoutMs}ms waiting for ${description} in <${host.tagName.toLowerCase()}>`,
+  );
+}
+
+/** Return `host.shadowRoot`, asserting that it is attached. */
+export function requireShadow(host: Element, label?: string): ShadowRoot {
+  const root = host.shadowRoot;
+  const ctx = label ?? `<${host.tagName.toLowerCase()}>`;
+  expect(root, `${ctx}: shadowRoot missing`).not.toBeNull();
+  if (!root) {
+    throw new Error(`${ctx}: shadowRoot missing`);
+  }
+  return root;
+}
+
 /** Poll Shadow DOM across animation frames until `selector` appears or `timeoutMs` expires. */
 export async function waitForShadow<T extends Element>(
   host: LitHost,

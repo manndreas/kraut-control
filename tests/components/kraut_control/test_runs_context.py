@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import math
 from datetime import UTC, datetime, timedelta, timezone, tzinfo
 from types import SimpleNamespace
 from typing import Any
@@ -27,6 +26,7 @@ from custom_components.kraut_control.runs.context import (
 )
 
 from ._helpers import make_tick
+from ._stubs import is_positive_zero
 
 
 class _NullOffsetTZ(tzinfo):
@@ -40,10 +40,6 @@ class _NullOffsetTZ(tzinfo):
 
     def tzname(self, dt: datetime | None) -> str | None:
         return None
-
-
-def _is_positive_zero(value: float) -> bool:
-    return value == 0.0 and math.copysign(1.0, value) == 1.0
 
 
 def _make_metrics(leaf_vpd_kpa: Any) -> PsychrometricMetrics:
@@ -224,7 +220,7 @@ def test_live_climate_context_sanitizes_non_finite_bool_and_negative_zero() -> N
     neg_zero = live_climate_context(_make_coordinator(temp_c=-0.0, rh_pct=-0.0, leaf_vpd_kpa=-0.0))
     assert neg_zero == (0.0, 0.0, 0.0)
     for val in neg_zero:
-        assert val is not None and _is_positive_zero(val)
+        assert val is not None and is_positive_zero(val)
 
 
 @pytest.mark.parametrize(

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import replace
 from datetime import UTC, datetime, time, timedelta, timezone
 from enum import Enum
@@ -51,11 +51,9 @@ from custom_components.kraut_control.const import (
 from custom_components.kraut_control.coordinator import (
     GrowboxCoordinatorData,
     IrrigationZoneRuntime,
-    KrautControlCoordinator,
     ResolvedPhotoperiod,
 )
 from custom_components.kraut_control.coordinator.read_models import (
-    ReadModelCache,
     RunEnergyProjection,
 )
 from custom_components.kraut_control.engine import (
@@ -121,6 +119,8 @@ from custom_components.kraut_control.sensor import (
     async_setup_entry,
 )
 
+from ._stubs import FakeEntityCoordinator, as_coordinator, make_subentry
+
 _BASE_NOW = datetime(2026, 6, 15, 12, 0, tzinfo=UTC)
 _CET_PLUS_2 = timezone(timedelta(hours=2))
 
@@ -131,8 +131,8 @@ class _LegacyStrEnum(str, Enum):  # noqa: UP042
     OPTIMAL = "optimal"
 
 
-class _FakeCoordinator:
-    """Minimal typed stand-in for ``KrautControlCoordinator`` used by sensor unit tests."""
+class _FakeCoordinator(FakeEntityCoordinator):
+    """Typed stand-in adding photoperiod helpers for sensor unit tests."""
 
     def __init__(
         self,
@@ -147,50 +147,17 @@ class _FakeCoordinator:
         adapters: Mapping[str, object] | None = None,
         state_revision: int = 1,
     ) -> None:
-        self.hass = hass
-        self.entry = entry
-        self.data = data
-        self.stored_state = stored_state if stored_state is not None else StoredGrowboxState()
-        self.last_update_success = last_update_success
+        super().__init__(
+            hass,
+            entry,
+            data=data,
+            stored_state=stored_state,
+            last_update_success=last_update_success,
+            adapters=adapters,
+            state_revision=state_revision,
+        )
         self._currently_lights_on = currently_lights_on
         self._scheduled_lights_on = scheduled_lights_on
-        self.adapters = dict(adapters) if adapters is not None else {}
-        self.read_model_cache = ReadModelCache()
-        self.state_revision = state_revision
-
-    @property
-    def lung_room_subentry(self) -> ConfigSubentry | None:
-        """Mirror ``KrautControlCoordinator.lung_room_subentry``."""
-        for sub in self.entry.subentries.values():
-            if sub.subentry_type == SUBENTRY_TYPE_LUNG_ROOM:
-                return cast(ConfigSubentry, sub)
-        return None
-
-    @property
-    def curing_container_subentries(self) -> tuple[ConfigSubentry, ...]:
-        """Mirror ``KrautControlCoordinator.curing_container_subentries``."""
-        return tuple(
-            sub
-            for sub in self.entry.subentries.values()
-            if sub.subentry_type == SUBENTRY_TYPE_CURING_CONTAINER
-        )
-
-    @property
-    def irrigation_zone_subentries(self) -> tuple[ConfigSubentry, ...]:
-        """Mirror ``KrautControlCoordinator.irrigation_zone_subentries``."""
-        return tuple(
-            sub
-            for sub in self.entry.subentries.values()
-            if sub.subentry_type == SUBENTRY_TYPE_IRRIGATION_ZONE
-        )
-
-    def async_add_listener(
-        self,
-        _update_callback: Callable[[], None],
-        _context: object = None,
-    ) -> Callable[[], None]:
-        """Register a no-op listener matching ``DataUpdateCoordinator.async_add_listener``."""
-        return lambda: None
 
     def is_currently_lights_on(self) -> bool:
         """Return configured photoperiod lights-on state."""
@@ -222,31 +189,9 @@ class _FakeCoordinator:
         )
 
 
-def _as_coord(fake: _FakeCoordinator) -> KrautControlCoordinator:
-    """Cast the lightweight test double to ``KrautControlCoordinator``."""
-    return cast(KrautControlCoordinator, fake)
-
-
 def _as_entry(entry: MockConfigEntry) -> KrautControlConfigEntry:
     """Cast ``MockConfigEntry`` to ``KrautControlConfigEntry``."""
     return cast(KrautControlConfigEntry, entry)
-
-
-def _make_subentry(
-    *,
-    subentry_id: str,
-    subentry_type: str,
-    title: str,
-    data: Mapping[str, object] | None = None,
-) -> ConfigSubentry:
-    """Create an immutable ``ConfigSubentry`` test fixture."""
-    return ConfigSubentry(
-        data=MappingProxyType(dict(data) if data is not None else {}),
-        subentry_id=subentry_id,
-        subentry_type=subentry_type,
-        title=title,
-        unique_id=f"{subentry_type}:{subentry_id}",
-    )
 
 
 def _attach_subentry(entry: MockConfigEntry, sub: ConfigSubentry) -> None:
@@ -486,7 +431,7 @@ def test_exports_and_description_contracts(hass: HomeAssistant) -> None:
     assert _growbox_desc("daily_light_integral").state_class is SensorStateClass.TOTAL_INCREASING
 
     entry = MockConfigEntry(domain=DOMAIN, entry_id="e_meta", title="Tent", data={})
-    coord = _as_coord(_FakeCoordinator(hass, entry))
+    coord = as_coordinator(_FakeCoordinator(hass, entry))
     default_desc = KrautControlSensorDescription(key="custom", value_fn=lambda _d: 1)
     assert default_desc.capability_fn(coord) is True
 
@@ -574,7 +519,7 @@ def test_capability_gates_reject_blank_and_non_string_entity_ids(hass: HomeAssis
             data={},
             options={CONF_CO2_SENSOR: bad_eid, CONF_PPFD_SENSOR: bad_eid},
         )
-        coord = _as_coord(_FakeCoordinator(hass, entry))
+        coord = as_coordinator(_FakeCoordinator(hass, entry))
         assert co2_desc.capability_fn(coord) is False
         assert dli_desc.capability_fn(coord) is False
         assert nlt_desc.capability_fn(coord) is False
@@ -591,7 +536,7 @@ def test_capability_gates_reject_blank_and_non_string_entity_ids(hass: HomeAssis
             CONF_PPFD_SENSOR: "  sensor.tent_ppfd  ",
         },
     )
-    measured_coord = _as_coord(_FakeCoordinator(hass, measured_entry))
+    measured_coord = as_coordinator(_FakeCoordinator(hass, measured_entry))
     assert co2_desc.capability_fn(measured_coord) is True
     assert dli_desc.capability_fn(measured_coord) is True
     assert sensor_mod._dli_extra_attributes(measured_coord) == {"source": "measured"}
@@ -605,7 +550,7 @@ def test_capability_gates_reject_blank_and_non_string_entity_ids(hass: HomeAssis
             data={CONF_DEVICE_BINDINGS: light_bindings},
             options={CONF_PPFD_SENSOR: "   ", CONF_NOMINAL_PPFD_UMOL: bad_ppfd},
         )
-        assert dli_desc.capability_fn(_as_coord(_FakeCoordinator(hass, est_bad))) is False
+        assert dli_desc.capability_fn(as_coordinator(_FakeCoordinator(hass, est_bad))) is False
 
     est_ok = MockConfigEntry(
         domain=DOMAIN,
@@ -614,7 +559,7 @@ def test_capability_gates_reject_blank_and_non_string_entity_ids(hass: HomeAssis
         data={CONF_DEVICE_BINDINGS: light_bindings},
         options={CONF_PPFD_SENSOR: "   ", CONF_NOMINAL_PPFD_UMOL: 850.0},
     )
-    est_coord = _as_coord(_FakeCoordinator(hass, est_ok))
+    est_coord = as_coordinator(_FakeCoordinator(hass, est_ok))
     assert nlt_desc.capability_fn(est_coord) is True
     assert dli_desc.capability_fn(est_coord) is True
     assert sensor_mod._dli_extra_attributes(est_coord) == {
@@ -629,14 +574,14 @@ def test_capability_gates_reject_blank_and_non_string_entity_ids(hass: HomeAssis
         title="Tent",
         data={CONF_DEVICE_BINDINGS: exhaust_bindings, CONF_CARBON_FILTER_INSTALLED: None},
     )
-    assert akf_desc.capability_fn(_as_coord(_FakeCoordinator(hass, akf_default))) is True
+    assert akf_desc.capability_fn(as_coordinator(_FakeCoordinator(hass, akf_default))) is True
     akf_false = MockConfigEntry(
         domain=DOMAIN,
         entry_id="e_akf_off",
         title="Tent",
         data={CONF_DEVICE_BINDINGS: exhaust_bindings, CONF_CARBON_FILTER_INSTALLED: False},
     )
-    assert akf_desc.capability_fn(_as_coord(_FakeCoordinator(hass, akf_false))) is False
+    assert akf_desc.capability_fn(as_coordinator(_FakeCoordinator(hass, akf_false))) is False
 
     # Subentry entity-ID capability gates reject blank/non-string values.
     sub_gates = (
@@ -663,7 +608,7 @@ async def test_async_setup_entry_bare_and_full_configurations(hass: HomeAssistan
     )
     bare_entry.add_to_hass(hass)
     bare_entry.runtime_data = SimpleNamespace(
-        coordinator=_as_coord(_FakeCoordinator(hass, bare_entry, data=None))
+        coordinator=as_coordinator(_FakeCoordinator(hass, bare_entry, data=None))
     )
     bare_calls: list[tuple[list[Entity], str | None]] = []
 
@@ -706,18 +651,18 @@ async def test_async_setup_entry_bare_and_full_configurations(hass: HomeAssistan
             CONF_POWER_SENSOR: "sensor.power",
         },
     )
-    lung_sub = _make_subentry(
+    lung_sub = make_subentry(
         subentry_id="sub_lung",
         subentry_type=SUBENTRY_TYPE_LUNG_ROOM,
         title="Cellar",
     )
-    jar_sub = _make_subentry(
+    jar_sub = make_subentry(
         subentry_id="sub_jar",
         subentry_type=SUBENTRY_TYPE_CURING_CONTAINER,
         title="Jar 1",
         data={CONF_CONTAINER_TEMP_SENSOR: "sensor.jar1_temp"},
     )
-    irr_sub = _make_subentry(
+    irr_sub = make_subentry(
         subentry_id="sub_irr",
         subentry_type=SUBENTRY_TYPE_IRRIGATION_ZONE,
         title="Bed 1",
@@ -733,7 +678,7 @@ async def test_async_setup_entry_bare_and_full_configurations(hass: HomeAssistan
     _attach_subentry(full_entry, irr_sub)
     full_entry.add_to_hass(hass)
     full_entry.runtime_data = SimpleNamespace(
-        coordinator=_as_coord(_FakeCoordinator(hass, full_entry, data=_make_data()))
+        coordinator=as_coordinator(_FakeCoordinator(hass, full_entry, data=_make_data()))
     )
     full_calls: list[tuple[list[Entity], str | None]] = []
 
@@ -772,12 +717,12 @@ async def test_async_setup_entry_bare_and_full_configurations(hass: HomeAssistan
 def test_cold_boot_none_data_guards_across_all_sensor_classes(hass: HomeAssistant) -> None:
     """Every sensor property and helper must return None/empty safely when coordinator.data is None."""
     entry = MockConfigEntry(domain=DOMAIN, entry_id="entry_cold", title="Cold Tent", data={})
-    lung_sub = _make_subentry(
+    lung_sub = make_subentry(
         subentry_id="sub_lung_cold",
         subentry_type=SUBENTRY_TYPE_LUNG_ROOM,
         title="Room",
     )
-    jar_sub = _make_subentry(
+    jar_sub = make_subentry(
         subentry_id="sub_jar_cold",
         subentry_type=SUBENTRY_TYPE_CURING_CONTAINER,
         title="Jar",
@@ -785,7 +730,7 @@ def test_cold_boot_none_data_guards_across_all_sensor_classes(hass: HomeAssistan
     _attach_subentry(entry, lung_sub)
     _attach_subentry(entry, jar_sub)
     entry.add_to_hass(hass)
-    coord = _as_coord(_FakeCoordinator(hass, entry, data=None))
+    coord = as_coordinator(_FakeCoordinator(hass, entry, data=None))
 
     for desc in GROWBOX_SENSOR_DESCRIPTIONS:
         ent = KrautControlSensor(coord, desc)
@@ -887,7 +832,7 @@ def test_timestamp_sensors_normalize_naive_and_offset_datetimes(hass: HomeAssist
 
     naive_start = datetime(2026, 6, 1, 6, 0)
     run_energy_desc = _growbox_desc("run_energy")
-    coord = _as_coord(
+    coord = as_coordinator(
         _FakeCoordinator(
             hass,
             entry,
@@ -917,7 +862,9 @@ def test_next_light_transition_attributes_modes_and_shift(hass: HomeAssistant) -
 
     # Locked off / 0h / NaN -> continuous_dark.
     dark_targets = replace(resolve_effective_targets(GrowthPhase.DRYING), lock_light_off=True)
-    dark_coord = _as_coord(_FakeCoordinator(hass, entry, data=_make_data(targets=dark_targets)))
+    dark_coord = as_coordinator(
+        _FakeCoordinator(hass, entry, data=_make_data(targets=dark_targets))
+    )
     dark_attrs = sensor_mod._next_light_transition_attributes(dark_coord)
     assert dark_attrs["next_state"] == "continuous_dark"
     assert dark_attrs["lights_on_shift"] is None
@@ -927,7 +874,7 @@ def test_next_light_transition_attributes_modes_and_shift(hass: HomeAssistant) -
         hours_on=float("nan"),
         hours_off=float("inf"),
     )
-    nan_coord = _as_coord(_FakeCoordinator(hass, entry, data=_make_data(targets=nan_targets)))
+    nan_coord = as_coordinator(_FakeCoordinator(hass, entry, data=_make_data(targets=nan_targets)))
     nan_attrs = sensor_mod._next_light_transition_attributes(nan_coord)
     assert nan_attrs["next_state"] == "continuous_dark"
     assert nan_attrs["hours_on"] is None
@@ -937,7 +884,9 @@ def test_next_light_transition_attributes_modes_and_shift(hass: HomeAssistant) -
     cont_targets = replace(
         resolve_effective_targets(GrowthPhase.EARLY_VEG), hours_on=24.0, hours_off=0.0
     )
-    cont_coord = _as_coord(_FakeCoordinator(hass, entry, data=_make_data(targets=cont_targets)))
+    cont_coord = as_coordinator(
+        _FakeCoordinator(hass, entry, data=_make_data(targets=cont_targets))
+    )
     assert sensor_mod._next_light_transition_attributes(cont_coord)["next_state"] == (
         "continuous_light"
     )
@@ -954,7 +903,7 @@ def test_next_light_transition_attributes_modes_and_shift(hass: HomeAssistant) -
         next_step_at_utc=datetime(2026, 6, 16, 6, 0),
     )
     on_data = _make_data(counters=PersistentCounters(lights_on_shift=shift_later))
-    on_coord = _as_coord(_FakeCoordinator(hass, entry, data=on_data, scheduled_lights_on=True))
+    on_coord = as_coordinator(_FakeCoordinator(hass, entry, data=on_data, scheduled_lights_on=True))
     on_attrs = sensor_mod._next_light_transition_attributes(on_coord)
     assert on_attrs["next_state"] == "off"
     assert on_attrs["lights_on_shift"] == {
@@ -979,7 +928,9 @@ def test_next_light_transition_attributes_modes_and_shift(hass: HomeAssistant) -
         next_step_at_utc=None,
     )
     off_data = _make_data(counters=PersistentCounters(lights_on_shift=shift_earlier))
-    off_coord = _as_coord(_FakeCoordinator(hass, entry, data=off_data, scheduled_lights_on=False))
+    off_coord = as_coordinator(
+        _FakeCoordinator(hass, entry, data=off_data, scheduled_lights_on=False)
+    )
     off_attrs = sensor_mod._next_light_transition_attributes(off_coord)
     assert off_attrs["next_state"] == "on"
     shift_dict = cast(dict[str, object], off_attrs["lights_on_shift"])
@@ -1036,7 +987,7 @@ def test_status_extra_attributes_timers_conflicts_limits_and_dark_guard(
             ),
         ),
     )
-    coord = _as_coord(_FakeCoordinator(hass, entry, data=data, stored_state=stored))
+    coord = as_coordinator(_FakeCoordinator(hass, entry, data=data, stored_state=stored))
     attrs = sensor_mod._status_extra_attributes(coord)
     assert attrs is not None
     assert attrs["maintenance_pause_active"] is True
@@ -1064,7 +1015,7 @@ def test_status_extra_attributes_timers_conflicts_limits_and_dark_guard(
         climate_conflict=cast(Any, "   "),
         actuators=data.snapshot.actuators,
     )
-    headless_coord = _as_coord(
+    headless_coord = as_coordinator(
         _FakeCoordinator(
             None,
             entry,
@@ -1236,7 +1187,7 @@ def test_enum_telemetry_metrics_and_lung_room_sensors(hass: HomeAssistant) -> No
     )
 
     # Lung-Room status attributes: no arb, active pre-cooling, missing lung_env, non-finite offset.
-    no_arb_coord = _as_coord(_FakeCoordinator(hass, entry, data=no_metrics))
+    no_arb_coord = as_coordinator(_FakeCoordinator(hass, entry, data=no_metrics))
     no_arb_attrs = sensor_mod._lung_room_status_attributes(no_arb_coord)
     assert no_arb_attrs is not None
     assert no_arb_attrs["winning_growbox_id"] is None
@@ -1262,7 +1213,7 @@ def test_enum_telemetry_metrics_and_lung_room_sensors(hass: HomeAssistant) -> No
     )
     precool_data = _make_data(room_arbitration=precool_arb)
     precool_attrs = sensor_mod._lung_room_status_attributes(
-        _as_coord(_FakeCoordinator(hass, entry, data=precool_data))
+        as_coordinator(_FakeCoordinator(hass, entry, data=precool_data))
     )
     assert precool_attrs is not None
     assert precool_attrs["pre_cooling_active"] is True
@@ -1280,7 +1231,7 @@ def test_enum_telemetry_metrics_and_lung_room_sensors(hass: HomeAssistant) -> No
         room_arbitration=no_target_arb,
     )
     no_temp_attrs = sensor_mod._lung_room_status_attributes(
-        _as_coord(_FakeCoordinator(hass, entry, data=no_temp_data))
+        as_coordinator(_FakeCoordinator(hass, entry, data=no_temp_data))
     )
     assert no_temp_attrs is not None
     assert no_temp_attrs["cooling_feasible"] is None
@@ -1295,7 +1246,7 @@ def test_run_day_attributes_and_archived_summary(hass: HomeAssistant) -> None:
         counters=PersistentCounters(run_started_at=datetime(2026, 6, 1, 8, 0)),
         current_run_metadata=RunMetadata(run_name="Summer Grow"),
     )
-    coord = _as_coord(_FakeCoordinator(hass, entry, stored_state=state))
+    coord = as_coordinator(_FakeCoordinator(hass, entry, stored_state=state))
     attrs = sensor_mod._run_day_extra_attributes(coord)
     assert attrs["run_number"] == 1
     assert attrs["run_name"] == "Summer Grow"
@@ -1332,7 +1283,7 @@ async def test_lifetime_energy_sensor_restore_cold_boot_rollover_and_overflow(
 
     # 1) Cold-boot restore -> first tick does not double-count current_run_kwh.
     cold_fake = _FakeCoordinator(hass, entry, data=None)
-    cold_sensor = KrautControlLifetimeEnergySensor(_as_coord(cold_fake))
+    cold_sensor = KrautControlLifetimeEnergySensor(as_coordinator(cold_fake))
     cold_sensor.hass = hass
     with patch.object(
         cold_sensor,
@@ -1404,7 +1355,7 @@ async def test_lifetime_energy_sensor_restore_cold_boot_rollover_and_overflow(
             )
         ),
     )
-    warm_sensor = KrautControlLifetimeEnergySensor(_as_coord(warm_fake))
+    warm_sensor = KrautControlLifetimeEnergySensor(as_coordinator(warm_fake))
     warm_sensor.hass = hass
     assert warm_sensor.native_value == 20.0
     with patch.object(warm_sensor, "async_get_last_sensor_data", AsyncMock(return_value=None)):
@@ -1435,7 +1386,7 @@ def test_run_cost_sensor_tariff_overflow_and_archived_summary(hass: HomeAssistan
     hass.config.currency = "EUR"
 
     fake = _FakeCoordinator(hass, entry, data=_make_data())
-    sensor = KrautControlRunCostSensor(_as_coord(fake))
+    sensor = KrautControlRunCostSensor(as_coordinator(fake))
     assert sensor.native_unit_of_measurement is None
     sensor.hass = hass
     assert sensor.native_unit_of_measurement == "EUR"
@@ -1457,7 +1408,7 @@ def test_run_cost_sensor_tariff_overflow_and_archived_summary(hass: HomeAssistan
         options={CONF_ELECTRICITY_PRICE_PER_KWH: 10.0},
     )
     huge_sensor = KrautControlRunCostSensor(
-        _as_coord(
+        as_coordinator(
             _FakeCoordinator(
                 hass,
                 entry_huge,
@@ -1477,7 +1428,7 @@ def test_run_cost_sensor_tariff_overflow_and_archived_summary(hass: HomeAssistan
         data={},
         options={CONF_ELECTRICITY_PRICE_PER_KWH: -0.5},
     )
-    assert sensor_mod._electricity_price(_as_coord(_FakeCoordinator(hass, neg_entry))) == 0.0
+    assert sensor_mod._electricity_price(as_coordinator(_FakeCoordinator(hass, neg_entry))) == 0.0
     bad_entry = MockConfigEntry(
         domain=DOMAIN,
         entry_id="e_bad_price",
@@ -1486,7 +1437,7 @@ def test_run_cost_sensor_tariff_overflow_and_archived_summary(hass: HomeAssistan
         options={CONF_ELECTRICITY_PRICE_PER_KWH: float("nan")},
     )
     assert (
-        sensor_mod._electricity_price(_as_coord(_FakeCoordinator(hass, bad_entry)))
+        sensor_mod._electricity_price(as_coordinator(_FakeCoordinator(hass, bad_entry)))
         == DEFAULT_ELECTRICITY_PRICE_PER_KWH
     )
 
@@ -1572,7 +1523,7 @@ def test_projected_run_cost_sensor_warmup_forecast_genetics_and_role_energy(
         )
     )
     fake = _FakeCoordinator(hass, entry, data=warmup_data, stored_state=warmup_state)
-    proj_sensor = KrautControlProjectedRunCostSensor(_as_coord(fake))
+    proj_sensor = KrautControlProjectedRunCostSensor(as_coordinator(fake))
     assert proj_sensor.native_unit_of_measurement is None
     proj_sensor.hass = hass
     assert proj_sensor.native_unit_of_measurement == "USD"
@@ -1633,17 +1584,17 @@ def test_projected_run_cost_sensor_warmup_forecast_genetics_and_role_energy(
 def test_detached_subentry_safety_and_subentry_sensors(hass: HomeAssistant) -> None:
     """Verify availability, detached-subentry safety, type checks, and subentry sensor telemetry."""
     entry = MockConfigEntry(domain=DOMAIN, entry_id="e_sub", title="Tent", data={})
-    lung_sub = _make_subentry(
+    lung_sub = make_subentry(
         subentry_id="sub_lung_1",
         subentry_type=SUBENTRY_TYPE_LUNG_ROOM,
         title="Room",
     )
-    jar_sub = _make_subentry(
+    jar_sub = make_subentry(
         subentry_id="sub_jar_1",
         subentry_type=SUBENTRY_TYPE_CURING_CONTAINER,
         title="Jar 1",
     )
-    irr_sub = _make_subentry(
+    irr_sub = make_subentry(
         subentry_id="sub_irr_1",
         subentry_type=SUBENTRY_TYPE_IRRIGATION_ZONE,
         title="Bed 1",
@@ -1668,7 +1619,7 @@ def test_detached_subentry_safety_and_subentry_sensors(hass: HomeAssistant) -> N
             irrigation_zones={"sub_irr_1": irr_rt},
         ),
     )
-    coord = _as_coord(fake)
+    coord = as_coordinator(fake)
 
     # Mismatched subentry_type is rejected loudly in KrautControlSubentrySensor.__init__.
     with pytest.raises(ValueError, match="requires a"):
@@ -1703,7 +1654,7 @@ def test_detached_subentry_safety_and_subentry_sensors(hass: HomeAssistant) -> N
     # Replacing ID with a different subentry_type still counts as detached.
     _attach_subentry(
         entry,
-        _make_subentry(
+        make_subentry(
             subentry_id="sub_lung_1",
             subentry_type=SUBENTRY_TYPE_CURING_CONTAINER,
             title="Wrong Type",
@@ -1809,7 +1760,7 @@ def test_write_signature_gating_on_stability_and_projected_cost(hass: HomeAssist
 
     # 1) stability_score: cold boot (None data), unavailable, flat value + drifting run_avg, change.
     fake = _FakeCoordinator(hass, entry, data=None)
-    coord = _as_coord(fake)
+    coord = as_coordinator(fake)
     stab = KrautControlSensor(coord, _growbox_desc("stability_score"))
     stab.hass = hass
     stab.entity_id = "sensor.gate_tent_stability_score"
@@ -1862,7 +1813,7 @@ def test_write_signature_gating_on_stability_and_projected_cost(hass: HomeAssist
 
     # 2) KrautControlProjectedRunCostSensor: cold boot, unavailable, warmup drift, completed change.
     proj_fake = _FakeCoordinator(hass, entry, data=None)
-    proj = KrautControlProjectedRunCostSensor(_as_coord(proj_fake))
+    proj = KrautControlProjectedRunCostSensor(as_coordinator(proj_fake))
     proj.hass = hass
     proj.entity_id = "sensor.gate_tent_projected_run_electricity_cost"
     assert proj._write_signature() == (True, "EUR", None)
@@ -1943,7 +1894,7 @@ def test_projected_run_cost_sensor_mother_mode_rolling_30d_and_warmup_attrs(
             )
         ),
     )
-    sensor_w = sensor_mod.KrautControlProjectedRunCostSensor(_as_coord(fake_warmup))
+    sensor_w = sensor_mod.KrautControlProjectedRunCostSensor(as_coordinator(fake_warmup))
     assert sensor_w.native_value is None
     w_attrs = sensor_w.extra_state_attributes
     assert w_attrs is not None
@@ -1968,7 +1919,7 @@ def test_projected_run_cost_sensor_mother_mode_rolling_30d_and_warmup_attrs(
             )
         ),
     )
-    sensor_r = sensor_mod.KrautControlProjectedRunCostSensor(_as_coord(fake_ready))
+    sensor_r = sensor_mod.KrautControlProjectedRunCostSensor(as_coordinator(fake_ready))
     assert sensor_r.native_value == pytest.approx(36.0, abs=0.05)
     r_attrs = sensor_r.extra_state_attributes
     assert r_attrs is not None
@@ -1988,7 +1939,7 @@ def test_projected_run_cost_sensor_mother_mode_rolling_30d_and_warmup_attrs(
         stored_state=std_state,
         data=fake_ready.data,
     )
-    sensor_s = sensor_mod.KrautControlProjectedRunCostSensor(_as_coord(fake_std))
+    sensor_s = sensor_mod.KrautControlProjectedRunCostSensor(as_coordinator(fake_std))
     s_attrs = sensor_s.extra_state_attributes
     assert s_attrs is not None
     assert "run_type" not in s_attrs

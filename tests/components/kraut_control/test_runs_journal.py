@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import math
-from datetime import UTC, date, datetime, timedelta, timezone, tzinfo
+from datetime import UTC, date, datetime, timedelta, timezone
 from types import MappingProxyType
 from unittest.mock import AsyncMock, MagicMock, patch
 from zoneinfo import ZoneInfo
@@ -38,21 +38,7 @@ from custom_components.kraut_control.runs.journal import (
     validate_timestamp_in_run_bounds,
 )
 
-
-class _NullOffsetTz(tzinfo):
-    """Custom tzinfo returning ``None`` from ``utcoffset`` (treated as naive by Python)."""
-
-    def utcoffset(self, dt: datetime | None) -> timedelta | None:
-        del dt
-        return None
-
-    def dst(self, dt: datetime | None) -> timedelta | None:
-        del dt
-        return None
-
-    def tzname(self, dt: datetime | None) -> str | None:
-        del dt
-        return None
+from ._stubs import NullOffsetTz
 
 
 class _EmptyStringObj:
@@ -117,7 +103,7 @@ def test_parse_journal_timestamp_valid_inputs_and_dst_handling() -> None:
         # Naive datetimes and tzinfo with utcoffset() == None use HA local time (CEST = UTC+2).
         naive_summer = datetime(2026, 6, 10, 14, 30)
         assert parse_journal_timestamp(naive_summer) == datetime(2026, 6, 10, 12, 30, tzinfo=UTC)
-        null_offset_dt = datetime(2026, 6, 10, 14, 30, tzinfo=_NullOffsetTz())
+        null_offset_dt = datetime(2026, 6, 10, 14, 30, tzinfo=NullOffsetTz())
         assert parse_journal_timestamp(null_offset_dt) == datetime(2026, 6, 10, 12, 30, tzinfo=UTC)
 
         # Winter local time (CET = UTC+1).

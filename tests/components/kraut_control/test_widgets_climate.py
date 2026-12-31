@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import math
 from dataclasses import replace
-from datetime import UTC, datetime, time, timedelta, tzinfo
+from datetime import UTC, datetime, time
 from types import MappingProxyType, SimpleNamespace
 from typing import Any, cast
 from unittest.mock import patch
@@ -65,24 +65,11 @@ from custom_components.kraut_control.frontend.widgets.common import (
 from custom_components.kraut_control.identifiers import entity_unique_id
 from custom_components.kraut_control.models import (
     KrautControlConfigEntry,
-    KrautControlRuntimeData,
 )
 
 from ._helpers import assert_matches_typeddict, make_growbox_entry
+from ._stubs import NullOffsetTz, make_runtime_data
 from ._widget_test_helpers import setup_widget_tent
-
-
-class _NullOffsetTz(tzinfo):
-    """Timezone stub returning ``None`` from ``utcoffset()`` to test naive-tz fallback."""
-
-    def utcoffset(self, dt: datetime | None) -> timedelta | None:
-        return None
-
-    def tzname(self, dt: datetime | None) -> str | None:
-        return None
-
-    def dst(self, dt: datetime | None) -> timedelta | None:
-        return None
 
 
 def _assert_no_negative_zero_and_strict_json(payload: object, *, label: str) -> None:
@@ -108,27 +95,6 @@ def _assert_valid_climate_payload(payload: ClimateTargetsPayload, *, label: str)
     """Validate schema compliance, strict JSON finiteness, and canonical positive zero."""
     assert_matches_typeddict(payload, ClimateTargetsPayload, label=label)
     _assert_no_negative_zero_and_strict_json(payload, label=label)
-
-
-def _make_runtime_data(
-    *,
-    is_unloading: bool = False,
-    lung_room_subentry: object = None,
-    operating_mode: OperatingMode = OperatingMode.AUTOPILOT,
-) -> KrautControlRuntimeData:
-    coord = SimpleNamespace(
-        is_unloading=is_unloading,
-        lung_room_subentry=lung_room_subentry,
-        stored_state=SimpleNamespace(operating_mode=operating_mode),
-    )
-    return KrautControlRuntimeData(
-        store=cast(Any, SimpleNamespace()),
-        state=cast(Any, SimpleNamespace()),
-        startup_grace=cast(Any, SimpleNamespace()),
-        override_tracker=cast(Any, SimpleNamespace()),
-        adapters={},
-        coordinator=cast(Any, coord),
-    )
 
 
 def test_numeric_sanitization_helpers_guard_non_finite_overflow_and_negative_zero() -> None:
@@ -247,7 +213,7 @@ def test_photoperiod_mode_and_dark_intervals_dst_naive_and_edge_cases() -> None:
     )
 
     # Custom tzinfo whose utcoffset() is None falls back cleanly to UTC.
-    null_tz_dt = datetime(2026, 6, 15, 12, 0, tzinfo=_NullOffsetTz())
+    null_tz_dt = datetime(2026, 6, 15, 12, 0, tzinfo=NullOffsetTz())
     null_tz_intervals = _compute_dark_intervals_utc(
         now_utc=datetime(2026, 6, 15, 12, 0, tzinfo=UTC),
         local_dt=null_tz_dt,
@@ -514,21 +480,21 @@ def test_ready_and_default_lung_room_entry_handles_unloading_and_modes() -> None
     unloading: KrautControlConfigEntry = make_growbox_entry(
         entry_id="unloading", name="Unloading Tent"
     )
-    unloading.runtime_data = _make_runtime_data(is_unloading=True, lung_room_subentry=sub_a)
+    unloading.runtime_data = make_runtime_data(is_unloading=True, lung_room_subentry=sub_a)
 
     no_lr: KrautControlConfigEntry = make_growbox_entry(entry_id="no_lr", name="No Lung Room")
-    no_lr.runtime_data = _make_runtime_data(lung_room_subentry=None)
+    no_lr.runtime_data = make_runtime_data(lung_room_subentry=None)
 
     standby_lr: KrautControlConfigEntry = make_growbox_entry(
         entry_id="standby_lr", name="Standby LR"
     )
-    standby_lr.runtime_data = _make_runtime_data(
+    standby_lr.runtime_data = make_runtime_data(
         lung_room_subentry=sub_a,
         operating_mode=OperatingMode.STANDBY,
     )
 
     active_lr: KrautControlConfigEntry = make_growbox_entry(entry_id="active_lr", name="Active LR")
-    active_lr.runtime_data = _make_runtime_data(
+    active_lr.runtime_data = make_runtime_data(
         lung_room_subentry=sub_a,
         operating_mode=OperatingMode.AUTOPILOT,
     )

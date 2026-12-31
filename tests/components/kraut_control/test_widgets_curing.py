@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import math
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta, timezone
 from types import MappingProxyType
@@ -53,11 +52,7 @@ from custom_components.kraut_control.frontend.widgets.curing import (
 )
 
 from ._helpers import assert_matches_typeddict, make_growbox_entry
-
-
-def _is_positive_zero(value: float) -> bool:
-    """Return True when ``value`` is ``0.0`` and not IEEE-754 ``-0.0``."""
-    return value == 0.0 and math.copysign(1.0, value) == 1.0
+from ._stubs import is_positive_zero
 
 
 def _assert_strict_json_contract(payload: CuringOverviewPayload, *, label: str) -> None:
@@ -138,7 +133,7 @@ def test_finite_float_and_band_normalization_edge_cases() -> None:
     assert _finite_float(19.5) == 19.5
     assert _finite_float(18) == 18.0
     neg_zero = _finite_float(-0.0)
-    assert neg_zero is not None and _is_positive_zero(neg_zero)
+    assert neg_zero is not None and is_positive_zero(neg_zero)
     for bad in (None, True, False, "19.0", float("nan"), float("inf"), float("-inf")):
         assert _finite_float(bad) is None
 
@@ -147,7 +142,7 @@ def test_finite_float_and_band_normalization_edge_cases() -> None:
     assert _normalize_band(float("nan"), 20.0, fallback=(18.0, 20.0)) == (18.0, 20.0)
     assert _normalize_band(18.0, float("inf"), fallback=(18.0, 20.0)) == (18.0, 20.0)
     neg_band = _normalize_band(-0.04, -0.01, fallback=(18.0, 20.0))
-    assert _is_positive_zero(neg_band[0]) and _is_positive_zero(neg_band[1])
+    assert is_positive_zero(neg_band[0]) and is_positive_zero(neg_band[1])
 
 
 def test_format_utc_iso_handles_none_naive_and_offset_datetimes() -> None:
@@ -209,8 +204,8 @@ def test_classify_climate_check_negative_zero_and_blank_entity_id() -> None:
         unit="°C",
         entity_id="   ",
     )
-    assert chip["value"] is not None and _is_positive_zero(chip["value"])
-    assert _is_positive_zero(chip["band"][0]) and _is_positive_zero(chip["band"][1])
+    assert chip["value"] is not None and is_positive_zero(chip["value"])
+    assert is_positive_zero(chip["band"][0]) and is_positive_zero(chip["band"][1])
     assert chip["status"] == "ok"
     assert chip["entity_id"] is None
 
@@ -379,11 +374,11 @@ async def test_drying_non_finite_metrics_negative_zero_and_corrupted_bands(
     res_zero = build_curing_overview_response(hass, growbox="NonFinite Drying Tent", language="en")
     assert res_zero["drying"] is not None
     assert res_zero["drying"]["canopy_rh_pct"] is not None
-    assert _is_positive_zero(res_zero["drying"]["canopy_rh_pct"])
+    assert is_positive_zero(res_zero["drying"]["canopy_rh_pct"])
     assert res_zero["drying"]["temp_check"]["value"] is not None
-    assert _is_positive_zero(res_zero["drying"]["temp_check"]["value"])
+    assert is_positive_zero(res_zero["drying"]["temp_check"]["value"])
     assert res_zero["drying"]["rh_check"]["value"] is not None
-    assert _is_positive_zero(res_zero["drying"]["rh_check"]["value"])
+    assert is_positive_zero(res_zero["drying"]["rh_check"]["value"])
     _assert_strict_json_contract(res_zero, label="curing_drying_neg_zero")
 
     # 3) Missing growbox_metrics with ready=False -> unavailable
@@ -694,8 +689,8 @@ async def test_serialize_container_sanitizes_blank_names_entities_and_non_finite
         last_burped_at="  2026-07-01T10:00:00+00:00  ",
     )
     assert row_zero["name"] == "Mason Jar 1"
-    assert row_zero["humidity_pct"] is not None and _is_positive_zero(row_zero["humidity_pct"])
-    assert row_zero["temperature_c"] is not None and _is_positive_zero(row_zero["temperature_c"])
+    assert row_zero["humidity_pct"] is not None and is_positive_zero(row_zero["humidity_pct"])
+    assert row_zero["temperature_c"] is not None and is_positive_zero(row_zero["temperature_c"])
     assert row_zero["has_temp_sensor"] is True
     assert row_zero["burp_alert_rh_pct"] == float(DEFAULT_CURING_JAR_BURP_RH_PCT)
     assert row_zero["target_rh_band"] == (58.0, 62.0)

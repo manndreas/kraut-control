@@ -20,7 +20,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from tools._ha_deploy import models, sources
+from tools._ha_deploy import _utils, models, sources
 
 _ISOLATED_ENV_VARS = ("GITHUB_TOKEN", "GH_TOKEN")
 
@@ -195,26 +195,63 @@ class TestModuleExportsAndSanitizers:
             setattr(asset, "url", "https://example.invalid")
 
     def test_sanitizers_redaction_and_limit_validators(self) -> None:
-        assert sources._strip_terminal_escapes("line1\x1b[31m\x00\n\tline2") == "line1\n\tline2"
-        assert sources._sanitize_error_text("  \x1b[31merr\r\nnext\x00  ") == "err next"
+        raw_vt = (
+            "\x1b]0;evil-title\x07\x1bPdcs-payload\x1b\\\x1b_apc-payload\x1b\\"
+            "line1\x1b[31m\x00\n\tline2\x1b7"
+        )
+        assert _utils.strip_terminal_escapes(raw_vt) == "line1\n\tline2"
+        assert _utils.sanitize_error_text(f"  {raw_vt}  ") == "line1 line2"
         assert (
             sources._redact_token("Bearer secret_tok failed", "secret_tok") == "Bearer *** failed"
         )
         assert sources._redact_token("plain message", None) == "plain message"
         assert sources._redact_token("plain message", "") == "plain message"
 
-        assert sources._format_byte_limit(2 * 1024 * 1024) == "2 MiB"
-        assert sources._format_byte_limit(512) == "512 bytes"
+        assert _utils.format_byte_limit(2 * 1024 * 1024) == "2 MiB"
+        assert _utils.format_byte_limit(512) == "512 bytes"
 
-        assert sources._validate_positive_timeout(10, name="timeout") == 10.0
+        assert _utils.validate_positive_timeout(10, name="timeout") == 10.0
         for bad_timeout in (True, False, 0, -1.5, float("nan"), float("inf")):
             with pytest.raises(models.DeployConfigError, match="finite positive"):
-                sources._validate_positive_timeout(bad_timeout, name="timeout")
+                _utils.validate_positive_timeout(bad_timeout, name="timeout")
 
         assert sources._validate_positive_int(64, name="max_bytes") == 64
         for bad_int in (True, False, 0, -10):
             with pytest.raises(models.DeployConfigError, match="positive integer"):
                 sources._validate_positive_int(bad_int, name="max_bytes")
+
+    def test_sources_strip_osc_dcs_apc_escapes_in_urls_and_subprocess_errors(
+        self, tmp_path: Path
+    ) -> None:
+        # OSC/DCS/APC payloads in redirect URLs and bundle-check stderr are stripped completely.
+        url_with_osc = (
+            "\x1b]8;;https://evil.invalid\x07\x1bPdcs\x1b\\\x1b_apc\x1b\\"
+            "https://evil.invalid/path?tok=1"
+        )
+        assert sources._sanitize_url_for_error(url_with_osc) == "https://evil.invalid/path"
+
+        spec = _make_spec(tmp_path)
+        noisy_stderr = (
+            "\x1b]0;spoof-title\x07\x1bPdcs-data\x1b\\\x1b_apc-data\x1b\\"
+            "bundle mismatch\n\x1b[31mdetails\x1b[0m"
+        )
+        fake_proc = subprocess.CompletedProcess(
+            args=list(spec.bundle_check_cmd),
+            returncode=1,
+            stdout="",
+            stderr=noisy_stderr,
+        )
+        with (
+            patch("tools._ha_deploy.sources.subprocess.run", return_value=fake_proc),
+            pytest.raises(models.DeployConfigError) as exc_info,
+        ):
+            sources._run_bundle_check(spec, tmp_path)
+        msg = str(exc_info.value)
+        assert "bundle mismatch\ndetails" in msg
+        assert "spoof-title" not in msg
+        assert "dcs-data" not in msg
+        assert "apc-data" not in msg
+        assert "\x1b" not in msg
 
     def test_sanitize_url_for_error_strips_credentials_queries_and_escapes(self) -> None:
         assert (

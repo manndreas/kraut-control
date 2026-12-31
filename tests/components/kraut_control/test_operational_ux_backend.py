@@ -154,7 +154,7 @@ from ._helpers import (
 )
 
 # ---------------------------------------------------------------------------
-# 1. Localized advisor summary formatting
+# Localized advisor summary formatting
 # ---------------------------------------------------------------------------
 
 
@@ -260,7 +260,7 @@ async def test_advisor_summary_localized_across_status_sensor_overview_and_telem
 
 
 # ---------------------------------------------------------------------------
-# 2. Named device faults & startup_grace_active visibility
+# Named device faults & startup_grace_active visibility
 # ---------------------------------------------------------------------------
 
 
@@ -580,7 +580,7 @@ def test_evaluate_growbox_alerts_named_faults_and_rendering_en_de(
 
 
 # ---------------------------------------------------------------------------
-# 3 & 9. Reconciled nav-card & status devices_nav counts + startup_grace_active
+# Reconciled nav-card & status devices_nav counts + startup_grace_active
 # ---------------------------------------------------------------------------
 
 
@@ -645,7 +645,7 @@ async def test_reconciled_active_vs_paused_counts_and_startup_grace_visibility(
 
 
 # ---------------------------------------------------------------------------
-# 5. Localized WS error fallbacks (EN & DE)
+# Localized WS error fallbacks (EN & DE)
 # ---------------------------------------------------------------------------
 
 
@@ -708,7 +708,7 @@ async def test_localized_ws_error_fallbacks_de(hass: HomeAssistant) -> None:
 
 
 # ---------------------------------------------------------------------------
-# 6. Phase plan actual completed days & muted default due warnings
+# Phase plan actual completed days & muted default due warnings
 # ---------------------------------------------------------------------------
 
 
@@ -853,7 +853,7 @@ async def test_phase_plan_actual_days_persistence_lifecycle_and_muted_default_du
 
 
 # ---------------------------------------------------------------------------
-# 7. Setup advisor observation counter reset (lifecycle, service, WS, logbook)
+# Setup advisor observation counter reset (lifecycle, service, WS, logbook)
 # ---------------------------------------------------------------------------
 
 
@@ -997,7 +997,7 @@ async def test_reset_setup_recommendations_service_ws_and_logbook(
 
 
 # ---------------------------------------------------------------------------
-# 8. Read-only hardware wiring summary & inline editable genetics_type
+# Read-only hardware wiring summary & inline editable genetics_type
 # ---------------------------------------------------------------------------
 
 

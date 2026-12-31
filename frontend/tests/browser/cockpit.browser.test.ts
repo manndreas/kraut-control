@@ -34,24 +34,17 @@ import {
 import {
   assertTooltipClearance,
   assertZeroOverflow,
-  type LitHost,
   mountInWrapper,
   nextFrame,
   rectsOverlap,
+  requireShadow as requireShadowRoot,
   setupBrowserSuite,
   tipHitbox,
+  waitForCondition,
   waitForShadow,
 } from "./_helpers.ts";
 
 setupBrowserSuite();
-
-function requireShadowRoot(host: HTMLElement): ShadowRoot {
-  const root = host.shadowRoot;
-  if (!root) {
-    throw new Error(`Expected shadowRoot on <${host.tagName.toLowerCase()}>`);
-  }
-  return root;
-}
 
 function requireQuery<T extends Element = HTMLElement>(root: ParentNode, selector: string): T {
   const found = root.querySelector<T>(selector);
@@ -98,29 +91,6 @@ function readStringArrayProp(msg: Record<string, unknown>, key: string): string[
     return [];
   }
   return value.filter((item): item is string => typeof item === "string");
-}
-
-async function waitForCondition(
-  host: LitHost,
-  predicate: () => boolean,
-  description: string,
-  timeoutMs = 2000,
-): Promise<void> {
-  const deadline = performance.now() + Math.max(0, timeoutMs);
-  for (;;) {
-    await nextFrame(host);
-    if (predicate()) {
-      return;
-    }
-    const remaining = deadline - performance.now();
-    if (remaining <= 0) {
-      break;
-    }
-    await new Promise<void>((resolve) => setTimeout(resolve, Math.min(10, remaining)));
-  }
-  throw new Error(
-    `Timed out after ${timeoutMs}ms waiting for ${description} in <${host.tagName.toLowerCase()}>`,
-  );
 }
 
 test("kc-tooltip renders within viewport bounds and dismisses on Escape in real Chromium", async () => {

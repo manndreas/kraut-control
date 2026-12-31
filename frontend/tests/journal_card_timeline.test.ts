@@ -26,7 +26,14 @@ import {
   makeTimelineItem,
   openEntryMenu,
 } from "./_journal_test_helpers.ts";
-import { createMockHass, mountCard, settle, stubObjectUrls, waitFor } from "./dom_helper.ts";
+import {
+  createMockHass,
+  mountCard,
+  shadowRootOf as requireShadowRoot,
+  settle,
+  stubObjectUrls,
+  waitFor,
+} from "./dom_helper.ts";
 
 interface Deferred<T> {
   readonly promise: Promise<T>;
@@ -52,12 +59,6 @@ function createDeferred<T>(): Deferred<T> {
       rejectFn(reason);
     },
   };
-}
-
-function requireShadowRoot(card: KrautControlJournalCard): ShadowRoot {
-  const root = card.shadowRoot;
-  assert.ok(root, "Expected mounted journal card to expose shadowRoot");
-  return root;
 }
 
 function requireEl<T extends Element>(root: ParentNode, selector: string): T {

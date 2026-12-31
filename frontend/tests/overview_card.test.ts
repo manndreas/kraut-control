@@ -25,20 +25,18 @@ import { formatCompactDecimal } from "../src/shared/format.ts";
 import { consumeRunHandoff, consumeSettingsHandoff } from "../src/shared/nav_handoff.ts";
 import { escalateStatusTone, resolveAlertMeta } from "../src/shared/status.ts";
 import type { GrowboxOverviewPayload } from "../src/types.ts";
-import { cleanupDom, createMockHass, mountCard, settle, waitFor } from "./dom_helper.ts";
+import {
+  cleanupDom,
+  createMockHass,
+  mountCard,
+  settle,
+  shadowRootOf,
+  waitFor,
+} from "./dom_helper.ts";
 import { makeOverviewPayload } from "./fixtures/payloads.ts";
 
 const FIXED_NOW_ISO = "2026-06-15T12:00:00Z";
 const FIXED_NOW_MS = Date.parse(FIXED_NOW_ISO);
-
-function shadowRootOf(card: KrautControlOverviewCard): ShadowRoot {
-  const root = card.shadowRoot;
-  expect(root).not.toBeNull();
-  if (!root) {
-    throw new Error("Expected KrautControlOverviewCard shadowRoot to be attached");
-  }
-  return root;
-}
 
 function queryRequired<T extends Element = HTMLElement>(
   card: KrautControlOverviewCard,

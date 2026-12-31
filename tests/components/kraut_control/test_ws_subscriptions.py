@@ -82,7 +82,7 @@ from custom_components.kraut_control.frontend.ws_api import (
 from custom_components.kraut_control.persistence import JournalMedia, RunJournalEntry
 from custom_components.kraut_control.settings_catalog import SettingValidationError
 
-from ._helpers import FakeWsConnection, create_tent, make_growbox_entry
+from ._helpers import FakeWsConnection, as_ws_conn, create_tent, make_growbox_entry
 
 type _WsHandlerEntry = tuple[
     Callable[[HomeAssistant, websocket_api.ActiveConnection, dict[str, Any]], None],
@@ -96,11 +96,6 @@ def _zero_coalesce_delay(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(ws_subscriptions, "_COALESCE_DELAY_SECONDS", 0.0)
 
 
-def _as_ws_conn(conn: FakeWsConnection) -> websocket_api.ActiveConnection:
-    """Narrow ``FakeWsConnection`` to ``ActiveConnection`` for strict mypy checks."""
-    return cast(websocket_api.ActiveConnection, conn)
-
-
 def _dispatch_ws(
     hass: HomeAssistant,
     conn: FakeWsConnection,
@@ -109,7 +104,7 @@ def _dispatch_ws(
     """Validate ``raw_msg`` with the registered HA WS schema and invoke its handler."""
     ws_handlers: dict[str, _WsHandlerEntry] = hass.data["websocket_api"]
     handler, schema = ws_handlers[str(raw_msg["type"])]
-    handler(hass, _as_ws_conn(conn), schema(dict(raw_msg)))
+    handler(hass, as_ws_conn(conn), schema(dict(raw_msg)))
 
 
 async def _drain_loop(hass: HomeAssistant) -> None:
@@ -414,7 +409,7 @@ async def test_ws_subscription_unload_recreate_clears_pin_and_guards_flush_error
         return {"found": True, "entry_id": entry2.entry_id, "language": "en", "seq": calls}
 
     err_conn = FakeWsConnection()
-    subscribe_widget_payload(hass, _as_ws_conn(err_conn), 99, build_payload=_flaky_builder)
+    subscribe_widget_payload(hass, as_ws_conn(err_conn), 99, build_payload=_flaky_builder)
     err_conn.messages.clear()
     async_notify_frontend_update(hass, entry_id=entry2.entry_id)
     await asyncio.wait_for(second_call_event.wait(), timeout=2.0)
@@ -461,7 +456,7 @@ async def test_ws_subscription_async_edge_paths_rerun_errors_and_cancel(
 
     subscribe_widget_payload(
         hass,
-        _as_ws_conn(sync_conn),
+        as_ws_conn(sync_conn),
         101,
         build_payload=_sync_builder,
     )
@@ -491,7 +486,7 @@ async def test_ws_subscription_async_edge_paths_rerun_errors_and_cancel(
     async_conn = _FailingSendConn(fail_after=1)
     subscribe_widget_payload(
         hass,
-        _as_ws_conn(async_conn),
+        as_ws_conn(async_conn),
         102,
         async_build_payload=_async_builder,
     )
@@ -523,7 +518,7 @@ async def test_ws_subscription_async_edge_paths_rerun_errors_and_cancel(
     cancel_conn = FakeWsConnection()
     subscribe_widget_payload(
         hass,
-        _as_ws_conn(cancel_conn),
+        as_ws_conn(cancel_conn),
         103,
         async_build_payload=_blocking_builder,
     )
@@ -680,7 +675,7 @@ async def test_ws_async_subscription_filters_topics(hass: HomeAssistant) -> None
     conn = FakeWsConnection()
     subscribe_widget_payload(
         hass,
-        _as_ws_conn(conn),
+        as_ws_conn(conn),
         205,
         async_build_payload=_builder,
         topics=frozenset({FRONTEND_TOPIC_TICK}),
@@ -907,7 +902,7 @@ async def test_ws_snooze_action_hint_guards_inputs_and_maps_errors(
         with patch.object(coord, "async_snooze_action_hint", new_callable=AsyncMock) as mock_snooze:
             _ws_handle_snooze_action_hint(
                 hass,
-                _as_ws_conn(conn),
+                as_ws_conn(conn),
                 {
                     "id": idx,
                     "type": WS_TYPE_SNOOZE_ACTION_HINT,
@@ -1278,7 +1273,7 @@ async def test_ws_subscription_validation_fail_closed_and_error_recovery(
     # Missing or duplicate payload builders raise before registering any hooks
     conn = FakeWsConnection()
     with pytest.raises(ValueError, match="Exactly one"):
-        subscribe_widget_payload(hass, _as_ws_conn(conn), 401)
+        subscribe_widget_payload(hass, as_ws_conn(conn), 401)
 
     async def _async_noop() -> dict[str, object]:
         return {"ok": True}
@@ -1286,7 +1281,7 @@ async def test_ws_subscription_validation_fail_closed_and_error_recovery(
     with pytest.raises(ValueError, match="Exactly one"):
         subscribe_widget_payload(
             hass,
-            _as_ws_conn(conn),
+            as_ws_conn(conn),
             402,
             build_payload=lambda: {"ok": True},
             async_build_payload=_async_noop,
@@ -1335,7 +1330,7 @@ async def test_ws_subscription_validation_fail_closed_and_error_recovery(
     with patch.object(ws_subscriptions, "_payload_digest", side_effect=TypeError("unhashable")):
         subscribe_widget_payload(
             hass,
-            _as_ws_conn(conn),
+            as_ws_conn(conn),
             403,
             build_payload=_seq_builder,
             on_non_tick_signal=_failing_non_tick,
@@ -1366,14 +1361,14 @@ async def test_ws_subscription_validation_fail_closed_and_error_recovery(
     conn_multi = FakeWsConnection()
     subscribe_widget_payload(
         hass,
-        _as_ws_conn(conn_multi),
+        as_ws_conn(conn_multi),
         404,
         build_payload=lambda: {"found": True, "seq": 1},
         resolve_target_entry_ids=lambda: None,
     )
     subscribe_widget_payload(
         hass,
-        _as_ws_conn(conn_multi),
+        as_ws_conn(conn_multi),
         405,
         build_payload=lambda: {"found": True, "seq": 1},
         resolve_target_entry_ids=_failing_entry_ids,
@@ -1391,7 +1386,7 @@ async def test_ws_subscription_validation_fail_closed_and_error_recovery(
     with pytest.raises(RuntimeError, match="result write failed"):
         subscribe_widget_payload(
             hass,
-            _as_ws_conn(failing_result_conn),
+            as_ws_conn(failing_result_conn),
             406,
             build_payload=lambda: {"found": True},
         )
@@ -1412,7 +1407,7 @@ async def test_ws_subscription_start_guards_inactive_noops_and_ha_stop_cleanup(
     with patch.object(type(hass), "is_stopping", new_callable=PropertyMock, return_value=True):
         subscribe_widget_payload(
             hass,
-            _as_ws_conn(stopping_conn),
+            as_ws_conn(stopping_conn),
             501,
             build_payload=lambda: {"found": True},
         )
@@ -1425,7 +1420,7 @@ async def test_ws_subscription_start_guards_inactive_noops_and_ha_stop_cleanup(
     conn = FakeWsConnection()
     sub = _WidgetSubscription(
         hass,
-        _as_ws_conn(conn),
+        as_ws_conn(conn),
         502,
         build_payload=lambda: {"found": True, "entry_id": "e502"},
     )
@@ -1458,7 +1453,7 @@ async def test_ws_subscription_start_guards_inactive_noops_and_ha_stop_cleanup(
 
     subscribe_widget_payload(
         hass,
-        _as_ws_conn(stop_conn),
+        as_ws_conn(stop_conn),
         503,
         async_build_payload=_slow_builder,
     )

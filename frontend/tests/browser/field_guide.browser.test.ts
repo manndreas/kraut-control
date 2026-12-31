@@ -15,23 +15,16 @@ import {
   installFieldGuideLocaleFetchMock,
   mountInWrapper,
   nextFrame,
+  requireShadow as requireShadowRoot,
   setupBrowserSuite,
   tipHitbox,
   waitForShadow,
+  waitForCondition as waitUntil,
 } from "./_helpers.ts";
 
 setupBrowserSuite();
 
 type ElementCtor<T extends Element> = abstract new (...args: never[]) => T;
-
-function requireShadowRoot(card: KrautControlFieldGuideCard): ShadowRoot {
-  const root = card.shadowRoot;
-  expect(root, "Expected Field Guide shadowRoot to be attached").not.toBeNull();
-  if (!root) {
-    throw new Error("Expected Field Guide shadowRoot to be attached");
-  }
-  return root;
-}
 
 function requireSelector<T extends Element>(
   root: ParentNode,
@@ -53,27 +46,6 @@ function requireById<T extends HTMLElement>(root: ShadowRoot, id: string, ctor: 
     throw new Error(`Expected #${id} to be an instance of ${ctor.name}`);
   }
   return el;
-}
-
-async function waitUntil(
-  host: KrautControlFieldGuideCard,
-  predicate: () => boolean,
-  description: string,
-  timeoutMs = 2000,
-): Promise<void> {
-  const deadline = performance.now() + Math.max(0, timeoutMs);
-  for (;;) {
-    await nextFrame(host);
-    if (predicate()) {
-      return;
-    }
-    const remaining = deadline - performance.now();
-    if (remaining <= 0) {
-      break;
-    }
-    await new Promise<void>((resolve) => setTimeout(resolve, Math.min(16, remaining)));
-  }
-  throw new Error(`Timed out after ${timeoutMs}ms waiting for ${description}`);
 }
 
 async function mountResponsiveFieldGuide(localeBase = "/__browser_fg_locale", widthPx = 820) {

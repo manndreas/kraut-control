@@ -90,7 +90,13 @@ from custom_components.kraut_control.frontend.ws_api import (
 from custom_components.kraut_control.persistence import JournalMedia, RunJournalEntry
 from custom_components.kraut_control.settings_catalog import SettingValidationError
 
-from ._helpers import FakeWsConnection, create_tent, make_growbox_entry, status_entity_id
+from ._helpers import (
+    FakeWsConnection,
+    as_ws_conn,
+    create_tent,
+    make_growbox_entry,
+    status_entity_id,
+)
 
 _PNG_1X1: bytes = (
     b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01"
@@ -103,10 +109,6 @@ _WEBP_MINIMAL: bytes = b"RIFF\x12\x00\x00\x00WEBPVP8 \x00\x00\x00\x00"
 
 def _b64(data: bytes) -> str:
     return base64.b64encode(data).decode("ascii")
-
-
-def _as_ws_conn(conn: FakeWsConnection) -> websocket_api.ActiveConnection:
-    return conn  # type: ignore[return-value]
 
 
 async def _drain_loop(hass: HomeAssistant) -> None:
@@ -164,7 +166,7 @@ async def test_register_ws_commands_immutability_and_admin_guards(hass: HomeAssi
         for is_admin in (False, None):
             non_admin = FakeWsConnection(is_admin=is_admin)
             with pytest.raises(Unauthorized):
-                handler(hass, _as_ws_conn(non_admin), validated)
+                handler(hass, as_ws_conn(non_admin), validated)
             assert non_admin.results == []
             assert non_admin.errors == []
 
@@ -173,7 +175,7 @@ async def test_register_ws_commands_immutability_and_admin_guards(hass: HomeAssi
     cat_handler, cat_schema = ws_handlers[WS_TYPE_SETTINGS_CATALOG]
     cat_handler(
         hass,
-        _as_ws_conn(admin_conn),
+        as_ws_conn(admin_conn),
         cat_schema({"id": 10, "type": WS_TYPE_SETTINGS_CATALOG, "language": "en"}),
     )
     assert admin_conn.results[0][0] == 10
@@ -182,7 +184,7 @@ async def test_register_ws_commands_immutability_and_admin_guards(hass: HomeAssi
     sub_cat_handler, sub_cat_schema = ws_handlers[WS_TYPE_SUBSCRIBE_SETTINGS_CATALOG]
     sub_cat_handler(
         hass,
-        _as_ws_conn(admin_conn),
+        as_ws_conn(admin_conn),
         sub_cat_schema({"id": 13, "type": WS_TYPE_SUBSCRIBE_SETTINGS_CATALOG, "language": "en"}),
     )
     assert admin_conn.messages[0]["id"] == 13
@@ -197,7 +199,7 @@ async def test_register_ws_commands_immutability_and_admin_guards(hass: HomeAssi
         sub_handler, sub_schema = ws_handlers[sub_type]
         sub_handler(
             hass,
-            _as_ws_conn(sub_conn),
+            as_ws_conn(sub_conn),
             sub_schema({"id": msg_id, "type": sub_type, "growbox": entry.title, "language": "en"}),
         )
         sub_conn.subscriptions[msg_id]()
@@ -206,11 +208,11 @@ async def test_register_ws_commands_immutability_and_admin_guards(hass: HomeAssi
     settings_spec = next(s for s in WIDGET_COMMAND_SPECS if s.ws_type == WS_TYPE_SETTINGS_CATALOG)
     with pytest.raises(Unauthorized):
         _make_oneshot_handler(settings_spec)(
-            hass, _as_ws_conn(FakeWsConnection(is_admin=False)), {"id": 11}
+            hass, as_ws_conn(FakeWsConnection(is_admin=False)), {"id": 11}
         )
     with pytest.raises(Unauthorized):
         _make_subscribe_handler(settings_spec)(
-            hass, _as_ws_conn(FakeWsConnection(is_admin=False)), {"id": 12}
+            hass, as_ws_conn(FakeWsConnection(is_admin=False)), {"id": 12}
         )
 
     # Non-admin sync & async one-shot widget handlers succeed and forward trimmed extra_fields.
@@ -225,7 +227,7 @@ async def test_register_ws_commands_immutability_and_admin_guards(hass: HomeAssi
         handler, schema = ws_handlers[ws_type]
         handler(
             hass,
-            _as_ws_conn(non_admin),
+            as_ws_conn(non_admin),
             schema({"id": msg_id, "type": ws_type, "language": "en", **extra}),
         )
     await hass.async_block_till_done(wait_background_tasks=True)
@@ -543,7 +545,7 @@ async def test_timelapse_probing_oserror_and_subscription_cache_branches(
         handler, schema = ws_handlers[sub_type]
         handler(
             hass,
-            _as_ws_conn(conn),
+            as_ws_conn(conn),
             schema({"id": msg_id, "type": sub_type, "growbox": entry.title, "language": "en"}),
         )
         await conn.wait_for_messages(1)
@@ -560,7 +562,7 @@ async def test_dashboard_config_section_view_and_admin_gating(hass: HomeAssistan
     conn_sec = FakeWsConnection(is_admin=False)
     _ws_handle_dashboard_config(
         hass,
-        _as_ws_conn(conn_sec),
+        as_ws_conn(conn_sec),
         {
             "id": 1,
             "type": WS_TYPE_DASHBOARD_CONFIG,
@@ -580,7 +582,7 @@ async def test_dashboard_config_section_view_and_admin_gating(hass: HomeAssistan
         ) as mock_sec:
             _ws_handle_dashboard_config(
                 hass,
-                _as_ws_conn(conn_sec),
+                as_ws_conn(conn_sec),
                 {
                     "id": idx,
                     "type": WS_TYPE_DASHBOARD_CONFIG,
@@ -595,7 +597,7 @@ async def test_dashboard_config_section_view_and_admin_gating(hass: HomeAssistan
     conn_view = FakeWsConnection(is_admin=False)
     _ws_handle_dashboard_config(
         hass,
-        _as_ws_conn(conn_view),
+        as_ws_conn(conn_view),
         {
             "id": 20,
             "type": WS_TYPE_DASHBOARD_CONFIG,
@@ -612,7 +614,7 @@ async def test_dashboard_config_section_view_and_admin_gating(hass: HomeAssistan
     conn_admin = FakeWsConnection(is_admin=True)
     _ws_handle_dashboard_config(
         hass,
-        _as_ws_conn(conn_admin),
+        as_ws_conn(conn_admin),
         {"id": 30, "type": WS_TYPE_DASHBOARD_CONFIG, "language": "en"},
     )
     assert any(v["path"] == "settings" for v in conn_admin.results[0][1]["views"])
@@ -629,7 +631,7 @@ async def test_dashboard_config_section_view_and_admin_gating(hass: HomeAssistan
         conn_non_admin.user = user_obj
         _ws_handle_dashboard_config(
             hass,
-            _as_ws_conn(conn_non_admin),
+            as_ws_conn(conn_non_admin),
             {"id": idx, "type": WS_TYPE_DASHBOARD_CONFIG, "language": "en"},
         )
         assert all(v["path"] != "settings" for v in conn_non_admin.results[0][1]["views"])
@@ -730,7 +732,7 @@ async def test_ai_upload_photo_owner_binding_typed_payload_and_errors(
     ) as mock_store:
         _ws_handle_ai_upload_photo(
             hass,
-            _as_ws_conn(conn_ok),
+            as_ws_conn(conn_ok),
             {"id": 1, "type": WS_TYPE_AI_UPLOAD_PHOTO, "data": _b64(_PNG_1X1)},
         )
         await hass.async_block_till_done(wait_background_tasks=True)
@@ -757,7 +759,7 @@ async def test_ai_upload_photo_owner_binding_typed_payload_and_errors(
         ) as mock_store:
             _ws_handle_ai_upload_photo(
                 hass,
-                _as_ws_conn(conn_anon),
+                as_ws_conn(conn_anon),
                 {"id": 2, "type": WS_TYPE_AI_UPLOAD_PHOTO, "data": _b64(_PNG_1X1)},
             )
             await hass.async_block_till_done(wait_background_tasks=True)
@@ -767,7 +769,7 @@ async def test_ai_upload_photo_owner_binding_typed_payload_and_errors(
     conn_bad = FakeWsConnection()
     _ws_handle_ai_upload_photo(
         hass,
-        _as_ws_conn(conn_bad),
+        as_ws_conn(conn_bad),
         {"id": 3, "type": WS_TYPE_AI_UPLOAD_PHOTO, "data": "====", "language": "en"},
     )
     await hass.async_block_till_done(wait_background_tasks=True)
@@ -778,7 +780,7 @@ async def test_ai_upload_photo_owner_binding_typed_payload_and_errors(
     with patch.object(ws_actions, "store_ephemeral_ai_photo", side_effect=ValueError("   ")):
         _ws_handle_ai_upload_photo(
             hass,
-            _as_ws_conn(conn_val_err),
+            as_ws_conn(conn_val_err),
             {"id": 4, "type": WS_TYPE_AI_UPLOAD_PHOTO, "data": _b64(_PNG_1X1)},
         )
         await hass.async_block_till_done(wait_background_tasks=True)
@@ -796,7 +798,7 @@ async def test_ai_upload_photo_owner_binding_typed_payload_and_errors(
     ):
         _ws_handle_ai_upload_photo(
             hass,
-            _as_ws_conn(conn_boom),
+            as_ws_conn(conn_boom),
             {"id": 5, "type": WS_TYPE_AI_UPLOAD_PHOTO, "data": _b64(_PNG_1X1)},
         )
         await hass.async_block_till_done(wait_background_tasks=True)
@@ -818,7 +820,7 @@ async def test_save_ai_check_to_journal_toctou_validation_and_errors(
     with patch.object(ws_actions, "_decode_uploaded_photos", new_callable=AsyncMock) as mock_dec:
         _ws_handle_save_ai_check_to_journal(
             hass,
-            _as_ws_conn(conn_nf),
+            as_ws_conn(conn_nf),
             {
                 "id": 1,
                 "type": WS_TYPE_SAVE_AI_CHECK_TO_JOURNAL,
@@ -835,7 +837,7 @@ async def test_save_ai_check_to_journal_toctou_validation_and_errors(
     conn_bad_photo = FakeWsConnection()
     _ws_handle_save_ai_check_to_journal(
         hass,
-        _as_ws_conn(conn_bad_photo),
+        as_ws_conn(conn_bad_photo),
         {
             "id": 2,
             "type": WS_TYPE_SAVE_AI_CHECK_TO_JOURNAL,
@@ -864,7 +866,7 @@ async def test_save_ai_check_to_journal_toctou_validation_and_errors(
         ):
             _ws_handle_save_ai_check_to_journal(
                 hass,
-                _as_ws_conn(conn_race),
+                as_ws_conn(conn_race),
                 {
                     "id": 3,
                     "type": WS_TYPE_SAVE_AI_CHECK_TO_JOURNAL,
@@ -901,7 +903,7 @@ async def test_save_ai_check_to_journal_toctou_validation_and_errors(
     ) as mock_add:
         _ws_handle_save_ai_check_to_journal(
             hass,
-            _as_ws_conn(conn_norm),
+            as_ws_conn(conn_norm),
             {
                 "id": 4,
                 "type": WS_TYPE_SAVE_AI_CHECK_TO_JOURNAL,
@@ -973,7 +975,7 @@ async def test_save_ai_check_to_journal_toctou_validation_and_errors(
             with patch.object(coord, "async_add_journal_entry", side_effect=exc):
                 _ws_handle_save_ai_check_to_journal(
                     hass,
-                    _as_ws_conn(conn_err),
+                    as_ws_conn(conn_err),
                     {
                         "id": msg_id,
                         "type": WS_TYPE_SAVE_AI_CHECK_TO_JOURNAL,
@@ -991,7 +993,7 @@ async def test_save_ai_check_to_journal_toctou_validation_and_errors(
     conn_canon = FakeWsConnection()
     _ws_handle_save_ai_check_to_journal(
         hass,
-        _as_ws_conn(conn_canon),
+        as_ws_conn(conn_canon),
         {
             "id": 8,
             "type": WS_TYPE_SAVE_AI_CHECK_TO_JOURNAL,
@@ -1010,7 +1012,7 @@ async def test_save_ai_check_to_journal_toctou_validation_and_errors(
     conn_content_only = FakeWsConnection()
     _ws_handle_save_ai_check_to_journal(
         hass,
-        _as_ws_conn(conn_content_only),
+        as_ws_conn(conn_content_only),
         {
             "id": 9,
             "type": WS_TYPE_SAVE_AI_CHECK_TO_JOURNAL,
@@ -1028,7 +1030,7 @@ async def test_save_ai_check_to_journal_toctou_validation_and_errors(
     conn_legacy = FakeWsConnection()
     _ws_handle_save_ai_check_to_journal(
         hass,
-        _as_ws_conn(conn_legacy),
+        as_ws_conn(conn_legacy),
         {
             "id": 10,
             "type": WS_TYPE_SAVE_AI_CHECK_TO_JOURNAL,
@@ -1047,7 +1049,7 @@ async def test_save_ai_check_to_journal_toctou_validation_and_errors(
     conn_empty = FakeWsConnection()
     _ws_handle_save_ai_check_to_journal(
         hass,
-        _as_ws_conn(conn_empty),
+        as_ws_conn(conn_empty),
         {
             "id": 11,
             "type": WS_TYPE_SAVE_AI_CHECK_TO_JOURNAL,
@@ -1071,7 +1073,7 @@ async def test_snooze_action_hint_validation_and_error_mapping(
         conn_bad = FakeWsConnection()
         _ws_handle_snooze_action_hint(
             hass,
-            _as_ws_conn(conn_bad),
+            as_ws_conn(conn_bad),
             {"id": msg_id, "type": WS_TYPE_SNOOZE_ACTION_HINT, "code": bad_code, "language": "en"},
         )
         await hass.async_block_till_done(wait_background_tasks=True)
@@ -1081,7 +1083,7 @@ async def test_snooze_action_hint_validation_and_error_mapping(
     conn_nf = FakeWsConnection()
     _ws_handle_snooze_action_hint(
         hass,
-        _as_ws_conn(conn_nf),
+        as_ws_conn(conn_nf),
         {
             "id": 4,
             "type": WS_TYPE_SNOOZE_ACTION_HINT,
@@ -1097,7 +1099,7 @@ async def test_snooze_action_hint_validation_and_error_mapping(
     with patch.object(coord, "async_snooze_action_hint", new_callable=AsyncMock) as mock_snooze:
         _ws_handle_snooze_action_hint(
             hass,
-            _as_ws_conn(conn_safe),
+            as_ws_conn(conn_safe),
             {
                 "id": 5,
                 "type": WS_TYPE_SNOOZE_ACTION_HINT,
@@ -1119,7 +1121,7 @@ async def test_snooze_action_hint_validation_and_error_mapping(
     with patch.object(coord, "async_snooze_action_hint", new_callable=AsyncMock) as mock_snooze:
         _ws_handle_snooze_action_hint(
             hass,
-            _as_ws_conn(conn_dismiss),
+            as_ws_conn(conn_dismiss),
             {
                 "id": 6,
                 "type": WS_TYPE_SNOOZE_ACTION_HINT,
@@ -1149,7 +1151,7 @@ async def test_snooze_action_hint_validation_and_error_mapping(
     ):
         _ws_handle_snooze_action_hint(
             hass,
-            _as_ws_conn(conn_err),
+            as_ws_conn(conn_err),
             {
                 "id": 7,
                 "type": WS_TYPE_SNOOZE_ACTION_HINT,
@@ -1173,7 +1175,7 @@ async def test_settings_hub_handlers_fail_safe_and_error_mapping(
     # 1) update_setting: blank key rejected; non-bool reset fails safe to False; success & error.
     _ws_handle_update_setting(
         hass,
-        _as_ws_conn(admin),
+        as_ws_conn(admin),
         {"id": 1, "type": WS_TYPE_UPDATE_SETTING, "key": "   "},
     )
     await hass.async_block_till_done(wait_background_tasks=True)
@@ -1187,7 +1189,7 @@ async def test_settings_hub_handlers_fail_safe_and_error_mapping(
     ) as mock_upd:
         _ws_handle_update_setting(
             hass,
-            _as_ws_conn(admin),
+            as_ws_conn(admin),
             {
                 "id": 2,
                 "type": WS_TYPE_UPDATE_SETTING,
@@ -1212,7 +1214,7 @@ async def test_settings_hub_handlers_fail_safe_and_error_mapping(
     ):
         _ws_handle_update_setting(
             hass,
-            _as_ws_conn(admin),
+            as_ws_conn(admin),
             {"id": 3, "type": WS_TYPE_UPDATE_SETTING, "key": "vpd_offset", "value": 0.1},
         )
         await hass.async_block_till_done(wait_background_tasks=True)
@@ -1222,7 +1224,7 @@ async def test_settings_hub_handlers_fail_safe_and_error_mapping(
     # 2) export_settings: success, SettingValidationError, and unexpected Exception.
     _ws_handle_export_settings(
         hass,
-        _as_ws_conn(admin),
+        as_ws_conn(admin),
         {"id": 4, "type": WS_TYPE_EXPORT_SETTINGS, "entry_id": entry.entry_id},
     )
     assert admin.results[-1][0] == 4
@@ -1230,7 +1232,7 @@ async def test_settings_hub_handlers_fail_safe_and_error_mapping(
 
     _ws_handle_export_settings(
         hass,
-        _as_ws_conn(admin),
+        as_ws_conn(admin),
         {"id": 5, "type": WS_TYPE_EXPORT_SETTINGS, "growbox": "No Such Tent"},
     )
     assert admin.errors[-1][:2] == (5, "growbox_not_found")
@@ -1242,7 +1244,7 @@ async def test_settings_hub_handlers_fail_safe_and_error_mapping(
     ):
         _ws_handle_export_settings(
             hass,
-            _as_ws_conn(admin),
+            as_ws_conn(admin),
             {"id": 6, "type": WS_TYPE_EXPORT_SETTINGS, "entry_id": entry.entry_id},
         )
     assert admin.errors[-1] == (6, websocket_api.ERR_HOME_ASSISTANT_ERROR, "Export blocked")
@@ -1251,7 +1253,7 @@ async def test_settings_hub_handlers_fail_safe_and_error_mapping(
     for msg_id, bad_settings in ((7, None), (8, ["not", "a", "mapping"])):
         _ws_handle_import_settings(
             hass,
-            _as_ws_conn(admin),
+            as_ws_conn(admin),
             {"id": msg_id, "type": WS_TYPE_IMPORT_SETTINGS, "settings": bad_settings},
         )
         await hass.async_block_till_done(wait_background_tasks=True)
@@ -1265,7 +1267,7 @@ async def test_settings_hub_handlers_fail_safe_and_error_mapping(
     ) as mock_imp:
         _ws_handle_import_settings(
             hass,
-            _as_ws_conn(admin),
+            as_ws_conn(admin),
             {
                 "id": 9,
                 "type": WS_TYPE_IMPORT_SETTINGS,
@@ -1285,7 +1287,7 @@ async def test_settings_hub_handlers_fail_safe_and_error_mapping(
     ):
         _ws_handle_import_settings(
             hass,
-            _as_ws_conn(admin),
+            as_ws_conn(admin),
             {
                 "id": 10,
                 "type": WS_TYPE_IMPORT_SETTINGS,
@@ -1302,32 +1304,32 @@ def test_send_ws_action_error_exhaustive_fallbacks(caplog: pytest.LogCaptureFixt
     conn = FakeWsConnection()
 
     _send_ws_action_error(
-        _as_ws_conn(conn),
+        as_ws_conn(conn),
         1,
         SettingValidationError("out_of_range", "Out of range."),
         command=WS_TYPE_UPDATE_SETTING,
     )
     _send_ws_action_error(
-        _as_ws_conn(conn),
+        as_ws_conn(conn),
         2,
         ServiceValidationError(""),
         command=WS_TYPE_SAVE_AI_CHECK_TO_JOURNAL,
     )
     _send_ws_action_error(
-        _as_ws_conn(conn),
+        as_ws_conn(conn),
         3,
         HomeAssistantError("", translation_domain="kraut_control", translation_key="custom_key"),
         command=WS_TYPE_SNOOZE_ACTION_HINT,
     )
     _send_ws_action_error(
-        _as_ws_conn(conn),
+        as_ws_conn(conn),
         4,
         HomeAssistantError(""),
         command=WS_TYPE_EXPORT_SETTINGS,
     )
     with caplog.at_level(logging.ERROR):
         _send_ws_action_error(
-            _as_ws_conn(conn),
+            as_ws_conn(conn),
             5,
             KeyError("sensitive_internal_key"),
             command=WS_TYPE_IMPORT_SETTINGS,

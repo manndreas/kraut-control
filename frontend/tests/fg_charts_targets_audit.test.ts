@@ -25,6 +25,7 @@ import type {
 } from "../src/cards/field_guide/types.ts";
 import type { NumberBand, PhaseReference, SubstrateReference } from "../src/types.ts";
 import { loadFieldGuideLocale } from "./dom_helper.ts";
+import { contrastRatio, mixRgb, parseHexRgb as parseHex, type Rgb } from "./helpers/css_audit.ts";
 
 const enLocale = loadFieldGuideLocale("en");
 const deLocale = loadFieldGuideLocale("de");
@@ -39,43 +40,6 @@ const PROTOTYPE_KEYS = [
   "propertyIsEnumerable",
   "toLocaleString",
 ] as const;
-
-type Rgb = [number, number, number];
-
-function parseHex(hex: string): Rgb {
-  const raw = hex.replace("#", "");
-  const full =
-    raw.length === 3
-      ? raw
-          .split("")
-          .map((c) => c + c)
-          .join("")
-      : raw;
-  return [
-    Number.parseInt(full.slice(0, 2), 16),
-    Number.parseInt(full.slice(2, 4), 16),
-    Number.parseInt(full.slice(4, 6), 16),
-  ];
-}
-
-function mixRgb(a: Rgb, b: Rgb, pctA: number): Rgb {
-  const p = pctA / 100;
-  return [a[0] * p + b[0] * (1 - p), a[1] * p + b[1] * (1 - p), a[2] * p + b[2] * (1 - p)];
-}
-
-function relativeLuminance([r, g, b]: Rgb): number {
-  const lin = [r, g, b].map((c) => {
-    const n = c / 255;
-    return n <= 0.03928 ? n / 12.92 : ((n + 0.055) / 1.055) ** 2.4;
-  });
-  return 0.2126 * lin[0] + 0.7152 * lin[1] + 0.0722 * lin[2];
-}
-
-function contrastRatio(fg: Rgb, bg: Rgb): number {
-  const l1 = relativeLuminance(fg);
-  const l2 = relativeLuminance(bg);
-  return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
-}
 
 function makeLive(overrides: Partial<LiveTentReading> = {}): LiveTentReading {
   return {

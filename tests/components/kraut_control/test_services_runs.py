@@ -103,7 +103,7 @@ from custom_components.kraut_control.services.runs import (
     _handle_update_run_metadata,
 )
 
-from ._helpers import make_growbox_entry, status_entity_id
+from ._helpers import setup_tent, status_entity_id
 
 
 def _call(hass: HomeAssistant, service: str, data: dict[str, Any]) -> ServiceCall:
@@ -119,23 +119,16 @@ async def _setup_growbox(
     genetics_type: str = GeneticsType.PHOTOPERIOD.value,
     initial_phase: str = GrowthPhase.EARLY_VEG.value,
 ) -> MockConfigEntry:
-    temp_eid = f"sensor.runs_svc_t_{suffix}"
-    hum_eid = f"sensor.runs_svc_h_{suffix}"
-    hass.states.async_set(temp_eid, "24.0")
-    hass.states.async_set(hum_eid, "55.0")
-    entry = make_growbox_entry(
+    return await setup_tent(
+        hass,
         entry_id=entry_id,
         unique_id=f"runs_svc_{suffix}",
         name=name,
-        temp_sensors=(temp_eid,),
-        humidity_sensors=(hum_eid,),
+        temp_sensor=f"sensor.runs_svc_t_{suffix}",
+        humidity_sensor=f"sensor.runs_svc_h_{suffix}",
         genetics_type=genetics_type,
         initial_phase=initial_phase,
     )
-    entry.add_to_hass(hass)
-    assert await hass.config_entries.async_setup(entry.entry_id)
-    await hass.async_block_till_done()
-    return entry
 
 
 def test_module_exports_sorted_and_complete() -> None:

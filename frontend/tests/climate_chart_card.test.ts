@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { afterEach, describe, test, vi } from "vitest";
+import { afterEach, describe, onTestFinished as registerCleanup, test, vi } from "vitest";
 
 import { KrautControlClimateChartCard } from "../src/cards/climate_chart/climate-chart-card.ts";
 import { buildClimatePlotModel } from "../src/cards/climate_chart/plot_model.ts";
@@ -19,21 +19,12 @@ import {
   toEpochMs,
 } from "../src/cards/climate_chart/series.ts";
 import type { ClimateChartPoint, ClimateTargetsPayload, HomeAssistant } from "../src/types.ts";
-import { createMockHass, mountCard, settle } from "./dom_helper.ts";
+import { createMockHass, mountCard, settle, shadowRootOf } from "./dom_helper.ts";
 
 const FIXED_NOW_MS = Date.parse("2026-06-15T12:00:00Z");
 const HOUR_MS = 3_600_000;
 
-const cleanupFns: Array<() => void> = [];
-
-function registerCleanup(fn: () => void): void {
-  cleanupFns.push(fn);
-}
-
 afterEach(() => {
-  while (cleanupFns.length > 0) {
-    cleanupFns.pop()?.();
-  }
   vi.useRealTimers();
   vi.restoreAllMocks();
 });
@@ -65,13 +56,6 @@ function createDeferred<T>(): Deferred<T> {
 function freezeClock(ms: number = FIXED_NOW_MS): void {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(ms);
-}
-
-function shadowRootOf(el: HTMLElement): ShadowRoot {
-  if (!el.shadowRoot) {
-    assert.fail("Expected card shadowRoot to be attached");
-  }
-  return el.shadowRoot;
 }
 
 function textOf(node: ParentNode | Node | null | undefined): string {

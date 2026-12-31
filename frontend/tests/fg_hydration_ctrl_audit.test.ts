@@ -21,6 +21,7 @@ import type {
   SubstrateReference,
   TentContext,
 } from "../src/types.ts";
+import { createMockHass } from "./dom_helper.ts";
 
 class FakeHost implements ReactiveControllerHost {
   public controllers: ReactiveController[] = [];
@@ -650,17 +651,18 @@ describe("FieldGuideHydrationController races, disconnect/reconnect lifecycle, a
     const conn2 = new FakeConnection();
     const connNoEvents: HassConnection = {};
 
-    const makeHass = (connection?: HassConnection): HomeAssistant => ({
-      connection,
-      states: {},
-      callWS: async <T = unknown>() => {
-        attempt += 1;
-        if (attempt === 1) return (await d1.promise) as T;
-        if (attempt === 2) return (await d2.promise) as T;
-        if (attempt === 3) return (await d3.promise) as T;
-        return (await d4.promise) as T;
-      },
-    });
+    const makeHass = (connection?: HassConnection): HomeAssistant =>
+      createMockHass({
+        connection,
+        states: {},
+        callWS: () => {
+          attempt += 1;
+          if (attempt === 1) return d1.promise;
+          if (attempt === 2) return d2.promise;
+          if (attempt === 3) return d3.promise;
+          return d4.promise;
+        },
+      }).hass;
 
     // Attempt #1 fails on conn1.
     ctrl.setHass(makeHass(conn1));

@@ -33,6 +33,7 @@ import {
   makeJournalSnapshotItem,
   makeJournalTimelineItem,
 } from "./fixtures/payloads.ts";
+import { flushMicrotasks } from "./helpers/async.ts";
 
 class MockComposerHost extends EventTarget implements JournalComposerHost {
   public readonly controllers: ReactiveController[] = [];
@@ -101,12 +102,6 @@ function createDeferred<T>(): Deferred<T> {
 
 function makeSubmitEvent(): Event {
   return new Event("submit", { cancelable: true });
-}
-
-async function flushMicrotasks(): Promise<void> {
-  for (let i = 0; i < 6; i += 1) {
-    await Promise.resolve();
-  }
 }
 
 function attachFocusTargets(

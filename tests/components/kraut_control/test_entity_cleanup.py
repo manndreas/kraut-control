@@ -4,11 +4,9 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
-from types import MappingProxyType
 from typing import cast
 
 import pytest
-from homeassistant.config_entries import ConfigSubentry
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
@@ -42,13 +40,20 @@ from custom_components.kraut_control.const import (
     SUBENTRY_TYPE_IRRIGATION_ZONE,
     SUBENTRY_TYPE_LUNG_ROOM,
 )
-from custom_components.kraut_control.coordinator import KrautControlCoordinator
 from custom_components.kraut_control.entity_cleanup import (
     cleanup_orphaned_capability_entities,
     cleanup_orphaned_dimmable_light_entities,
 )
 from custom_components.kraut_control.identifiers import entity_unique_id
 from custom_components.kraut_control.models import KrautControlConfigEntry
+
+from ._stubs import (
+    FakeEntityCoordinator,
+    StubAdapter,
+    as_coordinator,
+    make_subentry,
+    register_entity,
+)
 
 _DIMMABLE_SPECS: tuple[tuple[Platform, str], ...] = (
     (Platform.SELECT, "light_intensity_mode"),
@@ -59,13 +64,6 @@ _DIMMABLE_SPECS: tuple[tuple[Platform, str], ...] = (
 
 
 @dataclass(frozen=True, slots=True)
-class _FakeAdapter:
-    """Minimal adapter stand-in exposing ``power_sensor_entity_id``."""
-
-    power_sensor_entity_id: str | None = None
-
-
-@dataclass(frozen=True, slots=True)
 class _FakeSubentryDesc:
     """Minimal subentry description satisfying ``_SubentryCapabilityDesc``."""
 
@@ -73,68 +71,9 @@ class _FakeSubentryDesc:
     capability_fn: Callable[[Mapping[str, object]], bool]
 
 
-class _FakeCoordinator:
-    """Minimal typed stand-in for ``KrautControlCoordinator``."""
-
-    def __init__(
-        self,
-        hass: HomeAssistant,
-        entry: MockConfigEntry,
-        *,
-        lung_room_subentry: ConfigSubentry | None = None,
-        irrigation_zone_subentries: tuple[ConfigSubentry, ...] = (),
-        curing_container_subentries: tuple[ConfigSubentry, ...] = (),
-        adapters: dict[str, _FakeAdapter] | None = None,
-    ) -> None:
-        self.hass = hass
-        self.entry = entry
-        self.lung_room_subentry = lung_room_subentry
-        self.irrigation_zone_subentries = irrigation_zone_subentries
-        self.curing_container_subentries = curing_container_subentries
-        self.device_binding_subentries: tuple[ConfigSubentry, ...] = ()
-        self.adapters: dict[str, _FakeAdapter] = adapters if adapters is not None else {}
-
-
 def _as_entry(entry: MockConfigEntry) -> KrautControlConfigEntry:
     """Cast ``MockConfigEntry`` to ``KrautControlConfigEntry`` for strict typing."""
     return cast(KrautControlConfigEntry, entry)
-
-
-def _as_coordinator(fake: _FakeCoordinator) -> KrautControlCoordinator:
-    """Cast lightweight test double to ``KrautControlCoordinator`` for strict typing."""
-    return cast(KrautControlCoordinator, fake)
-
-
-def _make_subentry(
-    subentry_type: str,
-    subentry_id: str,
-    data: Mapping[str, object] | None = None,
-) -> ConfigSubentry:
-    """Build an immutable ``ConfigSubentry`` fixture."""
-    return ConfigSubentry(
-        data=MappingProxyType(dict(data) if data is not None else {}),
-        subentry_id=subentry_id,
-        subentry_type=subentry_type,
-        title=f"{subentry_type}_{subentry_id}",
-        unique_id=f"{subentry_type}:{subentry_id}",
-    )
-
-
-def _register_entity(
-    ent_reg: er.EntityRegistry,
-    entry: MockConfigEntry,
-    domain: Platform | str,
-    key: str,
-    *,
-    subentry_id: str | None = None,
-) -> er.RegistryEntry:
-    """Register a KrautControl entity using its immutable ``entity_unique_id``."""
-    return ent_reg.async_get_or_create(
-        str(domain),
-        DOMAIN,
-        entity_unique_id(entry.entry_id, key, subentry_id=subentry_id),
-        config_entry=entry,
-    )
 
 
 def _is_registered(
@@ -176,9 +115,13 @@ def test_remove_registered_entity_guards_blank_identifiers_and_scopes_removal(
     entry = MockConfigEntry(domain=DOMAIN, entry_id="entry_guard", title="Tent")
     entry.add_to_hass(hass)
 
-    _register_entity(ent_reg, entry, Platform.SENSOR, "canopy_co2")
-    _register_entity(ent_reg, entry, Platform.SENSOR, "reservoir_ec", subentry_id="sub_1")
-    _register_entity(ent_reg, entry, Platform.SENSOR, "reservoir_ec", subentry_id="sub_2")
+    register_entity(ent_reg, entry=entry, domain=Platform.SENSOR, key="canopy_co2")
+    register_entity(
+        ent_reg, entry=entry, domain=Platform.SENSOR, key="reservoir_ec", subentry_id="sub_1"
+    )
+    register_entity(
+        ent_reg, entry=entry, domain=Platform.SENSOR, key="reservoir_ec", subentry_id="sub_2"
+    )
 
     # Blank entry_id, domain_name, key, or subentry_id must not raise ValueError or mutate registry.
     assert cleanup_mod._remove_registered_entity(ent_reg, "", Platform.SENSOR, "canopy_co2") == 0
@@ -267,10 +210,14 @@ def test_remove_unsupported_subentry_descriptions_reuses_single_pass_iterable(
     entry = MockConfigEntry(domain=DOMAIN, entry_id="entry_iter", title="Tent")
     entry.add_to_hass(hass)
 
-    sub_a = _make_subentry(SUBENTRY_TYPE_CURING_CONTAINER, "jar_a", {})
-    sub_b = _make_subentry(SUBENTRY_TYPE_CURING_CONTAINER, "jar_b", {})
-    _register_entity(ent_reg, entry, Platform.SENSOR, "opt_sensor", subentry_id="jar_a")
-    _register_entity(ent_reg, entry, Platform.SENSOR, "opt_sensor", subentry_id="jar_b")
+    sub_a = make_subentry(subentry_type=SUBENTRY_TYPE_CURING_CONTAINER, subentry_id="jar_a")
+    sub_b = make_subentry(subentry_type=SUBENTRY_TYPE_CURING_CONTAINER, subentry_id="jar_b")
+    register_entity(
+        ent_reg, entry=entry, domain=Platform.SENSOR, key="opt_sensor", subentry_id="jar_a"
+    )
+    register_entity(
+        ent_reg, entry=entry, domain=Platform.SENSOR, key="opt_sensor", subentry_id="jar_b"
+    )
 
     descs = (
         _FakeSubentryDesc(key="always_on", capability_fn=lambda _d: True),
@@ -319,7 +266,7 @@ def test_dimmable_light_cleanup_cold_boot_unknown_and_dimmable_preserve_entities
     )
     cold_entry.add_to_hass(hass)
     for domain, key in _DIMMABLE_SPECS:
-        _register_entity(ent_reg, cold_entry, domain, key)
+        register_entity(ent_reg, entry=cold_entry, domain=domain, key=key)
 
     assert grow_light_dimmable_status(hass, "light.cold_unknown_grow") is None
     assert cleanup_orphaned_dimmable_light_entities(hass, _as_entry(cold_entry)) == 0
@@ -344,7 +291,7 @@ def test_dimmable_light_cleanup_cold_boot_unknown_and_dimmable_preserve_entities
     )
     dim_entry.add_to_hass(hass)
     for domain, key in _DIMMABLE_SPECS:
-        _register_entity(ent_reg, dim_entry, domain, key)
+        register_entity(ent_reg, entry=dim_entry, domain=domain, key=key)
 
     assert grow_light_dimmable_status(hass, "light.dimmable_led") is True
     assert cleanup_orphaned_dimmable_light_entities(hass, _as_entry(dim_entry)) == 0
@@ -396,15 +343,15 @@ def test_dimmable_light_cleanup_prunes_non_dimmable_without_touching_others(
     sibling_entry.add_to_hass(hass)
 
     for domain, key in _DIMMABLE_SPECS:
-        _register_entity(ent_reg, target_entry, domain, key)
-        _register_entity(ent_reg, sibling_entry, domain, key)
+        register_entity(ent_reg, entry=target_entry, domain=domain, key=key)
+        register_entity(ent_reg, entry=sibling_entry, domain=domain, key=key)
     non_dimmable_keep: tuple[tuple[Platform, str], ...] = (
         (Platform.SELECT, "manual_target_mode"),
         (Platform.NUMBER, "day_temp_offset"),
         (Platform.SWITCH, "auto_tending_enabled"),
     )
     for domain, key in non_dimmable_keep:
-        _register_entity(ent_reg, target_entry, domain, key)
+        register_entity(ent_reg, entry=target_entry, domain=domain, key=key)
 
     assert cleanup_orphaned_dimmable_light_entities(hass, _as_entry(target_entry)) == len(
         _DIMMABLE_SPECS
@@ -435,7 +382,7 @@ def test_capability_cleanup_prunes_unsupported_growbox_and_class_gated_entities(
         options={},
     )
     entry.add_to_hass(hass)
-    coord = _as_coordinator(_FakeCoordinator(hass, entry))
+    coord = as_coordinator(FakeEntityCoordinator(hass, entry))
 
     unsupported_specs: tuple[tuple[Platform, str], ...] = (
         # Sensors (description-gated)
@@ -478,7 +425,7 @@ def test_capability_cleanup_prunes_unsupported_growbox_and_class_gated_entities(
     )
 
     for domain, key in (*unsupported_specs, *unconditional_specs):
-        _register_entity(ent_reg, entry, domain, key)
+        register_entity(ent_reg, entry=entry, domain=domain, key=key)
 
     removed = cleanup_orphaned_capability_entities(hass, _as_entry(entry), coord)
     assert removed == len(unsupported_specs)
@@ -517,7 +464,7 @@ def test_capability_cleanup_preserves_supported_and_cold_boot_growbox_entities(
         },
     )
     entry.add_to_hass(hass)
-    coord = _as_coordinator(_FakeCoordinator(hass, entry))
+    coord = as_coordinator(FakeEntityCoordinator(hass, entry))
 
     supported_specs: tuple[tuple[Platform, str], ...] = (
         (Platform.SENSOR, "canopy_co2"),
@@ -543,7 +490,7 @@ def test_capability_cleanup_preserves_supported_and_cold_boot_growbox_entities(
         (Platform.BUTTON, "inspection_light"),
     )
     for domain, key in supported_specs:
-        _register_entity(ent_reg, entry, domain, key)
+        register_entity(ent_reg, entry=entry, domain=domain, key=key)
 
     assert cleanup_orphaned_capability_entities(hass, _as_entry(entry), coord) == 0
     for domain, key in supported_specs:
@@ -557,11 +504,13 @@ def test_capability_cleanup_preserves_power_entities_when_adapter_exposes_power_
     ent_reg = er.async_get(hass)
     entry = MockConfigEntry(domain=DOMAIN, entry_id="entry_adapter_pwr", title="Power Tent")
     entry.add_to_hass(hass)
-    coord = _as_coordinator(
-        _FakeCoordinator(
+    coord = as_coordinator(
+        FakeEntityCoordinator(
             hass,
             entry,
-            adapters={"grow_light:switch.light": _FakeAdapter("sensor.light_watts")},
+            adapters={
+                "grow_light:switch.light": StubAdapter(power_sensor_entity_id="sensor.light_watts")
+            },
         )
     )
     power_specs: tuple[tuple[Platform, str], ...] = (
@@ -571,7 +520,7 @@ def test_capability_cleanup_preserves_power_entities_when_adapter_exposes_power_
         (Platform.SENSOR, "projected_run_electricity_cost"),
     )
     for domain, key in power_specs:
-        _register_entity(ent_reg, entry, domain, key)
+        register_entity(ent_reg, entry=entry, domain=domain, key=key)
 
     assert cleanup_orphaned_capability_entities(hass, _as_entry(entry), coord) == 0
     for domain, key in power_specs:
@@ -586,40 +535,40 @@ def test_capability_cleanup_subentries_lung_room_curing_and_irrigation(
     entry = MockConfigEntry(domain=DOMAIN, entry_id="entry_subs", title="Subentry Tent")
     entry.add_to_hass(hass)
 
-    lung_sub = _make_subentry(SUBENTRY_TYPE_LUNG_ROOM, "sub_lung", {})
-    jar_with_temp = _make_subentry(
-        SUBENTRY_TYPE_CURING_CONTAINER,
-        "sub_jar_a",
-        {CONF_CONTAINER_TEMP_SENSOR: "sensor.jar_a_temp"},
+    lung_sub = make_subentry(subentry_type=SUBENTRY_TYPE_LUNG_ROOM, subentry_id="sub_lung")
+    jar_with_temp = make_subentry(
+        subentry_type=SUBENTRY_TYPE_CURING_CONTAINER,
+        subentry_id="sub_jar_a",
+        data={CONF_CONTAINER_TEMP_SENSOR: "sensor.jar_a_temp"},
     )
-    jar_blank_temp = _make_subentry(
-        SUBENTRY_TYPE_CURING_CONTAINER,
-        "sub_jar_b",
-        {CONF_CONTAINER_TEMP_SENSOR: "   "},
+    jar_blank_temp = make_subentry(
+        subentry_type=SUBENTRY_TYPE_CURING_CONTAINER,
+        subentry_id="sub_jar_b",
+        data={CONF_CONTAINER_TEMP_SENSOR: "   "},
     )
-    irr_with_ec = _make_subentry(
-        SUBENTRY_TYPE_IRRIGATION_ZONE,
-        "sub_irr_a",
-        {
+    irr_with_ec = make_subentry(
+        subentry_type=SUBENTRY_TYPE_IRRIGATION_ZONE,
+        subentry_id="sub_irr_a",
+        data={
             CONF_SOIL_MOISTURE_SENSOR: "sensor.vwc_a",
             CONF_EC_SENSOR: "sensor.ec_a",
         },
     )
     # Whitespace and non-string reservoir values must be treated as absent (matching binary_sensor).
-    irr_corrupt_reservoir = _make_subentry(
-        SUBENTRY_TYPE_IRRIGATION_ZONE,
-        "sub_irr_b",
-        {
+    irr_corrupt_reservoir = make_subentry(
+        subentry_type=SUBENTRY_TYPE_IRRIGATION_ZONE,
+        subentry_id="sub_irr_b",
+        data={
             CONF_SOIL_MOISTURE_SENSOR: "   ",
             CONF_EC_SENSOR: "   ",
             CONF_PH_SENSOR: 123,
             CONF_WATER_TEMP_SENSOR: True,
         },
     )
-    irr_blank_id = _make_subentry(SUBENTRY_TYPE_IRRIGATION_ZONE, "   ", {})
+    irr_blank_id = make_subentry(subentry_type=SUBENTRY_TYPE_IRRIGATION_ZONE, subentry_id="   ")
 
-    coord = _as_coordinator(
-        _FakeCoordinator(
+    coord = as_coordinator(
+        FakeEntityCoordinator(
             hass,
             entry,
             lung_room_subentry=lung_sub,
@@ -673,7 +622,7 @@ def test_capability_cleanup_subentries_lung_room_curing_and_irrigation(
     )
 
     for domain, key, sub_id in (*to_prune, *to_keep):
-        _register_entity(ent_reg, entry, domain, key, subentry_id=sub_id)
+        register_entity(ent_reg, entry=entry, domain=domain, key=key, subentry_id=sub_id)
 
     removed = cleanup_orphaned_capability_entities(hass, _as_entry(entry), coord)
     assert removed == len(to_prune)
@@ -692,12 +641,12 @@ def test_capability_cleanup_preserves_lung_room_ventilation_entities_when_config
     entry = MockConfigEntry(domain=DOMAIN, entry_id="entry_lung_vent", title="Vent Tent")
     entry.add_to_hass(hass)
 
-    lung_sub = _make_subentry(
-        SUBENTRY_TYPE_LUNG_ROOM,
-        "sub_lung_vent",
-        {CONF_ROOM_VENTILATION_ENTITY: "fan.room_kwl"},
+    lung_sub = make_subentry(
+        subentry_type=SUBENTRY_TYPE_LUNG_ROOM,
+        subentry_id="sub_lung_vent",
+        data={CONF_ROOM_VENTILATION_ENTITY: "fan.room_kwl"},
     )
-    coord = _as_coordinator(_FakeCoordinator(hass, entry, lung_room_subentry=lung_sub))
+    coord = as_coordinator(FakeEntityCoordinator(hass, entry, lung_room_subentry=lung_sub))
 
     lung_specs: tuple[tuple[Platform, str], ...] = (
         (Platform.NUMBER, "lung_room_min_ventilation"),
@@ -706,7 +655,9 @@ def test_capability_cleanup_preserves_lung_room_ventilation_entities_when_config
         (Platform.SWITCH, "lung_room_quiet_hours_enabled"),
     )
     for domain, key in lung_specs:
-        _register_entity(ent_reg, entry, domain, key, subentry_id=lung_sub.subentry_id)
+        register_entity(
+            ent_reg, entry=entry, domain=domain, key=key, subentry_id=lung_sub.subentry_id
+        )
 
     assert cleanup_orphaned_capability_entities(hass, _as_entry(entry), coord) == 0
     for domain, key in lung_specs:

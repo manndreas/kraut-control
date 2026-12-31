@@ -4,11 +4,9 @@ from __future__ import annotations
 
 import json
 import math
-from types import MappingProxyType
 from typing import Any
 from unittest.mock import MagicMock, patch
 
-from homeassistant.config_entries import ConfigSubentry
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 
@@ -82,6 +80,7 @@ from custom_components.kraut_control.frontend.widgets.phase_tip import (
 from custom_components.kraut_control.identifiers import entity_unique_id
 
 from ._helpers import assert_matches_typeddict, make_growbox_entry
+from ._stubs import make_subentry
 
 
 def _assert_valid_phase_tip_payload(
@@ -94,23 +93,6 @@ def _assert_valid_phase_tip_payload(
     assert_matches_typeddict(payload, PhaseTipPayload, label=label, visited=visited)
     encoded = json.dumps(payload, allow_nan=False)
     assert encoded
-
-
-def _make_subentry(
-    *,
-    subentry_id: str,
-    subentry_type: str,
-    title: str,
-    data: dict[str, object],
-) -> ConfigSubentry:
-    """Construct a ``ConfigSubentry`` for pure helper unit tests."""
-    return ConfigSubentry(
-        data=MappingProxyType(data),
-        subentry_type=subentry_type,
-        title=title,
-        unique_id=f"uid_{subentry_id}",
-        subentry_id=subentry_id,
-    )
 
 
 def test_phase_tip_scalar_and_subentry_helper_guards() -> None:
@@ -162,7 +144,7 @@ def test_phase_tip_scalar_and_subentry_helper_guards() -> None:
         assert _parse_substrate(bad_sub) is None
 
     # Active custom recipe label resolution handles None, missing ID, and valid subentry.
-    recipe_sub = _make_subentry(
+    recipe_sub = make_subentry(
         subentry_id="rec_1",
         subentry_type=SUBENTRY_TYPE_PHASE_RECIPE,
         title="Fallback Title",
@@ -176,13 +158,13 @@ def test_phase_tip_scalar_and_subentry_helper_guards() -> None:
     assert _collect_irrigation_context(()) == ([], [])
     assert _collect_curing_burps(()) == []
     irr_subs = (
-        _make_subentry(
+        make_subentry(
             subentry_id="z_skip",
             subentry_type=SUBENTRY_TYPE_IRRIGATION_ZONE,
             title="Unknown Sub",
             data={CONF_SUBSTRATE_TYPE: "invalid_substrate", CONF_ZONE_NAME: "Ignored"},
         ),
-        _make_subentry(
+        make_subentry(
             subentry_id="z_title",
             subentry_type=SUBENTRY_TYPE_IRRIGATION_ZONE,
             title="  Zone Title Fallback  ",
@@ -192,7 +174,7 @@ def test_phase_tip_scalar_and_subentry_helper_guards() -> None:
                 CONF_PULSE_SECONDS: -4.0,
             },
         ),
-        _make_subentry(
+        make_subentry(
             subentry_id="z_id_only",
             subentry_type=SUBENTRY_TYPE_IRRIGATION_ZONE,
             title="   ",
@@ -211,19 +193,19 @@ def test_phase_tip_scalar_and_subentry_helper_guards() -> None:
     ]
 
     jar_subs = (
-        _make_subentry(
+        make_subentry(
             subentry_id="jar_named",
             subentry_type=SUBENTRY_TYPE_CURING_CONTAINER,
             title="Title",
             data={CONF_CONTAINER_NAME: "  Amber Jar  ", CONF_BURP_ALERT_RH_PCT: 61.5},
         ),
-        _make_subentry(
+        make_subentry(
             subentry_id="jar_title",
             subentry_type=SUBENTRY_TYPE_CURING_CONTAINER,
             title="  Jar Title Fallback ",
             data={CONF_CONTAINER_NAME: None, CONF_BURP_ALERT_RH_PCT: 150.0},
         ),
-        _make_subentry(
+        make_subentry(
             subentry_id="jar_id_only",
             subentry_type=SUBENTRY_TYPE_CURING_CONTAINER,
             title="   ",

@@ -19,7 +19,20 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import IO, Final, Literal
+from typing import Final, Literal
+
+from tools._atomic_io import write_bytes_atomic, write_text_atomic
+from tools._gha_io import (
+    REPO_RE as REPO_RE,
+)
+from tools._gha_io import (
+    emit_github_outputs as _emit_gha_outputs,
+)
+from tools._gha_io import (
+    env_or_arg,
+    resolve_github_output,
+    validate_repo,
+)
 
 REPO_ROOT: Final = Path(__file__).resolve().parent.parent
 MANIFEST_REL_PATH: Final = Path("custom_components/kraut_control/manifest.json")
@@ -74,7 +87,6 @@ SEMVER_TAG_RE: Final = re.compile(
 )
 STABLE_TAG_RE: Final = re.compile(rf"^v{_SEMVER_CORE_PATTERN}$", re.ASCII)
 SHA_RE: Final = re.compile(r"^[0-9a-f]{40}$")
-REPO_RE: Final = re.compile(r"^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$")
 
 
 class ReleaseError(RuntimeError):
@@ -120,100 +132,13 @@ class DryRunSummary:
     output_dir: Path | None
 
 
-def _reject_non_regular_target(path: Path) -> None:
-    """Refuse to overwrite an existing symlink or non-regular file target."""
-    try:
-        st = os.lstat(path)
-    except FileNotFoundError:
-        return
-    if stat.S_ISLNK(st.st_mode):
-        raise OSError(f"Refusing to overwrite symlink target: {path}")
-    if not stat.S_ISREG(st.st_mode):
-        raise OSError(f"Refusing to overwrite non-regular target: {path}")
-
-
-def _write_atomic[HandleT: IO[bytes] | IO[str]](
-    path: Path,
-    open_fd: Callable[[int], HandleT],
-    write_data: Callable[[HandleT], object],
-) -> None:
-    """Write via a same-directory ``mkstemp`` file and atomically replace ``path``."""
-    _reject_non_regular_target(path)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    part_path: Path | None = None
-    try:
-        # Use mkstemp directly so the staged file stays owner-only (0600 on POSIX).
-        fd, tmp_name = tempfile.mkstemp(
-            prefix=f".{path.name}.",
-            suffix=".tmp",
-            dir=path.parent,
-        )
-        part_path = Path(tmp_name)
-        try:
-            handle = open_fd(fd)
-        except BaseException:
-            with contextlib.suppress(OSError):
-                os.close(fd)
-            raise
-        with handle:
-            write_data(handle)
-            handle.flush()
-            os.fsync(handle.fileno())
-        _reject_non_regular_target(path)
-        part_path.replace(path)
-        part_path = None
-    finally:
-        if part_path is not None:
-            with contextlib.suppress(OSError):
-                part_path.unlink(missing_ok=True)
-
-
-def _write_bytes_atomic(path: Path, data: bytes) -> None:
-    _write_atomic(
-        path,
-        lambda fd: os.fdopen(fd, "wb"),
-        lambda handle: handle.write(data),
-    )
-
-
-def _write_text_atomic(path: Path, content: str) -> None:
-    _write_atomic(
-        path,
-        lambda fd: os.fdopen(fd, "w", encoding="utf-8", newline="\n"),
-        lambda handle: handle.write(content),
-    )
-
-
-def _resolve_github_output(explicit: str | None) -> Path | None:
-    raw = os.environ.get("GITHUB_OUTPUT", "") if explicit is None else explicit
-    cleaned = raw.strip()
-    return Path(cleaned) if cleaned else None
-
-
 def emit_github_outputs(entries: Mapping[str, str], github_output: Path | None) -> None:
     """Write ``key=value`` lines to ``GITHUB_OUTPUT`` when configured and echo to stdout."""
-    lines: list[str] = []
-    for key, value in entries.items():
-        if "\n" in key or "\r" in key or "\n" in value or "\r" in value:
-            raise ReleaseError(f"Invalid newline in GitHub output entry {key!r}.")
-        lines.append(f"{key}={value}")
-
-    if github_output is not None:
-        try:
-            with github_output.open("a", encoding="utf-8") as handle:
-                handle.write("\n".join(lines) + "\n")
-        except OSError as exc:
-            raise ReleaseError(f"Failed to write GITHUB_OUTPUT ({github_output}): {exc}") from exc
-
-    for line in lines:
-        print(line)
+    _emit_gha_outputs(entries, github_output, error_cls=ReleaseError)
 
 
 def _validate_repo(repo: str) -> str:
-    cleaned = repo.strip()
-    if not REPO_RE.fullmatch(cleaned) or ".." in cleaned:
-        raise ReleaseError(f"Invalid GitHub repository {repo!r}; expected 'owner/name'.")
-    return cleaned
+    return validate_repo(repo, error_cls=ReleaseError)
 
 
 def _validate_sha(sha: str) -> str:
@@ -801,7 +726,7 @@ def build_archive(
     try:
         digest = hashlib.sha256(archive_bytes).hexdigest()
         size_bytes = len(archive_bytes)
-        _write_bytes_atomic(output_path, archive_bytes)
+        write_bytes_atomic(output_path, archive_bytes)
     except OSError as exc:
         raise ReleaseError(f"Failed to build release archive {output_path}: {exc}") from exc
 
@@ -881,7 +806,7 @@ def extract_release_notes(
     body = _extract_version_section(text, version)
     if body:
         try:
-            _write_text_atomic(output_path, body + "\n")
+            write_text_atomic(output_path, body + "\n")
         except OSError as exc:
             raise ReleaseError(f"Failed to write release notes {output_path}: {exc}") from exc
         return body
@@ -1161,16 +1086,12 @@ def _build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def _env_or_arg(value: str | None, env_name: str) -> str:
-    return os.environ.get(env_name, "") if value is None else value
-
-
 def _handle_build_archive(args: argparse.Namespace) -> int:
     repo_root: Path = args.repo_root
     if args.output is not None:
         output_path: Path = args.output
     else:
-        zip_name = _validate_zip_name(_env_or_arg(args.zip_name, "ZIP_NAME"))
+        zip_name = _validate_zip_name(env_or_arg(args.zip_name, "ZIP_NAME"))
         out_dir = repo_root / "dist" if args.output_dir is None else args.output_dir
         output_path = out_dir / zip_name
 
@@ -1188,7 +1109,7 @@ def _handle_build_archive(args: argparse.Namespace) -> int:
 
 
 def _handle_extract_notes(args: argparse.Namespace) -> int:
-    tag_name = _env_or_arg(args.tag, "TAG_NAME")
+    tag_name = env_or_arg(args.tag, "TAG_NAME")
     output_path: Path = args.output
     notes = extract_release_notes(tag_name, changelog_path=args.changelog, output_path=output_path)
     version = tag_name.removeprefix("v")
@@ -1232,24 +1153,24 @@ def _dispatch(args: argparse.Namespace) -> int:
     command = str(args.command)
     if command == "validate-dispatch-ref":
         validate_dispatch_ref(
-            event_name=_env_or_arg(args.event_name, "EVENT_NAME"),
-            github_ref=_env_or_arg(args.github_ref, "GITHUB_REF"),
+            event_name=env_or_arg(args.event_name, "EVENT_NAME"),
+            github_ref=env_or_arg(args.github_ref, "GITHUB_REF"),
         )
         return 0
 
     if command == "resolve-tag":
         meta = resolve_release_metadata(
-            event_name=_env_or_arg(args.event_name, "EVENT_NAME"),
-            input_tag=_env_or_arg(args.input_tag, "INPUT_TAG"),
-            release_tag=_env_or_arg(args.release_tag, "RELEASE_TAG"),
-            ref_name=_env_or_arg(args.ref_name, "REF_NAME"),
+            event_name=env_or_arg(args.event_name, "EVENT_NAME"),
+            input_tag=env_or_arg(args.input_tag, "INPUT_TAG"),
+            release_tag=env_or_arg(args.release_tag, "RELEASE_TAG"),
+            ref_name=env_or_arg(args.ref_name, "REF_NAME"),
             tag=args.tag,
         )
-        emit_github_outputs(meta.to_outputs(), _resolve_github_output(args.github_output))
+        emit_github_outputs(meta.to_outputs(), resolve_github_output(args.github_output))
         return 0
 
     if command == "check-version":
-        tag_name = _env_or_arg(args.tag, "TAG_NAME")
+        tag_name = env_or_arg(args.tag, "TAG_NAME")
         version = check_manifest_version(
             tag_name,
             manifest_path=args.manifest,
@@ -1260,8 +1181,8 @@ def _dispatch(args: argparse.Namespace) -> int:
 
     if command == "wait-for-ci":
         wait_for_ci(
-            _env_or_arg(args.repo, "GITHUB_REPOSITORY"),
-            _env_or_arg(args.sha, "RELEASE_SHA"),
+            env_or_arg(args.repo, "GITHUB_REPOSITORY"),
+            env_or_arg(args.sha, "RELEASE_SHA"),
             max_wait_seconds=int(args.max_wait_seconds),
             poll_interval_seconds=int(args.poll_interval_seconds),
             missing_grace_seconds=int(args.missing_grace_seconds),
@@ -1270,9 +1191,9 @@ def _dispatch(args: argparse.Namespace) -> int:
 
     if command == "verify-tag-commit":
         verify_tag_commit(
-            _env_or_arg(args.repo, "GITHUB_REPOSITORY"),
-            _env_or_arg(args.tag, "TAG_NAME"),
-            _env_or_arg(args.sha, "RELEASE_SHA"),
+            env_or_arg(args.repo, "GITHUB_REPOSITORY"),
+            env_or_arg(args.tag, "TAG_NAME"),
+            env_or_arg(args.sha, "RELEASE_SHA"),
         )
         return 0
 

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import math
 from datetime import UTC, datetime, time
 from enum import IntEnum
 from types import MappingProxyType
@@ -37,6 +36,8 @@ from custom_components.kraut_control.persistence.codec.primitives import (
     time_to_hhmm,
 )
 
+from ._stubs import is_positive_zero
+
 
 class _SampleIntEnum(IntEnum):
     LOW = 1
@@ -59,17 +60,13 @@ _INVALID_NUMBERS: tuple[object, ...] = (
 )
 
 
-def _is_positive_zero(value: float) -> bool:
-    return value == 0.0 and math.copysign(1.0, value) == 1.0
-
-
 def test_optional_float_and_rounding_helpers() -> None:
     """Validate finite numeric checks, bool/overflow rejection, and +0.0 normalization."""
     assert optional_float(3) == 3.0
     assert optional_float(-2.5) == -2.5
     assert optional_float(_SampleIntEnum.HIGH) == 25.0
     zero_val = optional_float(-0.0)
-    assert zero_val is not None and _is_positive_zero(zero_val)
+    assert zero_val is not None and is_positive_zero(zero_val)
 
     for bad in _INVALID_NUMBERS:
         assert optional_float(bad) is None
@@ -84,14 +81,14 @@ def test_optional_float_and_rounding_helpers() -> None:
     assert finite_optional_round(3.14159, 3) == 3.142
 
     neg_zero_rounded = finite_round(-0.0001, 2)
-    assert _is_positive_zero(neg_zero_rounded)
+    assert is_positive_zero(neg_zero_rounded)
     assert json.dumps(neg_zero_rounded) == "0.0"
 
     opt_neg_zero = finite_optional_round(-0.0, 2)
-    assert opt_neg_zero is not None and _is_positive_zero(opt_neg_zero)
+    assert opt_neg_zero is not None and is_positive_zero(opt_neg_zero)
 
     fallback_neg_zero = finite_round(float("nan"), 2, fallback=-0.0)
-    assert _is_positive_zero(fallback_neg_zero)
+    assert is_positive_zero(fallback_neg_zero)
 
 
 def test_time_hhmm_formatting_and_parsing() -> None:
@@ -155,12 +152,12 @@ def test_float_parsers_and_harvest_slot_preference() -> None:
     """Cover clamping, positive rounding guards, -0.0 normalization, and slot preferences."""
     assert non_negative_float(3) == 3.0
     assert non_negative_float(-5.0) == 0.0
-    assert _is_positive_zero(non_negative_float(-0.0))
+    assert is_positive_zero(non_negative_float(-0.0))
 
     assert optional_non_negative_float(3) == 3.0
     assert optional_non_negative_float(-5.0) == 0.0
     opt_nonneg_zero = optional_non_negative_float(-0.0)
-    assert opt_nonneg_zero is not None and _is_positive_zero(opt_nonneg_zero)
+    assert opt_nonneg_zero is not None and is_positive_zero(opt_nonneg_zero)
 
     # Tiny positive inputs that round down to 0.0 must return None, not 0.0.
     assert optional_positive_float(0.0) is None
@@ -173,9 +170,9 @@ def test_float_parsers_and_harvest_slot_preference() -> None:
     assert bounded_float(5.0, 1.0, 0.0, 10.0) == 5.0
     assert bounded_float(-10.0, 1.0, -5.0, 5.0) == -5.0
     assert bounded_float(10.0, 1.0, -5.0, 5.0) == 5.0
-    assert _is_positive_zero(bounded_float(-0.0, 1.0, -5.0, 5.0))
-    assert _is_positive_zero(bounded_float(None, -0.0, -5.0, 5.0))
-    assert _is_positive_zero(bounded_float(5.0, 1.0, -5.0, -0.0))
+    assert is_positive_zero(bounded_float(-0.0, 1.0, -5.0, 5.0))
+    assert is_positive_zero(bounded_float(None, -0.0, -5.0, 5.0))
+    assert is_positive_zero(bounded_float(5.0, 1.0, -5.0, -0.0))
 
     for bad in _INVALID_NUMBERS:
         assert non_negative_float(bad) == 0.0
@@ -235,7 +232,7 @@ def test_mapping_pair_parsers_handle_mixed_keys_rounding_and_iso_reexports() -> 
     assert parse_str_float_pairs({"capped": 5.0}, max_val=0.0, positive_only=True) == ()
 
     neg_zero_pairs = parse_str_float_pairs({"neg_tiny": -0.0001}, ndigits=2, min_val=-1.0)
-    assert len(neg_zero_pairs) == 1 and _is_positive_zero(neg_zero_pairs[0][1])
+    assert len(neg_zero_pairs) == 1 and is_positive_zero(neg_zero_pairs[0][1])
 
     # Datetime pairs filter invalid keys/timestamps and normalize offsets/naive strings to UTC.
     t_expected = datetime(2026, 6, 1, 12, 0, tzinfo=UTC)

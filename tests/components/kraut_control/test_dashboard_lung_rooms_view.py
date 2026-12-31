@@ -10,13 +10,11 @@ from homeassistant.config_entries import ConfigEntryDisabler, ConfigEntryState, 
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 from homeassistant.util.yaml import dump as yaml_dump
-from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.kraut_control.const import (
     CONF_ROOM_NAME,
     CONF_WINDOW_SENSORS,
     DEFAULT_LUNG_ROOM_NAME,
-    DOMAIN,
     SUBENTRY_TYPE_LUNG_ROOM,
 )
 from custom_components.kraut_control.engine.models import OperatingMode
@@ -30,13 +28,12 @@ from custom_components.kraut_control.frontend.dashboard.lung_rooms_view import (
     _extract_window_entity_ids,
 )
 from custom_components.kraut_control.i18n import t_section
-from custom_components.kraut_control.identifiers import entity_unique_id
 from custom_components.kraut_control.models import (
     KrautControlConfigEntry,
-    KrautControlRuntimeData,
 )
 
 from ._helpers import make_growbox_entry
+from ._stubs import make_runtime_data, register_entity
 
 _EN_LABELS: Mapping[str, str] = t_section("en", "dashboard")
 _DE_LABELS: Mapping[str, str] = t_section("de", "dashboard")
@@ -63,32 +60,6 @@ def _make_adapter(*watched_entity_ids: object) -> Any:
     return SimpleNamespace(watched_entity_ids=tuple(watched_entity_ids))
 
 
-def _make_runtime_data(
-    *,
-    is_unloading: bool = False,
-    operating_mode: OperatingMode = OperatingMode.AUTOPILOT,
-    lung_room_subentry: ConfigSubentry | None = None,
-    room_key: str | None = None,
-    room_adapters: Mapping[str, Any] | None = None,
-) -> KrautControlRuntimeData:
-    """Build a ``KrautControlRuntimeData`` backed by a minimal coordinator stub."""
-    fake_coord = SimpleNamespace(
-        is_unloading=is_unloading,
-        stored_state=SimpleNamespace(operating_mode=operating_mode),
-        lung_room_subentry=lung_room_subentry,
-        room_key=room_key,
-        room_adapters=dict(room_adapters or {}),
-    )
-    return KrautControlRuntimeData(
-        store=cast(Any, SimpleNamespace()),
-        state=cast(Any, SimpleNamespace()),
-        startup_grace=cast(Any, SimpleNamespace()),
-        override_tracker=cast(Any, SimpleNamespace()),
-        adapters={},
-        coordinator=cast(Any, fake_coord),
-    )
-
-
 def _make_entry(
     hass: HomeAssistant,
     *,
@@ -107,25 +78,6 @@ def _make_entry(
     if runtime_data is not None:
         entry.runtime_data = runtime_data
     return cast(KrautControlConfigEntry, entry)
-
-
-def _register_entity(
-    entity_reg: er.EntityRegistry,
-    *,
-    config_entry: MockConfigEntry | KrautControlConfigEntry,
-    domain: str,
-    key: str,
-    subentry_id: str | None = None,
-    disabled_by: er.RegistryEntryDisabler | None = None,
-) -> er.RegistryEntry:
-    """Register one KrautControl entity in Home Assistant's ``EntityRegistry``."""
-    return entity_reg.async_get_or_create(
-        domain,
-        DOMAIN,
-        entity_unique_id(config_entry.entry_id, key, subentry_id=subentry_id),
-        config_entry=config_entry,
-        disabled_by=disabled_by,
-    )
 
 
 def _register_external_entity(
@@ -250,21 +202,17 @@ def test_status_section_builds_status_alert_windows_devices_and_clones_links(
         hass,
         name="Alpha Tent",
         entry_id="01LRSTATUS00000000001",
-        runtime_data=_make_runtime_data(
+        runtime_data=make_runtime_data(
             lung_room_subentry=lung_sub,
             room_adapters={"dehum": _make_adapter("switch.room_dehum")},
         ),
     )
-    status_reg = _register_entity(
-        entity_reg,
-        config_entry=entry,
-        domain="sensor",
-        key="lung_room_status",
-        subentry_id="lr_status_1",
+    status_reg = register_entity(
+        entity_reg, entry=entry, domain="sensor", key="lung_room_status", subentry_id="lr_status_1"
     )
-    mold_reg = _register_entity(
+    mold_reg = register_entity(
         entity_reg,
-        config_entry=entry,
+        entry=entry,
         domain="binary_sensor",
         key="lung_room_mold_risk",
         subentry_id="lr_status_1",
@@ -412,22 +360,22 @@ def test_status_section_fallbacks_strict_bools_and_inactive_entry_guards(
         hass,
         name="Unloading Tent",
         entry_id="01LRSTATUS_UNL000002",
-        runtime_data=_make_runtime_data(
+        runtime_data=make_runtime_data(
             is_unloading=True,
             lung_room_subentry=valid_sub,
             room_adapters={"vent": _make_adapter("fan.room_vent")},
         ),
     )
-    status_reg = _register_entity(
+    status_reg = register_entity(
         entity_reg,
-        config_entry=unloading_entry,
+        entry=unloading_entry,
         domain="sensor",
         key="lung_room_status",
         subentry_id="lr_unloading_1",
     )
-    _register_entity(
+    register_entity(
         entity_reg,
-        config_entry=unloading_entry,
+        entry=unloading_entry,
         domain="binary_sensor",
         key="lung_room_mold_risk",
         subentry_id="lr_unloading_1",
@@ -473,13 +421,13 @@ def test_climate_section_guards_and_sensor_gating(hass: HomeAssistant) -> None:
         hass,
         entry_id="01LRCLIM_NOTLOAD0001",
         state=ConfigEntryState.NOT_LOADED,
-        runtime_data=_make_runtime_data(lung_room_subentry=lung_sub),
+        runtime_data=make_runtime_data(lung_room_subentry=lung_sub),
     )
     disabled_entry = _make_entry(
         hass,
         entry_id="01LRCLIM_DISABLED002",
         disabled_by=ConfigEntryDisabler.USER,
-        runtime_data=_make_runtime_data(lung_room_subentry=lung_sub),
+        runtime_data=make_runtime_data(lung_room_subentry=lung_sub),
     )
     no_runtime = _make_entry(hass, entry_id="01LRCLIM_NORUN000003", runtime_data=None)
     foreign_runtime = _make_entry(
@@ -490,19 +438,19 @@ def test_climate_section_guards_and_sensor_gating(hass: HomeAssistant) -> None:
     unloading = _make_entry(
         hass,
         entry_id="01LRCLIM_UNLOAD00005",
-        runtime_data=_make_runtime_data(is_unloading=True, lung_room_subentry=lung_sub),
+        runtime_data=make_runtime_data(is_unloading=True, lung_room_subentry=lung_sub),
     )
     active = _make_entry(
         hass,
         name="Climate Tent",
         entry_id="01LRCLIM_ACTIVE00006",
-        runtime_data=_make_runtime_data(lung_room_subentry=lung_sub),
+        runtime_data=make_runtime_data(lung_room_subentry=lung_sub),
     )
 
     for bad_entry in (not_loaded, disabled_entry, no_runtime, foreign_runtime, unloading):
-        _register_entity(
+        register_entity(
             entity_reg,
-            config_entry=bad_entry,
+            entry=bad_entry,
             domain="sensor",
             key="lung_room_temperature",
             subentry_id="lr_clim_1",
@@ -531,9 +479,9 @@ def test_climate_section_guards_and_sensor_gating(hass: HomeAssistant) -> None:
         )
         is None
     )
-    _register_entity(
+    register_entity(
         entity_reg,
-        config_entry=active,
+        entry=active,
         domain="sensor",
         key="lung_room_temperature",
         subentry_id="lr_clim_1",
@@ -552,12 +500,8 @@ def test_climate_section_guards_and_sensor_gating(hass: HomeAssistant) -> None:
     )
 
     # Enabling VPD alone unlocks the chart card and normalizes blank growbox & language.
-    _register_entity(
-        entity_reg,
-        config_entry=active,
-        domain="sensor",
-        key="lung_room_vpd",
-        subentry_id="lr_clim_1",
+    register_entity(
+        entity_reg, entry=active, domain="sensor", key="lung_room_vpd", subentry_id="lr_clim_1"
     )
     sec = _build_lung_room_climate_section(
         entity_reg,
@@ -644,7 +588,7 @@ def test_activity_section_guards_deduplicates_and_filters_registry_disabled(
     unloading = _make_entry(
         hass,
         entry_id="01LRACT_TEARDOWN0002",
-        runtime_data=_make_runtime_data(is_unloading=True, lung_room_subentry=sub),
+        runtime_data=make_runtime_data(is_unloading=True, lung_room_subentry=sub),
     )
     for bad in (unloaded, unloading):
         assert (
@@ -662,7 +606,7 @@ def test_activity_section_guards_deduplicates_and_filters_registry_disabled(
     active = _make_entry(
         hass,
         entry_id="01LRACT_ACTIVE000003",
-        runtime_data=_make_runtime_data(
+        runtime_data=make_runtime_data(
             lung_room_subentry=sub,
             room_adapters={
                 "vent": _make_adapter(
@@ -737,7 +681,7 @@ def test_activity_section_guards_deduplicates_and_filters_registry_disabled(
     empty_entry = _make_entry(
         hass,
         entry_id="01LRACT_EMPTY0000004",
-        runtime_data=_make_runtime_data(
+        runtime_data=make_runtime_data(
             lung_room_subentry=_make_lung_subentry(subentry_id="lr_empty", data={}),
             room_adapters={"dehum": _make_adapter(disabled_dehum.entity_id)},
         ),
@@ -796,7 +740,7 @@ def test_lung_rooms_view_filters_entries_deduplicates_selects_active_controller_
         hass,
         name="Standby Tent",
         entry_id="01LRVIEW_STANDBY0001",
-        runtime_data=_make_runtime_data(
+        runtime_data=make_runtime_data(
             operating_mode=OperatingMode.STANDBY,
             lung_room_subentry=shared_sub_standby,
             room_key="   ",  # whitespace falls back to lung_room_key -> "basement_room"
@@ -806,23 +750,23 @@ def test_lung_rooms_view_filters_entries_deduplicates_selects_active_controller_
         hass,
         name="Active Tent",
         entry_id="01LRVIEW_ACTIVE00002",
-        runtime_data=_make_runtime_data(
+        runtime_data=make_runtime_data(
             operating_mode=OperatingMode.AUTOPILOT,
             lung_room_subentry=shared_sub_active,
             room_key="basement_room",
             room_adapters={"vent": _make_adapter("fan.basement_hrv")},
         ),
     )
-    status_reg = _register_entity(
+    status_reg = register_entity(
         entity_reg,
-        config_entry=active_tent,
+        entry=active_tent,
         domain="sensor",
         key="lung_room_status",
         subentry_id="lr_shared_b",
     )
-    _register_entity(
+    register_entity(
         entity_reg,
-        config_entry=active_tent,
+        entry=active_tent,
         domain="sensor",
         key="lung_room_temperature",
         subentry_id="lr_shared_b",
@@ -833,19 +777,19 @@ def test_lung_rooms_view_filters_entries_deduplicates_selects_active_controller_
         hass,
         name="Blank ID",
         entry_id="   ",
-        runtime_data=_make_runtime_data(lung_room_subentry=shared_sub_active),
+        runtime_data=make_runtime_data(lung_room_subentry=shared_sub_active),
     )
     no_room_entry = _make_entry(
         hass,
         name="No Room",
         entry_id="01LRVIEW_NOROOM00003",
-        runtime_data=_make_runtime_data(lung_room_subentry=None),
+        runtime_data=make_runtime_data(lung_room_subentry=None),
     )
     blank_sub_entry = _make_entry(
         hass,
         name="Blank Sub",
         entry_id="01LRVIEW_BLANKSUB004",
-        runtime_data=_make_runtime_data(
+        runtime_data=make_runtime_data(
             lung_room_subentry=_make_lung_subentry(subentry_id="   ", title="Broken")
         ),
     )
@@ -853,14 +797,14 @@ def test_lung_rooms_view_filters_entries_deduplicates_selects_active_controller_
         hass,
         name="Unloading",
         entry_id="01LRVIEW_UNLOAD00005",
-        runtime_data=_make_runtime_data(is_unloading=True, lung_room_subentry=shared_sub_active),
+        runtime_data=make_runtime_data(is_unloading=True, lung_room_subentry=shared_sub_active),
     )
     disabled_entry = _make_entry(
         hass,
         name="Disabled",
         entry_id="01LRVIEW_DISABLD0006",
         disabled_by=ConfigEntryDisabler.USER,
-        runtime_data=_make_runtime_data(lung_room_subentry=shared_sub_active),
+        runtime_data=make_runtime_data(lung_room_subentry=shared_sub_active),
     )
 
     view = _build_lung_rooms_view(
@@ -955,7 +899,7 @@ def test_lung_rooms_view_multi_room_empty_paths_strict_bools_and_yaml_anchors(
         hass,
         name="Tent One",
         entry_id="01LRMULTI_1000000001",
-        runtime_data=_make_runtime_data(
+        runtime_data=make_runtime_data(
             operating_mode=OperatingMode.ADVISOR,
             lung_room_subentry=sub_one,
         ),
@@ -964,21 +908,21 @@ def test_lung_rooms_view_multi_room_empty_paths_strict_bools_and_yaml_anchors(
         hass,
         name="Tent Two",
         entry_id="01LRMULTI_2000000002",
-        runtime_data=_make_runtime_data(
+        runtime_data=make_runtime_data(
             operating_mode=OperatingMode.ADVISOR,
             lung_room_subentry=sub_two,
         ),
     )
-    _register_entity(
+    register_entity(
         entity_reg,
-        config_entry=tent_one,
+        entry=tent_one,
         domain="sensor",
         key="lung_room_status",
         subentry_id="lr_multi_1",
     )
-    _register_entity(
+    register_entity(
         entity_reg,
-        config_entry=tent_two,
+        entry=tent_two,
         domain="sensor",
         key="lung_room_status",
         subentry_id="lr_multi_2",
@@ -1039,7 +983,7 @@ def test_lung_room_section_filtering_shared_expansion_and_fallbacks(
     inactive = _make_entry(
         hass,
         entry_id="01LRSEC_INACT0000001",
-        runtime_data=_make_runtime_data(is_unloading=True),
+        runtime_data=make_runtime_data(is_unloading=True),
     )
     no_rooms = _build_lung_room_section(
         entity_reg,
@@ -1076,7 +1020,7 @@ def test_lung_room_section_filtering_shared_expansion_and_fallbacks(
         hass,
         name="Tent A1",
         entry_id="01LRSEC_A10000000001",
-        runtime_data=_make_runtime_data(
+        runtime_data=make_runtime_data(
             operating_mode=OperatingMode.STANDBY,
             lung_room_subentry=sub_a1,
             room_key="basement",
@@ -1086,7 +1030,7 @@ def test_lung_room_section_filtering_shared_expansion_and_fallbacks(
         hass,
         name="Tent A2",
         entry_id="01LRSEC_A20000000002",
-        runtime_data=_make_runtime_data(
+        runtime_data=make_runtime_data(
             operating_mode=OperatingMode.MANUAL,
             lung_room_subentry=sub_a2,
             room_key="basement",
@@ -1096,7 +1040,7 @@ def test_lung_room_section_filtering_shared_expansion_and_fallbacks(
         hass,
         name="Fire Tent",
         entry_id="01LRSEC_FIRE00000003",
-        runtime_data=_make_runtime_data(
+        runtime_data=make_runtime_data(
             operating_mode=OperatingMode.AUTOPILOT,
             lung_room_subentry=sub_fire,
             room_key=None,
@@ -1106,26 +1050,18 @@ def test_lung_room_section_filtering_shared_expansion_and_fallbacks(
         hass,
         name="Plain Tent",
         entry_id="01LRSEC_PLAIN0000004",
-        runtime_data=_make_runtime_data(lung_room_subentry=None),
+        runtime_data=make_runtime_data(lung_room_subentry=None),
     )
 
     for entry, sid in (
         (tent_a2, "lr_sec_a2"),
         (tent_fire, "01LRSECFIRE000000001"),
     ):
-        _register_entity(
-            entity_reg,
-            config_entry=entry,
-            domain="sensor",
-            key="lung_room_status",
-            subentry_id=sid,
+        register_entity(
+            entity_reg, entry=entry, domain="sensor", key="lung_room_status", subentry_id=sid
         )
-        _register_entity(
-            entity_reg,
-            config_entry=entry,
-            domain="sensor",
-            key="lung_room_humidity",
-            subentry_id=sid,
+        register_entity(
+            entity_reg, entry=entry, domain="sensor", key="lung_room_humidity", subentry_id=sid
         )
 
     entries: Sequence[KrautControlConfigEntry] = (tent_plain, tent_a1, tent_a2, tent_fire)

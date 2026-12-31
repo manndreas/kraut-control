@@ -39,32 +39,7 @@ from custom_components.kraut_control.persistence import (
 )
 
 from ._helpers import assert_matches_typeddict, make_growbox_entry
-
-
-class _StubAdapter:
-    """Minimal adapter stub exercising edge-case actuator IDs and snapshots."""
-
-    def __init__(
-        self,
-        *,
-        actuator_id: str,
-        watched_entity_ids: tuple[object, ...],
-        snapshot: ActuatorStateSnapshot,
-        mode_conflict: bool = False,
-    ) -> None:
-        self.actuator_id = actuator_id
-        self.watched_entity_ids = watched_entity_ids
-        self._snapshot = snapshot
-        self._mode_conflict = mode_conflict
-
-    def read_snapshot(self, *, now_utc: datetime) -> ActuatorStateSnapshot:
-        """Return preconfigured snapshot after verifying UTC-aware clock input."""
-        assert now_utc.tzinfo is UTC
-        return self._snapshot
-
-    def has_controller_mode_conflict(self) -> bool:
-        """Return configured mode-conflict state."""
-        return self._mode_conflict
+from ._stubs import StubAdapter
 
 
 async def test_nav_summary_not_found_unloaded_and_whitespace_args(
@@ -206,7 +181,7 @@ async def test_nav_summary_device_counters_dual_role_and_watched_dedup(
 
     adapters = [
         # Blank actuator_id is ignored rather than counting a phantom device.
-        _StubAdapter(
+        StubAdapter(
             actuator_id="   ",
             watched_entity_ids=("switch.ignored",),
             snapshot=ActuatorStateSnapshot(
@@ -217,7 +192,7 @@ async def test_nav_summary_device_counters_dual_role_and_watched_dedup(
             ),
         ),
         # Active running device with whitespace/blank/mixed-case duplicate watched IDs.
-        _StubAdapter(
+        StubAdapter(
             actuator_id="  light.grow  ",
             watched_entity_ids=("  LIGHT.GROW  ", "", "   ", "light.grow"),
             snapshot=ActuatorStateSnapshot(
@@ -228,7 +203,7 @@ async def test_nav_summary_device_counters_dual_role_and_watched_dedup(
             ),
         ),
         # Idle off device (not active, not paused, not fault).
-        _StubAdapter(
+        StubAdapter(
             actuator_id="switch.circ",
             watched_entity_ids=("switch.circ",),
             snapshot=ActuatorStateSnapshot(
@@ -239,7 +214,7 @@ async def test_nav_summary_device_counters_dual_role_and_watched_dedup(
             ),
         ),
         # Unavailable device that is also permanently excluded (counts paused + fault, not active).
-        _StubAdapter(
+        StubAdapter(
             actuator_id="switch.dead",
             watched_entity_ids=("switch.dead",),
             snapshot=ActuatorStateSnapshot(
@@ -252,7 +227,7 @@ async def test_nav_summary_device_counters_dual_role_and_watched_dedup(
             ),
         ),
         # External controller mode conflict suppresses active even when entity is available & on.
-        _StubAdapter(
+        StubAdapter(
             actuator_id="number.uis_speed",
             watched_entity_ids=("number.uis_speed", "select.uis_mode"),
             snapshot=ActuatorStateSnapshot(
@@ -264,7 +239,7 @@ async def test_nav_summary_device_counters_dual_role_and_watched_dedup(
             mode_conflict=True,
         ),
         # Dual-role physical climate entity: heater active, cooler mode-conflict -> fault wins.
-        _StubAdapter(
+        StubAdapter(
             actuator_id="  heater:Climate.Split  ",
             watched_entity_ids=("climate.split",),
             snapshot=ActuatorStateSnapshot(
@@ -274,7 +249,7 @@ async def test_nav_summary_device_counters_dual_role_and_watched_dedup(
                 level_pct=100.0,
             ),
         ),
-        _StubAdapter(
+        StubAdapter(
             actuator_id="cooler:climate.split",
             watched_entity_ids=("CLIMATE.SPLIT",),
             snapshot=ActuatorStateSnapshot(

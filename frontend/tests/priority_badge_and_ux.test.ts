@@ -12,7 +12,13 @@ import {
   FIELD_GUIDE_DEEPLINK_STORAGE_KEY,
   requestFieldGuideDeepLink,
 } from "../src/shared/field_guide_links.ts";
-import { createMockHass, mountCard, settle, waitFor } from "./dom_helper.ts";
+import {
+  createMockHass,
+  mountCard,
+  shadowRootOf as requireShadowRoot,
+  settle,
+  waitFor,
+} from "./dom_helper.ts";
 import { makeLightCyclePayload } from "./fixtures/payloads.ts";
 
 const PRIORITY_TIERS = [
@@ -27,14 +33,6 @@ const EXTERNAL_CH15_URLS = {
   en: "https://github.com/manndreas/kraut-control/blob/main/docs/guide/en/15-physics-formulas-and-control-theory.md",
   de: "https://github.com/manndreas/kraut-control/blob/main/docs/guide/de/15-physik-formeln-und-regelungstechnik.md",
 } as const;
-
-function requireShadowRoot(el: Element): ShadowRoot {
-  const root = el.shadowRoot;
-  if (!root) {
-    throw new Error(`Expected shadowRoot on <${el.tagName.toLowerCase()}>`);
-  }
-  return root;
-}
 
 function requireEl<T extends Element>(root: ParentNode, selector: string): T {
   const el = root.querySelector<T>(selector);

@@ -17,22 +17,7 @@ import type {
 } from "../src/cards/field_guide/types.ts";
 import type { HomeAssistant, TentContext } from "../src/types.ts";
 import { createMockHass } from "./dom_helper.ts";
-
-interface Deferred<T> {
-  promise: Promise<T>;
-  resolve: (value: T) => void;
-  reject: (reason?: unknown) => void;
-}
-
-function makeDeferred<T>(): Deferred<T> {
-  let resolve!: (value: T) => void;
-  let reject!: (reason?: unknown) => void;
-  const promise = new Promise<T>((res, rej) => {
-    resolve = res;
-    reject = rej;
-  });
-  return { promise, resolve, reject };
-}
+import { type Deferred, createDeferred as makeDeferred, settle } from "./helpers/async.ts";
 
 function makeHost(): {
   host: ReactiveControllerHost;
@@ -393,7 +378,7 @@ describe("photo uploads, caps, mixed-batch errors, and async race protection", (
 
     // 1. Stale after resize resolves due to hostDisconnected() + hostConnected() (disconnectSeq mismatch)
     const p1 = ctrl.addPhotos(ctx, [makeJpegFile("a.jpg"), makeJpegFile("b.jpg")]);
-    await new Promise((r) => setTimeout(r, 0));
+    await settle();
     ctrl.hostDisconnected();
     ctrl.hostConnected();
     const updatesBefore = requestUpdate.mock.calls.length;
@@ -408,7 +393,7 @@ describe("photo uploads, caps, mixed-batch errors, and async race protection", (
 
     // 2. Stale error after disconnect is ignored
     const pErr = ctrl.addPhotos(ctx, [makeJpegFile("err.jpg")]);
-    await new Promise((r) => setTimeout(r, 0));
+    await settle();
     ctrl.hostDisconnected();
     deferreds.shift()?.reject(new Error("decode fail"));
     await pErr;
@@ -417,7 +402,7 @@ describe("photo uploads, caps, mixed-batch errors, and async race protection", (
 
     // 3. Stale after resetScope() replaces TentAiState mid-resize
     const pScope = ctrl.addPhotos(ctx, [makeJpegFile("s.jpg")]);
-    await new Promise((r) => setTimeout(r, 0));
+    await settle();
     ctrl.resetScope();
     deferreds.shift()?.resolve({
       base64: "BBB",
@@ -430,13 +415,13 @@ describe("photo uploads, caps, mixed-batch errors, and async race protection", (
     // 4. Busy starting mid-batch breaks before second file
     const st = ctrl.stateFor(ctx);
     const pBusy = ctrl.addPhotos(ctx, [makeJpegFile("f1.jpg"), makeJpegFile("f2.jpg")]);
-    await new Promise((r) => setTimeout(r, 0));
+    await settle();
     deferreds.shift()?.resolve({
       base64: "C1",
       previewUrl: "data:image/jpeg;base64,C1",
       mimeType: "image/jpeg",
     });
-    await new Promise((r) => setTimeout(r, 0));
+    await settle();
     st.busy = true;
     deferreds.shift()?.resolve({
       base64: "C2",
@@ -451,21 +436,21 @@ describe("photo uploads, caps, mixed-batch errors, and async race protection", (
     st.photos = [makePhoto({ id: "exist-1" })];
     const pCapA = ctrl.addPhotos(ctx, [makeJpegFile("ca1.jpg"), makeJpegFile("ca2.jpg")]);
     const pCapB = ctrl.addPhotos(ctx, [makeJpegFile("cb1.jpg"), makeJpegFile("cb2.jpg")]);
-    await new Promise((r) => setTimeout(r, 0));
+    await settle();
     // Resolve first deferred from A -> pushes photo #2 and starts ca2.jpg (deferreds[2])
     deferreds.shift()?.resolve({
       base64: "D1",
       previewUrl: "data:image/jpeg;base64,D1",
       mimeType: "image/jpeg",
     });
-    await new Promise((r) => setTimeout(r, 0));
+    await settle();
     // Resolve first deferred from B -> pushes photo #3 (reaches AI_MAX_PHOTOS), B breaks before cb2.jpg
     deferreds.shift()?.resolve({
       base64: "D2",
       previewUrl: "data:image/jpeg;base64,D2",
       mimeType: "image/jpeg",
     });
-    await new Promise((r) => setTimeout(r, 0));
+    await settle();
     // Resolve A's in-flight ca2.jpg -> hits post-resize AI_MAX_PHOTOS cap break
     deferreds.shift()?.resolve({
       base64: "D3",
@@ -852,7 +837,7 @@ describe("analyze turn lifecycle, camera_skipped_reason normalization, and cance
 
     // 1. Cancel aborts signal and ignores late AbortError
     const p1 = ctrl.runCheck(ctx);
-    await new Promise((r) => setTimeout(r, 0));
+    await settle();
     assert.equal(capturedSignals[0]?.aborted, false);
     ctrl.cancelRequest(ctx);
     assert.equal(capturedSignals[0]?.aborted, true);
@@ -865,7 +850,7 @@ describe("analyze turn lifecycle, camera_skipped_reason normalization, and cance
 
     // 2. Stale non-abort rejection after hostDisconnected is ignored
     const p2 = ctrl.runCheck(ctx);
-    await new Promise((r) => setTimeout(r, 0));
+    await settle();
     ctrl.hostDisconnected();
     assert.equal(capturedSignals[1]?.aborted, true);
     (pendingCall as Deferred<AiAnalysisResult | null> | null)?.reject(new Error("late failure"));
@@ -875,7 +860,7 @@ describe("analyze turn lifecycle, camera_skipped_reason normalization, and cance
 
     // 3. Stale resolution after restore() is ignored and does not clobber restored state
     const p3 = ctrl.runCheck(ctx);
-    await new Promise((r) => setTimeout(r, 0));
+    await settle();
     ctrl.restore({
       tent_1: {
         focus: "Restored",
@@ -901,7 +886,7 @@ describe("analyze turn lifecycle, camera_skipped_reason normalization, and cance
     try {
       (globalThis as unknown as Record<string, unknown>).AbortController = undefined;
       const pNoAbort = ctrl.runCheck(ctx);
-      await new Promise((r) => setTimeout(r, 0));
+      await settle();
       assert.equal(capturedSignals[3], undefined);
       (pendingCall as Deferred<AiAnalysisResult | null> | null)?.resolve({ analysis: "Works" });
       await pNoAbort;
@@ -1215,7 +1200,7 @@ describe("Save-to-Journal panel, dark-period camera guard, and AbortSignal cance
     // 1. cancelSave aborts signal and ignores late AbortError
     seedState(ctrl.stateFor(ctx));
     const s1 = ctrl.saveToJournal(ctx);
-    await new Promise((r) => setTimeout(r, 0));
+    await settle();
     assert.equal(saveSignals[0]?.aborted, false);
     ctrl.cancelSave(ctx);
     assert.equal(saveSignals[0]?.aborted, true);
@@ -1228,7 +1213,7 @@ describe("Save-to-Journal panel, dark-period camera guard, and AbortSignal cance
 
     // 2. hostDisconnected aborts save signal and ignores late non-abort error
     const s2 = ctrl.saveToJournal(ctx);
-    await new Promise((r) => setTimeout(r, 0));
+    await settle();
     ctrl.hostDisconnected();
     assert.equal(saveSignals[1]?.aborted, true);
     pendingSaves.shift()?.reject(new Error("late save error"));
@@ -1239,7 +1224,7 @@ describe("Save-to-Journal panel, dark-period camera guard, and AbortSignal cance
     // 3. resetScope aborts save signal and clears saving on old state
     const oldState = ctrl.stateFor(ctx);
     const s3 = ctrl.saveToJournal(ctx);
-    await new Promise((r) => setTimeout(r, 0));
+    await settle();
     ctrl.resetScope();
     assert.equal(saveSignals[2]?.aborted, true);
     assert.equal(oldState.saving, false);
@@ -1267,7 +1252,7 @@ describe("Save-to-Journal panel, dark-period camera guard, and AbortSignal cance
     try {
       (globalThis as unknown as Record<string, unknown>).AbortController = undefined;
       const sNoAbort = ctrl.saveToJournal(ctx);
-      await new Promise((r) => setTimeout(r, 0));
+      await settle();
       assert.equal(saveSignals[3], undefined);
       pendingSaves.shift()?.resolve({
         entry_id: "ok-1",
