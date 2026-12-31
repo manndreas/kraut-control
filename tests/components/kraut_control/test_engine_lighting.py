@@ -2236,6 +2236,43 @@ def test_missing_temp_derating_preserves_lower_levels_and_freezes_ppfd_loop() ->
     assert dec_ppfd_under.missing_temp_derating_active is True
     assert dec_ppfd_under.ppfd_target_dim_pct == pytest.approx(50.0)
 
+    # 4) suppress_missing_temp_derating=True skips P1 derating yet still freezes PPFD loop
+    #    and preserves P0 thermal_shutoff_latched unconditionally.
+    dec_suppressed = evaluate_light_schedule(
+        win_mid,
+        LightScheduleParams(
+            hours_on=18.0,
+            canopy_temp_c=None,
+            intensity_mode=LightIntensityMode.PPFD_TARGET,
+            measured_ppfd_umol=50.0,
+            target_ppfd_band=band,
+            current_light_pct=85.0,
+            ppfd_target_dim_pct=85.0,
+            missing_temp_light_cap_pct=70.0,
+            suppress_missing_temp_derating=True,
+        ),
+    )
+    assert dec_suppressed.turn_on is True
+    assert dec_suppressed.level_pct == pytest.approx(85.0)
+    assert dec_suppressed.priority is PriorityTier.P3_AGRONOMIC_TARGET
+    assert dec_suppressed.reason_key == "ppfd_closed_loop"
+    assert dec_suppressed.missing_temp_derating_active is False
+    assert dec_suppressed.ppfd_target_dim_pct == pytest.approx(85.0)
+
+    dec_p0_latched = evaluate_light_schedule(
+        win_mid,
+        LightScheduleParams(
+            hours_on=18.0,
+            canopy_temp_c=None,
+            thermal_shutoff_latched=True,
+            missing_temp_light_cap_pct=70.0,
+            suppress_missing_temp_derating=True,
+        ),
+    )
+    assert dec_p0_latched.turn_on is False
+    assert dec_p0_latched.priority is PriorityTier.P0_LIFE_AND_FLOOD_SAFETY
+    assert dec_p0_latched.thermal_shutoff_active is True
+
 
 def test_thermal_shutoff_hysteresis_and_ppfd_target_dark_vs_lock_persistence() -> None:
     """Verify P0 thermal hysteresis boundaries and PPFD target persistence across dark vs lock."""

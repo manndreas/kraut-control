@@ -38,6 +38,7 @@ from ..engine import (
     OutdoorWeatherForecast,
     PhotoperiodWindow,
     PlausibilityInputs,
+    SensorPlacement,
     SensorPlausibilityFault,
     SensorPlausibilityState,
     TickResult,
@@ -124,6 +125,7 @@ class TickInputs:
     rh_res: FusedChannelResult
     snapshot: TickSnapshot
     rh_sensor_implausible: bool = False
+    temp_sensor_fault_confirmed: bool = False
     sensor_plausibility_faults: tuple[SensorPlausibilityFault, ...] = ()
     lung_temp_res: FusedChannelResult | None = None
     lung_rh_res: FusedChannelResult | None = None
@@ -216,6 +218,7 @@ async def async_execute_tick(coord: KrautControlCoordinator) -> GrowboxCoordinat
         inp.snapshot,
         growbox_id=coord.entry.entry_id,
         rh_sensor_implausible=inp.rh_sensor_implausible,
+        temp_sensor_fault_confirmed=inp.temp_sensor_fault_confirmed,
     )
     result, room_arb = await arbitrate_lung_room(coord, inp, result)
     # Abort stored-state mutation and dispatch if unload began while awaiting room arbitration,
@@ -358,6 +361,7 @@ class _GrowboxZoneInputs:
     temp_res: FusedChannelResult
     rh_res: FusedChannelResult
     rh_sensor_implausible: bool
+    temp_sensor_fault_confirmed: bool
     plausibility_faults: tuple[SensorPlausibilityFault, ...]
 
 
@@ -422,11 +426,25 @@ def _read_growbox_zone_inputs(
         *gb_plausibility.faults,
         *collect_probe_disagreement_faults(temp_res, rh_res, zone=ZoneKind.GROWBOX),
     )
+    # Stale (> 60 min) or plausibility-excluded (flatline/jump) control temp loss is already a
+    # confirmed sensor fault only when EVERY control probe is stale or implausible (not when a
+    # surviving probe merely dropped transiently to unavailable or a 1-tick spike).
+    control_temp = tuple(
+        sample
+        for sample in gb_plausibility.temperature_samples
+        if sample.placement is not SensorPlacement.MONITOR_ONLY
+    )
+    temp_sensor_fault_confirmed = (
+        temp_res.value is None
+        and bool(control_temp)
+        and all(sample.is_stale or sample.is_implausible for sample in control_temp)
+    )
     return _GrowboxZoneInputs(
         env=growbox_env,
         temp_res=temp_res,
         rh_res=rh_res,
         rh_sensor_implausible=gb_plausibility.all_control_rh_implausible,
+        temp_sensor_fault_confirmed=temp_sensor_fault_confirmed,
         plausibility_faults=faults,
     )
 
@@ -596,6 +614,7 @@ def read_tick_inputs(
         outdoor_forecast=outdoor_forecast,
         lung_room_has_cooler=lung_room_has_cooler,
         run_type=normalize_run_type(coord.stored_state.current_run_metadata.run_type),
+        in_startup_grace=in_startup_grace,
     )
     return TickInputs(
         now_utc=safe_now_utc,
@@ -610,6 +629,7 @@ def read_tick_inputs(
         rh_res=gb_inputs.rh_res,
         snapshot=snapshot,
         rh_sensor_implausible=gb_inputs.rh_sensor_implausible,
+        temp_sensor_fault_confirmed=gb_inputs.temp_sensor_fault_confirmed,
         sensor_plausibility_faults=(
             *gb_inputs.plausibility_faults,
             *lung_inputs.plausibility_faults,
@@ -1184,7 +1204,7 @@ def publish_tick(
     )
     coord._schedule_pulse_wakeup(combined_wakeup)
 
-    in_grace = coord.startup_grace.in_grace_period()
+    in_grace = inp.snapshot.in_startup_grace
     room_power_faults = (
         ()
         if in_grace

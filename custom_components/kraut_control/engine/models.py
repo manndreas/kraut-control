@@ -33,6 +33,7 @@ from ..const import (
     DEFAULT_MIN_DIM_PERCENT,
     DEFAULT_MIN_ODOR_EXHAUST_PCT,
     DEFAULT_MIN_ROOM_VENTILATION_PCT,
+    DEFAULT_MISSING_TEMP_DEBOUNCE_SECONDS,
     DEFAULT_MISSING_TEMP_EXHAUST_FLOOR_PCT,
     DEFAULT_MISSING_TEMP_LIGHT_CAP_PCT,
     DEFAULT_PRE_DARK_PURGE_MINUTES,
@@ -901,6 +902,7 @@ class ControllerConfig:
     heat_limited_light_max_cut_pct: float = DEFAULT_HEAT_LIMITED_LIGHT_MAX_CUT_PCT
     missing_temp_light_cap_pct: float = DEFAULT_MISSING_TEMP_LIGHT_CAP_PCT
     missing_temp_exhaust_floor_pct: float = DEFAULT_MISSING_TEMP_EXHAUST_FLOOR_PCT
+    missing_temp_debounce_seconds: float = DEFAULT_MISSING_TEMP_DEBOUNCE_SECONDS
     min_exhaust_pct: float = DEFAULT_MIN_ODOR_EXHAUST_PCT
     max_exhaust_pct: float = DEFAULT_MAX_EXHAUST_PCT
     carbon_filter_installed: bool = DEFAULT_CARBON_FILTER_INSTALLED
@@ -1046,6 +1048,7 @@ class ClimateLoopState:
     circ_anti_stagnation_latched: bool = False
     room_mold_breach_latched: bool = False
     last_exhaust_pct: float | None = None
+    missing_temp_since_utc: datetime | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -1140,6 +1143,7 @@ class TickSnapshot:
     outdoor_forecast: OutdoorWeatherForecast | None = None
     lung_room_has_cooler: bool = False
     run_type: RunType = RunType.STANDARD
+    in_startup_grace: bool = False
 
 
 @dataclass(frozen=True, slots=True)

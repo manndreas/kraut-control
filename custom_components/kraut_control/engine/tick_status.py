@@ -85,6 +85,8 @@ class TickContext:
     completed_lights_on_time: time | None = None
     rh_sensor_implausible: bool = False
     fire_shutdown_latch: FireShutdownLatch | None = None
+    missing_temp_since_utc: datetime | None = None
+    missing_temp_pending: bool = False
 
     @property
     def empty_tank_detected(self) -> bool:

@@ -31,6 +31,7 @@ from custom_components.kraut_control.const import (
     CONF_ZONE_NAME,
     DEFAULT_SENSOR_STALENESS_SECONDS,
     DOMAIN,
+    EVENT_KRAUT_CONTROL_ACTIVITY,
     IRRIGATION_MODE_MOISTURE_AUTOPILOT,
     SUBENTRY_TYPE_IRRIGATION_ZONE,
 )
@@ -40,6 +41,7 @@ from custom_components.kraut_control.engine import (
     GrowthPhase,
     IrrigationZoneStatus,
     OperatingMode,
+    PriorityTier,
     SubstrateType,
 )
 from custom_components.kraut_control.identifiers import entity_unique_id
@@ -572,35 +574,51 @@ async def test_e2e_ha_restart_with_unavailable_and_stale_climate_sensors_grace_a
     hass.states.async_set("sensor.zig_rh", "42.0", {"unit_of_measurement": "%"})
     hw.calls.clear()
 
-    # Re-arm startup grace to mirror a fresh Home Assistant boot.
-    coord.startup_grace.async_start()
-    await _async_setup_entry(hass, entry)
-    coord = entry.runtime_data.coordinator
+    # Re-arm startup grace to mirror a fresh Home Assistant boot and record activity events.
+    grace_activities: list[Event[Any]] = []
+    unsub_act = hass.bus.async_listen(EVENT_KRAUT_CONTROL_ACTIVITY, grace_activities.append)
+    try:
+        coord.startup_grace.async_start()
+        await _async_setup_entry(hass, entry)
+        coord = entry.runtime_data.coordinator
 
-    fault_bs_eid = _binary_sensor_eid(hass, entry.entry_id, "device_fault")
-    # During startup grace: fault alarms are suppressed, yet P1 safety fail-safes execute immediately.
-    assert coord.data.in_startup_grace is True
-    assert coord.data.device_fault_reasons == ()
-    assert require_state(hass, fault_bs_eid).state == "off"
-    assert any(ev.code == "canopy_temp_sensor_missing" for ev in coord.data.result.safety_events)
-    assert coord.data.result.status is ControllerStatus.OUT_OF_RANGE
-    # Grow light derates to ~70% cap, exhaust holds >= 40% fail-safe floor, no blind heat/hum.
-    led_state = require_state(hass, "light.zig_led")
-    assert led_state.state == "on"
-    assert int(led_state.attributes["brightness"]) <= round(0.72 * 255)
-    assert int(require_state(hass, "fan.zig_exhaust").attributes["percentage"]) >= 40
-    assert require_state(hass, "switch.zig_heater").state == "off"
-    assert require_state(hass, "humidifier.zig_hum").state == "off"
-    assert hw.calls_for("switch.zig_heater", service="turn_on") == []
-    assert hw.calls_for("humidifier.zig_hum", service="turn_on") == []
+        fault_bs_eid = _binary_sensor_eid(hass, entry.entry_id, "device_fault")
+        # During startup grace: fault alarms and missing-temp P1 fail-safes are suppressed so cold
+        # boots produce zero false alerts or light/exhaust glitches while blind appliances stay OFF.
+        assert coord.data.in_startup_grace is True
+        assert coord.data.device_fault_reasons == ()
+        assert require_state(hass, fault_bs_eid).state == "off"
+        assert not any(
+            ev.code == "canopy_temp_sensor_missing" for ev in coord.data.result.safety_events
+        )
+        assert coord.data.result.status is ControllerStatus.OUT_OF_RANGE
+        assert coord.data.result.active_priority is PriorityTier.P2_EQUIPMENT_AND_FILTER_GUARD
+        led_state = require_state(hass, "light.zig_led")
+        assert led_state.state == "on"
+        assert int(led_state.attributes["brightness"]) == 255
+        assert int(require_state(hass, "fan.zig_exhaust").attributes["percentage"]) == 25
+        assert require_state(hass, "switch.zig_heater").state == "off"
+        assert require_state(hass, "humidifier.zig_hum").state == "off"
+        assert hw.calls_for("switch.zig_heater", service="turn_on") == []
+        assert hw.calls_for("humidifier.zig_hum", service="turn_on") == []
+        assert grace_activities == []
+    finally:
+        unsub_act()
 
-    # Once startup grace expires, sensor degradation surfaces on device_fault.
+    # Once startup grace expires (after >= 60 s elapsed), missing-temp P1 fail-safes and
+    # sensor_degraded fire immediately on the very first post-grace tick.
     expire_startup_grace(coord)
     freezer.move_to("2026-06-15T10:04:00+00:00")
     await coord.async_refresh()
     assert coord.data.in_startup_grace is False
     assert "sensor_degraded" in coord.data.device_fault_reasons
     assert require_state(hass, fault_bs_eid).state == "on"
+    assert any(ev.code == "canopy_temp_sensor_missing" for ev in coord.data.result.safety_events)
+    assert coord.data.result.active_priority is PriorityTier.P1_CROP_AND_MOLD_GUARD
+    assert int(require_state(hass, "light.zig_led").attributes["brightness"]) <= round(0.72 * 255)
+    assert int(require_state(hass, "fan.zig_exhaust").attributes["percentage"]) >= 40
+    assert require_state(hass, "switch.zig_heater").state == "off"
+    assert require_state(hass, "humidifier.zig_hum").state == "off"
 
     # Now simulate a frozen/stale sensor exceeding DEFAULT_SENSOR_STALENESS_SECONDS across reload.
     hass.states.async_set("sensor.zig_t", "24.5", {"unit_of_measurement": "°C"})
@@ -838,3 +856,159 @@ async def test_e2e_ha_power_loss_prolonged_downtime_catches_up_schedule_without_
     assert coord.stored_state.counters.phase_started_at == phase_started_at
     assert coord.stored_state.counters.run_started_at == run_started_at
     assert run_and_phase_days(coord.stored_state, dt_util.utcnow()) == (6, 6)
+
+
+async def test_e2e_cold_boot_late_sensors_and_runtime_brief_glitch_zero_false_activity(
+    hass: HomeAssistant,
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    """Cold boot with late sensors and 30 s runtime unavailable glitches produce zero false P1/activity."""
+    await hass.config.async_set_time_zone("UTC")
+    freezer.move_to("2026-06-15T10:00:00+00:00")
+    hw = _VirtualHardwareBus(hass)
+
+    # Start with all temp sensors unavailable (mimicking HA boot before integrations load).
+    hass.states.async_set("sensor.cb_t", "unavailable")
+    hass.states.async_set("sensor.cb_rh", "unavailable")
+    hass.states.async_set(
+        "light.cb_led",
+        "on",
+        {"supported_color_modes": [ColorMode.BRIGHTNESS], "brightness": 255},
+    )
+    hass.states.async_set(
+        "fan.cb_exhaust",
+        "on",
+        {"supported_features": int(FanEntityFeature.SET_SPEED), "percentage": 25},
+    )
+
+    activities: list[Event[Any]] = []
+    unsub = hass.bus.async_listen(EVENT_KRAUT_CONTROL_ACTIVITY, activities.append)
+    try:
+        entry = make_growbox_entry(
+            name="Cold Boot Tent",
+            temp_sensors=("sensor.cb_t",),
+            humidity_sensors=("sensor.cb_rh",),
+            genetics_type=GeneticsType.PHOTOPERIOD.value,
+            initial_phase=GrowthPhase.EARLY_FLOWER.value,
+            lights_on_time="06:00:00",
+            grow_light="light.cb_led",
+            exhaust_fan="fan.cb_exhaust",
+            operating_mode=OperatingMode.AUTOPILOT.value,
+        )
+        entry.add_to_hass(hass)
+        await _async_setup_entry(hass, entry)
+        coord = entry.runtime_data.coordinator
+
+        # Cold boot tick during startup grace: zero P1 events, zero activity events, no derating.
+        assert coord.data.in_startup_grace is True
+        assert not any(
+            ev.code == "canopy_temp_sensor_missing" for ev in coord.data.result.safety_events
+        )
+        assert int(require_state(hass, "light.cb_led").attributes["brightness"]) == 255
+        assert int(require_state(hass, "fan.cb_exhaust").attributes["percentage"]) == 25
+        assert activities == []
+
+        # Sensors arrive 15 s later while still in grace -> OPTIMAL with zero activity noise.
+        freezer.move_to("2026-06-15T10:00:15+00:00")
+        hass.states.async_set("sensor.cb_t", "24.5", {"unit_of_measurement": "°C"})
+        hass.states.async_set("sensor.cb_rh", "50.0", {"unit_of_measurement": "%"})
+        await coord.async_refresh()
+        assert coord.data.result.status is ControllerStatus.OPTIMAL
+        assert activities == []
+
+        # Leave startup grace, drive warm cooling so exhaust settles above odor baseline (e.g. > 35%).
+        expire_startup_grace(coord)
+        freezer.move_to("2026-06-15T10:02:00+00:00")
+        hass.states.async_set("sensor.cb_t", "26.5", {"unit_of_measurement": "°C"})
+        hass.states.async_set("sensor.cb_rh", "50.0", {"unit_of_measurement": "%"})
+        await coord.async_refresh()
+        active_exh_pct = int(require_state(hass, "fan.cb_exhaust").attributes["percentage"])
+        assert active_exh_pct > 30
+        activities.clear()
+        hw.calls.clear()
+
+        # Brief 30 s unavailable glitch in normal runtime: held smoothly, zero activity/writes.
+        freezer.move_to("2026-06-15T10:02:30+00:00")
+        hass.states.async_set("sensor.cb_t", "unavailable")
+        await coord.async_refresh()
+        assert not any(
+            ev.code == "canopy_temp_sensor_missing" for ev in coord.data.result.safety_events
+        )
+        assert int(require_state(hass, "light.cb_led").attributes["brightness"]) == 255
+        assert int(require_state(hass, "fan.cb_exhaust").attributes["percentage"]) == active_exh_pct
+        assert activities == []
+        assert hw.calls == []
+
+        # Sensor recovers before 60 s -> clean return, still zero false P1 alerts.
+        freezer.move_to("2026-06-15T10:03:00+00:00")
+        hass.states.async_set("sensor.cb_t", "24.5", {"unit_of_measurement": "°C"})
+        await coord.async_refresh()
+        assert coord.data.result.status is ControllerStatus.OPTIMAL
+        assert coord.stored_state.counters.climate_loop.missing_temp_since_utc is None
+        assert not any(
+            ev.data.get("reason_key") == "canopy_temp_sensor_missing" for ev in activities
+        )
+    finally:
+        unsub()
+
+
+async def test_e2e_mixed_stale_and_unavailable_temp_probes_still_debounces_60s(
+    hass: HomeAssistant,
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    """When one spare temp probe is stale and the primary probe briefly drops unavailable, 60 s debounce applies."""
+    await hass.config.async_set_time_zone("UTC")
+    freezer.move_to("2026-06-15T10:00:00+00:00")
+    _VirtualHardwareBus(hass)
+
+    hass.states.async_set("sensor.mix_primary_t", "24.5", {"unit_of_measurement": "°C"})
+    hass.states.async_set("sensor.mix_spare_t", "24.2", {"unit_of_measurement": "°C"})
+    hass.states.async_set("sensor.mix_rh", "50.0", {"unit_of_measurement": "%"})
+    hass.states.async_set(
+        "light.mix_led",
+        "on",
+        {"supported_color_modes": [ColorMode.BRIGHTNESS], "brightness": 255},
+    )
+    hass.states.async_set(
+        "fan.mix_exhaust",
+        "on",
+        {"supported_features": int(FanEntityFeature.SET_SPEED), "percentage": 35},
+    )
+
+    entry = make_growbox_entry(
+        name="Mixed Probe Tent",
+        temp_sensors=("sensor.mix_primary_t", "sensor.mix_spare_t"),
+        humidity_sensors=("sensor.mix_rh",),
+        genetics_type=GeneticsType.PHOTOPERIOD.value,
+        initial_phase=GrowthPhase.EARLY_FLOWER.value,
+        lights_on_time="06:00:00",
+        grow_light="light.mix_led",
+        exhaust_fan="fan.mix_exhaust",
+        operating_mode=OperatingMode.AUTOPILOT.value,
+    )
+    entry.add_to_hass(hass)
+    await _async_setup_entry(hass, entry)
+    coord = entry.runtime_data.coordinator
+    expire_startup_grace(coord)
+
+    # Advance > 60 min while keeping primary fresh so spare becomes stale.
+    freezer.move_to("2026-06-15T11:05:00+00:00")
+    hass.states.async_set("sensor.mix_primary_t", "24.6", {"unit_of_measurement": "°C"})
+    hass.states.async_set("sensor.mix_rh", "50.5", {"unit_of_measurement": "%"})
+    await coord.async_refresh()
+    assert coord.data.result.status is ControllerStatus.OPTIMAL
+
+    # Primary probe briefly drops to unavailable -> NOT all probes stale/implausible -> 60 s debounce applies!
+    freezer.move_to("2026-06-15T11:05:30+00:00")
+    hass.states.async_set("sensor.mix_primary_t", "unavailable")
+    await coord.async_refresh()
+    assert not any(
+        ev.code == "canopy_temp_sensor_missing" for ev in coord.data.result.safety_events
+    )
+    assert int(require_state(hass, "light.mix_led").attributes["brightness"]) == 255
+
+    # After 60 s without recovery -> P1 failsafe engages cleanly.
+    freezer.move_to("2026-06-15T11:06:30+00:00")
+    await coord.async_refresh()
+    assert any(ev.code == "canopy_temp_sensor_missing" for ev in coord.data.result.safety_events)
+    assert int(require_state(hass, "light.mix_led").attributes["brightness"]) <= round(0.72 * 255)

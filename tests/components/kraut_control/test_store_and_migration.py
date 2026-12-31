@@ -3369,6 +3369,21 @@ def test_climate_loop_smoothing_fields_persistence_and_phase_reset() -> None:
         ).counters.climate_loop.last_exhaust_pct
         == 0.0
     )
+
+    # In-memory missing_temp_since_utc is never persisted to disk and always loads as None.
+    with_missing_ts = StoredGrowboxState(
+        active_phase=GrowthPhase.EARLY_FLOWER,
+        operating_mode=OperatingMode.AUTOPILOT,
+        counters=PersistentCounters(climate_loop=ClimateLoopState(missing_temp_since_utc=t0)),
+    )
+    serialized_loop = with_missing_ts.to_dict()["counters"]["climate_loop"]
+    assert "missing_temp_since_utc" not in serialized_loop
+    assert (
+        StoredGrowboxState.from_dict(
+            {"counters": {"climate_loop": {"missing_temp_since_utc": t0.isoformat()}}}
+        ).counters.climate_loop.missing_temp_since_utc
+        is None
+    )
     assert (
         StoredGrowboxState.from_dict(
             {"counters": {"climate_loop": {"last_exhaust_pct": 140.0}}}

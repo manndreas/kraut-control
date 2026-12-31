@@ -441,6 +441,48 @@ def _resolve_tending_and_inspection(
     )
 
 
+def _resolve_missing_temp_state(
+    snapshot: TickSnapshot,
+    *,
+    now: datetime,
+    is_lights_on: bool,
+    temp_sensor_fault_confirmed: bool,
+    next_wakeup: datetime,
+) -> tuple[datetime | None, bool, datetime]:
+    """Resolve active-light missing-temperature debounce timer, pending flag, and wakeup."""
+    thermal_temp_c = (
+        snapshot.growbox.thermal_temperature_c
+        if snapshot.growbox.thermal_temperature_c is not None
+        else snapshot.growbox.temperature_c
+    )
+    if (
+        thermal_temp_c is not None
+        or not is_lights_on
+        or is_standby_tick(snapshot.operating_mode, snapshot.targets.phase)
+    ):
+        return None, False, next_wakeup
+
+    prev_since = safe_ensure_utc(snapshot.counters.climate_loop.missing_temp_since_utc)
+    if prev_since is not None and prev_since > now:
+        prev_since = now
+    missing_since = prev_since if prev_since is not None else now
+    elapsed_s = max(0.0, (now - missing_since).total_seconds())
+    debounce_s = clamp_finite_float(
+        snapshot.config.missing_temp_debounce_seconds,
+        minimum=0.0,
+        maximum=_MAX_CONTACT_DEBOUNCE_SECONDS,
+    )
+    missing_temp_confirmed = (not snapshot.in_startup_grace) and (
+        temp_sensor_fault_confirmed or elapsed_s >= debounce_s
+    )
+    missing_temp_pending = not missing_temp_confirmed
+    if missing_temp_pending and not snapshot.in_startup_grace and debounce_s > 0.0:
+        wakeup = missing_since + timedelta(seconds=debounce_s)
+        if now < wakeup < next_wakeup:
+            next_wakeup = wakeup
+    return missing_since, missing_temp_pending, next_wakeup
+
+
 def _evaluate_light_decision_and_guards(
     snapshot: TickSnapshot,
     *,
@@ -449,6 +491,7 @@ def _evaluate_light_decision_and_guards(
     light_actuators: tuple[ActuatorStateSnapshot, ...],
     current_light_pct: float | None,
     last_tick_utc: datetime | None,
+    missing_temp_pending: bool,
     safety_events: list[SafetyEvent],
 ) -> LightScheduleDecision:
     """Evaluate grow-light schedule and append P0/P1/P2 thermal, PPFD, power, and dark guards."""
@@ -490,6 +533,7 @@ def _evaluate_light_decision_and_guards(
             thermal_shutoff_latched=snapshot.counters.thermal_shutoff_latched,
             thermal_shutoff_recovery_hysteresis_c=cfg.thermal_shutoff_recovery_hysteresis_c,
             missing_temp_light_cap_pct=cfg.missing_temp_light_cap_pct,
+            suppress_missing_temp_derating=missing_temp_pending,
             inspection_dim_pct=(
                 cfg.inspection_light_dim_pct if tending.inspection_active else None
             ),
@@ -555,6 +599,7 @@ def _build_tick_context(
     *,
     growbox_id: str,
     rh_sensor_implausible: bool = False,
+    temp_sensor_fault_confirmed: bool = False,
 ) -> TickContext:
     """Derive all immutable per-tick signals, photoperiod timings, and safety events."""
     safe_growbox = _sanitize_zone_env(snapshot.growbox)
@@ -629,6 +674,13 @@ def _build_tick_context(
 
     light_actuators = by_role(snapshot.actuators, ActuatorRole.GROW_LIGHT)
     current_light_pct = _observed_light_level_pct(light_actuators)
+    missing_temp_since_utc, missing_temp_pending, next_wakeup = _resolve_missing_temp_state(
+        snapshot,
+        now=now,
+        is_lights_on=photo.photo_win.is_lights_on,
+        temp_sensor_fault_confirmed=temp_sensor_fault_confirmed,
+        next_wakeup=tending.next_wakeup,
+    )
     light_decision = _evaluate_light_decision_and_guards(
         snapshot,
         photo=photo,
@@ -636,6 +688,7 @@ def _build_tick_context(
         light_actuators=light_actuators,
         current_light_pct=current_light_pct,
         last_tick_utc=last_tick_utc,
+        missing_temp_pending=missing_temp_pending,
         safety_events=safety_events,
     )
 
@@ -676,13 +729,15 @@ def _build_tick_context(
         leak_detected=leak_detected,
         empty_tank_actuator_ids=empty_tank_actuator_ids,
         burp_ids=burp_ids,
-        next_wakeup=tending.next_wakeup,
+        next_wakeup=next_wakeup,
         next_light_transition_utc=photo.next_light_transition_utc,
         safety_events=tuple(safety_events),
         updated_lights_on_shift=photo.updated_shift,
         completed_lights_on_time=photo.completed_lights_on_time,
         rh_sensor_implausible=rh_sensor_implausible,
         fire_shutdown_latch=fire_shutdown_latch,
+        missing_temp_since_utc=missing_temp_since_utc,
+        missing_temp_pending=missing_temp_pending,
     )
 
 
@@ -995,12 +1050,14 @@ def evaluate_tick(
     *,
     growbox_id: str = "growbox",
     rh_sensor_implausible: bool = False,
+    temp_sensor_fault_confirmed: bool = False,
 ) -> TickResult:
     """Evaluate a complete deterministic controller tick without I/O or wall-clock calls."""
     ctx = _build_tick_context(
         snapshot,
         growbox_id=growbox_id,
         rh_sensor_implausible=rh_sensor_implausible,
+        temp_sensor_fault_confirmed=temp_sensor_fault_confirmed,
     )
 
     # P0 Fire/Smoke/Heat shutdown outranks Standby, Curing, Advisor, thermal, and leak cutoffs.
@@ -1039,8 +1096,16 @@ def evaluate_tick(
             is_lights_on=observed_light_on,
             light_level_pct=observed_light_level,
             exhaust_on=observed_exhaust_on,
-            # Keep all closed-loop controller state frozen in Advisor mode (commands are not sent).
-            climate_loop=prev_c.climate_loop if is_advisor else plan.climate_loop,
+            # Keep closed-loop controller state frozen in Advisor mode while still tracking
+            # the missing-temp debounce timestamp so prolonged outages raise P1 alerts.
+            climate_loop=(
+                replace(
+                    prev_c.climate_loop,
+                    missing_temp_since_utc=ctx.missing_temp_since_utc,
+                )
+                if is_advisor
+                else plan.climate_loop
+            ),
             new_limit_binding_seconds=plan.limit_binding_seconds,
             new_saturation_active_seconds=(
                 prev_c.saturation_active_seconds if is_advisor else plan.saturation_active_seconds

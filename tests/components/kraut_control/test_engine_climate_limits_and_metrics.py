@@ -437,6 +437,9 @@ def test_limit_info_exhaust_safety_purge_pre_dark_and_user_min() -> None:
             temp_c=None,
             rh_pct=50.0,
             actuators=acts,
+            counters=PersistentCounters(
+                climate_loop=ClimateLoopState(missing_temp_since_utc=now - timedelta(seconds=60))
+            ),
             config=ControllerConfig(max_exhaust_pct=40.0),
         )
     )
@@ -1621,7 +1624,10 @@ def test_exhaust_and_circulation_limit_attribution_edge_cases() -> None:
             actuators=acts,
             counters=PersistentCounters(
                 last_tick_utc=now - timedelta(seconds=30),
-                climate_loop=ClimateLoopState(pi_integral_error=40.0),
+                climate_loop=ClimateLoopState(
+                    pi_integral_error=40.0,
+                    missing_temp_since_utc=now - timedelta(seconds=60),
+                ),
             ),
             config=ControllerConfig(max_exhaust_pct=100.0),
         )

@@ -476,8 +476,8 @@ def test_run_simulation_handles_sensor_outage_missing_lung_rh_and_exhaust_hold()
     )
     assert partial_outage.steps == 90
     assert sum(partial_outage.status_counts.values()) == 90
-    # 1h outage at 120s steps produces at least 30 sensor-degraded out_of_range ticks.
-    assert partial_outage.status_counts.get(ControllerStatus.OUT_OF_RANGE.value, 0) >= 30
+    # 1h outage at 120s steps: 1st tick debounces under manual hold, remaining 29 trigger P1 out_of_range.
+    assert partial_outage.status_counts.get(ControllerStatus.OUT_OF_RANGE.value, 0) >= 29
     assert partial_outage.mean_leaf_vpd_kpa > 0.0
     assert partial_outage.cooler_on_ticks > 0
     assert partial_outage.simultaneous_heat_and_cool_ticks == 0
@@ -492,7 +492,9 @@ def test_run_simulation_handles_sensor_outage_missing_lung_rh_and_exhaust_hold()
     assert full_outage.steps == 12
     assert full_outage.mean_leaf_vpd_kpa == 0.0
     assert sum(full_outage.status_counts.values()) == 12
-    assert full_outage.status_counts.get(ControllerStatus.OUT_OF_RANGE.value, 0) == 12
+    # Tick 1 debounces under exhaust_hold_pct=0.0 (manual_override), then P1 failsafe/mold_guard own the rest.
+    assert full_outage.status_counts.get(ControllerStatus.MANUAL_OVERRIDE.value, 0) == 1
+    assert full_outage.status_counts.get(ControllerStatus.OUT_OF_RANGE.value, 0) >= 10
 
 
 def test_run_simulation_large_step_clamps_to_at_least_one_step() -> None:
