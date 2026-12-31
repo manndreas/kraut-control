@@ -15,6 +15,7 @@ from homeassistant.core import (
     callback,
 )
 
+from ..auth import async_require_admin_if_user
 from ..const import (
     DOMAIN,
     SERVICE_ACKNOWLEDGE_FIRE_SHUTDOWN,
@@ -224,9 +225,12 @@ __all__ = [
 def _register_service(hass: HomeAssistant, registration: _ServiceRegistration) -> None:
     """Register one service action with ``hass`` bound to its handler."""
     handler = registration.handler
+    require_admin = registration.require_admin
 
     # Wrap in an async def so HA registers a coroutine job for any Awaitable handler.
     async def _async_handler(call: ServiceCall) -> ServiceResponse:
+        if require_admin:
+            await async_require_admin_if_user(hass, call.context)
         return await handler(hass, call)
 
     hass.services.async_register(

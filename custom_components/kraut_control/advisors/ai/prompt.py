@@ -4,9 +4,9 @@ from __future__ import annotations
 
 import re
 from collections.abc import Sequence
-from typing import Final, Literal, TypeIs
+from typing import Final, Literal
 
-from ...coercion import is_strict_int, opt_str
+from ...coercion import is_non_text_sequence, is_strict_int, opt_str
 from ...const import (
     AI_CONVERSATION_MAX_TURNS,
     AI_FROZEN_CONTEXT_MAX_CHARS,
@@ -48,11 +48,6 @@ _NON_JOURNAL_WRAPPER_TAG_RE: Final = re.compile(
 )
 
 
-def _is_non_text_sequence(value: object) -> TypeIs[Sequence[object]]:
-    """Return True for a sequence excluding ``str``, ``bytes``, and ``bytearray``."""
-    return isinstance(value, Sequence) and not isinstance(value, (str, bytes, bytearray))
-
-
 def _sanitize_untrusted_block(text: str) -> str:
     """Neutralize prompt wrapper tags and line-start Markdown fences in untrusted text."""
     return _MARKDOWN_FENCE_LINE_RE.sub(r"\1'''", sanitize_prompt_block(text))
@@ -68,7 +63,7 @@ def _sanitize_live_context(text: str) -> str:
 
 def _normalize_camera_labels(raw_labels: object) -> list[str]:
     """Return sanitized, bounded non-empty camera labels, rejecting bare text or non-strings."""
-    if not _is_non_text_sequence(raw_labels):
+    if not is_non_text_sequence(raw_labels):
         return []
     labels: list[str] = []
     for raw in raw_labels:
@@ -151,7 +146,7 @@ def _normalize_history_turn(item: object, *, max_chars: int) -> AiHistoryTurn | 
 
 def _normalize_history(raw_history: object) -> list[AiHistoryTurn]:
     """Return validated, sanitized, bounded prior turns, ignoring malformed or empty entries."""
-    if not _is_non_text_sequence(raw_history):
+    if not is_non_text_sequence(raw_history):
         return []
     turns: list[AiHistoryTurn] = []
     total_chars = 0

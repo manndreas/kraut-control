@@ -21,7 +21,8 @@ from .const import (
     ATTR_JOURNAL_TAGS,
     ATTR_JOURNAL_TEXT,
 )
-from .targeting import _bounded_text, _opt_str, _opt_str_list, _resolve_target_coordinators
+from .targeting import bounded_text, opt_str_list, resolve_target_coordinators
+from .targeting import opt_str as opt_field_str
 
 if TYPE_CHECKING:
     from ..coordinator import KrautControlCoordinator
@@ -40,8 +41,8 @@ _DARK_BLOCK_TRANSLATION_KEYS: Final[frozenset[str]] = frozenset(
 )
 _DEFAULT_DARK_BLOCK_TRANSLATION_KEY: Final = "dark_period_snapshot_blocked"
 _MAX_TAG_INPUT_LENGTH: Final = 256
-_SNAPSHOT_TEXT_VALIDATOR: Final = _bounded_text(MAX_JOURNAL_TEXT_LENGTH, allow_newlines=True)
-_SNAPSHOT_TAG_VALIDATOR: Final = _bounded_text(_MAX_TAG_INPUT_LENGTH)
+_SNAPSHOT_TEXT_VALIDATOR: Final = bounded_text(MAX_JOURNAL_TEXT_LENGTH, allow_newlines=True)
+_SNAPSHOT_TAG_VALIDATOR: Final = bounded_text(_MAX_TAG_INPUT_LENGTH)
 
 _CAPTURE_SNAPSHOT_FIELDS: Final[VolDictType] = {
     **cv.TARGET_SERVICE_FIELDS,
@@ -153,9 +154,9 @@ async def _handle_capture_snapshot(hass: HomeAssistant, call: ServiceCall) -> Se
     """Handle ``kraut_control.capture_snapshot`` across all targeted growboxes."""
     allow_dark = bool(call.data.get(ATTR_ALLOW_DARK, False))
     camera_entity_id = opt_str(call.data.get(ATTR_CAMERA_ENTITY_ID))
-    raw_text = _opt_str(call.data, ATTR_JOURNAL_TEXT)
+    raw_text = opt_field_str(call.data, ATTR_JOURNAL_TEXT)
     text = _SNAPSHOT_TEXT_VALIDATOR(raw_text) if raw_text is not None else ""
-    raw_tags = _opt_str_list(call.data, ATTR_JOURNAL_TAGS)
+    raw_tags = opt_str_list(call.data, ATTR_JOURNAL_TAGS)
     tags = [_SNAPSHOT_TAG_VALIDATOR(tag) for tag in raw_tags] if raw_tags is not None else None
     captured = [
         await _async_capture_for_coordinator(
@@ -165,7 +166,7 @@ async def _handle_capture_snapshot(hass: HomeAssistant, call: ServiceCall) -> Se
             text=text,
             tags=tags,
         )
-        for coord in _resolve_target_coordinators(hass, call)
+        for coord in resolve_target_coordinators(hass, call)
     ]
     response: dict[str, Any] = {"snapshots": captured}
     return response

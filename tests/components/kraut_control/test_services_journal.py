@@ -378,7 +378,7 @@ async def test_direct_handlers_guard_none_unset_types_and_forward_arguments(
     )
 
     with patch(
-        "custom_components.kraut_control.services.journal._resolve_target_coordinators",
+        "custom_components.kraut_control.services.journal.resolve_target_coordinators",
         return_value=[mock_coord],
     ):
         # 1) _handle_add_journal_entry with explicit None fields never passes "None" or [] tags.

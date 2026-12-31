@@ -17,7 +17,7 @@ from homeassistant.config_entries import (
 from homeassistant.data_entry_flow import section
 from homeassistant.helpers import selector
 
-from ..coercion import is_finite_number, is_strict_int
+from ..coercion import clean_entity_id_list, is_finite_number, is_strict_int
 from ..coercion import opt_float as _opt_float
 from ..coercion import opt_str as _opt_str
 from ..settings_catalog import (
@@ -385,15 +385,8 @@ def _entity_selector(
 
 
 def _clean_entity_ids(raw: object) -> list[str]:
-    if isinstance(raw, str):
-        cleaned = _opt_str(raw)
-        return [cleaned] if cleaned is not None else []
-    if not isinstance(raw, (list, tuple, set, frozenset)):
-        return []
-    cleaned_ids = [cleaned for item in raw if (cleaned := _opt_str(item)) is not None]
-    if isinstance(raw, (set, frozenset)):
-        return sorted(set(cleaned_ids))
-    return list(dict.fromkeys(cleaned_ids))
+    cleaned = clean_entity_id_list(raw, case_insensitive=False)
+    return sorted(cleaned) if isinstance(raw, (set, frozenset)) else cleaned
 
 
 def opt_entity(

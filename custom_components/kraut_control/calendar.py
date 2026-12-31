@@ -10,7 +10,7 @@ from homeassistant.components.calendar import (
     CalendarEntityFeature,
     CalendarEvent,
 )
-from homeassistant.core import HomeAssistant, callback
+from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.util import dt as dt_util
 
@@ -55,8 +55,6 @@ class KrautControlRunPlanCalendarEntity(KrautControlEntity, CalendarEntity):
     def __init__(self, coordinator: KrautControlCoordinator) -> None:
         """Bind the calendar entity to the growbox coordinator."""
         super().__init__(coordinator, _ENTITY_KEY)
-        self._last_update_signature: tuple[object, ...] | None = None
-        self._skip_sig_refresh = False
 
     def _resolve_calendar_snapshot(
         self,
@@ -126,7 +124,7 @@ class KrautControlRunPlanCalendarEntity(KrautControlEntity, CalendarEntity):
 
         return events, selected_at_tick, now_wall
 
-    def _calendar_update_signature(self) -> tuple[object, ...]:
+    def _write_signature(self) -> tuple[object, ...]:
         """Build a lightweight signature covering availability, state, and derived events."""
         if not self.available:
             return (False,)
@@ -151,26 +149,6 @@ class KrautControlRunPlanCalendarEntity(KrautControlEntity, CalendarEntity):
             (ev.uid, ev.start, ev.end, ev.summary, ev.description, ev.location) for ev in events
         )
         return (True, is_on, selected_key, events_key)
-
-    @callback
-    def _handle_coordinator_update(self) -> None:
-        """Skip redundant state writes and WS listener refreshes on unchanged ticks."""
-        sig = self._calendar_update_signature()
-        if sig == self._last_update_signature:
-            return
-        self._last_update_signature = sig
-        self._skip_sig_refresh = True
-        try:
-            self.async_write_ha_state()
-        finally:
-            self._skip_sig_refresh = False
-
-    @callback
-    def _async_write_ha_state(self) -> None:
-        """Sync signature on non-coordinator writes (initial add, point-in-time alarms)."""
-        if not self._skip_sig_refresh:
-            self._last_update_signature = self._calendar_update_signature()
-        super()._async_write_ha_state()
 
     @property
     def event(self) -> CalendarEvent | None:

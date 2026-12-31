@@ -9,7 +9,6 @@ from typing import Any, Final, Literal
 import probatio as vol
 from homeassistant.config_entries import (
     ConfigEntry,
-    ConfigEntryState,
     ConfigSubentry,
     ConfigSubentryFlow,
     SubentryFlowResult,
@@ -30,6 +29,7 @@ from ..calibration import (
     normalize_sensor_calibrations,
     prune_sensor_calibrations,
 )
+from ..coercion import clamp_float, clean_entity_id_list, safe_bool
 from ..coercion import opt_float as _opt_float
 from ..coercion import opt_str as _opt_str
 from ..coercion import safe_enum as _safe_enum
@@ -156,7 +156,7 @@ from ..lung_room_siblings import (
     lung_room_key,
     normalize_lung_room_name,
 )
-from ..models import KrautControlRuntimeData
+from ..models import get_loaded_runtime_data
 from ..settings_catalog import (
     SettingValidationError,
     get_numeric_bounds,
@@ -289,24 +289,6 @@ _BINDING_OPTIONAL_KEYS: Final[tuple[str, ...]] = (
 )
 
 
-def _safe_bool(raw: object, default: bool) -> bool:
-    """Return ``raw`` when it is strictly a ``bool``, else ``default``."""
-    return raw if isinstance(raw, bool) else default
-
-
-def _clamped_float(
-    raw: object,
-    default: float,
-    *,
-    min_value: float,
-    max_value: float,
-) -> float:
-    """Parse finite numeric ``raw`` to a ``float`` clamped to ``[min_value, max_value]``."""
-    parsed = _opt_float(raw)
-    val = default if parsed is None else parsed
-    return min(max(val, min_value), max_value) + 0.0
-
-
 def _clamped_int(
     raw: object,
     default: int,
@@ -336,30 +318,10 @@ def _is_present(raw: object) -> bool:
     return not (isinstance(raw, str) and not raw.strip())
 
 
-def _clean_entity_id_list(raw: object) -> list[str]:
-    """Return ordered unique non-empty entity IDs extracted from a string, list, or tuple."""
-    if isinstance(raw, str):
-        cleaned = _opt_str(raw)
-        return [cleaned] if cleaned is not None else []
-    if not isinstance(raw, (list, tuple)):
-        return []
-    result: list[str] = []
-    seen: set[str] = set()
-    for item in raw:
-        if (cleaned := _opt_str(item)) is not None and (key := cleaned.lower()) not in seen:
-            seen.add(key)
-            result.append(cleaned)
-    return result
-
-
 def _live_coordinator(entry: EntryRef) -> Any | None:
     """Return active non-unloading coordinator for ``entry`` when loaded, else ``None``."""
-    if entry.state is not ConfigEntryState.LOADED:
-        return None
-    runtime: object = getattr(entry, "runtime_data", None)
-    if not isinstance(runtime, KrautControlRuntimeData) or runtime.coordinator.is_unloading:
-        return None
-    return runtime.coordinator
+    runtime = get_loaded_runtime_data(entry)
+    return runtime.coordinator if runtime is not None else None
 
 
 def _prune_entry_calibrations_in_place(
@@ -400,7 +362,7 @@ def _copy_shared_room_calibrations(
     room_sensor_ids = {
         eid.lower()
         for key in (CONF_ROOM_TEMP_SENSORS, CONF_ROOM_HUMIDITY_SENSORS)
-        for eid in _clean_entity_id_list(room_data.get(key))
+        for eid in clean_entity_id_list(room_data.get(key))
     }
     if not room_sensor_ids:
         return
@@ -461,18 +423,17 @@ def _normalize_lung_room_numerics(cleaned: FlowData) -> None:
         if opt_key in cleaned:
             min_val, max_val, _ = get_numeric_bounds(catalog_key)
             default_val = _safe_float(get_setting_spec(catalog_key).default, min_val)
-            cleaned[opt_key] = _clamped_float(
-                cleaned[opt_key],
-                default_val,
-                min_value=min_val,
-                max_value=max_val,
+            cleaned[opt_key] = clamp_float(
+                _safe_float(cleaned[opt_key], default_val), min_val, max_val
             )
     if CONF_ODOR_NEGATIVE_PRESSURE_OFFSET_PCT in cleaned:
-        cleaned[CONF_ODOR_NEGATIVE_PRESSURE_OFFSET_PCT] = _clamped_float(
-            cleaned[CONF_ODOR_NEGATIVE_PRESSURE_OFFSET_PCT],
-            DEFAULT_ODOR_NEGATIVE_PRESSURE_OFFSET_PCT,
-            min_value=MIN_ODOR_NEGATIVE_PRESSURE_OFFSET_PCT,
-            max_value=MAX_ODOR_NEGATIVE_PRESSURE_OFFSET_PCT,
+        cleaned[CONF_ODOR_NEGATIVE_PRESSURE_OFFSET_PCT] = clamp_float(
+            _safe_float(
+                cleaned[CONF_ODOR_NEGATIVE_PRESSURE_OFFSET_PCT],
+                DEFAULT_ODOR_NEGATIVE_PRESSURE_OFFSET_PCT,
+            ),
+            MIN_ODOR_NEGATIVE_PRESSURE_OFFSET_PCT,
+            MAX_ODOR_NEGATIVE_PRESSURE_OFFSET_PCT,
         )
     if CONF_WINDOW_OPEN_DELAY_SECONDS in cleaned:
         cleaned[CONF_WINDOW_OPEN_DELAY_SECONDS] = _clamped_int(
@@ -489,7 +450,7 @@ def _normalize_lung_room_commit_data(data: FlowMapping, room_name: str) -> FlowD
     cleaned[CONF_ROOM_NAME] = room_name
     for key, default_bool in _LUNG_ROOM_BOOL_DEFAULTS:
         if key in cleaned:
-            cleaned[key] = _safe_bool(cleaned[key], default_bool)
+            cleaned[key] = safe_bool(cleaned[key], default_bool)
     for key, default_time in _LUNG_ROOM_TIME_DEFAULTS:
         if key in cleaned:
             cleaned[key] = _normalize_time_value(cleaned[key], default_time)
@@ -697,11 +658,13 @@ class LungRoomSubentryFlow(ConfigSubentryFlow):
             merged: FlowData = dict(self._draft)
             if CONF_STANDBY_BASELINE_FAN_PCT in user_input:
                 merged.pop(CONF_STANDBY_BASELINE_PRESET, None)
-                merged[CONF_STANDBY_BASELINE_FAN_PCT] = _clamped_float(
-                    user_input[CONF_STANDBY_BASELINE_FAN_PCT],
-                    DEFAULT_STANDBY_BASELINE_FAN_PCT,
-                    min_value=_STANDBY_FAN_PCT_MIN,
-                    max_value=_STANDBY_FAN_PCT_MAX,
+                merged[CONF_STANDBY_BASELINE_FAN_PCT] = clamp_float(
+                    _safe_float(
+                        user_input[CONF_STANDBY_BASELINE_FAN_PCT],
+                        DEFAULT_STANDBY_BASELINE_FAN_PCT,
+                    ),
+                    _STANDBY_FAN_PCT_MIN,
+                    _STANDBY_FAN_PCT_MAX,
                 )
             else:
                 preset_val = _opt_str(user_input.get(CONF_STANDBY_BASELINE_PRESET))
@@ -773,15 +736,15 @@ class LungRoomSubentryFlow(ConfigSubentryFlow):
                 if (entity_id := _opt_str(val)) is not None:
                     cleaned[key] = entity_id
             elif key in _LUNG_ROOM_OPTIONAL_MULTI_ENTITIES:
-                if entity_ids := _clean_entity_id_list(val):
+                if entity_ids := clean_entity_id_list(val):
                     cleaned[key] = entity_ids
             elif _is_present(val):
                 cleaned[key] = val
         cleaned[CONF_ROOM_NAME] = room_name
-        cleaned[CONF_ROOM_TEMP_SENSORS] = _clean_entity_id_list(
+        cleaned[CONF_ROOM_TEMP_SENSORS] = clean_entity_id_list(
             flat_input.get(CONF_ROOM_TEMP_SENSORS)
         )
-        cleaned[CONF_ROOM_HUMIDITY_SENSORS] = _clean_entity_id_list(
+        cleaned[CONF_ROOM_HUMIDITY_SENSORS] = clean_entity_id_list(
             flat_input.get(CONF_ROOM_HUMIDITY_SENSORS)
         )
         return cleaned
@@ -1079,15 +1042,14 @@ class PhaseRecipeSubentryFlow(_SingleStepSubentryFlow):
         ).value
         for key, min_val, max_val in _PHASE_RECIPE_OPTIONAL_FLOAT_BOUNDS:
             if (val := _opt_float(cleaned.get(key))) is not None:
-                cleaned[key] = _clamped_float(val, val, min_value=min_val, max_value=max_val)
+                cleaned[key] = clamp_float(val, min_val, max_val)
             else:
                 cleaned.pop(key, None)
         for key, min_val, max_val in _PHASE_RECIPE_FLOAT_BOUNDS:
-            cleaned[key] = _clamped_float(
-                cleaned.get(key),
-                PHASE_RECIPE_NUMERIC_DEFAULTS[key],
-                min_value=min_val,
-                max_value=max_val,
+            cleaned[key] = clamp_float(
+                _safe_float(cleaned.get(key), PHASE_RECIPE_NUMERIC_DEFAULTS[key]),
+                min_val,
+                max_val,
             )
         return name, cleaned, uid
 
@@ -1133,11 +1095,10 @@ class CuringContainerSubentryFlow(_SingleStepSubentryFlow):
             cleaned[CONF_CONTAINER_TEMP_SENSOR] = temp_eid
         else:
             cleaned.pop(CONF_CONTAINER_TEMP_SENSOR, None)
-        cleaned[CONF_BURP_ALERT_RH_PCT] = _clamped_float(
-            flat_input.get(CONF_BURP_ALERT_RH_PCT),
-            DEFAULT_CURING_JAR_BURP_RH_PCT,
-            min_value=_CURING_BURP_RH_MIN_PCT,
-            max_value=_CURING_BURP_RH_MAX_PCT,
+        cleaned[CONF_BURP_ALERT_RH_PCT] = clamp_float(
+            _safe_float(flat_input.get(CONF_BURP_ALERT_RH_PCT), DEFAULT_CURING_JAR_BURP_RH_PCT),
+            _CURING_BURP_RH_MIN_PCT,
+            _CURING_BURP_RH_MAX_PCT,
         )
         return name, cleaned, uid
 
@@ -1612,7 +1573,7 @@ def _validate_lung_room_limits(flat_input: FlowMapping) -> str | None:
     if min_vent > max_vent:
         return "invalid_ventilation_range"
     # Negative pressure requires a dedicated extract fan distinct from the main ventilation.
-    if _safe_bool(flat_input.get(CONF_ODOR_NEGATIVE_PRESSURE_ENABLED), False):
+    if safe_bool(flat_input.get(CONF_ODOR_NEGATIVE_PRESSURE_ENABLED), False):
         vent_id = _opt_str(flat_input.get(CONF_ROOM_VENTILATION_ENTITY))
         extract_id = _opt_str(flat_input.get(CONF_ROOM_EXTRACT_FAN))
         if vent_id is None or extract_id is None or vent_id.lower() == extract_id.lower():
@@ -1641,9 +1602,9 @@ def _validate_lung_room_input(
     ):
         errors[CONF_ROOM_NAME] = "name_already_exists"
 
-    if not _clean_entity_id_list(flat_input.get(CONF_ROOM_TEMP_SENSORS)):
+    if not clean_entity_id_list(flat_input.get(CONF_ROOM_TEMP_SENSORS)):
         errors[CONF_ROOM_TEMP_SENSORS] = "sensors_required"
-    if not _clean_entity_id_list(flat_input.get(CONF_ROOM_HUMIDITY_SENSORS)):
+    if not clean_entity_id_list(flat_input.get(CONF_ROOM_HUMIDITY_SENSORS)):
         errors[CONF_ROOM_HUMIDITY_SENSORS] = "sensors_required"
 
     if (limit_err := _validate_lung_room_limits(flat_input)) is not None:

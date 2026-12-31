@@ -79,11 +79,11 @@ from custom_components.kraut_control.persistence.store import (
     StoredGrowboxState,
 )
 from custom_components.kraut_control.telemetry import (
+    fuse_growbox_raw_inputs,
+    fuse_lung_room_raw_inputs,
     read_fire_detectors,
     read_growbox_raw_inputs,
-    read_growbox_zone,
     read_lung_room_raw_inputs,
-    read_lung_room_zone,
 )
 from tools.simulate_climate import (
     FireAlarmWindow,
@@ -324,13 +324,15 @@ def test_read_fire_detectors_and_zone_telemetry_wiring(hass: HomeAssistant) -> N
     assert raw_gb.fire_detectors_configured is True
     assert raw_gb.fire_unavailable_entity_ids == ("binary_sensor.smoke_unavail",)
 
-    gb_env, _, _ = read_growbox_zone(
-        hass,
-        data={"temp_sensors": ["sensor.t1"], "humidity_sensors": ["sensor.h1"]},
-        options={CONF_FIRE_DETECTORS: ["binary_sensor.smoke_alarm"]},
+    gb_env, _, _ = fuse_growbox_raw_inputs(
+        read_growbox_raw_inputs(
+            hass,
+            data={"temp_sensors": ["sensor.t1"], "humidity_sensors": ["sensor.h1"]},
+            options={CONF_FIRE_DETECTORS: ["binary_sensor.smoke_alarm"]},
+            now_utc=_NOW,
+        ),
         is_lights_on=True,
         minutes_into_period=60.0,
-        now_utc=_NOW,
     )
     assert gb_env.fire_alarm_active is True
     assert gb_env.fire_alarm_entity_ids == ("binary_sensor.smoke_alarm",)
@@ -357,8 +359,7 @@ def test_read_fire_detectors_and_zone_telemetry_wiring(hass: HomeAssistant) -> N
     assert raw_lr.fire_detectors_configured is True
     assert raw_lr.fire_unavailable_entity_ids == ("binary_sensor.smoke_unknown",)
 
-    lr_env = read_lung_room_zone(hass, lung_sub, now_utc=_NOW)
-    assert lr_env is not None
+    lr_env, _, _ = fuse_lung_room_raw_inputs(raw_lr)
     assert lr_env.fire_alarm_active is True
     assert lr_env.fire_alarm_entity_ids == ("binary_sensor.smoke_group",)
     assert lr_env.fire_detectors_configured is True

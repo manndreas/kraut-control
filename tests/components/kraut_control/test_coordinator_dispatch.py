@@ -23,7 +23,6 @@ from custom_components.kraut_control.coordinator.dispatch import (
     async_dispatch_tent_command,
     async_dispatch_tick_commands,
     select_winning_irrigation_commands,
-    select_winning_tent_commands,
 )
 from custom_components.kraut_control.coordinator.irrigation import IrrigationZoneRuntime
 from custom_components.kraut_control.engine import (
@@ -306,8 +305,21 @@ def test_module_all_exports() -> None:
         "async_dispatch_tent_command",
         "async_dispatch_tick_commands",
         "select_winning_irrigation_commands",
-        "select_winning_tent_commands",
     }
+
+
+def _resolve_tent_winners(
+    coord: _FakeCoordinator,
+    commands: tuple[ActuatorCommand, ...],
+) -> dict[str, ActuatorCommand]:
+    """Run active tent eligibility filtering and entity-winner merging."""
+    winners: dict[str, ActuatorCommand] = {}
+    dispatch_mod._merge_entity_winners(
+        _as_coord(coord),
+        dispatch_mod._eligible_tent_commands(_as_coord(coord), commands),
+        winners,
+    )
+    return winners
 
 
 def test_select_winning_tent_commands_deduplication_and_advisor_filtering(
@@ -350,7 +362,7 @@ def test_select_winning_tent_commands_deduplication_and_advisor_filtering(
         priority=PriorityTier.P3_AGRONOMIC_TARGET,
         reason_key="active_cooling",
     )
-    winners = select_winning_tent_commands(_as_coord(coord), (unknown_cmd, heat_off, cool_on))
+    winners = _resolve_tent_winners(coord, (unknown_cmd, heat_off, cool_on))
     assert winners == {"climate.hvac": cool_on}
 
     # Equal-rank tie preserves first-seen winner; P1 safety cutoff beats P3 ON.
@@ -361,9 +373,7 @@ def test_select_winning_tent_commands_deduplication_and_advisor_filtering(
         priority=PriorityTier.P3_AGRONOMIC_TARGET,
         reason_key="active_cooling_second",
     )
-    assert select_winning_tent_commands(_as_coord(coord), (cool_on, cool_on_tie)) == {
-        "climate.hvac": cool_on
-    }
+    assert _resolve_tent_winners(coord, (cool_on, cool_on_tie)) == {"climate.hvac": cool_on}
     heat_p1_cutoff = ActuatorCommand(
         "climate.hvac",
         ActuatorRole.HEATER,
@@ -371,7 +381,7 @@ def test_select_winning_tent_commands_deduplication_and_advisor_filtering(
         priority=PriorityTier.P1_CROP_AND_MOLD_GUARD,
         reason_key="over_temp_guard",
     )
-    assert select_winning_tent_commands(_as_coord(coord), (cool_on, heat_p1_cutoff)) == {
+    assert _resolve_tent_winners(coord, (cool_on, heat_p1_cutoff)) == {
         "climate.hvac": heat_p1_cutoff
     }
 
@@ -392,8 +402,8 @@ def test_select_winning_tent_commands_deduplication_and_advisor_filtering(
         priority=PriorityTier.P0_LIFE_AND_FLOOD_SAFETY,
         reason_key="emergency_thermal_cutoff",
     )
-    advisor_winners = select_winning_tent_commands(
-        _as_coord(coord),
+    advisor_winners = _resolve_tent_winners(
+        coord,
         (cool_p0_on, heat_p1_cutoff, heat_p0_off),
     )
     assert advisor_winners == {"climate.hvac": heat_p0_off}

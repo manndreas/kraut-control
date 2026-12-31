@@ -33,11 +33,12 @@ from .const import (
     ATTR_TARGET_TIME,
 )
 from .targeting import (
-    _opt_float,
-    _opt_int,
-    _resolve_target_coordinators,
-    _strict_float,
-    _strict_int,
+    opt_float,
+    opt_int,
+    parse_bool,
+    resolve_target_coordinators,
+    strict_float,
+    strict_int,
 )
 
 __all__ = [
@@ -58,7 +59,7 @@ _SET_ACTUATOR_EXCLUSION_FIELDS: Final[VolDictType] = {
     vol.Required(ATTR_ACTUATOR_ENTITY_ID): cv.entity_id,
     vol.Optional(ATTR_EXCLUDED, default=True): cv.boolean,
     vol.Optional(ATTR_DURATION_MINUTES): vol.All(
-        _strict_float,
+        strict_float,
         vol.Range(min=_MIN_EXCLUSION_DURATION_MINUTES, max=_MAX_EXCLUSION_DURATION_MINUTES),
     ),
     vol.Optional(ATTR_EXTEND, default=False): cv.boolean,
@@ -69,7 +70,7 @@ _SHIFT_LIGHTS_ON_TIME_FIELDS: Final[VolDictType] = {
     **cv.TARGET_SERVICE_FIELDS,
     vol.Optional(ATTR_TARGET_TIME): cv.time,
     vol.Optional(ATTR_MAX_MINUTES_PER_DAY, default=DEFAULT_LIGHTS_ON_SHIFT_STEP_MINUTES): vol.All(
-        _strict_int,
+        strict_int,
         vol.Range(min=MIN_LIGHTS_ON_SHIFT_STEP_MINUTES, max=MAX_LIGHTS_ON_SHIFT_STEP_MINUTES),
     ),
     vol.Optional(ATTR_CANCEL, default=False): cv.boolean,
@@ -83,17 +84,9 @@ _ACKNOWLEDGE_FIRE_SHUTDOWN_FIELDS: Final[VolDictType] = {
 ACKNOWLEDGE_FIRE_SHUTDOWN_SCHEMA: Final = vol.Schema(_ACKNOWLEDGE_FIRE_SHUTDOWN_FIELDS)
 
 
-def _parse_bool(data: Mapping[str, object], key: str, *, default: bool) -> bool:
-    """Return a ``cv.boolean``-coerced flag value, or ``default`` when omitted/``None``."""
-    raw = data.get(key)
-    if raw is None:
-        return default
-    return cv.boolean(raw)
-
-
 def _parse_duration_minutes(data: Mapping[str, object]) -> float | None:
     """Return a strictly validated optional exclusion duration within service bounds."""
-    duration = _opt_float(data, ATTR_DURATION_MINUTES)
+    duration = opt_float(data, ATTR_DURATION_MINUTES)
     if duration is None:
         return None
     if not _MIN_EXCLUSION_DURATION_MINUTES <= duration <= _MAX_EXCLUSION_DURATION_MINUTES:
@@ -106,7 +99,7 @@ def _parse_duration_minutes(data: Mapping[str, object]) -> float | None:
 
 def _parse_max_minutes_per_day(data: Mapping[str, object]) -> int:
     """Return a strictly validated daily lights-on shift step cap in minutes."""
-    parsed = _opt_int(data, ATTR_MAX_MINUTES_PER_DAY)
+    parsed = opt_int(data, ATTR_MAX_MINUTES_PER_DAY)
     if parsed is None:
         return DEFAULT_LIGHTS_ON_SHIFT_STEP_MINUTES
     if not MIN_LIGHTS_ON_SHIFT_STEP_MINUTES <= parsed <= MAX_LIGHTS_ON_SHIFT_STEP_MINUTES:
@@ -129,10 +122,10 @@ async def _handle_set_actuator_exclusion(hass: HomeAssistant, call: ServiceCall)
     """Exclude or resume one managed tent or Lung-Room actuator on targeted growboxes."""
     await async_require_admin_if_user(hass, call.context)
     actuator_id = opt_str(call.data.get(ATTR_ACTUATOR_ENTITY_ID))
-    excluded = _parse_bool(call.data, ATTR_EXCLUDED, default=True)
+    excluded = parse_bool(call.data, ATTR_EXCLUDED, default=True)
     duration_minutes = _parse_duration_minutes(call.data)
-    extend = _parse_bool(call.data, ATTR_EXTEND, default=False)
-    coords = _resolve_target_coordinators(hass, call)
+    extend = parse_bool(call.data, ATTR_EXTEND, default=False)
+    coords = resolve_target_coordinators(hass, call)
     if actuator_id is None:
         raise ServiceValidationError(
             translation_domain=DOMAIN,
@@ -154,7 +147,7 @@ async def _handle_set_actuator_exclusion(hass: HomeAssistant, call: ServiceCall)
 async def _handle_shift_lights_on_time(hass: HomeAssistant, call: ServiceCall) -> ServiceResponse:
     """Start, update, or cancel a gradual daily ``lights_on_time`` shift on targeted growboxes."""
     await async_require_admin_if_user(hass, call.context)
-    cancel = _parse_bool(call.data, ATTR_CANCEL, default=False)
+    cancel = parse_bool(call.data, ATTR_CANCEL, default=False)
     target_time = _parse_target_time(call.data)
     max_minutes = _parse_max_minutes_per_day(call.data)
     if not cancel and target_time is None:
@@ -163,7 +156,7 @@ async def _handle_shift_lights_on_time(hass: HomeAssistant, call: ServiceCall) -
             translation_key="shift_target_time_required",
         )
     results: list[JsonValueType] = []
-    for coord in _resolve_target_coordinators(hass, call):
+    for coord in resolve_target_coordinators(hass, call):
         shift_res = await coord.async_shift_lights_on_time(
             target_time=target_time,
             max_minutes_per_day=max_minutes,
@@ -183,6 +176,6 @@ async def _handle_shift_lights_on_time(hass: HomeAssistant, call: ServiceCall) -
 async def _handle_acknowledge_fire_shutdown(hass: HomeAssistant, call: ServiceCall) -> None:
     """Manually acknowledge and clear a latched P0 fire shutdown on targeted growboxes."""
     await async_require_admin_if_user(hass, call.context)
-    allow_unavailable = _parse_bool(call.data, ATTR_ALLOW_UNAVAILABLE, default=False)
-    for coord in _resolve_target_coordinators(hass, call):
+    allow_unavailable = parse_bool(call.data, ATTR_ALLOW_UNAVAILABLE, default=False)
+    for coord in resolve_target_coordinators(hass, call):
         await coord.async_acknowledge_fire_shutdown(allow_unavailable=allow_unavailable)

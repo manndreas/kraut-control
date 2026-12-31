@@ -121,6 +121,7 @@ class KrautControlEntity(CoordinatorEntity[KrautControlCoordinator]):
             else growbox_device_info(coordinator)
         )
         self._last_write_signature: object = _UNSET_SIGNATURE
+        self._pending_write_signature: object = _UNSET_SIGNATURE
 
     def _write_signature(self) -> object:
         """Return a low-churn state write signature, or ``None`` to write on every update."""
@@ -130,15 +131,26 @@ class KrautControlEntity(CoordinatorEntity[KrautControlCoordinator]):
     def _async_write_ha_state(self) -> None:
         """Record the latest write signature whenever Home Assistant writes entity state."""
         super()._async_write_ha_state()
-        if (sig := self._write_signature()) is not None:
+        if self._pending_write_signature is not _UNSET_SIGNATURE:
+            self._last_write_signature = self._pending_write_signature
+        elif (sig := self._write_signature()) is not None:
             self._last_write_signature = sig
 
     @callback
     def _handle_coordinator_update(self) -> None:
         """Skip redundant state writes when a subclass write signature is unchanged."""
-        if (sig := self._write_signature()) is not None and sig == self._last_write_signature:
+        # HA Recorder inserts a states row for every EVENT_STATE_CHANGED even when only
+        # _unrecorded_attributes changed; gating avoids redundant rows and calendar churn.
+        if (sig := self._write_signature()) is None:
+            super()._handle_coordinator_update()
             return
-        super()._handle_coordinator_update()
+        if sig == self._last_write_signature:
+            return
+        self._pending_write_signature = sig
+        try:
+            super()._handle_coordinator_update()
+        finally:
+            self._pending_write_signature = _UNSET_SIGNATURE
 
 
 class KrautControlOptionEntity(KrautControlEntity):

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Final
 
@@ -15,7 +15,7 @@ from homeassistant.helpers import selector
 
 from ..bindings import binding_domains
 from ..cameras import resolve_configured_cameras
-from ..coercion import opt_float, opt_str, safe_enum
+from ..coercion import clean_entity_id_list, dedupe_entity_ids, opt_float, opt_str, safe_enum
 from ..const import (
     CONF_AI_TASK_ENTITY,
     CONF_CO2_SENSOR,
@@ -115,27 +115,12 @@ class SensorPlacementGroup:
     default_placement: SensorPlacement
 
 
-def _dedupe_case_insensitive(items: Iterable[str]) -> list[str]:
-    out: list[str] = []
-    seen_lower: set[str] = set()
-    for item in items:
-        key = item.lower()
-        if key not in seen_lower:
-            seen_lower.add(key)
-            out.append(item)
-    return out
-
-
 def _clean_sensor_ids(raw: object) -> list[str]:
-    if isinstance(raw, str):
-        cleaned = opt_str(raw)
-        return [cleaned] if cleaned is not None else []
-    if not isinstance(raw, (list, tuple, set, frozenset)):
-        return []
-    cleaned_items = [cleaned for item in raw if (cleaned := opt_str(item)) is not None]
     if isinstance(raw, (set, frozenset)):
-        cleaned_items.sort(key=lambda item: (item.lower(), item))
-    return _dedupe_case_insensitive(cleaned_items)
+        cleaned = clean_entity_id_list(raw, case_insensitive=False)
+        cleaned.sort(key=lambda item: (item.lower(), item))
+        return clean_entity_id_list(cleaned)
+    return clean_entity_id_list(raw)
 
 
 def _build_entity_defaults(
@@ -232,7 +217,7 @@ def build_sensor_placement_groups(
     temp_ids = _clean_sensor_ids(data.get(CONF_TEMP_SENSORS))
     rh_ids = _clean_sensor_ids(data.get(CONF_HUMIDITY_SENSORS))
     defaults_by_entity = _build_entity_defaults(temp_ids, rh_ids, existing)
-    all_ids = _dedupe_case_insensitive((*temp_ids, *rh_ids))
+    all_ids = list(dedupe_entity_ids(temp_ids, rh_ids))
     grouped_ids, group_labels = _group_sensor_entities(hass, all_ids)
 
     used_field_keys: set[str] = set()

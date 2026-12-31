@@ -57,12 +57,14 @@ from custom_components.kraut_control.engine import (
 )
 from custom_components.kraut_control.telemetry import (
     convert_to_celsius,
+    fuse_growbox_raw_inputs,
+    fuse_lung_room_raw_inputs,
     is_state_stale,
     read_binary,
     read_binary_with_since,
     read_curing_containers,
-    read_growbox_zone,
-    read_lung_room_zone,
+    read_growbox_raw_inputs,
+    read_lung_room_raw_inputs,
     read_numeric,
     read_outdoor_zone,
     read_ppfd_or_lux,
@@ -599,7 +601,7 @@ def test_read_growbox_zone_fusion_contacts_and_defaults(hass: HomeAssistant) -> 
     hass.states.async_set("binary_sensor.gb_door", "on")
     hass.states.async_set("binary_sensor.gb_leak", "on")
 
-    gb_env, temp_res, rh_res = read_growbox_zone(
+    gb_raw = read_growbox_raw_inputs(
         hass,
         data={
             CONF_TEMP_SENSORS: ["sensor.gb_t1", "sensor.gb_t_bad"],
@@ -616,6 +618,9 @@ def test_read_growbox_zone_fusion_contacts_and_defaults(hass: HomeAssistant) -> 
             CONF_TENT_DOOR_SENSOR: "binary_sensor.gb_door",
             CONF_LEAK_SENSOR: "binary_sensor.gb_leak",
         },
+    )
+    gb_env, temp_res, rh_res = fuse_growbox_raw_inputs(
+        gb_raw,
         is_lights_on=True,
         minutes_into_period=30.0,
     )
@@ -633,7 +638,7 @@ def test_read_growbox_zone_fusion_contacts_and_defaults(hass: HomeAssistant) -> 
     assert rh_res.degraded is False
 
     # Minimal options: enum fusion strategy, invalid placements/offsets fall back cleanly, night offset applies.
-    night_env, _, _ = read_growbox_zone(
+    night_raw = read_growbox_raw_inputs(
         hass,
         data={
             CONF_TEMP_SENSORS: ["sensor.gb_t1"],
@@ -645,6 +650,9 @@ def test_read_growbox_zone_fusion_contacts_and_defaults(hass: HomeAssistant) -> 
             CONF_DAY_LEAF_TEMP_OFFSET_C: float("nan"),
             CONF_NIGHT_LEAF_TEMP_OFFSET_C: "bad",
         },
+    )
+    night_env, _, _ = fuse_growbox_raw_inputs(
+        night_raw,
         is_lights_on=False,
         minutes_into_period=60.0,
     )
@@ -661,8 +669,6 @@ def test_read_lung_room_zone_contacts_and_staleness(hass: HomeAssistant) -> None
     base_utc = datetime(2026, 12, 10, 12, 0, tzinfo=UTC)
     t_early = datetime(2026, 12, 10, 10, 0, tzinfo=UTC)
     t_late_naive = datetime(2026, 12, 10, 11, 0)
-
-    assert read_lung_room_zone(hass, None) is None
 
     hass.states.async_set("sensor.lr_temp", "68.0", {"unit_of_measurement": "°F"})
     hass.states.async_set("sensor.lr_rh", "48.0", {"unit_of_measurement": "%"})
@@ -693,8 +699,9 @@ def test_read_lung_room_zone_contacts_and_staleness(hass: HomeAssistant) -> None
             }
         ),
     )
-    lung_env = read_lung_room_zone(hass, lung_sub, now_utc=base_utc + timedelta(minutes=30))
-    assert lung_env is not None
+    lung_env, _, _ = fuse_lung_room_raw_inputs(
+        read_lung_room_raw_inputs(hass, lung_sub, now_utc=base_utc + timedelta(minutes=30))
+    )
     assert lung_env.zone is ZoneKind.LUNG_ROOM
     assert lung_env.temperature_c == 20.0
     assert lung_env.relative_humidity_pct == 48.0
@@ -703,12 +710,13 @@ def test_read_lung_room_zone_contacts_and_staleness(hass: HomeAssistant) -> None
     assert lung_env.contact_open_since_utc == t_early
 
     # Stale Lung-Room temp/RH probes drop to None while window contact remains live.
-    stale_lung = read_lung_room_zone(
-        hass,
-        lung_sub,
-        now_utc=base_utc + timedelta(seconds=DEFAULT_SENSOR_STALENESS_SECONDS + 1),
+    stale_lung, _, _ = fuse_lung_room_raw_inputs(
+        read_lung_room_raw_inputs(
+            hass,
+            lung_sub,
+            now_utc=base_utc + timedelta(seconds=DEFAULT_SENSOR_STALENESS_SECONDS + 1),
+        )
     )
-    assert stale_lung is not None
     assert stale_lung.temperature_c is None
     assert stale_lung.relative_humidity_pct is None
     assert stale_lung.contact_open is True
@@ -726,8 +734,7 @@ def test_read_lung_room_zone_contacts_and_staleness(hass: HomeAssistant) -> None
             }
         ),
     )
-    bare_env = read_lung_room_zone(hass, bare_win_sub)
-    assert bare_env is not None
+    bare_env, _, _ = fuse_lung_room_raw_inputs(read_lung_room_raw_inputs(hass, bare_win_sub))
     assert bare_env.contact_configured is True
     assert bare_env.contact_open is True
     assert bare_env.contact_open_since_utc == t_early
@@ -745,8 +752,7 @@ def test_read_lung_room_zone_contacts_and_staleness(hass: HomeAssistant) -> None
             }
         ),
     )
-    closed_env = read_lung_room_zone(hass, closed_win_sub)
-    assert closed_env is not None
+    closed_env, _, _ = fuse_lung_room_raw_inputs(read_lung_room_raw_inputs(hass, closed_win_sub))
     assert closed_env.contact_configured is True
     assert closed_env.contact_open is False
     assert closed_env.contact_open_since_utc is None
@@ -764,8 +770,7 @@ def test_read_lung_room_zone_contacts_and_staleness(hass: HomeAssistant) -> None
             }
         ),
     )
-    no_ts_env = read_lung_room_zone(hass, no_ts_win_sub)
-    assert no_ts_env is not None
+    no_ts_env, _, _ = fuse_lung_room_raw_inputs(read_lung_room_raw_inputs(hass, no_ts_win_sub))
     assert no_ts_env.contact_configured is True
     assert no_ts_env.contact_open is True
     assert no_ts_env.contact_open_since_utc is None
@@ -783,8 +788,7 @@ def test_read_lung_room_zone_contacts_and_staleness(hass: HomeAssistant) -> None
             }
         ),
     )
-    no_win_env = read_lung_room_zone(hass, no_win_sub)
-    assert no_win_env is not None
+    no_win_env, _, _ = fuse_lung_room_raw_inputs(read_lung_room_raw_inputs(hass, no_win_sub))
     assert no_win_env.contact_configured is False
     assert no_win_env.contact_open is False
 
@@ -989,17 +993,19 @@ def test_optional_probe_staleness_guards_growbox_outdoor_and_curing_jars(
 
     # Fresh tent readings within 1h succeed.
     fresh_now = base_utc + timedelta(seconds=DEFAULT_SENSOR_STALENESS_SECONDS - 60)
-    gb_fresh, temp_fresh, rh_fresh = read_growbox_zone(
-        hass,
-        data={CONF_TEMP_SENSORS: ["sensor.st_temp"], CONF_HUMIDITY_SENSORS: ["sensor.st_rh"]},
-        options={
-            CONF_IR_LEAF_TEMP_SENSOR: "sensor.st_ir",
-            CONF_CO2_SENSOR: "sensor.st_co2",
-            CONF_PPFD_SENSOR: "sensor.st_ppfd",
-        },
+    gb_fresh, temp_fresh, rh_fresh = fuse_growbox_raw_inputs(
+        read_growbox_raw_inputs(
+            hass,
+            data={CONF_TEMP_SENSORS: ["sensor.st_temp"], CONF_HUMIDITY_SENSORS: ["sensor.st_rh"]},
+            options={
+                CONF_IR_LEAF_TEMP_SENSOR: "sensor.st_ir",
+                CONF_CO2_SENSOR: "sensor.st_co2",
+                CONF_PPFD_SENSOR: "sensor.st_ppfd",
+            },
+            now_utc=fresh_now,
+        ),
         is_lights_on=True,
         minutes_into_period=30.0,
-        now_utc=fresh_now,
     )
     assert gb_fresh.temperature_c == 24.0
     assert gb_fresh.relative_humidity_pct == 55.0
@@ -1011,17 +1017,19 @@ def test_optional_probe_staleness_guards_growbox_outdoor_and_curing_jars(
 
     # Stale tent probes past 1h return None and report stale sensor IDs.
     stale_tent_now = base_utc + timedelta(seconds=DEFAULT_SENSOR_STALENESS_SECONDS + 60)
-    gb_stale, temp_stale, rh_stale = read_growbox_zone(
-        hass,
-        data={CONF_TEMP_SENSORS: ["sensor.st_temp"], CONF_HUMIDITY_SENSORS: ["sensor.st_rh"]},
-        options={
-            CONF_IR_LEAF_TEMP_SENSOR: "sensor.st_ir",
-            CONF_CO2_SENSOR: "sensor.st_co2",
-            CONF_PPFD_SENSOR: "sensor.st_ppfd",
-        },
+    gb_stale, temp_stale, rh_stale = fuse_growbox_raw_inputs(
+        read_growbox_raw_inputs(
+            hass,
+            data={CONF_TEMP_SENSORS: ["sensor.st_temp"], CONF_HUMIDITY_SENSORS: ["sensor.st_rh"]},
+            options={
+                CONF_IR_LEAF_TEMP_SENSOR: "sensor.st_ir",
+                CONF_CO2_SENSOR: "sensor.st_co2",
+                CONF_PPFD_SENSOR: "sensor.st_ppfd",
+            },
+            now_utc=stale_tent_now,
+        ),
         is_lights_on=True,
         minutes_into_period=30.0,
-        now_utc=stale_tent_now,
     )
     assert gb_stale.temperature_c is None
     assert gb_stale.relative_humidity_pct is None
@@ -1218,17 +1226,19 @@ def test_sensor_calibration_offsets_in_telemetry_pipeline(hass: HomeAssistant) -
     assert rh_samples[2].value == 105.0
     assert rh_samples[2].calibration_offset == -10.0
 
-    # read_growbox_zone applies calibrations to tent temp/RH and IR leaf, rejecting 105% outlier.
-    gb_env, _t_res, rh_res = read_growbox_zone(
-        hass,
-        data={
-            CONF_TEMP_SENSORS: ["sensor.cal_t_c", "sensor.cal_t_f"],
-            CONF_HUMIDITY_SENSORS: ["sensor.cal_rh_ok", "sensor.cal_rh_oob"],
-        },
-        options={
-            CONF_IR_LEAF_TEMP_SENSOR: "sensor.cal_ir",
-            CONF_SENSOR_CALIBRATIONS: calibrations,
-        },
+    # Raw-input reader + fusion applies calibrations to tent temp/RH and IR leaf, rejecting 105% outlier.
+    gb_env, _t_res, rh_res = fuse_growbox_raw_inputs(
+        read_growbox_raw_inputs(
+            hass,
+            data={
+                CONF_TEMP_SENSORS: ["sensor.cal_t_c", "sensor.cal_t_f"],
+                CONF_HUMIDITY_SENSORS: ["sensor.cal_rh_ok", "sensor.cal_rh_oob"],
+            },
+            options={
+                CONF_IR_LEAF_TEMP_SENSOR: "sensor.cal_ir",
+                CONF_SENSOR_CALIBRATIONS: calibrations,
+            },
+        ),
         is_lights_on=True,
         minutes_into_period=60.0,
     )
@@ -1237,7 +1247,7 @@ def test_sensor_calibration_offsets_in_telemetry_pipeline(hass: HomeAssistant) -
     assert gb_env.leaf_temperature_c == 22.5
     assert "sensor.cal_rh_oob" in rh_res.rejected_outlier_ids
 
-    # read_lung_room_zone applies calibrations to room temp & RH.
+    # Lung-room raw-input reader + fusion applies calibrations to room temp & RH.
     lr_sub = ConfigSubentry(
         subentry_type=SUBENTRY_TYPE_LUNG_ROOM,
         unique_id="lr_cal",
@@ -1249,8 +1259,9 @@ def test_sensor_calibration_offsets_in_telemetry_pipeline(hass: HomeAssistant) -
             }
         ),
     )
-    lr_env = read_lung_room_zone(hass, lr_sub, sensor_calibrations=calibrations)
-    assert lr_env is not None
+    lr_env, _, _ = fuse_lung_room_raw_inputs(
+        read_lung_room_raw_inputs(hass, lr_sub, sensor_calibrations=calibrations)
+    )
     assert lr_env.temperature_c == 20.4
     assert lr_env.relative_humidity_pct == 52.5
 

@@ -2509,7 +2509,7 @@ async def test_coordinator_unload_drains_inflight_tick_and_coalesces_critical_ev
     assert not shutdown_task.done()
 
     # Triggering wakeup/critical refresh while unloading is a no-op
-    coord._request_immediate_refresh()
+    coord.request_immediate_refresh()
     assert coord._immediate_refresh_task is None
 
     proceed_tick.set()

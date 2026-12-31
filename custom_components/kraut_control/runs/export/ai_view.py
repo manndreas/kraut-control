@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from typing import Final, TypeIs, cast
 
+from ...coercion import is_non_text_sequence
 from ..export_schema import (
     AiExportGrowbox,
     AiExportMetricStatistics,
@@ -69,10 +70,6 @@ _AI_DAY_NIGHT_SUMMARY_KEYS: Final[tuple[str, ...]] = (
 )
 
 
-def _is_non_text_sequence(value: object) -> TypeIs[Sequence[object]]:
-    return isinstance(value, Sequence) and not isinstance(value, (str, bytes, bytearray))
-
-
 def _is_scalar(value: object) -> TypeIs[_JsonScalar]:
     return value is None or isinstance(value, (str, int, float))
 
@@ -119,7 +116,7 @@ def _project_metric_statistics(
     # Defensively copy nested containers so caller payloads stay isolated and private subfields
     # cannot slip through.
     projected = _project_scalars(metric_map, _AI_STAT_METRIC_SCALAR_KEYS)
-    if "daily" in metric_map and _is_non_text_sequence(raw_daily := metric_map["daily"]):
+    if "daily" in metric_map and is_non_text_sequence(raw_daily := metric_map["daily"]):
         projected["daily"] = _project_scalar_rows(raw_daily, _AI_DAILY_STAT_KEYS)
     if "day_night_summary" in metric_map and isinstance(
         raw_dn := metric_map["day_night_summary"], Mapping
@@ -139,9 +136,7 @@ def _project_run(
     include_irrigation: bool,
 ) -> AiExportRun:
     view = _project_scalars(run_map, run_scalar_keys)
-    if "phase_history" in run_map and _is_non_text_sequence(
-        raw_history := run_map["phase_history"]
-    ):
+    if "phase_history" in run_map and is_non_text_sequence(raw_history := run_map["phase_history"]):
         view["phase_history"] = _project_scalar_rows(raw_history, phase_keys)
 
     raw_stats = run_map.get("statistics")
@@ -189,7 +184,7 @@ def build_ai_export_view(
 
     runs: list[AiExportRun] = []
     raw_runs = payload.get("runs")
-    if _is_non_text_sequence(raw_runs):
+    if is_non_text_sequence(raw_runs):
         for run in raw_runs:
             if isinstance(run, Mapping):
                 runs.append(

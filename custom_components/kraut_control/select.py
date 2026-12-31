@@ -26,7 +26,7 @@ from .engine import (
     RunType,
     normalize_run_type,
 )
-from .entity import KrautControlEntity, KrautControlOptionEntity
+from .entity import KrautControlEntity, KrautControlOptionEntity, always_supported
 from .models import KrautControlConfigEntry
 from .settings_catalog import get_setting_spec
 
@@ -46,11 +46,6 @@ _LIGHT_INTENSITY_OPTIONS: Final[tuple[str, ...]] = get_setting_spec("light_inten
 _LIGHT_INTENSITY_OPTIONS_WITHOUT_PPFD: Final[tuple[str, ...]] = tuple(
     opt for opt in _LIGHT_INTENSITY_OPTIONS if opt != LightIntensityMode.PPFD_TARGET.value
 )
-
-
-def _always_supported(_coordinator: KrautControlCoordinator) -> bool:
-    """Default capability predicate for unconditionally available select entities."""
-    return True
 
 
 def _canonical_str(value: object) -> str | None:
@@ -113,7 +108,7 @@ class KrautControlSelectDescription(SelectEntityDescription):
     default_value: str
     error_translation_key: str
     options_fn: Callable[[KrautControlCoordinator], list[str]] | None = None
-    capability_fn: Callable[[KrautControlCoordinator], bool] = _always_supported
+    capability_fn: Callable[[KrautControlCoordinator], bool] = always_supported
 
 
 def _light_intensity_options(coordinator: KrautControlCoordinator) -> list[str]:
@@ -128,7 +123,7 @@ def _catalog_select(
     *,
     error_translation_key: str,
     options_fn: Callable[[KrautControlCoordinator], list[str]] | None = None,
-    capability_fn: Callable[[KrautControlCoordinator], bool] = _always_supported,
+    capability_fn: Callable[[KrautControlCoordinator], bool] = always_supported,
 ) -> KrautControlSelectDescription:
     """Build a select description deriving option key, options, and default from the catalog."""
     spec = get_setting_spec(key)

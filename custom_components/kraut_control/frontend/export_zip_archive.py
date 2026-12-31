@@ -18,10 +18,15 @@ from ..cameras import ConfiguredCamera, camera_slug
 from ..const import SNAPSHOTS_SUBDIR_NAME
 from ..runs.export import format_climate_csv, format_export_markdown
 from ..runs.export_schema import ExportPayload
+from ..runs.media_paths import (
+    has_symlink_component as _has_symlink_component,
+)
+from ..runs.media_paths import (
+    normalize_relative_path as _normalize_relative_path,
+)
 from ..runs.snapshot_service import find_persisted_archived_timelapse
 from ..runs.snapshots import group_snapshot_paths_by_camera, timelapse_rel_path_for_run
 from .entry_lookup import _meaningful_slug
-from .snapshots_view import _has_symlink_component, _normalize_relative_path
 
 __all__ = [
     "_MAX_ZIP_DATE_TIME",

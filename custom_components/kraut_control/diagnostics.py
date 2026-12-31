@@ -14,7 +14,6 @@ from pathlib import Path, PurePath, PurePosixPath
 from typing import Any, Final
 
 from homeassistant.components.diagnostics import REDACTED, async_redact_data
-from homeassistant.config_entries import ConfigEntryState
 from homeassistant.const import CONF_NAME
 from homeassistant.core import HomeAssistant
 
@@ -38,9 +37,9 @@ from .const import (
     EXPORT_STORAGE_WARNING_BYTES,
     SNAPSHOTS_SUBDIR_NAME,
 )
-from .frontend.snapshots_view import _has_symlink_component, _normalize_relative_path
-from .models import KrautControlConfigEntry, KrautControlRuntimeData
+from .models import KrautControlConfigEntry, KrautControlRuntimeData, get_loaded_runtime_data
 from .persistence import StoredGrowboxState
+from .runs.media_paths import has_symlink_component, normalize_relative_path
 
 __all__ = [
     "TO_REDACT",
@@ -181,30 +180,12 @@ def _convert(value: Any, seen: set[int]) -> Any:
     return _convert_container(value, seen)
 
 
-def _json_safe(value: Any) -> Any:
-    """Recursively convert dataclasses, enums, mappings, dates, paths, sets, and floats."""
-    return _convert(value, set())
-
-
 def _redact_mapping(mapping: Mapping[str, Any]) -> dict[str, Any]:
     """Normalize ``mapping`` to JSON-safe structures, redact sensitive keys, and scrub values."""
     seen: set[int] = {id(mapping)}
     safe: dict[str, Any] = {_json_key(k): _convert(v, seen) for k, v in mapping.items()}
     redacted: dict[str, Any] = async_redact_data(safe, TO_REDACT)
     return {k: _scrub_values(v) for k, v in redacted.items()}
-
-
-def _loaded_runtime_data(entry: KrautControlConfigEntry) -> KrautControlRuntimeData | None:
-    """Return ``entry.runtime_data`` only while ``entry`` is actively loaded."""
-    if entry.state is not ConfigEntryState.LOADED:
-        return None
-    runtime_data: object = getattr(entry, "runtime_data", None)
-    if (
-        not isinstance(runtime_data, KrautControlRuntimeData)
-        or runtime_data.coordinator.is_unloading
-    ):
-        return None
-    return runtime_data
 
 
 def _build_runtime_payload(runtime_data: KrautControlRuntimeData) -> dict[str, Any] | None:
@@ -234,7 +215,7 @@ def _collect_persisted_media_paths(state: StoredGrowboxState) -> frozenset[str]:
     paths: set[str] = set()
 
     def _add(raw_path: str) -> None:
-        if (norm := _normalize_relative_path(raw_path)) is not None:
+        if (norm := normalize_relative_path(raw_path)) is not None:
             paths.add(norm)
 
     for j_entry in state.current_run_journal:
@@ -259,7 +240,7 @@ def _is_regular_snapshot_file(
     """Return True when ``normalized_rel`` is a regular file strictly inside ``snapshots_root``."""
     pure = PurePosixPath(normalized_rel)
     try:
-        if _has_symlink_component(base_dir, pure):
+        if has_symlink_component(base_dir, pure):
             return False
         target = (base_dir / pure.as_posix()).resolve()
         if not target.is_relative_to(snapshots_root):
@@ -385,7 +366,7 @@ async def async_get_config_entry_diagnostics(
         },
     }
 
-    runtime_data = _loaded_runtime_data(entry)
+    runtime_data = get_loaded_runtime_data(entry)
     if runtime_data is not None and (runtime := _build_runtime_payload(runtime_data)) is not None:
         payload["runtime"] = runtime
 

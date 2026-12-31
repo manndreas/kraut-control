@@ -103,7 +103,7 @@ from custom_components.kraut_control.frontend.subscriptions import (
 )
 from custom_components.kraut_control.frontend.ws_api import register_ws_commands
 from custom_components.kraut_control.issue_report import build_issue_report_url
-from custom_components.kraut_control.services.targeting import _bounded_text
+from custom_components.kraut_control.services.targeting import bounded_text
 
 from ._helpers import (
     CaptureStreamRequest,
@@ -566,8 +566,8 @@ async def test_domain_services_admin_vs_non_admin_matrix_and_text_bounds(
     assert not isinstance(exc_info.value, Unauthorized)
 
     # Bounded text validation rejects over-length and control characters.
-    single_line = _bounded_text(10)
-    multi_line = _bounded_text(10, allow_newlines=True, strict_str=True)
+    single_line = bounded_text(10)
+    multi_line = bounded_text(10, allow_newlines=True, strict_str=True)
     assert single_line("ok") == "ok"
     assert multi_line("a\nb\tc") == "a\nb\tc"
     with pytest.raises(vol.Invalid):

@@ -21,6 +21,7 @@ from ...coercion import (
     iso_to_dt,
     opt_float,
     opt_str,
+    safe_ensure_utc,
     strict_finite_float,
 )
 from ...const import (
@@ -110,14 +111,6 @@ RUN_SELECTION_ALL: Final = "all"
 _UTC_MIN: Final[datetime] = datetime.min.replace(tzinfo=UTC)
 
 
-def _safe_ensure_utc(value: datetime) -> datetime | None:
-    """Normalize ``value`` to UTC, returning ``None`` when conversion overflows bounds."""
-    try:
-        return ensure_utc(value)
-    except OverflowError, ValueError:
-        return None
-
-
 def _safe_iso_to_dt(value: object) -> datetime | None:
     """Parse an ISO-8601 string to UTC, returning ``None`` on invalid or overflowing values."""
     try:
@@ -128,9 +121,7 @@ def _safe_iso_to_dt(value: object) -> datetime | None:
 
 def _dt_to_utc_iso(value: datetime | None) -> str | None:
     """Serialize an optional ``datetime`` as a UTC ISO-8601 string, or ``None`` on overflow."""
-    if value is None:
-        return None
-    normalized = _safe_ensure_utc(value)
+    normalized = safe_ensure_utc(value)
     return normalized.isoformat() if normalized is not None else None
 
 
@@ -625,7 +616,7 @@ def _build_current_run_dict(
     if (
         not phases
         and counters.phase_started_at is not None
-        and (phase_start_utc := _safe_ensure_utc(counters.phase_started_at)) is not None
+        and (phase_start_utc := safe_ensure_utc(counters.phase_started_at)) is not None
     ):
         phases = [PhaseRecord(phase=state.active_phase.value, started_at=phase_start_utc)]
     meta = state.current_run_metadata
@@ -771,7 +762,7 @@ async def async_build_growbox_export(
 ) -> ExportPayload:
     """Build a structured export payload for one growbox and selected run(s)."""
     now = (
-        (_safe_ensure_utc(now_utc) or dt_util.utcnow()) if now_utc is not None else dt_util.utcnow()
+        (safe_ensure_utc(now_utc) or dt_util.utcnow()) if now_utc is not None else dt_util.utcnow()
     )
     growbox_name = entry_display_name(entry)
     resolution = _resolve_statistics_resolution(statistics_resolution)

@@ -12,7 +12,6 @@ from pathlib import Path
 from typing import Final
 from urllib.parse import quote, urlencode, urlsplit
 
-from homeassistant.config_entries import ConfigEntryState
 from homeassistant.const import __version__ as HA_VERSION
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import issue_registry as ir
@@ -36,7 +35,7 @@ from .const import (
 from .diagnostics import scrub_sensitive_text
 from .engine.models import ActuatorRole, ControllerStatus, GeneticsType
 from .lung_room_siblings import lung_room_key
-from .models import KrautControlConfigEntry, KrautControlRuntimeData
+from .models import KrautControlConfigEntry, KrautControlRuntimeData, get_loaded_runtime_data
 
 __all__ = [
     "MAX_ISSUE_URL_LENGTH",
@@ -198,15 +197,6 @@ def anonymized_growbox_labels(
     return {entry.entry_id: f"Growbox {idx}" for idx, entry in enumerate(ordered, start=1)}
 
 
-def _live_runtime(entry: KrautControlConfigEntry) -> KrautControlRuntimeData | None:
-    if entry.state is not ConfigEntryState.LOADED:
-        return None
-    runtime: object = getattr(entry, "runtime_data", None)
-    if not isinstance(runtime, KrautControlRuntimeData) or runtime.coordinator.is_unloading:
-        return None
-    return runtime
-
-
 def _anonymized_room_indices(
     entries: Sequence[KrautControlConfigEntry],
 ) -> dict[str, int]:
@@ -222,7 +212,7 @@ def _anonymized_room_indices(
 
 
 def _entry_room_key(entry: KrautControlConfigEntry) -> str | None:
-    runtime = _live_runtime(entry)
+    runtime = get_loaded_runtime_data(entry)
     if runtime is not None and (coord_key := opt_str(runtime.coordinator.room_key)) is not None:
         return coord_key
     for sub in entry.subentries.values():
@@ -336,7 +326,7 @@ def _collect_growbox_snapshots(
         caps = _collect_capabilities(entry, room_idx=room_idx)
         genetics = _genetics_label(entry)
 
-        runtime = _live_runtime(entry)
+        runtime = get_loaded_runtime_data(entry)
         if runtime is None:
             state_name = entry.state.value if hasattr(entry.state, "value") else str(entry.state)
             setup_parts = [f"state={state_name}", f"genetics={genetics}"]

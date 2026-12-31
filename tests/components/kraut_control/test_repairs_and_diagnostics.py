@@ -94,7 +94,7 @@ from custom_components.kraut_control.const import (
 )
 from custom_components.kraut_control.diagnostics import (
     TO_REDACT,
-    _json_safe,
+    _convert,
     async_get_config_entry_diagnostics,
 )
 from custom_components.kraut_control.engine import (
@@ -1163,7 +1163,7 @@ async def test_loaded_uis_switched_repair_diagnostics_health_and_drying_conditio
     assert rt_state["current_run_journal"][0]["content"] == REDACTED
     assert rt_state["run_history"][0]["notes"] == REDACTED
     assert rt_state["run_history"][0]["export_path"] == REDACTED
-    assert _json_safe({"vals": frozenset({"b", "a"}), "nan": float("nan")}) == {
+    assert _convert({"vals": frozenset({"b", "a"}), "nan": float("nan")}, set()) == {
         "vals": ["a", "b"],
         "nan": None,
     }
@@ -1631,13 +1631,14 @@ async def test_diagnostics_unloaded_unloading_and_json_safe_edge_types(
     cyclic: dict[str, object] = {}
     cyclic["self"] = cyclic
     opaque = object()
-    assert _json_safe(
+    assert _convert(
         {
             "path": PurePosixPath("/exports/report.md"),
             "raw": b"abcd",
             "cycle": cyclic,
             "opaque": opaque,
-        }
+        },
+        set(),
     ) == {
         "path": "/exports/report.md",
         "raw": "<bytes:4>",

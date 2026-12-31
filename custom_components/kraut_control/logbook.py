@@ -22,7 +22,15 @@ from .activity_log import KIND_ICONS, ROLE_ICONS, format_attribution_name
 from .coercion import is_finite_number, opt_str, strict_finite_float
 from .const import DOMAIN, EVENT_KRAUT_CONTROL_ACTIVITY, EVENT_KRAUT_CONTROL_COMMAND
 from .engine.models import ActuatorRole
-from .i18n import format_number, format_percent, format_unit, normalize_language, t, t_or
+from .i18n import (
+    format_number,
+    format_percent,
+    format_unit,
+    normalize_language,
+    resolve_hass_language,
+    t,
+    t_or,
+)
 
 __all__ = [
     "async_describe_events",
@@ -569,7 +577,7 @@ def async_describe_events(
     def async_describe_activity_event(event: LazyEventPartialState) -> dict[str, object]:
         """Convert a ``kraut_control_activity`` event into a Logbook row."""
         data = _event_payload(event)
-        lang = _resolve_language(getattr(hass.config, "language", None))
+        lang = resolve_hass_language(hass)
         kind = _resolve_activity_kind(data)
         role = opt_str(data.get("role"))
         reason_key = opt_str(data.get("reason_key"))
@@ -594,7 +602,7 @@ def async_describe_events(
     def async_describe_command_event(event: LazyEventPartialState) -> dict[str, object]:
         """Convert a ``kraut_control_command`` event into a Logbook attribution entry."""
         data = _event_payload(event)
-        lang = _resolve_language(getattr(hass.config, "language", None))
+        lang = resolve_hass_language(hass)
         role = opt_str(data.get("role"))
         return {
             LOGBOOK_ENTRY_NAME: format_attribution_name(

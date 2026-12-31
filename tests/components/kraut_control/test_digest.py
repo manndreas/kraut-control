@@ -16,6 +16,7 @@ from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import entity_registry as er
 from pytest_homeassistant.common import MockConfigEntry
 
+from custom_components.kraut_control.coercion import iter_entity_ids
 from custom_components.kraut_control.const import (
     CONF_BURP_ALERT_RH_PCT,
     CONF_CONTAINER_HUMIDITY_SENSOR,
@@ -86,7 +87,6 @@ from custom_components.kraut_control.runs.digest import (
     DIGEST_SECTION_EVENTS_LIMITS,
     DIGEST_SECTION_TODOS,
     _format_climate_line,
-    _iter_entity_ids,
     _resolve_sections,
     async_build_daily_digest,
     combine_daily_digests,
@@ -184,11 +184,11 @@ def test_digest_helper_edge_cases() -> None:
         == "Climate: 23.5 °C"
     )
 
-    assert _iter_entity_ids(" sensor.a ") == ("sensor.a",)
-    assert _iter_entity_ids("   ") == ()
-    assert _iter_entity_ids(["sensor.a", " ", None, "sensor.b"]) == ("sensor.a", "sensor.b")
-    assert _iter_entity_ids({"sensor.a": 1}) == ()
-    assert _iter_entity_ids(123) == ()
+    assert iter_entity_ids(" sensor.a ") == ("sensor.a",)
+    assert iter_entity_ids("   ") == ()
+    assert iter_entity_ids(["sensor.a", " ", None, "sensor.b"]) == ("sensor.a", "sensor.b")
+    assert iter_entity_ids({"sensor.a": 1}) == ()
+    assert iter_entity_ids(123) == ()
 
     assert _optional_language(None) is None
     assert _optional_language("   ") is None

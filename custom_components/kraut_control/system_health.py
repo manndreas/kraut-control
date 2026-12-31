@@ -12,7 +12,7 @@ from .const import DOMAIN
 from .coordinator import GrowboxCoordinatorData
 from .coordinator.read_models import sensor_degraded_active
 from .engine import ControllerStatus
-from .i18n import normalize_language, t
+from .i18n import resolve_hass_language, t
 from .identifiers import entry_display_name
 from .models import DATA_DOMAIN, KrautControlDomainData, KrautControlRuntimeData
 
@@ -63,12 +63,6 @@ def _shared_lung_room_count(hass: HomeAssistant) -> int:
     return 0
 
 
-def _resolve_language(hass: HomeAssistant) -> str:
-    """Resolve a normalized locale code from ``hass.config.language``."""
-    config: object = getattr(hass, "config", None)
-    return normalize_language(opt_str(getattr(config, "language", None)))
-
-
 def _collect_zone_lockouts(
     growbox_name: str,
     data: GrowboxCoordinatorData,
@@ -110,7 +104,7 @@ async def system_health_info(hass: HomeAssistant) -> dict[str, Any]:
         irrigation_zone_count += len(data.irrigation_zones)
         active_lockouts.extend(_collect_zone_lockouts(growbox_name, data))
 
-    none_label = t(_resolve_language(hass), "format.none_value")
+    none_label = t(resolve_hass_language(hass), "format.none_value")
     return {
         "loaded_growboxes": len(active_entries),
         "autopilot_growboxes": autopilot_count,

@@ -13,6 +13,12 @@ from homeassistant.config_entries import ConfigSubentry
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
 
+from custom_components.kraut_control.coercion import (
+    clamp_float,
+    clean_entity_id_list,
+    safe_bool,
+    safe_float,
+)
 from custom_components.kraut_control.const import (
     CONF_BASE_PHASE,
     CONF_BINDING_CONTROL_ENTITY,
@@ -162,24 +168,21 @@ def test_exports_and_pure_coercion_helpers() -> None:
     }
 
     # Strict bool coercion never accepts truthy strings or ints.
-    assert sub_mod._safe_bool(True, False) is True
-    assert sub_mod._safe_bool(False, True) is False
-    assert sub_mod._safe_bool("false", False) is False
-    assert sub_mod._safe_bool("true", False) is False
-    assert sub_mod._safe_bool(1, False) is False
-    assert sub_mod._safe_bool(None, True) is True
+    assert safe_bool(True, False) is True
+    assert safe_bool(False, True) is False
+    assert safe_bool("false", False) is False
+    assert safe_bool("true", False) is False
+    assert safe_bool(1, False) is False
+    assert safe_bool(None, True) is True
 
     # Finite float & int clamping with -0.0 and non-finite fallbacks.
-    assert sub_mod._clamped_float(-0.0, 10.0, min_value=0.0, max_value=100.0) == 0.0
-    assert (
-        not math.copysign(1.0, sub_mod._clamped_float(-0.0, 10.0, min_value=0.0, max_value=100.0))
-        < 0
-    )
-    assert sub_mod._clamped_float(float("nan"), 25.0, min_value=0.0, max_value=100.0) == 25.0
-    assert sub_mod._clamped_float(float("inf"), 25.0, min_value=0.0, max_value=100.0) == 25.0
-    assert sub_mod._clamped_float(True, 25.0, min_value=0.0, max_value=100.0) == 25.0
-    assert sub_mod._clamped_float("150.0", 25.0, min_value=0.0, max_value=100.0) == 100.0
-    assert sub_mod._clamped_float(-10.0, 25.0, min_value=0.0, max_value=100.0) == 0.0
+    assert clamp_float(safe_float(-0.0, 10.0), 0.0, 100.0) == 0.0
+    assert not math.copysign(1.0, clamp_float(safe_float(-0.0, 10.0), 0.0, 100.0)) < 0
+    assert clamp_float(safe_float(float("nan"), 25.0), 0.0, 100.0) == 25.0
+    assert clamp_float(safe_float(float("inf"), 25.0), 0.0, 100.0) == 25.0
+    assert clamp_float(safe_float(True, 25.0), 0.0, 100.0) == 25.0
+    assert clamp_float(safe_float("150.0", 25.0), 0.0, 100.0) == 100.0
+    assert clamp_float(safe_float(-10.0, 25.0), 0.0, 100.0) == 0.0
 
     assert sub_mod._clamped_int("24.6", 10, min_value=1, max_value=100) == 25
     assert sub_mod._clamped_int(None, 10, min_value=1, max_value=100) == 10
@@ -200,14 +203,14 @@ def test_exports_and_pure_coercion_helpers() -> None:
     assert sub_mod._is_present("ok") is True
 
     # Entity list sanitizer handles strings, lists, tuples, blanks, non-strings, and case dedup.
-    assert sub_mod._clean_entity_id_list(" sensor.a ") == ["sensor.a"]
-    assert sub_mod._clean_entity_id_list("   ") == []
-    assert sub_mod._clean_entity_id_list(123) == []
-    assert sub_mod._clean_entity_id_list([" sensor.a ", "SENSOR.A", "", None, 42, "sensor.b"]) == [
+    assert clean_entity_id_list(" sensor.a ") == ["sensor.a"]
+    assert clean_entity_id_list("   ") == []
+    assert clean_entity_id_list(123) == []
+    assert clean_entity_id_list([" sensor.a ", "SENSOR.A", "", None, 42, "sensor.b"]) == [
         "sensor.a",
         "sensor.b",
     ]
-    assert sub_mod._clean_entity_id_list(("sensor.x", "sensor.y")) == ["sensor.x", "sensor.y"]
+    assert clean_entity_id_list(("sensor.x", "sensor.y")) == ["sensor.x", "sensor.y"]
 
 
 def test_duplicate_name_and_default_numbering_helpers() -> None:

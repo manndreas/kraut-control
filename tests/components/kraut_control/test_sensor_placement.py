@@ -24,7 +24,7 @@ from custom_components.kraut_control.const import (
     STORAGE_MINOR_VERSION,
 )
 from custom_components.kraut_control.coordinator import GrowboxCoordinatorData
-from custom_components.kraut_control.coordinator.faults import collect_device_faults
+from custom_components.kraut_control.coordinator.faults import collect_device_fault_details
 from custom_components.kraut_control.coordinator.read_models import assess_growbox_mold
 from custom_components.kraut_control.engine import (
     ActuatorCommand,
@@ -67,7 +67,11 @@ from custom_components.kraut_control.persistence.codec import (
 )
 from custom_components.kraut_control.persistence.store import StoredGrowboxState
 from custom_components.kraut_control.repairs.flows import _mutate_entity_in_mapping
-from custom_components.kraut_control.telemetry import read_growbox_zone, resolve_sensor_placement
+from custom_components.kraut_control.telemetry import (
+    fuse_growbox_raw_inputs,
+    read_growbox_raw_inputs,
+    resolve_sensor_placement,
+)
 
 from ._helpers import make_growbox_entry, make_tick
 
@@ -699,7 +703,7 @@ def test_telemetry_sensor_placement_resolution_and_staleness_isolation(
     _set_sensor("sensor.h_canopy", "50.0", reported_at=fresh_ts, unit="%")
 
     # Stale monitor_only probe must NOT mark the channel stale or degraded.
-    env, temp_res, _ = read_growbox_zone(
+    raw = read_growbox_raw_inputs(
         hass,
         data={
             CONF_TEMP_SENSORS: ["sensor.t_canopy", "sensor.t_lower", "sensor.t_stale_mon"],
@@ -709,10 +713,9 @@ def test_telemetry_sensor_placement_resolution_and_staleness_isolation(
             CONF_FUSION_STRATEGY: FusionStrategy.AVERAGE.value,
             CONF_SENSOR_PLACEMENTS: {"sensor.t_stale_mon": SensorPlacement.MONITOR_ONLY.value},
         },
-        is_lights_on=True,
-        minutes_into_period=60.0,
         now_utc=_NOW,
     )
+    env, temp_res, _ = fuse_growbox_raw_inputs(raw, is_lights_on=True, minutes_into_period=60.0)
     assert temp_res.degraded is False
     assert temp_res.stale_sensor_ids == ()
     assert temp_res.monitor_only_sensor_ids == ("sensor.t_stale_mon",)
@@ -722,16 +725,17 @@ def test_telemetry_sensor_placement_resolution_and_staleness_isolation(
 
     # By contrast, a stale CANOPY control probe marks the channel degraded and falls back to LOWER.
     _set_sensor("sensor.t_canopy", "25.0", reported_at=stale_ts, unit="°C")
-    env_stale_canopy, temp_stale_res, _ = read_growbox_zone(
+    raw_stale = read_growbox_raw_inputs(
         hass,
         data={
             CONF_TEMP_SENSORS: ["sensor.t_canopy", "sensor.t_lower"],
             CONF_HUMIDITY_SENSORS: ["sensor.h_canopy"],
         },
         options={CONF_FUSION_STRATEGY: FusionStrategy.AVERAGE.value},
-        is_lights_on=True,
-        minutes_into_period=60.0,
         now_utc=_NOW,
+    )
+    env_stale_canopy, temp_stale_res, _ = fuse_growbox_raw_inputs(
+        raw_stale, is_lights_on=True, minutes_into_period=60.0
     )
     assert temp_stale_res.degraded is True
     assert temp_stale_res.stale_sensor_ids == ("sensor.t_canopy",)
@@ -844,12 +848,9 @@ async def test_device_grouped_sensor_placement_options_advisor_faults_and_widget
     }
 
     # Telemetry reads placements & isolates unavailable monitor_only probe (no fault spam!).
-    gb_env, temp_res, rh_res = read_growbox_zone(
-        hass,
-        data=entry.data,
-        options=entry.options,
-        is_lights_on=True,
-        minutes_into_period=60.0,
+    gb_raw = read_growbox_raw_inputs(hass, data=entry.data, options=entry.options)
+    gb_env, temp_res, rh_res = fuse_growbox_raw_inputs(
+        gb_raw, is_lights_on=True, minutes_into_period=60.0
     )
     assert temp_res.degraded is False
     assert temp_res.monitor_only_sensor_ids == ("sensor.mon_temp",)
@@ -864,7 +865,7 @@ async def test_device_grouped_sensor_placement_options_advisor_faults_and_widget
     assert coord.data.snapshot.growbox.stratification_temp_delta_c == pytest.approx(3.8)
     assert coord.data.snapshot.growbox.stratification_rh_delta_pct == pytest.approx(-13.0)
 
-    fault_reasons, fault_entities = collect_device_faults(
+    fault_reasons, fault_entities, _ = collect_device_fault_details(
         hass,
         entry=entry,
         adapters=coord.adapters,

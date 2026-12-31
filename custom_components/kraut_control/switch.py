@@ -28,7 +28,7 @@ from .const import (
 from .coordinator import KrautControlCoordinator
 from .engine.models import ActuatorRole, ControllerConfig
 from .engine.photoperiod import is_time_in_window
-from .entity import KrautControlOptionEntity
+from .entity import KrautControlOptionEntity, always_supported
 from .models import KrautControlConfigEntry
 from .settings_catalog import get_setting_spec
 
@@ -49,11 +49,6 @@ _LUNG_ROOM_SINGLE_ACTUATOR_KEYS: Final[tuple[str, ...]] = (
     CONF_ROOM_HUMIDIFIER,
     CONF_ROOM_CLIMATE,
 )
-
-
-def _always_supported(_coordinator: KrautControlCoordinator) -> bool:
-    """Default capability predicate for switches available on every growbox."""
-    return True
 
 
 def _strict_bool(raw: object, default: bool) -> bool:
@@ -139,14 +134,14 @@ class KrautControlSwitchDescription(SwitchEntityDescription):
 
     option_key: str
     default_value: bool
-    capability_fn: Callable[[KrautControlCoordinator], bool] = _always_supported
+    capability_fn: Callable[[KrautControlCoordinator], bool] = always_supported
     extra_attrs_fn: Callable[[bool, ControllerConfig, time], Mapping[str, Any]] | None = None
 
 
 def _catalog_switch(
     key: str,
     *,
-    capability_fn: Callable[[KrautControlCoordinator], bool] = _always_supported,
+    capability_fn: Callable[[KrautControlCoordinator], bool] = always_supported,
     extra_attrs_fn: Callable[[bool, ControllerConfig, time], Mapping[str, Any]] | None = None,
 ) -> KrautControlSwitchDescription:
     """Build a switch description deriving option key and default from the catalog."""

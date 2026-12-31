@@ -21,7 +21,7 @@ from ..cameras import resolve_configured_cameras
 from ..coercion import dt_to_iso, opt_str
 from ..const import DOMAIN
 from ..engine import ActuatorRole, ControllerStatus
-from ..i18n import normalize_language, t, t_or
+from ..i18n import resolve_hass_language, t, t_or
 from ..identifiers import (
     entry_display_name,
     friendly_entity_name,
@@ -218,12 +218,6 @@ def _prune_entry_repair_issues(
 def delete_entry_repair_issues(hass: HomeAssistant, entry_id: str) -> None:
     """Remove all Repair issues scoped to ``entry_id``."""
     _prune_entry_repair_issues(hass, entry_id)
-
-
-def _resolve_language(hass: HomeAssistant) -> str:
-    """Resolve a normalized locale code from ``hass.config.language``."""
-    config: object = getattr(hass, "config", None)
-    return normalize_language(opt_str(getattr(config, "language", None)))
 
 
 def _normalize_entity_id(raw: object) -> str | None:
@@ -546,7 +540,7 @@ def sync_coordinator_repairs[T](
     if data.in_startup_grace:
         return
 
-    language = _resolve_language(hass)
+    language = resolve_hass_language(hass)
 
     _sync_missing_entity_repairs(
         hass,

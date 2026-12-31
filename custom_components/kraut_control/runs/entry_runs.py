@@ -11,13 +11,13 @@ import logging
 from dataclasses import replace
 from typing import Any
 
-from homeassistant.config_entries import ConfigEntry, ConfigEntryState
+from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.util import dt as dt_util
 
 from ..cameras import primary_camera_entity_id
-from ..coercion import opt_str, safe_enum, safe_int
+from ..coercion import iter_entity_ids, opt_str, safe_enum, safe_int
 from ..const import (
     CONF_INITIAL_PHASE,
     CONF_LEAK_SENSOR,
@@ -33,23 +33,13 @@ from ..engine.models import GrowthPhase, OperatingMode
 from ..entity_state import is_missing_or_unavailable
 from ..identifiers import entry_display_name, friendly_entity_name
 from ..lung_room_siblings import iter_lung_room_siblings, lung_room_key
-from ..models import KrautControlRuntimeData, async_get_domain_data
+from ..models import async_get_domain_data, get_loaded_runtime_data
 from ..persistence import KrautControlStore, RunJournalEntry, StoredGrowboxState
 from ..telemetry import read_binary
 from .lifecycle import apply_reconfigured_state
 from .snapshots import async_delete_snapshot_file, unreferenced_state_evicted_paths
 
 _LOGGER = logging.getLogger(__name__)
-
-
-def _loaded_runtime(entry: ConfigEntry[Any]) -> KrautControlRuntimeData | None:
-    """Return runtime_data only when the entry is actively loaded and not unloading."""
-    if entry.state is not ConfigEntryState.LOADED:
-        return None
-    runtime = getattr(entry, "runtime_data", None)
-    if not isinstance(runtime, KrautControlRuntimeData) or runtime.coordinator.is_unloading:
-        return None
-    return runtime
 
 
 def _entry_defaults(entry: ConfigEntry[Any]) -> tuple[GrowthPhase, OperatingMode]:
@@ -121,7 +111,7 @@ async def async_clear_irrigation_lockout(
     Loaded entries delegate to the coordinator. Unloaded entries re-check the live safety
     sensors, then clear persisted state (zeroing the daily runtime only for the daily cap).
     """
-    runtime = _loaded_runtime(entry)
+    runtime = get_loaded_runtime_data(entry)
     if runtime is not None:
         try:
             await runtime.coordinator.async_clear_zone_lockout(zone_id)
@@ -146,7 +136,7 @@ async def async_acknowledge_fire_shutdown_for_entry(
     allow_unavailable: bool = False,
 ) -> None:
     """Acknowledge a latched P0 fire shutdown for either a loaded or unloaded config entry."""
-    runtime = _loaded_runtime(entry)
+    runtime = get_loaded_runtime_data(entry)
     if runtime is not None:
         await runtime.coordinator.async_acknowledge_fire_shutdown(
             allow_unavailable=allow_unavailable
@@ -157,7 +147,6 @@ async def async_acknowledge_fire_shutdown_for_entry(
         async_collect_sibling_unavailable_fire_triggers,
         inspect_entry_fire_shutdown_state,
     )
-    from ..telemetry import _iter_entity_ids
 
     store = KrautControlStore(hass, entry.entry_id)
     state = await async_load_entry_state(entry, hass, store=store, persist_migration=False)
@@ -195,7 +184,7 @@ async def async_acknowledge_fire_shutdown_for_entry(
             entry,
             room_key,
         )
-        blocked_unavail = _iter_entity_ids(
+        blocked_unavail = iter_entity_ids(
             (*inspection.unavailable_trigger_entities, *sibling_unavail)
         )
         if blocked_unavail:
@@ -216,7 +205,7 @@ async def async_acknowledge_fire_shutdown_for_entry(
         for other_entry, _other_sub in iter_lung_room_siblings(
             hass, exclude_entry_id=entry.entry_id, room_keys={room_key}
         ):
-            other_rt = _loaded_runtime(other_entry)
+            other_rt = get_loaded_runtime_data(other_entry)
             if other_rt is not None:
                 await other_rt.coordinator.async_acknowledge_fire_shutdown(
                     allow_unavailable=allow_unavailable
@@ -246,7 +235,7 @@ async def async_load_live_entry_state(
     hass: HomeAssistant, entry: ConfigEntry[Any]
 ) -> StoredGrowboxState:
     """Return the in-memory state of a loaded entry or the persisted state of an unloaded one."""
-    runtime = _loaded_runtime(entry)
+    runtime = get_loaded_runtime_data(entry)
     if runtime is not None:
         return runtime.state
     return await async_load_entry_state(entry, hass, persist_migration=False)
@@ -263,7 +252,7 @@ async def async_sync_reconfigured_state_for_entry(
     cancel_lights_on_shift: bool = False,
 ) -> bool:
     """Apply reconfigured mode/phase/phase_day to the runtime state (loaded or unloaded)."""
-    runtime = _loaded_runtime(entry)
+    runtime = get_loaded_runtime_data(entry)
     if runtime is not None:
         return await runtime.coordinator.async_sync_reconfigured_state(
             new_mode=new_mode,

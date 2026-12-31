@@ -22,7 +22,7 @@ from ..calibration import (
     normalize_calibration_date,
     resolve_sensor_calibration,
 )
-from ..coercion import ensure_utc, opt_str
+from ..coercion import ensure_utc, iter_entity_ids, opt_str
 from ..const import (
     CONF_CONTAINER_HUMIDITY_SENSOR,
     CONF_CONTAINER_TEMP_SENSOR,
@@ -51,10 +51,9 @@ from ..engine import (
     normalize_run_type,
     resolve_phase_plan_days,
 )
-from ..i18n import format_number, normalize_language, t, t_or
+from ..i18n import format_number, resolve_hass_language, t, t_or
 from ..identifiers import entry_display_name, friendly_entity_name
 from ..persistence import PhaseRecord
-from ..telemetry import _iter_entity_ids
 from .metrics import FLOWER_PHASES, compute_run_summary_view, resolve_run_display_name
 from .repository import runs_of
 
@@ -451,17 +450,17 @@ def _iter_bound_climate_sensors(
     """Return deduplicated ``(entity_id, metric)`` pairs for all bound climate probes."""
     entry = coord.entry
     raw_pairs: list[tuple[str, SensorCalibrationMetric]] = [
-        *((eid, "temp") for eid in _iter_entity_ids(entry.data.get(CONF_TEMP_SENSORS))),
-        *((eid, "rh") for eid in _iter_entity_ids(entry.data.get(CONF_HUMIDITY_SENSORS))),
+        *((eid, "temp") for eid in iter_entity_ids(entry.data.get(CONF_TEMP_SENSORS))),
+        *((eid, "rh") for eid in iter_entity_ids(entry.data.get(CONF_HUMIDITY_SENSORS))),
     ]
     if (ir_eid := opt_str(entry.options.get(CONF_IR_LEAF_TEMP_SENSOR))) is not None:
         raw_pairs.append((ir_eid, "temp"))
     if (lung_sub := coord.lung_room_subentry) is not None:
         raw_pairs.extend(
-            (eid, "temp") for eid in _iter_entity_ids(lung_sub.data.get(CONF_ROOM_TEMP_SENSORS))
+            (eid, "temp") for eid in iter_entity_ids(lung_sub.data.get(CONF_ROOM_TEMP_SENSORS))
         )
         raw_pairs.extend(
-            (eid, "rh") for eid in _iter_entity_ids(lung_sub.data.get(CONF_ROOM_HUMIDITY_SENSORS))
+            (eid, "rh") for eid in iter_entity_ids(lung_sub.data.get(CONF_ROOM_HUMIDITY_SENSORS))
         )
     for jar_sub in coord.curing_container_subentries:
         if (t_eid := opt_str(jar_sub.data.get(CONF_CONTAINER_TEMP_SENSOR))) is not None:
@@ -601,7 +600,7 @@ def build_run_plan_events(
     resolved_now_utc = ensure_utc(now_utc if now_utc is not None else dt_util.utcnow())
     now_local = local_dt if local_dt is not None else dt_util.as_local(resolved_now_utc)
     today = now_local.date()
-    lang = normalize_language(getattr(hass.config, "language", None))
+    lang = resolve_hass_language(hass)
 
     entry = coord.entry
     entry_id = entry.entry_id

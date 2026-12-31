@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import math
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from enum import StrEnum
@@ -20,10 +20,11 @@ from .calibration import (
     resolve_sensor_calibration,
 )
 from .coercion import (
-    ensure_utc,
     is_finite_number,
+    iter_entity_ids,
     opt_float,
     opt_str,
+    safe_ensure_utc,
     safe_enum,
     safe_float,
 )
@@ -89,9 +90,7 @@ __all__ = [
     "read_curing_containers",
     "read_fire_detectors",
     "read_growbox_raw_inputs",
-    "read_growbox_zone",
     "read_lung_room_raw_inputs",
-    "read_lung_room_zone",
     "read_numeric",
     "read_outdoor_zone",
     "read_ppfd_or_lux",
@@ -134,22 +133,12 @@ def _normalize_entity_id_key(raw: object) -> str | None:
     return eid.lower() if eid is not None else None
 
 
-def _safe_ensure_utc(value: object) -> datetime | None:
-    """Normalize a ``datetime`` to UTC, returning ``None`` for non-datetimes or tz overflow."""
-    if not isinstance(value, datetime):
-        return None
-    try:
-        return ensure_utc(value)
-    except OverflowError:
-        return None
-
-
 def _state_reported_at_utc(state: State | None) -> datetime | None:
     """Return latest UTC timestamp from ``state.last_reported`` and ``state.last_updated``."""
     if state is None:
         return None
-    reported = _safe_ensure_utc(getattr(state, "last_reported", None))
-    updated = _safe_ensure_utc(getattr(state, "last_updated", None))
+    reported = safe_ensure_utc(getattr(state, "last_reported", None))
+    updated = safe_ensure_utc(getattr(state, "last_updated", None))
     if reported is not None and updated is not None:
         return max(reported, updated)
     return reported or updated
@@ -174,29 +163,6 @@ def _plausible_rh_pct(value: float | None) -> float | None:
     if value is not None and MIN_VALID_RH_PCT <= value <= MAX_VALID_RH_PCT:
         return value + 0.0
     return None
-
-
-def _iter_entity_ids(raw: object) -> tuple[str, ...]:
-    """Normalize a bare string or iterable of entity IDs into deduplicated non-empty strings."""
-    if isinstance(raw, str):
-        stripped = raw.strip()
-        return (stripped,) if stripped else ()
-    if not isinstance(raw, Iterable) or isinstance(raw, (bytes, bytearray, Mapping)):
-        return ()
-    out: list[str] = []
-    seen_lower: set[str] = set()
-    for item in raw:
-        if not isinstance(item, str):
-            continue
-        cleaned = item.strip()
-        if not cleaned:
-            continue
-        key = cleaned.lower()
-        if key in seen_lower:
-            continue
-        seen_lower.add(key)
-        out.append(cleaned)
-    return tuple(out)
 
 
 def convert_to_celsius(value: float, unit: object) -> float:
@@ -338,7 +304,7 @@ def read_binary_with_since(
     state = hass.states.get(eid)
     if state is None or state.state != STATE_ON:
         return False, None
-    return True, _safe_ensure_utc(getattr(state, "last_changed", None))
+    return True, safe_ensure_utc(getattr(state, "last_changed", None))
 
 
 def read_fire_detectors(
@@ -351,7 +317,7 @@ def read_fire_detectors(
     """
     active_ids: list[str] = []
     unavailable_ids: list[str] = []
-    for eid in _iter_entity_ids(entity_ids):
+    for eid in iter_entity_ids(entity_ids):
         state = hass.states.get(eid)
         if state is not None and state.state == STATE_ON:
             active_ids.append(eid)
@@ -369,13 +335,13 @@ def is_state_stale(
     """Return ``True`` when a live HA state has not reported within ``max_staleness_seconds``."""
     if state is None or not is_finite_number(max_staleness_seconds) or max_staleness_seconds <= 0.0:
         return False
-    now_dt = _safe_ensure_utc(now_utc)
+    now_dt = safe_ensure_utc(now_utc)
     if now_dt is None:
         return False
     # Prefer HA's last_reported (updates even on identical values) over last_updated.
-    reported_at = _safe_ensure_utc(getattr(state, "last_reported", None))
+    reported_at = safe_ensure_utc(getattr(state, "last_reported", None))
     if reported_at is None:
-        reported_at = _safe_ensure_utc(getattr(state, "last_updated", None))
+        reported_at = safe_ensure_utc(getattr(state, "last_updated", None))
     if reported_at is None:
         return False
     return (now_dt - reported_at).total_seconds() > max_staleness_seconds
@@ -413,7 +379,7 @@ def read_sensor_list(
     """Read a multi-probe sensor list into typed ``SensorSample`` objects."""
     metric: SensorCalibrationMetric = "temp" if is_temperature else "rh"
     samples: list[SensorSample] = []
-    for entity_id in _iter_entity_ids(entity_ids):
+    for entity_id in iter_entity_ids(entity_ids):
         placement = resolve_sensor_placement(
             entity_id,
             index=len(samples),
@@ -588,7 +554,7 @@ def read_growbox_raw_inputs(
     )
     door_eid = opt_str(options.get(CONF_TENT_DOOR_SENSOR))
     door_open, door_since = read_binary_with_since(hass, door_eid)
-    fire_ids = _iter_entity_ids(options.get(CONF_FIRE_DETECTORS))
+    fire_ids = iter_entity_ids(options.get(CONF_FIRE_DETECTORS))
     fire_alarm_active, fire_alarm_ids, fire_unavailable_ids = read_fire_detectors(hass, fire_ids)
     return GrowboxZoneRawInputs(
         strategy=strategy,
@@ -649,24 +615,6 @@ def fuse_growbox_raw_inputs(
     )
 
 
-def read_growbox_zone(
-    hass: HomeAssistant,
-    *,
-    data: Mapping[str, object],
-    options: Mapping[str, object],
-    is_lights_on: bool,
-    minutes_into_period: float,
-    now_utc: datetime | None = None,
-) -> tuple[ZoneEnvironment, FusedChannelResult, FusedChannelResult]:
-    """Read and fuse all sensors bound to the primary Growbox zone."""
-    raw = read_growbox_raw_inputs(hass, data=data, options=options, now_utc=now_utc)
-    return fuse_growbox_raw_inputs(
-        raw,
-        is_lights_on=is_lights_on,
-        minutes_into_period=minutes_into_period,
-    )
-
-
 def read_lung_room_raw_inputs(
     hass: HomeAssistant,
     subentry: ConfigSubentry,
@@ -690,7 +638,7 @@ def read_lung_room_raw_inputs(
     )
     open_sinces: list[datetime] = []
     win_open = False
-    window_ids = _iter_entity_ids(subentry.data.get(CONF_WINDOW_SENSORS))
+    window_ids = iter_entity_ids(subentry.data.get(CONF_WINDOW_SENSORS))
     for wid in window_ids:
         is_open, since = read_binary_with_since(hass, wid)
         if is_open:
@@ -699,7 +647,7 @@ def read_lung_room_raw_inputs(
                 open_sinces.append(since)
     # Use earliest open timestamp so open-window delay tracks longest continuously open one.
     win_since = min(open_sinces) if open_sinces else None
-    room_fire_ids = _iter_entity_ids(subentry.data.get(CONF_ROOM_FIRE_DETECTORS))
+    room_fire_ids = iter_entity_ids(subentry.data.get(CONF_ROOM_FIRE_DETECTORS))
     room_fire_alarm, room_fire_alarm_ids, room_fire_unavailable_ids = read_fire_detectors(
         hass, room_fire_ids
     )
@@ -736,26 +684,6 @@ def fuse_lung_room_raw_inputs(
         fire_alarm_entity_ids=raw.fire_alarm_entity_ids,
         fire_detectors_configured=raw.fire_detectors_configured,
     )
-
-
-def read_lung_room_zone(
-    hass: HomeAssistant,
-    subentry: ConfigSubentry | None,
-    *,
-    now_utc: datetime | None = None,
-    sensor_calibrations: Mapping[str, object] | None = None,
-) -> ZoneEnvironment | None:
-    """Read and fuse temperature, humidity, and window contacts for a Lung Room."""
-    if subentry is None:
-        return None
-    raw = read_lung_room_raw_inputs(
-        hass,
-        subentry,
-        now_utc=now_utc,
-        sensor_calibrations=sensor_calibrations,
-    )
-    env, _, _ = fuse_lung_room_raw_inputs(raw)
-    return env
 
 
 def _read_outdoor_primary_state(

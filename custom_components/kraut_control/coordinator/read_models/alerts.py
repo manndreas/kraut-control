@@ -92,12 +92,6 @@ type CarbonFilterStatus = Literal["ok", "warning", "replace"]
 type CarbonFilterSeverity = Literal["ok", "warning", "error"]
 
 
-def _finite_float(value: object) -> float | None:
-    """Return finite float with ``-0.0`` normalized to ``0.0``, rejecting ``bool``/non-finite."""
-    parsed = strict_finite_float(value)
-    return parsed + 0.0 if parsed is not None else None
-
-
 def _clamp_score(value: object, *, decimals: int) -> float | None:
     """Clamp a finite numeric score to ``[0.0, 100.0]`` rounded to ``decimals``."""
     raw = strict_finite_float(value)
@@ -250,11 +244,11 @@ def assess_growbox_mold(data: GrowboxCoordinatorData) -> MoldAssessment | None:
     if m is None:
         return None
     targets = data.snapshot.targets
-    base_rh = _finite_float(m.relative_humidity_pct)
-    air_temp = _finite_float(m.air_temp_c)
-    dew_point_spread_c = _finite_float(m.leaf_dew_point_spread_c)
-    max_rh = _finite_float(targets.effective_max_rh_pct)
-    min_spread = _finite_float(targets.min_dew_point_spread_c)
+    base_rh = strict_finite_float(m.relative_humidity_pct)
+    air_temp = strict_finite_float(m.air_temp_c)
+    dew_point_spread_c = strict_finite_float(m.leaf_dew_point_spread_c)
+    max_rh = strict_finite_float(targets.effective_max_rh_pct)
+    min_spread = strict_finite_float(targets.min_dew_point_spread_c)
     if (
         base_rh is None
         or air_temp is None
@@ -267,14 +261,14 @@ def assess_growbox_mold(data: GrowboxCoordinatorData) -> MoldAssessment | None:
     gb = data.snapshot.growbox
     # Mirror the engine's conservative P1 mold channel across canopy + lower probes,
     # ignoring non-finite or bool probe artifacts so they never mask or falsify risk.
-    probe_rh = _finite_float(gb.mold_relative_humidity_pct)
+    probe_rh = strict_finite_float(gb.mold_relative_humidity_pct)
     rh_pct = max(base_rh, probe_rh) if probe_rh is not None else base_rh
-    probe_temp = _finite_float(gb.mold_temperature_c)
+    probe_temp = strict_finite_float(gb.mold_temperature_c)
     mold_temp = min(air_temp, probe_temp) if probe_temp is not None else air_temp
 
     condensation_risk = bool(m.condensation_risk)
     if rh_pct > base_rh or mold_temp < air_temp:
-        leaf_temp = _finite_float(m.leaf_temp_c)
+        leaf_temp = strict_finite_float(m.leaf_temp_c)
         mold_leaf_temp = _resolve_mold_leaf_temp(mold_temp, air_temp, leaf_temp)
         mold_psych = compute_psychrometrics(
             mold_temp,
@@ -282,7 +276,7 @@ def assess_growbox_mold(data: GrowboxCoordinatorData) -> MoldAssessment | None:
             leaf_temp_c=mold_leaf_temp,
             min_dew_point_spread_c=min_spread,
         )
-        mold_spread = _finite_float(mold_psych.leaf_dew_point_spread_c)
+        mold_spread = strict_finite_float(mold_psych.leaf_dew_point_spread_c)
         if mold_spread is not None:
             condensation_risk = condensation_risk or bool(mold_psych.condensation_risk)
             dew_point_spread_c = min(dew_point_spread_c, mold_spread)
@@ -300,17 +294,17 @@ def assess_lung_room_mold(data: GrowboxCoordinatorData) -> MoldAssessment | None
     m = data.result.lung_room_metrics
     if m is None:
         return None
-    rh_pct = _finite_float(m.relative_humidity_pct)
-    dew_point_spread_c = _finite_float(m.leaf_dew_point_spread_c)
+    rh_pct = strict_finite_float(m.relative_humidity_pct)
+    dew_point_spread_c = strict_finite_float(m.leaf_dew_point_spread_c)
     arb_max_rh = (
-        _finite_float(data.room_arbitration.effective_max_room_rh_pct)
+        strict_finite_float(data.room_arbitration.effective_max_room_rh_pct)
         if data.room_arbitration is not None
         else None
     )
     max_rh = (
         arb_max_rh
         if arb_max_rh is not None
-        else _finite_float(data.snapshot.config.lung_room_max_rh_pct)
+        else strict_finite_float(data.snapshot.config.lung_room_max_rh_pct)
     )
     # Match engine/controller.py, which always evaluates lung_room_metrics with the standard
     # room dew-point spread rather than the active growbox phase margin (e.g. Propagation 0.5 °C).
@@ -688,7 +682,7 @@ def _collect_curing_burp_alerts(
             CuringBurpAlertJar(
                 subentry_id=sid,
                 jar_name=jar_name,
-                rh_pct=_finite_float(jar_snap.humidity_pct) if jar_snap is not None else None,
+                rh_pct=strict_finite_float(jar_snap.humidity_pct) if jar_snap is not None else None,
                 threshold_rh_pct=threshold,
             )
         )

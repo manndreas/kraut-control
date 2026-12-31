@@ -14,6 +14,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType, section
 from homeassistant.helpers import selector
 
+from custom_components.kraut_control.coercion import clean_entity_id_list
 from custom_components.kraut_control.const import (
     CONF_AUTOFLOWER_HOURS_ON,
     CONF_BASE_PHASE,
@@ -124,7 +125,6 @@ from custom_components.kraut_control.flows import (
     build_phase_recipe_schema,
 )
 from custom_components.kraut_control.flows.subentry import (
-    _clean_entity_id_list,
     _has_duplicate_irrigation_actuator,
     _merge_irrigation_zone_input,
     _merge_phase_recipe_input,
@@ -2436,10 +2436,10 @@ async def test_lung_room_sharing_and_reconfigure_actuator_collisions(
 def test_subentry_sanitization_fallbacks_and_edge_merges() -> None:
     """Verify entity list cleaning, commit sanitization fallbacks, and partial section merges."""
     # 1) Entity list cleaning handles strings, blanks, non-sequences, and case-insensitive dedup
-    assert _clean_entity_id_list(" sensor.rt ") == ["sensor.rt"]
-    assert _clean_entity_id_list("   ") == []
-    assert _clean_entity_id_list(123) == []
-    assert _clean_entity_id_list(["sensor.rt", " ", "SENSOR.RT", "sensor.rt2"]) == [
+    assert clean_entity_id_list(" sensor.rt ") == ["sensor.rt"]
+    assert clean_entity_id_list("   ") == []
+    assert clean_entity_id_list(123) == []
+    assert clean_entity_id_list(["sensor.rt", " ", "SENSOR.RT", "sensor.rt2"]) == [
         "sensor.rt",
         "sensor.rt2",
     ]

@@ -28,7 +28,7 @@ from ..adapters import (
     ManualOverrideTracker,
     StartupGraceTracker,
 )
-from ..coercion import ensure_utc, is_finite_number, safe_enum
+from ..coercion import ensure_utc, is_finite_number, iter_entity_ids, safe_enum
 from ..coercion import opt_str as _opt_str
 from ..const import (
     CONF_BASE_PHASE,
@@ -150,21 +150,6 @@ __all__ = [
 
 _LOGGER: Final = logging.getLogger(__name__)
 _EMPTY_MAPPING: Final[Mapping[str, Never]] = MappingProxyType({})
-
-
-def _iter_entity_ids(raw: object) -> tuple[str, ...]:
-    """Normalize a bare string or iterable of entity IDs into deduplicated non-empty strings."""
-    if isinstance(raw, str):
-        return (cleaned,) if (cleaned := _opt_str(raw)) is not None else ()
-    if not isinstance(raw, Iterable) or isinstance(raw, (bytes, bytearray, Mapping)):
-        return ()
-    out: list[str] = []
-    seen: set[str] = set()
-    for item in raw:
-        if (cleaned := _opt_str(item)) is not None and (key := cleaned.lower()) not in seen:
-            seen.add(key)
-            out.append(cleaned)
-    return tuple(out)
 
 
 def _requires_sidebar_sync(key: str) -> bool:
@@ -527,8 +512,8 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
                 watched.append(res_id)
         lung_sub = self.lung_room_subentry
         if lung_sub is not None:
-            watched.extend(_iter_entity_ids(lung_sub.data.get(CONF_WINDOW_SENSORS)))
-        unique_watched = sorted(_iter_entity_ids(watched))
+            watched.extend(iter_entity_ids(lung_sub.data.get(CONF_WINDOW_SENSORS)))
+        unique_watched = sorted(iter_entity_ids(watched))
         if unique_watched:
             self._unsub_critical = async_track_state_change_event(
                 self.hass,
@@ -613,7 +598,7 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
                 self._pending_immediate_refresh = False
 
     @callback
-    def _request_immediate_refresh(self) -> None:
+    def request_immediate_refresh(self) -> None:
         """Coalesce rapid critical-sensor and sub-tick wakeup triggers into one refresh task."""
         if self._unloading:
             return
@@ -630,7 +615,7 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
     @callback
     def _async_on_critical_sensor_event(self, event: Event[EventStateChangedData]) -> None:
         """Trigger an immediate evaluation tick when door, window, leak, or fire state flips."""
-        self._request_immediate_refresh()
+        self.request_immediate_refresh()
         data = event.data
         entity_id = data.get("entity_id")
         new_state = data.get("new_state")
@@ -659,7 +644,7 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
             if adapter.last_dispatch_failed:
                 continue
             if adapter.requires_p0_cutoff():
-                self._request_immediate_refresh()
+                self.request_immediate_refresh()
                 return
 
     def is_live_leak_detected(self) -> bool:
@@ -689,7 +674,7 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
     ) -> None:
         """Update override tracker, stored state, and logbook debouncer for tent exclusions."""
         normalized_until = ensure_utc(until_utc) if (excluded and until_utc is not None) else None
-        for act_id in _iter_entity_ids(matching_tent_ids):
+        for act_id in iter_entity_ids(matching_tent_ids):
             if excluded:
                 self.override_tracker.set_exclusion(act_id, normalized_until)
                 self.stored_state.excluded_actuators[act_id] = normalized_until
@@ -1043,7 +1028,7 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
         @callback
         def _on_timer(_fired_at: datetime) -> None:
             self._unsub_pulse_timer = None
-            self._request_immediate_refresh()
+            self.request_immediate_refresh()
 
         # 500ms floor prevents tight zero-delay refresh loops if next_utc already passed.
         target_utc = ensure_utc(next_utc)

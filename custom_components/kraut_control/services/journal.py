@@ -44,7 +44,7 @@ from .const import (
     ATTR_TRICHOME_CLOUDY_PCT,
     ATTR_USE_LATEST_SNAPSHOT,
 )
-from .targeting import _bounded_text, _resolve_target_coordinators, _strict_int
+from .targeting import bounded_text, resolve_target_coordinators, strict_int
 
 __all__ = [
     "ADD_JOURNAL_ENTRY_SCHEMA",
@@ -59,13 +59,13 @@ __all__ = [
 _MAX_IDENTIFIER_LENGTH: Final = 256
 _MAX_CATEGORY_LENGTH: Final = 64
 _MAX_TIMESTAMP_LENGTH: Final = 64
-_JOURNAL_TITLE_VALIDATOR: Final = _bounded_text(MAX_JOURNAL_TITLE_LENGTH)
-_JOURNAL_CONTENT_VALIDATOR: Final = _bounded_text(MAX_JOURNAL_CONTENT_LENGTH, allow_newlines=True)
-_JOURNAL_TEXT_VALIDATOR: Final = _bounded_text(MAX_JOURNAL_TEXT_LENGTH, allow_newlines=True)
-_JOURNAL_BODY_VALIDATOR: Final = _bounded_text(MAX_JOURNAL_BODY_LENGTH, allow_newlines=True)
-_IDENTIFIER_VALIDATOR: Final = _bounded_text(_MAX_IDENTIFIER_LENGTH)
-_CATEGORY_VALIDATOR: Final = _bounded_text(_MAX_CATEGORY_LENGTH)
-_TIMESTAMP_STR_VALIDATOR: Final = _bounded_text(_MAX_TIMESTAMP_LENGTH, strict_str=True)
+_JOURNAL_TITLE_VALIDATOR: Final = bounded_text(MAX_JOURNAL_TITLE_LENGTH)
+_JOURNAL_CONTENT_VALIDATOR: Final = bounded_text(MAX_JOURNAL_CONTENT_LENGTH, allow_newlines=True)
+_JOURNAL_TEXT_VALIDATOR: Final = bounded_text(MAX_JOURNAL_TEXT_LENGTH, allow_newlines=True)
+_JOURNAL_BODY_VALIDATOR: Final = bounded_text(MAX_JOURNAL_BODY_LENGTH, allow_newlines=True)
+_IDENTIFIER_VALIDATOR: Final = bounded_text(_MAX_IDENTIFIER_LENGTH)
+_CATEGORY_VALIDATOR: Final = bounded_text(_MAX_CATEGORY_LENGTH)
+_TIMESTAMP_STR_VALIDATOR: Final = bounded_text(_MAX_TIMESTAMP_LENGTH, strict_str=True)
 
 
 def _non_empty_str(value: object) -> str:
@@ -80,7 +80,7 @@ def _non_empty_str(value: object) -> str:
 
 def _trichome_pct(value: object) -> int:
     """Validate a single trichome percentage as an exact integer in ``0..100``."""
-    pct = _strict_int(value)
+    pct = strict_int(value)
     if not 0 <= pct <= 100:
         raise vol.Invalid("Trichome percentage must be between 0 and 100")
     return pct
@@ -88,7 +88,7 @@ def _trichome_pct(value: object) -> int:
 
 def _cuttings_count(value: object) -> int:
     """Validate cuttings count as an exact integer in ``1..MAX_CUTTINGS_COUNT``."""
-    count = _strict_int(value)
+    count = strict_int(value)
     if not 1 <= count <= MAX_CUTTINGS_COUNT:
         raise vol.Invalid(f"Cuttings count must be between 1 and {MAX_CUTTINGS_COUNT}")
     return count
@@ -258,7 +258,7 @@ async def _handle_add_journal_entry(hass: HomeAssistant, call: ServiceCall) -> S
     curing_container_ids = _opt_validated(data, ATTR_CURING_CONTAINER_IDS, _str_list)
 
     created: list[dict[str, Any]] = []
-    for coord in _resolve_target_coordinators(hass, call):
+    for coord in resolve_target_coordinators(hass, call):
         gb_name = entry_display_name(coord.entry)
         entry, snap_status, resolved_run_id = await coord.async_add_journal_entry(
             title=title,
@@ -330,7 +330,7 @@ async def _handle_update_journal_entry(hass: HomeAssistant, call: ServiceCall) -
     )
 
     updated: list[dict[str, Any]] = []
-    for coord in _resolve_target_coordinators(hass, call):
+    for coord in resolve_target_coordinators(hass, call):
         gb_name = entry_display_name(coord.entry)
         entry, resolved_run_id = await coord.async_update_journal_entry(
             entry_id=entry_id,
@@ -368,7 +368,7 @@ async def _handle_delete_journal_entry(hass: HomeAssistant, call: ServiceCall) -
     run_id = _opt_stripped_str(data, ATTR_RUN_ID)
 
     deleted: list[dict[str, Any]] = []
-    for coord in _resolve_target_coordinators(hass, call):
+    for coord in resolve_target_coordinators(hass, call):
         gb_name = entry_display_name(coord.entry)
         resolved_run_id, deleted_files = await coord.async_delete_journal_entry(
             entry_id=entry_id,

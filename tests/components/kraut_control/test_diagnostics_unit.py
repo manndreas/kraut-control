@@ -54,7 +54,7 @@ from custom_components.kraut_control.coordinator import (
 )
 from custom_components.kraut_control.diagnostics import (
     TO_REDACT,
-    _json_safe,
+    _convert,
     async_get_config_entry_diagnostics,
 )
 from custom_components.kraut_control.engine import (
@@ -304,7 +304,7 @@ def test_module_exports_and_to_redact_immutability() -> None:
 def test_json_safe_scalars_temporals_paths_bytes_enums_and_fallbacks() -> None:
     """Verify scalar normalization, non-finite/negative-zero floats, paths, bytes, and fallbacks."""
     tz_plus2 = timezone(timedelta(hours=2))
-    converted = _json_safe(
+    converted = _convert(
         {
             "none": None,
             "bool_true": True,
@@ -330,7 +330,8 @@ def test_json_safe_scalars_temporals_paths_bytes_enums_and_fallbacks() -> None:
             "bytearray": bytearray(b"abc"),
             "dataclass_type": RangeBand,
             "opaque": _OpaqueObject(),
-        }
+        },
+        set(),
     )
 
     assert converted["none"] is None
@@ -385,7 +386,7 @@ def test_json_safe_handles_dataclass_with_mapping_proxy_and_containers() -> None
     with pytest.raises(TypeError, match="mappingproxy"):
         dataclasses.asdict(carrier)
 
-    safe = _json_safe(carrier)
+    safe = _convert(carrier, set())
     assert safe == {
         "meta": {
             "notes": "private",
@@ -408,7 +409,7 @@ def test_json_safe_handles_dataclass_with_mapping_proxy_and_containers() -> None
     coord_data = _sample_coordinator_data()
     with pytest.raises(TypeError, match="mappingproxy"):
         dataclasses.asdict(coord_data)
-    coord_safe = _json_safe(coord_data)
+    coord_safe = _convert(coord_data, set())
     assert coord_safe["room_manual_holds"] == {"fan.room": "2026-06-15T12:10:00+00:00"}
     assert coord_safe["room_exclusions"] == {"dehumidifier.room": None}
     json.dumps(coord_safe, allow_nan=False)
@@ -418,19 +419,19 @@ def test_json_safe_handles_shared_dag_references_and_breaks_true_cycles() -> Non
     """Shared non-cyclic references serialize fully while true cycles yield ``<cycle>``."""
     shared = {"val": 1}
     dag = {"first": shared, "second": shared}
-    assert _json_safe(dag) == {"first": {"val": 1}, "second": {"val": 1}}
+    assert _convert(dag, set()) == {"first": {"val": 1}, "second": {"val": 1}}
 
     cyclic_list: list[Any] = [1]
     cyclic_list.append(cyclic_list)
-    assert _json_safe(cyclic_list) == [1, "<cycle>"]
+    assert _convert(cyclic_list, set()) == [1, "<cycle>"]
 
     cyclic_dict: dict[str, Any] = {"ok": True}
     cyclic_dict["self"] = cyclic_dict
-    assert _json_safe(cyclic_dict) == {"ok": True, "self": "<cycle>"}
+    assert _convert(cyclic_dict, set()) == {"ok": True, "self": "<cycle>"}
 
     node = _CyclicNode(label="root")
     node.child = node
-    assert _json_safe(node) == {"label": "root", "child": "<cycle>"}
+    assert _convert(node, set()) == {"label": "root", "child": "<cycle>"}
 
 
 @pytest.mark.parametrize(
@@ -944,7 +945,7 @@ async def test_diagnostics_storage_counts_symlinks_fifo_oserror_warning_and_miss
     # Defense-in-depth containment check when symlink pre-check is bypassed.
     base_dir = export_dir.resolve()
     snapshots_root = base_dir / SNAPSHOTS_SUBDIR_NAME
-    with patch.object(diagnostics, "_has_symlink_component", return_value=False):
+    with patch.object(diagnostics, "has_symlink_component", return_value=False):
         assert (
             diagnostics._is_regular_snapshot_file(
                 base_dir,

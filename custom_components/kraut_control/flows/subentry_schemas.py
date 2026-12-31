@@ -16,6 +16,7 @@ from homeassistant.data_entry_flow import section
 from homeassistant.helpers import selector
 
 from ..bindings import binding_domains, iter_stored_device_bindings
+from ..coercion import clamp_float, safe_bool, safe_float
 from ..coercion import opt_float as _opt_float
 from ..coercion import opt_str as _opt_str
 from ..const import (
@@ -120,7 +121,7 @@ from ..engine.models import (
     VentilationRecoveryType,
 )
 from ..entity_state import supported_features
-from ..i18n import t_or
+from ..i18n import resolve_hass_language, t_or
 from ..identifiers import friendly_entity_name
 from ..settings_catalog import SettingValidationError, normalize_time_str
 from .selectors import (
@@ -259,11 +260,6 @@ _RECIPE_VPD_KEYS: Final[tuple[str, ...]] = (
 )
 
 
-def _safe_bool(raw: object, default: bool) -> bool:
-    """Return ``raw`` when it is strictly a ``bool``, else ``default``."""
-    return raw if isinstance(raw, bool) else default
-
-
 def _text_default(raw: object, fallback: str) -> str:
     """Return trimmed non-empty text or ``fallback`` when unset or invalid."""
     return cleaned if (cleaned := _opt_str(raw)) is not None else fallback
@@ -298,19 +294,6 @@ def _clamped_int(
     return int(round(clamped))
 
 
-def _clamped_float(
-    raw: object,
-    default: float,
-    *,
-    min_value: float,
-    max_value: float,
-) -> float:
-    """Parse finite numeric ``raw`` to a ``float`` clamped to ``[min_value, max_value]``."""
-    parsed = _opt_float(raw)
-    val = default if parsed is None else parsed
-    return min(max(val, min_value), max_value) + 0.0
-
-
 def _opt_clamped_float(
     raw: object,
     *,
@@ -319,9 +302,7 @@ def _opt_clamped_float(
 ) -> float | None:
     """Return finite ``raw`` clamped to ``[min_value, max_value]``, or ``None``."""
     parsed = _opt_float(raw)
-    if parsed is None:
-        return None
-    return min(max(parsed, min_value), max_value) + 0.0
+    return clamp_float(parsed, min_value, max_value) if parsed is not None else None
 
 
 def _has_entity_list(raw: object) -> bool:
@@ -402,19 +383,21 @@ def _build_lung_room_ventilation_section(
         _VENTILATION_RECOVERY_OPTIONS,
         DEFAULT_VENTILATION_RECOVERY_TYPE,
     )
-    vent_summer_bypass = _safe_bool(
+    vent_summer_bypass = safe_bool(
         vent_defaults.get(CONF_VENTILATION_SUMMER_BYPASS),
         DEFAULT_VENTILATION_SUMMER_BYPASS,
     )
-    odor_neg_enabled = _safe_bool(
+    odor_neg_enabled = safe_bool(
         vent_defaults.get(CONF_ODOR_NEGATIVE_PRESSURE_ENABLED),
         DEFAULT_ODOR_NEGATIVE_PRESSURE_ENABLED,
     )
-    odor_neg_offset = _clamped_float(
-        vent_defaults.get(CONF_ODOR_NEGATIVE_PRESSURE_OFFSET_PCT),
-        DEFAULT_ODOR_NEGATIVE_PRESSURE_OFFSET_PCT,
-        min_value=MIN_ODOR_NEGATIVE_PRESSURE_OFFSET_PCT,
-        max_value=MAX_ODOR_NEGATIVE_PRESSURE_OFFSET_PCT,
+    odor_neg_offset = clamp_float(
+        safe_float(
+            vent_defaults.get(CONF_ODOR_NEGATIVE_PRESSURE_OFFSET_PCT),
+            DEFAULT_ODOR_NEGATIVE_PRESSURE_OFFSET_PCT,
+        ),
+        MIN_ODOR_NEGATIVE_PRESSURE_OFFSET_PCT,
+        MAX_ODOR_NEGATIVE_PRESSURE_OFFSET_PCT,
     )
     window_open_delay = _clamped_int(
         vent_defaults.get(CONF_WINDOW_OPEN_DELAY_SECONDS),
@@ -539,7 +522,7 @@ def _build_lung_room_quiet_hours_section(
     room_quiet_enabled = has_custom_catalog_values(
         room_quiet_defaults, _LUNG_ROOM_QUIET_TRIGGER_KEYS
     )
-    pause_appliances = _safe_bool(
+    pause_appliances = safe_bool(
         room_quiet_defaults.get(CONF_LUNG_ROOM_QUIET_PAUSE_APPLIANCES),
         False,
     )
@@ -630,11 +613,10 @@ def build_lung_room_standby_schema(
             select_field(CONF_STANDBY_BASELINE_PRESET, default_opt, preset_opts, custom_value=True)
         )
 
-    default_pct = _clamped_float(
-        defaults.get(CONF_STANDBY_BASELINE_FAN_PCT),
-        DEFAULT_STANDBY_BASELINE_FAN_PCT,
-        min_value=_STANDBY_FAN_PCT_MIN,
-        max_value=_STANDBY_FAN_PCT_MAX,
+    default_pct = clamp_float(
+        safe_float(defaults.get(CONF_STANDBY_BASELINE_FAN_PCT), DEFAULT_STANDBY_BASELINE_FAN_PCT),
+        _STANDBY_FAN_PCT_MIN,
+        _STANDBY_FAN_PCT_MAX,
     )
     return schema_from_fields(
         number_field(
@@ -809,11 +791,12 @@ def build_phase_recipe_schema(defaults: Mapping[str, object]) -> vol.Schema:
         ),
         number_field(
             CONF_PHOTOPERIOD_HOURS_ON,
-            _clamped_float(
-                defaults.get(CONF_PHOTOPERIOD_HOURS_ON),
-                _DEFAULT_RECIPE_PHOTOPERIOD_HOURS,
-                min_value=0.0,
-                max_value=24.0,
+            clamp_float(
+                safe_float(
+                    defaults.get(CONF_PHOTOPERIOD_HOURS_ON), _DEFAULT_RECIPE_PHOTOPERIOD_HOURS
+                ),
+                0.0,
+                24.0,
             ),
             min_value=0.0,
             max_value=24.0,
@@ -822,11 +805,13 @@ def build_phase_recipe_schema(defaults: Mapping[str, object]) -> vol.Schema:
         ),
         number_field(
             CONF_TARGET_LIGHT_INTENSITY_PCT,
-            _clamped_float(
-                defaults.get(CONF_TARGET_LIGHT_INTENSITY_PCT),
-                _DEFAULT_RECIPE_LIGHT_INTENSITY_PCT,
-                min_value=0.0,
-                max_value=100.0,
+            clamp_float(
+                safe_float(
+                    defaults.get(CONF_TARGET_LIGHT_INTENSITY_PCT),
+                    _DEFAULT_RECIPE_LIGHT_INTENSITY_PCT,
+                ),
+                0.0,
+                100.0,
             ),
             min_value=0.0,
             max_value=100.0,
@@ -838,11 +823,10 @@ def build_phase_recipe_schema(defaults: Mapping[str, object]) -> vol.Schema:
             (
                 number_field(
                     key,
-                    _clamped_float(
-                        temp_defaults.get(key),
-                        d[key],
-                        min_value=_RECIPE_TEMP_MIN_C,
-                        max_value=_RECIPE_TEMP_MAX_C,
+                    clamp_float(
+                        safe_float(temp_defaults.get(key), d[key]),
+                        _RECIPE_TEMP_MIN_C,
+                        _RECIPE_TEMP_MAX_C,
                     ),
                     min_value=_RECIPE_TEMP_MIN_C,
                     max_value=_RECIPE_TEMP_MAX_C,
@@ -859,11 +843,10 @@ def build_phase_recipe_schema(defaults: Mapping[str, object]) -> vol.Schema:
                 *(
                     number_field(
                         key,
-                        _clamped_float(
-                            rh_vpd_defaults.get(key),
-                            d[key],
-                            min_value=_RECIPE_RH_MIN_PCT,
-                            max_value=_RECIPE_RH_MAX_PCT,
+                        clamp_float(
+                            safe_float(rh_vpd_defaults.get(key), d[key]),
+                            _RECIPE_RH_MIN_PCT,
+                            _RECIPE_RH_MAX_PCT,
                         ),
                         min_value=_RECIPE_RH_MIN_PCT,
                         max_value=_RECIPE_RH_MAX_PCT,
@@ -875,11 +858,10 @@ def build_phase_recipe_schema(defaults: Mapping[str, object]) -> vol.Schema:
                 *(
                     number_field(
                         key,
-                        _clamped_float(
-                            rh_vpd_defaults.get(key),
-                            d[key],
-                            min_value=_RECIPE_VPD_MIN_KPA,
-                            max_value=_RECIPE_VPD_MAX_KPA,
+                        clamp_float(
+                            safe_float(rh_vpd_defaults.get(key), d[key]),
+                            _RECIPE_VPD_MIN_KPA,
+                            _RECIPE_VPD_MAX_KPA,
                         ),
                         min_value=_RECIPE_VPD_MIN_KPA,
                         max_value=_RECIPE_VPD_MAX_KPA,
@@ -916,11 +898,10 @@ def build_curing_container_schema(defaults: Mapping[str, object]) -> vol.Schema:
         ),
         number_field(
             CONF_BURP_ALERT_RH_PCT,
-            _clamped_float(
-                defaults.get(CONF_BURP_ALERT_RH_PCT),
-                DEFAULT_CURING_JAR_BURP_RH_PCT,
-                min_value=_CURING_BURP_RH_MIN_PCT,
-                max_value=_CURING_BURP_RH_MAX_PCT,
+            clamp_float(
+                safe_float(defaults.get(CONF_BURP_ALERT_RH_PCT), DEFAULT_CURING_JAR_BURP_RH_PCT),
+                _CURING_BURP_RH_MIN_PCT,
+                _CURING_BURP_RH_MAX_PCT,
             ),
             min_value=_CURING_BURP_RH_MIN_PCT,
             max_value=_CURING_BURP_RH_MAX_PCT,
@@ -991,7 +972,7 @@ def build_device_binding_schema(
     """Schema for adding or editing a cross-device Device Wiring subentry."""
     control_ids = collect_bindable_control_entities(entry, include_entity_id=current_control)
     roles_by_control = _collect_bindable_control_roles(entry)
-    lang = getattr(getattr(hass, "config", None), "language", None)
+    lang = resolve_hass_language(hass)
     options: list[selector.SelectOptionDict] = []
     for eid in control_ids:
         fname = friendly_entity_name(hass, eid)

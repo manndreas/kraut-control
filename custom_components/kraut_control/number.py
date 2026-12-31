@@ -34,7 +34,7 @@ from .coercion import opt_str, strict_finite_float
 from .coercion import safe_float as _safe_float
 from .const import CONF_ROOM_VENTILATION_ENTITY, DOMAIN
 from .coordinator import KrautControlCoordinator
-from .entity import KrautControlOptionEntity
+from .entity import KrautControlOptionEntity, always_supported
 from .models import KrautControlConfigEntry
 from .settings_catalog import SETTING_DEFINITIONS_BY_KEY, get_numeric_bounds, get_setting_spec
 
@@ -83,18 +83,13 @@ def _validate_and_clamp_number(
     return _clamp_to_bounds(val, min_value=min_value, max_value=max_value)
 
 
-def _always_supported(_coordinator: KrautControlCoordinator) -> bool:
-    """Default capability gate for unconditionally created number entities."""
-    return True
-
-
 @dataclass(frozen=True, kw_only=True)
 class KrautControlNumberDescription(NumberEntityDescription):
     """Declarative ``EntityCategory.CONFIG`` number setting backed by options or Lung Room."""
 
     option_key: str
     default_value: float
-    capability_fn: Callable[[KrautControlCoordinator], bool] = _always_supported
+    capability_fn: Callable[[KrautControlCoordinator], bool] = always_supported
 
 
 def _has_lung_room_ventilation(coordinator: KrautControlCoordinator) -> bool:
@@ -122,7 +117,7 @@ def _catalog_number(
     mode: NumberMode,
     device_class: NumberDeviceClass | None = None,
     entity_registry_enabled_default: bool = True,
-    capability_fn: Callable[[KrautControlCoordinator], bool] = _always_supported,
+    capability_fn: Callable[[KrautControlCoordinator], bool] = always_supported,
 ) -> KrautControlNumberDescription:
     """Build a number description deriving option key, unit, default, and bounds from catalog."""
     defn = SETTING_DEFINITIONS_BY_KEY[key]

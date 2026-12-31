@@ -4,10 +4,15 @@ from __future__ import annotations
 
 import re
 from collections.abc import Callable, Mapping, Sequence
-from typing import Final, TypeIs
+from typing import Final
 from urllib.parse import quote
 
-from ...coercion import is_finite_number, is_strict_int, strict_finite_float
+from ...coercion import (
+    is_finite_number,
+    is_non_text_sequence,
+    is_strict_int,
+    strict_finite_float,
+)
 from ...engine.climate_series import render_unicode_sparkline
 from ..context import format_climate_triplet
 from ..export_schema import AiExportPayload, ExportPayload
@@ -17,11 +22,6 @@ __all__ = ["format_export_markdown"]
 
 _SPARKLINE_WIDTH: Final = 24
 _BACKTICK_RUN_RE: Final = re.compile(r"`+")
-
-
-def _is_non_text_sequence(value: object) -> TypeIs[Sequence[object]]:
-    """Return True for a sequence excluding ``str``, ``bytes``, and ``bytearray``."""
-    return isinstance(value, Sequence) and not isinstance(value, (str, bytes, bytearray))
 
 
 def _strict_int(value: object) -> int | None:
@@ -177,7 +177,7 @@ def _append_run_summary_table(lines: list[str], run: Mapping[str, object]) -> No
 
 
 def _extract_series_means(raw_series: object) -> list[float | None]:
-    if not _is_non_text_sequence(raw_series):
+    if not is_non_text_sequence(raw_series):
         return []
     return [strict_finite_float(row.get("mean")) for row in raw_series if isinstance(row, Mapping)]
 
@@ -258,7 +258,7 @@ def _append_day_night_summary_table(
 
 
 def _append_phase_history_table(lines: list[str], raw_phases: object) -> None:
-    if not _is_non_text_sequence(raw_phases):
+    if not is_non_text_sequence(raw_phases):
         return
     phases = [ph for ph in raw_phases if isinstance(ph, Mapping)]
     if not phases:
@@ -326,7 +326,7 @@ def _format_journal_photo_suffix(
     map_media: Callable[[str], str],
 ) -> str:
     raw_paths = j_item.get("snapshot_paths")
-    if not _is_non_text_sequence(raw_paths):
+    if not is_non_text_sequence(raw_paths):
         return ""
     destinations = [
         dest
@@ -389,7 +389,7 @@ def _append_run_photos_markdown(
     raw_snaps: object,
     map_media: Callable[[str], str],
 ) -> None:
-    if not _is_non_text_sequence(raw_snaps):
+    if not is_non_text_sequence(raw_snaps):
         return
     valid_snaps: list[tuple[Mapping[str, object], str]] = []
     for snap in raw_snaps:
@@ -453,7 +453,7 @@ def _format_ai_provenance_parts(ai_meta: Mapping[str, object]) -> list[str]:
     if ai_meta.get("camera_attached") is True:
         prov.append("camera attached")
     raw_sections = ai_meta.get("included_sections")
-    if _is_non_text_sequence(raw_sections):
+    if is_non_text_sequence(raw_sections):
         clean_sections = [sec for raw in raw_sections if (sec := _opt_inline(raw))]
         if clean_sections:
             prov.append(f"sections: {', '.join(clean_sections)}")
@@ -473,7 +473,7 @@ def _format_journal_meta_parts(j_item: Mapping[str, object]) -> list[str]:
     raw_tags = j_item.get("tags")
     tag_codes = (
         [code for tag in raw_tags if (code := _opt_code(tag))]
-        if _is_non_text_sequence(raw_tags)
+        if is_non_text_sequence(raw_tags)
         else []
     )
     if tag_codes:
@@ -561,7 +561,7 @@ def _append_run_journal_and_media(
         lines.extend(["#### Notes", "", clean_notes, ""])
 
     raw_journal = run.get("journal")
-    if _is_non_text_sequence(raw_journal):
+    if is_non_text_sequence(raw_journal):
         journal = [item for item in raw_journal if isinstance(item, Mapping)]
         if journal:
             lines.extend([f"#### Grow Journal ({len(journal)})", ""])
@@ -590,7 +590,7 @@ def _append_setup_advisor_markdown(lines: list[str], advisor: Mapping[str, objec
     raw_caps = advisor.get("capabilities")
     caps = (
         [cap for cap in raw_caps if isinstance(cap, Mapping)]
-        if _is_non_text_sequence(raw_caps)
+        if is_non_text_sequence(raw_caps)
         else []
     )
     raw_recs = advisor.get("recommendations")
@@ -600,7 +600,7 @@ def _append_setup_advisor_markdown(lines: list[str], advisor: Mapping[str, objec
             for rec in raw_recs
             if isinstance(rec, Mapping) and (line := _format_setup_recommendation(rec)) is not None
         ]
-        if _is_non_text_sequence(raw_recs)
+        if is_non_text_sequence(raw_recs)
         else []
     )
     warmup_complete = advisor.get("warmup_complete") is True
@@ -665,14 +665,14 @@ def format_export_markdown(
 ) -> str:
     """Render one or more growbox run exports as a human-readable Markdown report."""
     lines: list[str] = ["# KrautControl Grow Run Report", ""]
-    if _is_non_text_sequence(growbox_exports):
+    if is_non_text_sequence(growbox_exports):
         for gb_export in growbox_exports:
             if not isinstance(gb_export, Mapping):
                 continue
             _append_growbox_header(lines, gb_export)
 
             raw_runs = gb_export.get("runs")
-            if _is_non_text_sequence(raw_runs):
+            if is_non_text_sequence(raw_runs):
                 for run in raw_runs:
                     if not isinstance(run, Mapping):
                         continue

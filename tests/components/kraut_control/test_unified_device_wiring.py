@@ -54,7 +54,7 @@ from custom_components.kraut_control.const import (
     SUBENTRY_TYPE_IRRIGATION_ZONE,
     SUBENTRY_TYPE_LUNG_ROOM,
 )
-from custom_components.kraut_control.coordinator.faults import collect_device_faults
+from custom_components.kraut_control.coordinator.faults import collect_device_fault_details
 from custom_components.kraut_control.engine import (
     ActuatorRole,
     ControllerStatus,
@@ -563,7 +563,7 @@ async def test_real_world_three_fans_with_separate_smart_plugs_end_to_end(
     hass.states.async_set("number.umluft_oben_stufe", STATE_UNAVAILABLE)
     hass.states.async_set("select.umluft_oben_modus", STATE_UNAVAILABLE)
 
-    reasons_off, entities_off = collect_device_faults(
+    reasons_off, entities_off, _ = collect_device_fault_details(
         hass,
         entry=entry,
         adapters=coord.adapters,
@@ -590,7 +590,7 @@ async def test_real_world_three_fans_with_separate_smart_plugs_end_to_end(
 
     # When smart plug turns ON while downstream is STILL unavailable -> genuine fault IS raised!
     hass.states.async_set("switch.umluft_oben_plug", STATE_ON)
-    reasons_on, entities_on = collect_device_faults(
+    reasons_on, entities_on, _ = collect_device_fault_details(
         hass,
         entry=entry,
         adapters=coord.adapters,
@@ -618,7 +618,7 @@ async def test_real_world_three_fans_with_separate_smart_plugs_end_to_end(
 
     # When the smart plug itself becomes unavailable -> genuine fault + power_switch_is_on=None!
     hass.states.async_set("switch.umluft_oben_plug", STATE_UNAVAILABLE)
-    reasons_plug_down, entities_plug_down = collect_device_faults(
+    reasons_plug_down, entities_plug_down, _ = collect_device_fault_details(
         hass,
         entry=entry,
         adapters=coord.adapters,

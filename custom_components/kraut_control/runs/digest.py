@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 import math
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from datetime import date, datetime, timedelta
 from typing import TYPE_CHECKING, Final, Literal, cast
 
@@ -24,7 +24,9 @@ from ..coercion import (
     days_since,
     ensure_utc,
     is_finite_number,
+    iter_entity_ids,
     opt_str,
+    round_finite,
     safe_enum,
     strict_finite_float,
 )
@@ -69,7 +71,14 @@ from ..engine import (
     normalize_run_type,
 )
 from ..engine.models import is_standby_tick
-from ..i18n import format_number, format_percent, normalize_language, t, t_or
+from ..i18n import (
+    format_number,
+    format_percent,
+    normalize_language,
+    resolve_hass_language,
+    t,
+    t_or,
+)
 from ..identifiers import entity_unique_id, entry_display_name, friendly_entity_name
 from ..persistence import RunJournalEntry, sort_dedup_journal, sum_journal_cuttings
 from .metrics import compute_run_summary_view, resolve_run_display_name
@@ -132,14 +141,6 @@ def _resolve_sections(include_sections: Sequence[str] | None) -> list[str]:
     return [sec for sec in ALL_DIGEST_SECTIONS if sec in requested]
 
 
-def _round_finite(value: object, decimals: int) -> float | None:
-    """Return finite float rounded to ``decimals`` with ``-0.0`` normalized to ``0.0``."""
-    parsed = strict_finite_float(value)
-    if parsed is None:
-        return None
-    return round(parsed, decimals) + 0.0
-
-
 def _finite_mean(values: Sequence[float]) -> float:
     """Return an overflow-free arithmetic mean for a non-empty sequence of finite floats."""
     lo = min(values)
@@ -149,15 +150,6 @@ def _finite_mean(values: Sequence[float]) -> float:
     half_denom = 2.0 * len(values)
     est = 2.0 * math.fsum(val / half_denom for val in values)
     return min(hi, max(lo, est))
-
-
-def _iter_entity_ids(raw: object) -> tuple[str, ...]:
-    """Normalize a bare string or iterable of entity IDs into stripped non-empty strings."""
-    if isinstance(raw, str):
-        return (cleaned,) if (cleaned := opt_str(raw)) is not None else ()
-    if not isinstance(raw, Iterable) or isinstance(raw, (bytes, bytearray, Mapping)):
-        return ()
-    return tuple(cleaned for item in raw if (cleaned := opt_str(item)) is not None)
 
 
 def _find_stability_entity_id(hass: HomeAssistant, entry_id: str) -> str | None:
@@ -343,13 +335,13 @@ async def _build_climate_stability_section(
     """Build the ``climate_stability`` section payload, attention flag, and lines."""
     if data is not None and data.result.growbox_metrics is not None:
         metrics = data.result.growbox_metrics
-        temp_c = _round_finite(metrics.air_temp_c, 1)
-        rh_pct = _round_finite(metrics.relative_humidity_pct, 1)
-        vpd_kpa = _round_finite(metrics.leaf_vpd_kpa, 2)
+        temp_c = round_finite(metrics.air_temp_c, 1)
+        rh_pct = round_finite(metrics.relative_humidity_pct, 1)
+        vpd_kpa = round_finite(metrics.leaf_vpd_kpa, 2)
     elif data is not None:
         gb = data.snapshot.growbox
-        temp_c = _round_finite(gb.temperature_c, 1)
-        rh_pct = _round_finite(gb.relative_humidity_pct, 1)
+        temp_c = round_finite(gb.temperature_c, 1)
+        rh_pct = round_finite(gb.relative_humidity_pct, 1)
         vpd_kpa = None
     else:
         temp_c = None
@@ -712,17 +704,17 @@ def _collect_calibration_due_sensors(
         return []
     entry = coord.entry
     raw_pairs: list[tuple[str, SensorCalibrationMetric]] = [
-        *((eid, "temp") for eid in _iter_entity_ids(entry.data.get(CONF_TEMP_SENSORS))),
-        *((eid, "rh") for eid in _iter_entity_ids(entry.data.get(CONF_HUMIDITY_SENSORS))),
+        *((eid, "temp") for eid in iter_entity_ids(entry.data.get(CONF_TEMP_SENSORS))),
+        *((eid, "rh") for eid in iter_entity_ids(entry.data.get(CONF_HUMIDITY_SENSORS))),
     ]
     if (ir_eid := opt_str(entry.options.get(CONF_IR_LEAF_TEMP_SENSOR))) is not None:
         raw_pairs.append((ir_eid, "temp"))
     if (lung_sub := coord.lung_room_subentry) is not None:
         raw_pairs.extend(
-            (eid, "temp") for eid in _iter_entity_ids(lung_sub.data.get(CONF_ROOM_TEMP_SENSORS))
+            (eid, "temp") for eid in iter_entity_ids(lung_sub.data.get(CONF_ROOM_TEMP_SENSORS))
         )
         raw_pairs.extend(
-            (eid, "rh") for eid in _iter_entity_ids(lung_sub.data.get(CONF_ROOM_HUMIDITY_SENSORS))
+            (eid, "rh") for eid in iter_entity_ids(lung_sub.data.get(CONF_ROOM_HUMIDITY_SENSORS))
         )
     for jar_sub in coord.curing_container_subentries:
         if (t_eid := opt_str(jar_sub.data.get(CONF_CONTAINER_TEMP_SENSOR))) is not None:
@@ -1202,8 +1194,10 @@ async def async_build_daily_digest(
 ) -> JsonObjectType:
     """Build a read-only structured and localized daily digest for one growbox."""
     explicit_lang = opt_str(language)
-    resolved_lang = normalize_language(
-        explicit_lang if explicit_lang is not None else getattr(hass.config, "language", None)
+    resolved_lang = (
+        normalize_language(explicit_lang)
+        if explicit_lang is not None
+        else resolve_hass_language(hass)
     )
     selected_sections = _resolve_sections(include_sections)
 

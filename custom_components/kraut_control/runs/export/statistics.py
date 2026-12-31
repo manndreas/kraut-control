@@ -17,9 +17,9 @@ from homeassistant.util import dt as dt_util
 from homeassistant.util import slugify
 
 from ...coercion import (
-    ensure_utc,
     iso_to_dt,
     opt_str,
+    safe_ensure_utc,
     safe_enum,
     safe_float,
     strict_finite_float,
@@ -89,14 +89,6 @@ LUNG_STAT_KEYS: Final[tuple[str, ...]] = (
 
 _LOW_COVERAGE_WARNING_THRESHOLD_PCT: Final = 50.0
 _DEFAULT_LIGHTS_ON_TIME: Final[time] = dt_util.parse_time(DEFAULT_LIGHTS_ON_TIME) or time(6, 0)
-
-
-def _safe_ensure_utc(value: datetime) -> datetime | None:
-    """Normalize ``value`` to UTC, returning ``None`` when conversion overflows bounds."""
-    try:
-        return ensure_utc(value)
-    except OverflowError, ValueError:
-        return None
 
 
 def _safe_iso_to_dt(value: object) -> datetime | None:
@@ -422,8 +414,8 @@ class _StatAccumulator:
         daily_rows: list[ExportDailyStatRow],
     ) -> ExportMetricStatistics:
         total_change = _finite_sum(self.changes)
-        start_utc = _safe_ensure_utc(start_time)
-        end_utc = _safe_ensure_utc(end_time)
+        start_utc = safe_ensure_utc(start_time)
+        end_utc = safe_ensure_utc(end_time)
         coverage_pct = (
             compute_series_coverage_pct(
                 observed_samples=samples,
@@ -663,8 +655,8 @@ async def _async_query_period_statistics(
     fallback_lock_light_off: bool = False,
 ) -> tuple[bool, ExportStatistics]:
     """Query Home Assistant Recorder Long-Term Statistics without blocking the event loop."""
-    start_utc = _safe_ensure_utc(start_time)
-    end_utc = _safe_ensure_utc(end_time)
+    start_utc = safe_ensure_utc(start_time)
+    end_utc = safe_ensure_utc(end_time)
     if start_utc is None or end_utc is None or end_utc <= start_utc:
         return True, {}
 

@@ -1115,11 +1115,12 @@ async def test_intent_matches_entity_names_and_aliases(
     ent_reg.async_update_entity(climate_eid, aliases=["Blütezelt Klima"])
 
     # Match by full entity friendly name ("Flower Tent Climate") and alias ("Blütezelt Klima").
-    from custom_components.kraut_control.intent import _growbox_match_candidates
+    from custom_components.kraut_control.intent import _growbox_entity_names
 
     ent_reg.async_update_entity(climate_eid, name="Bloom Climate", aliases=["Blütezelt Klima"])
-    assert "bloom climate" in _growbox_match_candidates(hass, coord.entry)
-    assert "blütezelt klima" in _growbox_match_candidates(hass, coord.entry)
+    entity_exact, _ = _growbox_entity_names(hass, coord.entry)
+    assert "bloom climate" in entity_exact
+    assert "blütezelt klima" in entity_exact
 
     resp_friendly = await _handle_intent(
         hass,
@@ -1166,7 +1167,7 @@ async def test_intent_matches_entity_names_and_aliases(
     )
     assert status_eid is not None
     ent_reg.async_update_entity(status_eid, disabled_by=er.RegistryEntryDisabler.USER)
-    assert "flower tent controller status" not in _growbox_match_candidates(hass, coord.entry)
+    assert "flower tent controller status" not in _growbox_entity_names(hass, coord.entry)[0]
 
     # Unloading coordinator is treated as unavailable/reloading even while state is LOADED.
     with patch.object(coord, "_unloading", True):

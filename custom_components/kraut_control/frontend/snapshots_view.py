@@ -29,6 +29,10 @@ from ..const import (
 from ..identifiers import entry_display_name
 from ..models import KrautControlConfigEntry
 from ..persistence import LastRunSummary, RunJournalEntry
+from ..runs.media_paths import (
+    has_symlink_component,
+    normalize_relative_path,
+)
 from ..runs.repository import merged_active_run_journal, runs_of
 from ..runs.snapshot_service import find_persisted_archived_timelapse
 from ..runs.snapshots import (
@@ -42,6 +46,9 @@ from ..runs.snapshots import (
 )
 from .const import API_SNAPSHOTS_BASE_URL
 from .dashboard.common import _resolve_entry_for_widget
+
+_has_symlink_component = has_symlink_component
+_normalize_relative_path = normalize_relative_path
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -78,34 +85,6 @@ def _not_found_response() -> web.Response:
             "X-Content-Type-Options": "nosniff",
         },
     )
-
-
-def _normalize_relative_path(raw: str) -> str | None:
-    """Normalize a relative snapshot POSIX path and reject traversal or absolute paths."""
-    if (
-        not raw
-        or "\\" in raw
-        or ":" in raw
-        or "%" in raw
-        or any(ord(ch) < 32 or ord(ch) == 127 for ch in raw)
-    ):
-        return None
-    stripped = raw.strip()
-    segments = stripped.split("/")
-    # Validate raw '/' segments before PurePosixPath collapses '.', '//', or trailing '/'.
-    if (
-        len(segments) < 2
-        or segments[0] != SNAPSHOTS_SUBDIR_NAME
-        or any(
-            not part or part.startswith(".") or part.endswith(".") or part != part.strip()
-            for part in segments
-        )
-    ):
-        return None
-    pure = PurePosixPath(*segments)
-    if pure.suffix.lower() not in _ALLOWED_MIME_BY_SUFFIX:
-        return None
-    return pure.as_posix()
 
 
 def _inline_content_disposition(clean_rel: str) -> str:
@@ -201,16 +180,6 @@ def _etag_matches(if_none_match: str | None, etag: str) -> bool:
         if candidate.startswith("W/"):
             candidate = candidate[2:]
         if candidate == etag:
-            return True
-    return False
-
-
-def _has_symlink_component(root: Path, rel: PurePosixPath) -> bool:
-    """Return True if any path segment under ``root`` along ``rel`` is a symlink."""
-    current = root
-    for part in rel.parts:
-        current = current / part
-        if current.is_symlink():
             return True
     return False
 

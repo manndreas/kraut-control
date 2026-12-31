@@ -13,7 +13,7 @@ from homeassistant.config_entries import ConfigEntry, ConfigEntryState, ConfigSu
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.typing import Undefined
 
-from ..coercion import is_finite_number, strict_finite_float
+from ..coercion import clamp_float, is_finite_number, safe_bool, strict_finite_float
 from ..coercion import opt_float as _opt_float
 from ..coercion import safe_enum as _safe_enum
 from ..coercion import safe_float as _safe_float
@@ -237,21 +237,10 @@ def update_subentry_in_place[T](
     )
 
 
-def _safe_bool(raw: object, default: bool) -> bool:
-    """Return ``raw`` when it is strictly a ``bool``, else ``default``."""
-    return raw if isinstance(raw, bool) else default
-
-
-def _clamped_float(raw: object, default: float, *, minimum: float, maximum: float) -> float:
-    """Parse ``raw`` with fallback ``default``, clamp to ``[minimum, maximum]``, drop ``-0.0``."""
-    parsed = _safe_float(raw, default)
-    return min(maximum, max(minimum, parsed)) + 0.0
-
-
 def _clamped_bound_float(raw: object, default: float, key: str) -> float:
     """Parse ``raw`` and clamp it into ``TUNING_BOUNDS[key]``."""
     bound = TUNING_BOUNDS[key]
-    return _clamped_float(raw, default, minimum=bound.minimum, maximum=bound.maximum)
+    return clamp_float(_safe_float(raw, default), bound.minimum, bound.maximum)
 
 
 def _ordered_pair(
@@ -264,8 +253,8 @@ def _ordered_pair(
     maximum: float,
 ) -> tuple[float, float]:
     """Return a clamped, ascending ``(low, high)`` pair."""
-    low = _clamped_float(raw_low, default_low, minimum=minimum, maximum=maximum)
-    high = _clamped_float(raw_high, default_high, minimum=minimum, maximum=maximum)
+    low = clamp_float(_safe_float(raw_low, default_low), minimum, maximum)
+    high = clamp_float(_safe_float(raw_high, default_high), minimum, maximum)
     return (low, high) if low <= high else (high, low)
 
 
@@ -350,11 +339,10 @@ def profile_from_recipe_subentry(subentry: ConfigSubentry) -> PhaseProfile:
     vpd_fallback = base.target_leaf_vpd_kpa or _DEFAULT_RECIPE_VPD_BAND
     return PhaseProfile(
         phase=base.phase,
-        photoperiod_hours_on=_clamped_float(
-            d.get(CONF_PHOTOPERIOD_HOURS_ON),
-            base.photoperiod_hours_on,
-            minimum=0.0,
-            maximum=24.0,
+        photoperiod_hours_on=clamp_float(
+            _safe_float(d.get(CONF_PHOTOPERIOD_HOURS_ON), base.photoperiod_hours_on),
+            0.0,
+            24.0,
         ),
         day_temp_c=_ordered_band(
             d.get(CONF_DAY_TEMP_LOW_C),
@@ -389,11 +377,10 @@ def profile_from_recipe_subentry(subentry: ConfigSubentry) -> PhaseProfile:
         dark_period_light_leak_guard=base.dark_period_light_leak_guard,
         allow_circulation_humidity_boost=base.allow_circulation_humidity_boost,
         enforce_odor_negative_pressure=base.enforce_odor_negative_pressure,
-        default_light_intensity_pct=_clamped_float(
-            d.get(CONF_TARGET_LIGHT_INTENSITY_PCT),
-            base.default_light_intensity_pct,
-            minimum=0.0,
-            maximum=100.0,
+        default_light_intensity_pct=clamp_float(
+            _safe_float(d.get(CONF_TARGET_LIGHT_INTENSITY_PCT), base.default_light_intensity_pct),
+            0.0,
+            100.0,
         ),
     )
 
@@ -411,11 +398,10 @@ def build_controller_config[T](
 
     raw_nominal = _opt_float(opts.get(CONF_NOMINAL_PPFD_UMOL))
     nominal_ppfd = raw_nominal if raw_nominal is not None and raw_nominal > 0.0 else None
-    ramp_minutes = _clamped_float(
-        opts.get(OPT_SUNRISE_RAMP_MINUTES),
-        DEFAULT_SUNRISE_RAMP_MINUTES,
-        minimum=0.0,
-        maximum=_MAX_RAMP_MINUTES,
+    ramp_minutes = clamp_float(
+        _safe_float(opts.get(OPT_SUNRISE_RAMP_MINUTES), DEFAULT_SUNRISE_RAMP_MINUTES),
+        0.0,
+        _MAX_RAMP_MINUTES,
     )
     min_exhaust_pct, max_exhaust_pct = _ordered_pair(
         opts.get(OPT_MIN_EXHAUST_PCT),
@@ -458,23 +444,23 @@ def build_controller_config[T](
         sunrise_ramp_minutes=ramp_minutes,
         # Single ramp duration option intentionally drives both sunrise and sunset ramps.
         sunset_ramp_minutes=ramp_minutes,
-        min_dim_percent=_clamped_float(
-            opts.get(CONF_MIN_DIM_PERCENT),
-            DEFAULT_MIN_DIM_PERCENT,
-            minimum=0.0,
-            maximum=100.0,
+        min_dim_percent=clamp_float(
+            _safe_float(opts.get(CONF_MIN_DIM_PERCENT), DEFAULT_MIN_DIM_PERCENT),
+            0.0,
+            100.0,
         ),
-        heat_limited_light_max_cut_pct=_clamped_float(
-            opts.get(CONF_HEAT_LIMITED_LIGHT_MAX_CUT_PCT),
-            DEFAULT_HEAT_LIMITED_LIGHT_MAX_CUT_PCT,
-            minimum=0.0,
-            maximum=MAX_HEAT_LIMITED_LIGHT_MAX_CUT_PCT,
+        heat_limited_light_max_cut_pct=clamp_float(
+            _safe_float(
+                opts.get(CONF_HEAT_LIMITED_LIGHT_MAX_CUT_PCT),
+                DEFAULT_HEAT_LIMITED_LIGHT_MAX_CUT_PCT,
+            ),
+            0.0,
+            MAX_HEAT_LIMITED_LIGHT_MAX_CUT_PCT,
         ),
-        max_light_intensity_pct=_clamped_float(
-            opts.get(OPT_MAX_LIGHT_INTENSITY_PCT),
-            DEFAULT_MAX_LIGHT_INTENSITY_PCT,
-            minimum=0.0,
-            maximum=100.0,
+        max_light_intensity_pct=clamp_float(
+            _safe_float(opts.get(OPT_MAX_LIGHT_INTENSITY_PCT), DEFAULT_MAX_LIGHT_INTENSITY_PCT),
+            0.0,
+            100.0,
         ),
         light_intensity_mode=_safe_enum(
             LightIntensityMode,
@@ -484,17 +470,17 @@ def build_controller_config[T](
         nominal_ppfd_umol=nominal_ppfd,
         min_exhaust_pct=min_exhaust_pct,
         max_exhaust_pct=max_exhaust_pct,
-        carbon_filter_installed=_safe_bool(
+        carbon_filter_installed=safe_bool(
             data.get(CONF_CARBON_FILTER_INSTALLED),
             DEFAULT_CARBON_FILTER_INSTALLED,
         ),
         min_circulation_pct=min_circulation_pct,
         max_circulation_pct=max_circulation_pct,
-        circulation_breeze_variation=_safe_bool(
+        circulation_breeze_variation=safe_bool(
             opts.get(OPT_CIRCULATION_BREEZE_VARIATION),
             DEFAULT_CIRCULATION_BREEZE_VARIATION,
         ),
-        quiet_hours_enabled=_safe_bool(opts.get(CONF_QUIET_HOURS_ENABLED), False),
+        quiet_hours_enabled=safe_bool(opts.get(CONF_QUIET_HOURS_ENABLED), False),
         quiet_hours_start=parse_time_value(
             opts.get(CONF_QUIET_HOURS_START),
             default_str=DEFAULT_QUIET_HOURS_START,
@@ -503,23 +489,23 @@ def build_controller_config[T](
             opts.get(CONF_QUIET_HOURS_END),
             default_str=DEFAULT_QUIET_HOURS_END,
         ),
-        quiet_max_fan_pct=_clamped_float(
-            opts.get(CONF_QUIET_MAX_FAN_PCT),
-            DEFAULT_QUIET_MAX_FAN_PCT,
-            minimum=0.0,
-            maximum=100.0,
+        quiet_max_fan_pct=clamp_float(
+            _safe_float(opts.get(CONF_QUIET_MAX_FAN_PCT), DEFAULT_QUIET_MAX_FAN_PCT),
+            0.0,
+            100.0,
         ),
-        quiet_max_circulation_pct=_clamped_float(
-            opts.get(CONF_QUIET_MAX_CIRCULATION_PCT),
-            DEFAULT_QUIET_MAX_CIRCULATION_PCT,
-            minimum=0.0,
-            maximum=100.0,
+        quiet_max_circulation_pct=clamp_float(
+            _safe_float(
+                opts.get(CONF_QUIET_MAX_CIRCULATION_PCT),
+                DEFAULT_QUIET_MAX_CIRCULATION_PCT,
+            ),
+            0.0,
+            100.0,
         ),
-        lung_room_max_rh_pct=_clamped_float(
-            lung.get(CONF_MAX_ROOM_RH_PCT),
-            DEFAULT_LUNG_ROOM_MAX_RH_PCT,
-            minimum=MIN_VALID_RH_PCT,
-            maximum=MAX_VALID_RH_PCT,
+        lung_room_max_rh_pct=clamp_float(
+            _safe_float(lung.get(CONF_MAX_ROOM_RH_PCT), DEFAULT_LUNG_ROOM_MAX_RH_PCT),
+            MIN_VALID_RH_PCT,
+            MAX_VALID_RH_PCT,
         ),
         lung_room_min_temp_c=lung_min_temp_c,
         lung_room_max_temp_c=lung_max_temp_c,
@@ -530,12 +516,12 @@ def build_controller_config[T](
             lung.get(CONF_VENTILATION_RECOVERY_TYPE),
             VentilationRecoveryType.NONE,
         ),
-        lung_room_ventilation_summer_bypass=_safe_bool(
+        lung_room_ventilation_summer_bypass=safe_bool(
             lung.get(CONF_VENTILATION_SUMMER_BYPASS),
             DEFAULT_VENTILATION_SUMMER_BYPASS,
         ),
         lung_room_has_heater=room_has_heater,
-        lung_room_quiet_hours_enabled=_safe_bool(
+        lung_room_quiet_hours_enabled=safe_bool(
             lung.get(CONF_LUNG_ROOM_QUIET_HOURS_ENABLED), False
         ),
         lung_room_quiet_hours_start=parse_time_value(
@@ -546,29 +532,35 @@ def build_controller_config[T](
             lung.get(CONF_LUNG_ROOM_QUIET_HOURS_END),
             default_str=DEFAULT_QUIET_HOURS_END,
         ),
-        lung_room_quiet_max_ventilation_pct=_clamped_float(
-            lung.get(CONF_LUNG_ROOM_QUIET_MAX_VENTILATION_PCT),
-            DEFAULT_LUNG_ROOM_QUIET_MAX_VENTILATION_PCT,
-            minimum=0.0,
-            maximum=100.0,
+        lung_room_quiet_max_ventilation_pct=clamp_float(
+            _safe_float(
+                lung.get(CONF_LUNG_ROOM_QUIET_MAX_VENTILATION_PCT),
+                DEFAULT_LUNG_ROOM_QUIET_MAX_VENTILATION_PCT,
+            ),
+            0.0,
+            100.0,
         ),
-        lung_room_quiet_pause_appliances=_safe_bool(
+        lung_room_quiet_pause_appliances=safe_bool(
             lung.get(CONF_LUNG_ROOM_QUIET_PAUSE_APPLIANCES), False
         ),
-        window_open_delay_seconds=_clamped_float(
-            lung.get(CONF_WINDOW_OPEN_DELAY_SECONDS),
-            DEFAULT_WINDOW_OPEN_DELAY_SECONDS,
-            minimum=0.0,
-            maximum=_MAX_CONTACT_DELAY_SECONDS,
+        window_open_delay_seconds=clamp_float(
+            _safe_float(
+                lung.get(CONF_WINDOW_OPEN_DELAY_SECONDS),
+                DEFAULT_WINDOW_OPEN_DELAY_SECONDS,
+            ),
+            0.0,
+            _MAX_CONTACT_DELAY_SECONDS,
         ),
-        auto_tending_enabled=_safe_bool(opts.get(OPT_AUTO_TENDING_ENABLED), False),
-        tent_door_open_delay_seconds=_clamped_float(
-            opts.get(CONF_TENT_DOOR_OPEN_DELAY_SECONDS),
-            DEFAULT_TENT_DOOR_OPEN_DELAY_SECONDS,
-            minimum=0.0,
-            maximum=_MAX_CONTACT_DELAY_SECONDS,
+        auto_tending_enabled=safe_bool(opts.get(OPT_AUTO_TENDING_ENABLED), False),
+        tent_door_open_delay_seconds=clamp_float(
+            _safe_float(
+                opts.get(CONF_TENT_DOOR_OPEN_DELAY_SECONDS),
+                DEFAULT_TENT_DOOR_OPEN_DELAY_SECONDS,
+            ),
+            0.0,
+            _MAX_CONTACT_DELAY_SECONDS,
         ),
-        inspection_dim_enabled=_safe_bool(opts.get(OPT_INSPECTION_DIM_ENABLED), True),
+        inspection_dim_enabled=safe_bool(opts.get(OPT_INSPECTION_DIM_ENABLED), True),
     )
 
 
@@ -596,11 +588,11 @@ def build_effective_targets[T](
         # Pass recipe hours as explicit override so it wins over autoflower_hours_on.
         hours_override = _opt_float(sub.data.get(CONF_PHOTOPERIOD_HOURS_ON))
 
-    carbon_filter_installed = _safe_bool(
+    carbon_filter_installed = safe_bool(
         data.get(CONF_CARBON_FILTER_INSTALLED),
         DEFAULT_CARBON_FILTER_INSTALLED,
     )
-    propagation_dome_used = _safe_bool(opts.get(CONF_PROPAGATION_DOME_USED), False)
+    propagation_dome_used = safe_bool(opts.get(CONF_PROPAGATION_DOME_USED), False)
     base_targets = resolve_effective_targets(
         phase_or_profile,
         genetics=genetics,
