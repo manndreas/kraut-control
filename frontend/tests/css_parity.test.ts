@@ -38,7 +38,7 @@ const COMPONENTS_DIR = path.join(SRC_ROOT, "components");
 
 /** Prefixes that must always map to a loaded CSS selector (or explicit JS hook). */
 const CHECKED_CLASS_PREFIX_RE =
-  /^(?:kc|st|ac|cc|lc|pt|irr|cur|run|ov|cam|jr|fg|sh|nav|ai|calc|diag|prio|kind|vwc|chapter|chart|glossary|metric|mix|tier|slider|symptom|tab|table|badge|deviation|deviations|phase|guide|card|imp|target|tent|zone)-/;
+  /^(?:kc|st|ac|ah|cc|lc|pt|irr|cur|run|ov|cam|jr|fg|sh|nav|ai|calc|diag|prio|kind|vwc|chapter|chart|glossary|metric|mix|tier|slider|symptom|tab|table|badge|deviation|deviations|phase|guide|card|imp|target|tent|zone)-/;
 
 /**
  * Minimal allowlist of semantic SVG / DOM classes intentionally attached purely as
@@ -1490,8 +1490,9 @@ function discoverCardTargets(): CardTarget[] {
 describe("Static CSS-class parity across cards and components", () => {
   const cardTargets = discoverCardTargets();
 
-  it("discovers all 14 KrautControl card directories", () => {
+  it("discovers all 15 KrautControl card directories", () => {
     expect(cardTargets.map((t) => t.name)).toEqual([
+      "activity",
       "actuators",
       "camera",
       "climate_chart",

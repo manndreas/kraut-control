@@ -20,6 +20,7 @@ from ...calibration import (
 from ...coercion import opt_str
 from ...const import (
     CONF_ROOM_HUMIDITY_SENSORS,
+    CONF_ROOM_NAME,
     CONF_ROOM_TEMP_SENSORS,
     CONF_SENSOR_CALIBRATIONS,
 )
@@ -252,14 +253,29 @@ async def async_set_sensor_calibration_action(
         )
         detail = f"{sensor_name}: {to_state} ({new_date})"
 
-    dev_id, status_eid = resolve_device_and_status_entity(
-        hass,
-        entry_id=entry.entry_id,
-        status_key="status",
-    )
+    lung_sub = coord.lung_room_subentry if bound.scope == "lung_room" else None
+    if lung_sub is not None:
+        dev_id, status_eid = resolve_device_and_status_entity(
+            hass,
+            entry_id=entry.entry_id,
+            status_key="lung_room_status",
+            subentry_id=lung_sub.subentry_id,
+        )
+        event_name = (
+            opt_str(lung_sub.data.get(CONF_ROOM_NAME))
+            or opt_str(lung_sub.title)
+            or entry_display_name(entry)
+        )
+    else:
+        dev_id, status_eid = resolve_device_and_status_entity(
+            hass,
+            entry_id=entry.entry_id,
+            status_key="status",
+        )
+        event_name = entry_display_name(entry)
     async_fire_activity_event(
         hass,
-        name=entry_display_name(entry),
+        name=event_name,
         kind="sensor_calibration",
         reason_key=reason_key,
         entity_id=status_eid,
@@ -269,6 +285,8 @@ async def async_set_sensor_calibration_action(
         to_state=to_state,
         detail=detail,
         manual=True,
+        entry_id=entry.entry_id,
+        subentry_id=lung_sub.subentry_id if lung_sub is not None else None,
     )
 
     return {

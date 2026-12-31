@@ -16,13 +16,17 @@ from ...engine.models import GrowthPhase
 from ...i18n import normalize_language
 from ...identifiers import entry_display_name
 from ...models import KrautControlConfigEntry
-from ..const import LUNG_ROOMS_VIEW_PATH, SETTINGS_VIEW_PATH
+from ..const import ACTIVITY_VIEW_PATH, LUNG_ROOMS_VIEW_PATH, SETTINGS_VIEW_PATH
 from ..field_guide import build_field_guide_view
 from .common import (
     OVERVIEW_VIEW_PATH,
     _active_coordinator,
+    _activity_button_badge,
+    _activity_subview_path,
     _clone_mapping,
     _fallback_grid_section,
+    _grid_section,
+    _heading_card,
     _language_for_hass,
     _resolve_dashboard_nav_path,
     _resolve_entry_in_list,
@@ -30,7 +34,7 @@ from .common import (
     _subview_paths_for,
 )
 from .guide_context import _build_field_guide_kwargs
-from .lung_rooms_view import _build_lung_rooms_view
+from .lung_rooms_view import _build_lung_room_activity_subviews, _build_lung_rooms_view
 from .sections_climate import (
     _build_actuators_section,
     _build_airflow_section,
@@ -42,7 +46,7 @@ from .sections_climate import (
     _build_lighting_section,
 )
 from .sections_run import (
-    _build_activity_log_section,
+    _build_activity_section,
     _build_drying_and_curing_section,
     _build_energy_section,
     _build_field_guide_tip_section,
@@ -56,6 +60,8 @@ __all__ = [
     "_SectionBuildContext",
     "_SectionBuilder",
     "_arrange_growbox_secondary_columns",
+    "_build_global_activity_subview",
+    "_build_growbox_activity_subview",
     "_build_growbox_devices_subview",
     "_build_growbox_journal_subview",
     "_build_growbox_view",
@@ -181,11 +187,11 @@ class _SectionBuildContext:
     name: str
     labels: Mapping[str, str]
     language: str
-    shared_room_status_eids: Mapping[str, Sequence[str]]
     standalone: bool = True
     sidebar_enabled: bool = True
     journal_path: str | None = None
     devices_path: str | None = None
+    activity_path: str | None = None
     field_guide_path: str | None = None
     show_guide_tab: bool = True
     column_span: int | None = None
@@ -215,6 +221,7 @@ _SECTION_BUILDERS: Final[Mapping[str, _SectionBuilder]] = MappingProxyType(
             show_name=True,
             journal_path=ctx.journal_path,
             devices_path=ctx.devices_path,
+            activity_path=ctx.activity_path,
             field_guide_path=ctx.field_guide_path,
             standalone=ctx.standalone,
             sidebar_enabled=ctx.sidebar_enabled,
@@ -227,7 +234,12 @@ _SECTION_BUILDERS: Final[Mapping[str, _SectionBuilder]] = MappingProxyType(
             journal_path=ctx.journal_path,
         ),
         "canopy": lambda ctx: _build_canopy_physics_section(
-            ctx.entity_reg, ctx.entry, name=ctx.name, labels=ctx.labels, language=ctx.language
+            ctx.entity_reg,
+            ctx.entry,
+            name=ctx.name,
+            labels=ctx.labels,
+            language=ctx.language,
+            activity_path=ctx.activity_path,
         ),
         "lighting": lambda ctx: _build_lighting_section(
             ctx.entity_reg, ctx.entry, name=ctx.name, labels=ctx.labels, language=ctx.language
@@ -243,6 +255,7 @@ _SECTION_BUILDERS: Final[Mapping[str, _SectionBuilder]] = MappingProxyType(
             language=ctx.language,
             column_span=ctx.column_span,
             field_guide_path=ctx.field_guide_path,
+            activity_path=ctx.activity_path,
         ),
         "offsets": lambda ctx: _build_fine_offsets_section(
             ctx.entity_reg, ctx.entry, labels=ctx.labels, column_span=ctx.column_span or 1
@@ -272,11 +285,13 @@ _SECTION_BUILDERS: Final[Mapping[str, _SectionBuilder]] = MappingProxyType(
             sidebar_enabled=ctx.sidebar_enabled,
             show_guide_tab=ctx.show_guide_tab,
         ),
-        "activity": lambda ctx: _build_activity_log_section(
-            ctx.entity_reg,
-            ctx.entry,
+        "activity": lambda ctx: _build_activity_section(
             labels=ctx.labels,
-            shared_room_status_eids=ctx.shared_room_status_eids,
+            language=ctx.language,
+            scope="growbox",
+            growbox=ctx.name,
+            include_linked_lung_room=_has_lung_room(ctx.entry),
+            field_guide_path=ctx.field_guide_path,
             column_span=ctx.column_span,
         ),
     }
@@ -321,7 +336,36 @@ def _build_multi_tent_overview_view(
     """Build the Mission-Control All Growboxes view with one unified card per growbox."""
     is_standalone = standalone is True
     has_sidebar = sidebar_enabled is True
+    max_columns = 2 if len(entries) == 2 else 3
     sections: list[dict[str, Any]] = []
+    activity_path = (
+        _resolve_dashboard_nav_path(
+            ACTIVITY_VIEW_PATH,
+            standalone=is_standalone,
+            sidebar_enabled=has_sidebar,
+        )
+        if len(entries) >= 2
+        else None
+    )
+    if (
+        activity_badge := _activity_button_badge(
+            activity_path,
+            label=labels["open_activity"],
+            text=labels["subview_activity"],
+        )
+    ) is not None:
+        sections.append(
+            _grid_section(
+                [
+                    _heading_card(
+                        labels["all_growboxes"],
+                        "mdi:sprout",
+                        badges=[activity_badge],
+                    )
+                ],
+                column_span=max_columns,
+            )
+        )
     for entry in entries:
         raw_path = opt_str(entry_paths.get(entry.entry_id))
         nav_path = (
@@ -347,9 +391,41 @@ def _build_multi_tent_overview_view(
         "path": OVERVIEW_VIEW_PATH,
         "icon": "mdi:sprout",
         "show_icon_and_title": True,
-        "max_columns": 2 if len(entries) == 2 else 3,
+        "max_columns": max_columns,
         "sections": sections,
     }
+
+
+def _build_global_activity_subview(
+    *,
+    labels: Mapping[str, str],
+    language: str,
+    standalone: bool = False,
+    field_guide_path: str | None = None,
+) -> dict[str, Any]:
+    """Build the global Control Activity subview spanning all growboxes and Lung Rooms."""
+    resolved_lang = normalize_language(opt_str(language))
+    is_standalone = standalone is True
+    view_cfg: dict[str, Any] = {
+        "type": "sections",
+        "subview": not is_standalone,
+        "title": f"{labels['all_growboxes']} · {labels['subview_activity']}",
+        "path": ACTIVITY_VIEW_PATH,
+        "icon": "mdi:history",
+        "max_columns": 2,
+        "sections": [
+            _build_activity_section(
+                labels=labels,
+                language=resolved_lang,
+                scope="all",
+                field_guide_path=opt_str(field_guide_path),
+                column_span=2,
+            )
+        ],
+    }
+    if not is_standalone:
+        view_cfg["back_path"] = OVERVIEW_VIEW_PATH
+    return view_cfg
 
 
 def _fill_lit_column_three(
@@ -480,6 +556,11 @@ def _build_growbox_view(
     devices_path = _resolve_dashboard_nav_path(
         raw_devices_path, standalone=is_standalone, sidebar_enabled=has_sidebar
     )
+    activity_path = _resolve_dashboard_nav_path(
+        _activity_subview_path(clean_view_path),
+        standalone=is_standalone,
+        sidebar_enabled=has_sidebar,
+    )
     lung_room_path = (
         _resolve_dashboard_nav_path(
             LUNG_ROOMS_VIEW_PATH, standalone=is_standalone, sidebar_enabled=has_sidebar
@@ -491,7 +572,12 @@ def _build_growbox_view(
     is_post_harvest = coord.stored_state.active_phase in _POST_HARVEST_PHASES
     col2_cards, col3_cards, overflow_sec = _arrange_growbox_secondary_columns(
         canopy_sec=_build_canopy_physics_section(
-            entity_reg, entry, name=name, labels=labels, language=resolved_lang
+            entity_reg,
+            entry,
+            name=name,
+            labels=labels,
+            language=resolved_lang,
+            activity_path=activity_path,
         ),
         lighting_sec=_build_lighting_section(
             entity_reg, entry, name=name, labels=labels, language=resolved_lang
@@ -531,6 +617,7 @@ def _build_growbox_view(
             show_name=False,
             journal_path=journal_path,
             devices_path=devices_path,
+            activity_path=activity_path,
             lung_room_path=lung_room_path,
             field_guide_path=clean_guide_path,
             standalone=is_standalone,
@@ -608,23 +695,28 @@ def _build_growbox_journal_subview(
 
 
 def _build_growbox_devices_subview(
-    entity_reg: er.EntityRegistry,
     entry: KrautControlConfigEntry,
     *,
     view_path: str,
     labels: Mapping[str, str],
     language: str,
-    shared_room_status_eids: Mapping[str, Sequence[str]],
     standalone: bool = False,
+    sidebar_enabled: bool = True,
     field_guide_path: str | None = None,
 ) -> dict[str, Any]:
-    """Build Subview 2: Devices & Control (wide tent-scoped actuators, probes & 24h Activity)."""
+    """Build Subview 2: Devices & Control (wide tent-scoped actuators and probes)."""
     name = entry_display_name(entry)
     resolved_lang = normalize_language(opt_str(language))
     clean_view_path = _clean_view_path(view_path, entry)
     is_standalone = standalone is True
+    has_sidebar = sidebar_enabled is True
     clean_guide_path = opt_str(field_guide_path)
     _, devices_path = _subview_paths_for(clean_view_path)
+    activity_path = _resolve_dashboard_nav_path(
+        _activity_subview_path(clean_view_path),
+        standalone=is_standalone,
+        sidebar_enabled=has_sidebar,
+    )
 
     # Fine Offsets live in the dedicated Settings Hub tab (opt-in `section: offsets` preserved).
     coord = _active_coordinator(entry)
@@ -637,28 +729,20 @@ def _build_growbox_devices_subview(
             scope="tent",
             column_span=2,
             field_guide_path=clean_guide_path,
+            activity_path=activity_path,
         )
         if coord is not None
         else None
     )
-    # Omit the 24h Activity Log box on monitor-only tents with 0 bound actuators so
-    # minimal setups do not reserve an empty logbook card on the Devices & control view.
-    activity_sec = (
-        _build_activity_log_section(
-            entity_reg,
-            entry,
-            labels=labels,
-            shared_room_status_eids=shared_room_status_eids,
-            column_span=2,
-        )
-        if coord is not None and bool(coord.adapters)
-        else None
+    sections = (
+        [actuators_sec]
+        if actuators_sec is not None
+        else [
+            _fallback_grid_section(
+                labels["strategy_section_empty"].format(section="devices", growbox=name)
+            )
+        ]
     )
-    sections = [sec for sec in (actuators_sec, activity_sec) if sec is not None] or [
-        _fallback_grid_section(
-            labels["strategy_section_empty"].format(section="devices", growbox=name)
-        )
-    ]
     view_cfg: dict[str, Any] = {
         "type": "sections",
         "subview": not is_standalone,
@@ -673,6 +757,46 @@ def _build_growbox_devices_subview(
     return view_cfg
 
 
+def _build_growbox_activity_subview(
+    entry: KrautControlConfigEntry,
+    *,
+    view_path: str,
+    labels: Mapping[str, str],
+    language: str,
+    standalone: bool = False,
+    field_guide_path: str | None = None,
+) -> dict[str, Any]:
+    """Build Subview 3: Control Activity (unified tent activity timeline)."""
+    name = entry_display_name(entry)
+    resolved_lang = normalize_language(opt_str(language))
+    clean_view_path = _clean_view_path(view_path, entry)
+    is_standalone = standalone is True
+    activity_path = _activity_subview_path(clean_view_path)
+
+    view_cfg: dict[str, Any] = {
+        "type": "sections",
+        "subview": not is_standalone,
+        "title": f"{name} · {labels['subview_activity']}",
+        "path": activity_path,
+        "icon": "mdi:history",
+        "max_columns": 2,
+        "sections": [
+            _build_activity_section(
+                labels=labels,
+                language=resolved_lang,
+                scope="growbox",
+                growbox=name,
+                include_linked_lung_room=_has_lung_room(entry),
+                field_guide_path=opt_str(field_guide_path),
+                column_span=2,
+            )
+        ],
+    }
+    if not is_standalone:
+        view_cfg["back_path"] = clean_view_path
+    return view_cfg
+
+
 def _build_utility_views(
     hass: HomeAssistant,
     entity_reg: er.EntityRegistry,
@@ -681,7 +805,6 @@ def _build_utility_views(
     entry_paths: Mapping[str, str],
     labels: Mapping[str, str],
     language: str,
-    shared_room_status_eids: dict[str, list[str]],
     has_lung_rooms: bool,
     guide_nav: str | None,
     include_settings: bool,
@@ -698,12 +821,20 @@ def _build_utility_views(
                 loaded_entries,
                 labels=labels,
                 language=language,
-                shared_room_status_eids=shared_room_status_eids,
                 field_guide_path=guide_nav,
                 entry_paths=entry_paths,
                 standalone=False,
                 sidebar_enabled=True,
                 show_icon_and_title=utility_show_icon_and_title,
+            )
+        )
+        views.extend(
+            _build_lung_room_activity_subviews(
+                loaded_entries,
+                entry_paths=entry_paths,
+                labels=labels,
+                language=language,
+                field_guide_path=guide_nav,
             )
         )
 

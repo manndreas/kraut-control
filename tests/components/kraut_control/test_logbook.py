@@ -364,6 +364,12 @@ def test_command_state_transition_and_locale_formatting() -> None:
         {"kind": "manual_hold", "target_entity_id": "fan.custom", "detail": "15"},
         language="en",
     )
+    stripped_hold_msg = format_activity_message(
+        {"kind": "manual_hold", "target_entity_id": "heater:climate.dual_unit", "detail": "15"},
+        language="en",
+    )
+    assert "climate.dual_unit" in stripped_hold_msg
+    assert "heater:" not in stripped_hold_msg
     assert "P0" in format_activity_message(
         {"kind": "safety", "reason_key": "emergency_leak_lockout", "priority": "P0"},
         language="en",
@@ -543,22 +549,60 @@ async def test_logbook_platform_and_end_to_end_activity_events(
         devices_subview = next(
             v for v in dash["views"] if v.get("subview") and str(v["path"]).endswith("-devices")
         )
-        logbook_sections = [
-            sec
+        assert not any(
+            card.get("type") == "logbook"
             for sec in devices_subview["sections"]
-            if any(card.get("type") == "logbook" for card in sec["cards"])
+            for card in sec["cards"]
+        )
+        activity_subview = next(
+            v for v in dash["views"] if v.get("subview") and str(v["path"]).endswith("-activity")
+        )
+        activity_cards = [
+            card
+            for sec in activity_subview["sections"]
+            for card in sec["cards"]
+            if card.get("type") == "custom:kraut-control-activity-card"
         ]
-        assert len(logbook_sections) == 1
-        assert logbook_sections[0]["column_span"] == 2
-        logbook_cards = [
-            card for card in logbook_sections[0]["cards"] if card.get("type") == "logbook"
-        ]
-        assert len(logbook_cards) == 1
-        assert logbook_cards[0]["hours_to_show"] == 24
-        assert "sensor.logbook_tent_controller_status" in logbook_cards[0]["entities"]
-        assert "sensor.south_bedroom_status" in logbook_cards[0]["entities"]
+        assert len(activity_cards) == 1
     finally:
         unsub()
+
+
+def test_format_activity_message_include_priority_and_window_open_maintenance() -> None:
+    """Verify include_priority=False strips inline P-suffixes and window-open formats cleanly."""
+    actuator_data = {
+        "kind": "actuator",
+        "role": ActuatorRole.EXHAUST_FAN.value,
+        "from_state": 30,
+        "to_state": 60,
+        "reason_key": "passive_exhaust_cooling",
+        "priority": "P3",
+    }
+    assert format_activity_message(actuator_data, language="en").endswith("· P3)")
+    assert format_activity_message(actuator_data, language="en", include_priority=False) == (
+        "Exhaust fan 30% → 60% (exhausting heat with cooler intake air)"
+    )
+
+    safety_data = {
+        "kind": "safety",
+        "reason_key": "water_leak_detected",
+        "priority": "P0",
+    }
+    assert format_activity_message(safety_data, language="en").endswith("(P0)")
+    assert format_activity_message(safety_data, language="en", include_priority=False) == (
+        "Safety alert: water leak detected"
+    )
+
+    window_pause_data = {"kind": "maintenance", "reason_key": "paused_window_open"}
+    assert format_activity_message(window_pause_data, language="en") == (
+        "Lung Room window open · paused while window open"
+    )
+    assert format_activity_message(window_pause_data, language="de") == (
+        "Lung-Room-Fenster geöffnet · pausiert bei offenem Fenster"
+    )
+    window_open_only = {"kind": "maintenance", "reason_key": "lung_room_window_open"}
+    assert format_activity_message(window_open_only, language="en") == "Lung Room window open"
+    assert format_activity_message(window_open_only, language="de") == "Lung-Room-Fenster geöffnet"
 
 
 async def test_logbook_irrigation_safety_and_lung_room_debouncer_resets(

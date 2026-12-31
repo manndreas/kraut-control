@@ -910,6 +910,15 @@
                     ]),
                     'type': 'entity',
                   }),
+                  dict({
+                    'icon': 'mdi:history',
+                    'label': 'Open control activity',
+                    'tap_action': dict({
+                      'action': 'navigate',
+                      'navigation_path': 'snapshot_growbox-activity',
+                    }),
+                    'type': 'button',
+                  }),
                 ]),
                 'heading': 'Cockpit',
                 'heading_style': 'title',
@@ -1286,6 +1295,7 @@
                 'type': 'heading',
               }),
               dict({
+                'activity_path': 'snapshot_growbox-activity',
                 'grid_options': dict({
                   'columns': 'full',
                   'rows': 'auto',
@@ -1445,6 +1455,18 @@
           dict({
             'cards': list([
               dict({
+                'badges': list([
+                  dict({
+                    'icon': 'mdi:history',
+                    'label': 'Open control activity',
+                    'tap_action': dict({
+                      'action': 'navigate',
+                      'navigation_path': 'snapshot_growbox-activity',
+                    }),
+                    'text': 'Activity',
+                    'type': 'button',
+                  }),
+                ]),
                 'heading': 'Regulated devices',
                 'heading_style': 'title',
                 'icon': 'mdi:devices',
@@ -1466,6 +1488,17 @@
             'column_span': 2,
             'type': 'grid',
           }),
+        ]),
+        'subview': True,
+        'title': 'Snapshot Growbox · Devices & control',
+        'type': 'sections',
+      }),
+      dict({
+        'back_path': 'snapshot_growbox',
+        'icon': 'mdi:history',
+        'max_columns': 2,
+        'path': 'snapshot_growbox-activity',
+        'sections': list([
           dict({
             'cards': list([
               dict({
@@ -1475,17 +1508,18 @@
                 'type': 'heading',
               }),
               dict({
-                'entities': list([
-                  'sensor.snapshot_growbox_controller_status',
-                  'sensor.basement_room_status',
-                  'sensor.main_bed_irrigation_status',
-                ]),
+                'default_range': '24h',
+                'field_guide_path': 'field-guide',
                 'grid_options': dict({
                   'columns': 'full',
-                  'rows': 7,
+                  'rows': 'auto',
                 }),
-                'hours_to_show': 24,
-                'type': 'logbook',
+                'growbox': 'Snapshot Growbox',
+                'include_linked_lung_room': True,
+                'language': 'en',
+                'scope': 'growbox',
+                'show_header': False,
+                'type': 'custom:kraut-control-activity-card',
               }),
             ]),
             'column_span': 2,
@@ -1493,17 +1527,29 @@
           }),
         ]),
         'subview': True,
-        'title': 'Snapshot Growbox · Devices & control',
+        'title': 'Snapshot Growbox · Activity',
         'type': 'sections',
       }),
       dict({
         'icon': 'mdi:home-thermometer-outline',
-        'max_columns': 3,
+        'max_columns': 2,
         'path': 'lung-rooms',
         'sections': list([
           dict({
             'cards': list([
               dict({
+                'badges': list([
+                  dict({
+                    'icon': 'mdi:history',
+                    'label': 'Open control activity',
+                    'tap_action': dict({
+                      'action': 'navigate',
+                      'navigation_path': 'lung-rooms-activity',
+                    }),
+                    'text': 'Activity',
+                    'type': 'button',
+                  }),
+                ]),
                 'heading': 'Room status',
                 'heading_style': 'title',
                 'icon': 'mdi:home-thermometer-outline',
@@ -1546,6 +1592,7 @@
                 'type': 'heading',
               }),
               dict({
+                'activity_path': 'lung-rooms-activity',
                 'default_metric': 'temp',
                 'grid_options': dict({
                   'columns': 'full',
@@ -1561,6 +1608,17 @@
             ]),
             'type': 'grid',
           }),
+        ]),
+        'show_icon_and_title': True,
+        'title': 'Basement Room',
+        'type': 'sections',
+      }),
+      dict({
+        'back_path': 'lung-rooms',
+        'icon': 'mdi:history',
+        'max_columns': 2,
+        'path': 'lung-rooms-activity',
+        'sections': list([
           dict({
             'cards': list([
               dict({
@@ -1570,22 +1628,26 @@
                 'type': 'heading',
               }),
               dict({
-                'entities': list([
-                  'sensor.basement_room_status',
-                ]),
+                'default_range': '24h',
+                'field_guide_path': 'field-guide',
                 'grid_options': dict({
                   'columns': 'full',
-                  'rows': 5,
+                  'rows': 'auto',
                 }),
-                'hours_to_show': 24,
-                'type': 'logbook',
+                'growbox': 'Snapshot Growbox',
+                'language': 'en',
+                'room': 'basement_room',
+                'scope': 'lung_room',
+                'show_header': False,
+                'type': 'custom:kraut-control-activity-card',
               }),
             ]),
+            'column_span': 2,
             'type': 'grid',
           }),
         ]),
-        'show_icon_and_title': True,
-        'title': 'Basement Room',
+        'subview': True,
+        'title': 'Basement Room · Activity',
         'type': 'sections',
       }),
       dict({

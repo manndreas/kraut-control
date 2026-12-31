@@ -356,7 +356,7 @@ describe("climate_chart/styles.ts WCAG 2.1 AA contrast across Light, Core Light,
       ).toBeGreaterThanOrEqual(3.0);
     }
 
-    // Forced Colors fallback covers borderless M3 tonal tabs, plot, dots, and legend chips
+    // Forced Colors fallback covers borderless M3 tonal tabs, plot, dots, event pins, and legend chips
     const forcedBlock = extractAtBlock(
       cssText,
       /@media\s*\(\s*forced-colors\s*:\s*active\s*\)\s*\{/,
@@ -365,7 +365,29 @@ describe("climate_chart/styles.ts WCAG 2.1 AA contrast across Light, Core Light,
     expect(forcedBlock).toContain(".cc-plot-svg");
     expect(forcedBlock).toContain(".cc-leg-item");
     expect(forcedBlock).toContain(".cc-dot-marker");
+    expect(forcedBlock).toContain(".cc-event-pin.is-single");
+    expect(forcedBlock).toContain(".cc-event-pin.is-cluster");
+    expect(forcedBlock).toContain(".cc-event-hairline");
     expect(forcedBlock).not.toMatch(/\b(?:transition|animation)\s*:/);
+  });
+
+  it("clears >= 3.0:1 on all 4 activity marker tone tokens across Light, Core Light, and Dark themes", () => {
+    const markerTokenNames = [
+      "--cc-marker-critical",
+      "--cc-marker-warning",
+      "--cc-marker-info",
+      "--cc-marker-neutral",
+    ] as const;
+    for (const theme of HA_THEMES) {
+      const env = { ...theme.vars, ...hostTokens, ...cardTokens };
+      for (const token of markerTokenNames) {
+        const rgb = compositeOver(evalCssColor(`var(${token})`, env), theme.cardBg);
+        expect(
+          contrastRatio(rgb, theme.cardBg),
+          `${theme.name}: ${token} contrast against card halo`,
+        ).toBeGreaterThanOrEqual(3.0);
+      }
+    }
   });
 });
 
@@ -420,6 +442,16 @@ describe("climate_chart/styles.ts RTL, native controls, pill padding, targets, a
     expect(getPropertyValue(sensorsBtn, "min-height")).toBe("24px");
     expect(getPropertyValue(sensorsBtn, "padding-inline")).toBe("8px");
     expect(sensorsBtn).not.toMatch(/\bpadding\s*:/);
+    expect(sensorsBtn).not.toMatch(/\bmargin-inline-start\s*:/);
+
+    const eventsBtn = getRuleBody(cssText, ".cc-events-toggle");
+    expect(getPropertyValue(eventsBtn, "min-width")).toBe("24px");
+    expect(getPropertyValue(eventsBtn, "min-height")).toBe("24px");
+    expect(getPropertyValue(eventsBtn, "padding-inline")).toBe("8px");
+    expect(eventsBtn).not.toMatch(/\bpadding\s*:/);
+
+    const togglesWrap = getRuleBody(cssText, ".cc-legend-toggles");
+    expect(getPropertyValue(togglesWrap, "margin-inline-start")).toBe("auto");
 
     const stratChip = getRuleBody(cssText, ".cc-strat-chip");
     expect(getPropertyValue(stratChip, "padding-inline")).toBe("8px 3px");

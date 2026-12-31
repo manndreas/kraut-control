@@ -122,6 +122,7 @@ KRAUT_CONTROL_CARD_TAGS: Final[tuple[str, ...]] = (
     "kraut-control-run-card",
     "kraut-control-camera-card",
     "kraut-control-settings-card",
+    "kraut-control-activity-card",
 )
 
 RESPONSIVE_VIEW_SLUGS: Final[tuple[str, ...]] = (

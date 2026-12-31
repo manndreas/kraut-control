@@ -18,6 +18,7 @@ from ...models import KrautControlConfigEntry
 from .common import (
     _NUMERIC_INPUT_FEATURE,
     _active_coordinator,
+    _activity_button_badge,
     _build_camera_card,
     _build_status_tiles,
     _button_tile_if_present,
@@ -232,6 +233,7 @@ def _build_cockpit_section(
     nav_card: Mapping[str, object] | None = None,
     journal_path: str | None = None,
     devices_path: str | None = None,
+    activity_path: str | None = None,
     lung_room_path: str | None = None,
     field_guide_path: str | None = None,
     standalone: bool = False,
@@ -248,14 +250,23 @@ def _build_cockpit_section(
         if show_name is True
         else labels["cockpit_short"]
     )
-    day_badges = _heading_badges(
-        entity_reg,
-        entry.entry_id,
-        ("phase_day",),
-        names={"phase_day": labels["badge_day"]},
+    heading_badges: list[dict[str, object]] = list(
+        _heading_badges(
+            entity_reg,
+            entry.entry_id,
+            ("phase_day",),
+            names={"phase_day": labels["badge_day"]},
+        )
     )
+    if (
+        activity_badge := _activity_button_badge(
+            activity_path,
+            label=labels["open_activity"],
+        )
+    ) is not None:
+        heading_badges.append(activity_badge)
     control_cards: list[dict[str, object]] = [
-        _heading_card(heading_text, "mdi:sprout", badges=day_badges or None)
+        _heading_card(heading_text, "mdi:sprout", badges=heading_badges or None)
     ]
     coord = _active_coordinator(entry)
     if coord is not None:
@@ -417,6 +428,7 @@ def _build_canopy_physics_section(
     name: str,
     labels: Mapping[str, str],
     language: str,
+    activity_path: str | None = None,
 ) -> dict[str, Any] | None:
     """Build Section 2: Canopy Physics, Target-Annotated Leaf VPD & Climate History Chart."""
     if opt_str(entry.entry_id) is None or (coord := _active_coordinator(entry)) is None:
@@ -439,6 +451,8 @@ def _build_canopy_physics_section(
         language=language,
     )
     chart_card["suppress_mold_alert_banner"] = True
+    if (clean_activity_path := opt_str(activity_path)) is not None:
+        chart_card["activity_path"] = clean_activity_path
     return _grid_section([canopy_heading, chart_card])
 
 
@@ -554,6 +568,7 @@ def _build_actuators_section(
     scope: str | None = None,
     column_span: int | None = None,
     field_guide_path: str | None = None,
+    activity_path: str | None = None,
 ) -> dict[str, Any] | None:
     """Build Live Regulated Devices & Climate Sensors section when devices or probes exist."""
     coord = _active_coordinator(entry)
@@ -570,9 +585,18 @@ def _build_actuators_section(
     card["field_guide_path"] = opt_str(field_guide_path)
     if resolved_scope is not None:
         card["scope"] = resolved_scope
+    activity_badge = _activity_button_badge(
+        activity_path,
+        label=labels["open_activity"],
+        text=labels["subview_activity"],
+    )
     return _grid_section(
         [
-            _heading_card(labels["actuators"], "mdi:devices"),
+            _heading_card(
+                labels["actuators"],
+                "mdi:devices",
+                badges=[activity_badge] if activity_badge is not None else None,
+            ),
             card,
         ],
         column_span=column_span,

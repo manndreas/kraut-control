@@ -13,7 +13,7 @@ WebSocket API (`kraut_control/dashboard_config`,
 `kraut_control/camera_overview`, `kraut_control/journal`,
 `kraut_control/nav_summary`, `kraut_control/climate_targets`,
 `kraut_control/irrigation_overview`, `kraut_control/curing_overview`,
-`kraut_control/run_overview`, `kraut_control/growbox_overview`,
+`kraut_control/run_overview`, `kraut_control/growbox_overview`, `kraut_control/activity_history`,
 `kraut_control/status_telemetry`, `kraut_control/ai_upload_photo`,
 `kraut_control/save_ai_check_to_journal`, `kraut_control/snooze_action_hint`,
 and the admin-only `kraut_control/settings_catalog`,
@@ -21,7 +21,7 @@ and the admin-only `kraut_control/settings_catalog`,
 `kraut_control/import_settings`, `kraut_control/issue_report`,
 `kraut_control/reset_setup_recommendations`, and
 `kraut_control/acknowledge_fire_shutdown`), paired with live server-push `subscribe_*`
-subscriptions for all 13 reactive widget cards (while the Field Guide hydrates
+subscriptions for all 14 reactive widget cards (while the Field Guide hydrates
 on load and reads live `hass.states`). The TypeScript + Lit `esbuild` frontend
 serves a tiny cache-busted ESM entry shell at
 `/kraut_control_static/kraut-control-strategy.js` that lazy-loads immutable,
@@ -165,12 +165,21 @@ content-hashed card chunks from `/kraut_control_static/chunks/` on demand.
     a grid-aligned **Climate sensors** list with per-probe placement badges
     and transparent calibration chips (`Raw → corrected` tooltips plus calm
     yearly recalibration reminders, including on monitor-only tents), and
-    scope-isolated **Resume all** —
-    paired above a full-width 24-hour **Activity** `logbook` card whenever at
-    least one actuator is bound. See
+    scope-isolated **Resume all** — with a compact **Activity** heading button
+    linking straight to the tent's dedicated **Control Activity** subview
+    (`<tent>-activity`, also reachable from the `mdi:history` icon button in
+    the Cockpit heading and from the Climate History card). See
     [Where is each setting?](./CONTROLS.md#where-is-each-setting) for a
     complete lookup across live controls, the **Settings** tab, Options,
     Reconfigure, and Sub-entries.
+  - **Control Activity Subviews (`<tent>-activity`, `lung-rooms-activity`,
+    `activity`):** Unified Material 3
+    `custom:kraut-control-activity-card` backed by Home Assistant's Recorder
+    events plus an instant in-memory live buffer (zero extra database writes),
+    offering `6h / 24h / 7d` windows, mutually exclusive category filter chips
+    (**All · Safety · Climate · Irrigation · Manual & Phases**), zone switching
+    (*Tent only*, *Tent + Lung Room*, *All zones*), day-grouped timelines with
+    priority indicators, and one-tap `more-info` drill-downs.
   - **Live Manual Action Hints (Status & Overview cards):** Whenever a
     persistent manual intervention can help while automation is absent or at
     capacity (`>= 10 min`, or `>= 2 min` for empty/full humidifier or
@@ -187,23 +196,24 @@ content-hashed card chunks from `/kraut_control_static/chunks/` on demand.
     cool down for `6 h` if the climate error does not improve within `30 min`.
 - **Dedicated Lung Room(s) Tab (`lung-rooms`):** Appears automatically when at
   least one `lung_room` subentry is configured (deduplicated by `room_key`
-  across sharing growboxes) in up to 3 balanced columns per room:
+  across sharing growboxes) in 2 balanced columns per room:
   - *Column 1:* Zero-WS `custom:kraut-control-status-card` with assertive
     **`P0` fire-shutdown banner** and inline admin recovery flow, integrated
     `lung_room_mold_risk` alert, dynamic room pre-cooling subtitles, and
-    clickable links back to participating growboxes, plus window contacts and
+    clickable links back to participating growboxes, a heading **Activity**
+    button linking to the room's dedicated Control Activity subview
+    (`lung-rooms-activity`), plus window contacts and
     the room-scoped **Regulated room devices** card (with composite HRV
     `In % · Out %` odor negative-pressure targets, state-aware **Actual →
     Target** indicators, and Lung-Room **Climate sensors** rows with calibration
     and plausibility status).
   - *Column 2:* `custom:kraut-control-climate-chart-card` (`scope: lung_room`)
     with `Temp | RH | Air VPD` tabs, comfort band and mold-ceiling overlays,
-    `6h`–`7d` Recorder history, and clickable diagnostic chips (**Dew point**,
-    **Abs. humidity**, and per-tent moisture delta).
-  - *Column 3:* 24-hour room **Activity** `logbook` covering room status,
-    window contacts, and room actuators. Live room `CONFIG` limits (mold
-    ceiling, comfort temperatures, HRV bounds, and room quiet hours) are edited
-    inline on the **Settings** tab.
+    curated event markers, `6h`–`7d` Recorder history, an optional **Activity**
+    shortcut button, and clickable diagnostic chips (**Dew point**,
+    **Abs. humidity**, and per-tent moisture delta). Live room `CONFIG` limits
+    (mold ceiling, comfort temperatures, HRV bounds, and room quiet hours) are
+    edited inline on the **Settings** tab.
 - **Built-In Bilingual Field Guide Tab (`field-guide`):** Appended
   automatically when enabled (default: on), hosting
   `custom:kraut-control-field-guide-card` (following each user's Home Assistant
@@ -280,7 +290,7 @@ as your first growbox is set up — no YAML copy-pasting required.
   jar — or switch growth phases, operating modes, or VPD offsets — the
   dashboard updates automatically in open browser tabs without dropping the
   sidebar panel during single-tent reloads.
-- Tab titles, section headings, confirmation dialogs, and all 14 custom cards
+- Tab titles, section headings, confirmation dialogs, and all 15 custom cards
   automatically adapt to each logged-in user's Home Assistant profile language
   (English and German) via the built-in dashboard strategy. Status tiles
   reflect active emergency, override, and standby states truthfully, and
@@ -349,7 +359,7 @@ dashboards while keeping them live and capability-gated:
 views:
   - strategy:
       type: custom:kraut-control
-      view: growbox              # growbox | journal | devices | overview | lung_rooms | field_guide | settings
+      view: growbox              # growbox | journal | devices | activity | overview | lung_rooms | field_guide | settings
       growbox: Flower Tent 1     # optional when only 1 growbox is configured
       # title: Flower Tent 1     # optional tab title override
       # icon: mdi:greenhouse     # optional tab icon override
@@ -377,7 +387,7 @@ section and `section: telemetry` for the Run card in custom section layouts.)*
 
 ## Option C — Standalone Self-Hydrating Cards (Lovelace Card Picker)
 
-All 14 Lit custom cards register themselves in Home Assistant's visual **Add
+All 15 Lit custom cards register themselves in Home Assistant's visual **Add
 Card** picker (`window.customCards`) with built-in visual configuration forms
 and automatic WebSocket hydration. Every card also accepts an optional
 `language` (`en` / `de`) override, and all growbox-scoped cards except the
@@ -436,7 +446,9 @@ Settings Hub and Field Guide accept an optional `entity` fallback alongside
   control-probe spread band and optional **"Sensors"** legend toggle for
   per-placement probe lines on multi-probe tents, compact `ΔT` / `ΔRH` vertical
   stratification chip with top↔bottom tooltip, clickable Lung-Room diagnostic
-  chips, keyboard/touch scrubbing, and instant WebSocket push updates:
+  chips, curated control-event markers with a one-click **"Events"** toggle and
+  optional **"Activity"** shortcut button, keyboard/touch scrubbing, and instant
+  WebSocket push updates:
 
   ```yaml
   type: custom:kraut-control-climate-chart-card
@@ -445,7 +457,25 @@ Settings Hub and Field Guide accept an optional `entity` fallback alongside
   default_metric: vpd               # optional: vpd | temp | rh (default: vpd; temp on lung_room)
   default_range: 24h                # optional: 6h | 24h | 7d (default: 24h)
   show_header: true                 # optional (default: true)
+  activity_path: /custom/activity   # optional override (or null to hide the Activity button)
   suppress_mold_alert_banner: false # optional: hide sensor-offline / RH-ceiling banners already shown by Status Card
+  ```
+
+- **KrautControl Control Activity (`custom:kraut-control-activity-card`):**
+  Unified Material 3 chronological timeline of control actions, safety cutoffs,
+  irrigation pulses, manual overrides, and phase/mode changes across a growbox,
+  a Lung Room, or all zones — backed by Recorder history plus an in-memory live
+  ringbuffer with `6h` / `24h` / `7d` windows, category filter chips, zone
+  switching, scroll-stable live updates, and one-tap `more-info` drill-downs:
+
+  ```yaml
+  type: custom:kraut-control-activity-card
+  scope: growbox                    # optional: growbox | lung_room | all
+  growbox: Flower Tent 1            # optional when scope is growbox
+  room: Living Room                 # optional when scope is lung_room
+  include_linked_lung_room: false   # optional: merge linked Lung Room events into a growbox feed
+  default_range: 24h                # optional: 6h | 24h | 7d (default: 24h)
+  show_header: true                 # optional (default: true)
   ```
 
 - **KrautControl 24h Light Cycle (`custom:kraut-control-light-cycle-card`):**
@@ -659,6 +689,25 @@ Settings Hub and Field Guide accept an optional `entity` fallback alongside
   scope: all                     # all | global | growbox | <topic_group> (default: all)
   growbox: Flower Tent 1         # optional when scope is growbox or a topic group
   show_header: true              # optional (default: true)
+  ```
+
+- **KrautControl Control Activity (`custom:kraut-control-activity-card`):**
+  Unified chronological timeline combining growbox and Lung-Room safety,
+  climate, irrigation, and manual lifecycle events with `6h` / `24h` / `7d`
+  range switching, mutually exclusive category filter chips with live counts,
+  multi-zone / linked Lung-Room scope switching, a header `P0`–`P4` priority
+  legend linking to Field Guide Ch. 15, scroll- and focus-stable live-update
+  buffering, 50-item pagination, and one-tap `more-info` entity drill-down:
+
+  ```yaml
+  type: custom:kraut-control-activity-card
+  scope: all                     # optional: all | growbox | lung_room (default: all)
+  growbox: Flower Tent 1         # optional when scope is growbox
+  room: Grow Room                # optional when scope is lung_room
+  include_linked_lung_room: false # optional: include linked Lung Room alongside growbox
+  default_range: 24h             # optional: 6h | 24h | 7d (default: 24h)
+  show_header: true              # optional (default: true)
+  field_guide_path: /lovelace/guide # optional override for P0–P4 Handbook Ch. 15 link
   ```
 
 ## Option D — Export Editable YAML / JSON (Zero JS Resource Needed)

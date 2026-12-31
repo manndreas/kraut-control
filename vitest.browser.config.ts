@@ -31,6 +31,7 @@ export default defineConfig({
       "lit",
       "lit/directives/live.js",
       "lit/directives/ref.js",
+      "lit/directives/repeat.js",
       "lit/directives/unsafe-html.js",
       "lit/directives/unsafe-svg.js",
     ],

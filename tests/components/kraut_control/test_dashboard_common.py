@@ -17,7 +17,6 @@ from custom_components.kraut_control.const import (
     CONF_CONTAINER_NAME,
     CONF_LEAK_SENSOR,
     CONF_REGISTER_SIDEBAR_DASHBOARD,
-    CONF_ROOM_NAME,
     CONF_SHOW_FIELD_GUIDE,
     CONF_TENT_CAMERAS,
     CONF_ZONE_NAME,
@@ -28,20 +27,21 @@ from custom_components.kraut_control.const import (
 )
 from custom_components.kraut_control.engine.irrigation import IrrigationZoneStatus
 from custom_components.kraut_control.frontend.const import (
+    ACTIVITY_VIEW_PATH,
     DASHBOARD_URL_PATH,
     FIELD_GUIDE_VIEW_PATH,
+    LUNG_ROOMS_ACTIVITY_VIEW_PATH,
     LUNG_ROOMS_VIEW_PATH,
     SETTINGS_VIEW_PATH,
 )
 from custom_components.kraut_control.frontend.dashboard.common import (
     _ENTITY_REG_CACHE,
-    _LOGBOOK_ROWS,
-    _LUNG_ROOM_LOGBOOK_ROWS,
     _NUMERIC_INPUT_FEATURE,
     OVERVIEW_VIEW_PATH,
+    _activity_button_badge,
+    _activity_subview_path,
     _build_camera_card,
     _build_entry_paths,
-    _build_shared_room_status_eids,
     _build_status_alert_configs,
     _build_status_tiles,
     _button_tile_if_present,
@@ -55,6 +55,7 @@ from custom_components.kraut_control.frontend.dashboard.common import (
     _loaded_entries,
     _lookup_entity_entry,
     _lookup_entity_id,
+    _lung_room_activity_subview_path,
     _meaningful_slug,
     _option_bool,
     _pack_tile_pair,
@@ -135,8 +136,6 @@ def _make_fake_hass(
 def test_module_constants_are_immutable_and_expected() -> None:
     """Shared dashboard constants expose expected defaults and immutable feature templates."""
     assert OVERVIEW_VIEW_PATH == "overview"
-    assert _LOGBOOK_ROWS == 7
-    assert _LUNG_ROOM_LOGBOOK_ROWS == 5
     assert _ENTITY_REG_CACHE.get() is None
     assert isinstance(_NUMERIC_INPUT_FEATURE, tuple)
     assert len(_NUMERIC_INPUT_FEATURE) == 1
@@ -390,10 +389,12 @@ def test_option_bool_sidebar_and_nav_path_helpers() -> None:
 def test_entry_path_generation_sentinel_probe_reservations_and_collisions() -> None:
     """Avoid HA's 'unknown' sentinel, reserve built-in slugs, and resolve nested collisions."""
     assert _subview_paths_for("tent_a") == ("tent_a-journal", "tent_a-devices")
+    assert _activity_subview_path("tent_a") == "tent_a-activity"
     assert _paths_available("tent_a", {"other"}) is True
     assert _paths_available("tent_a", {"tent_a"}) is False
     assert _paths_available("tent_a", {"tent_a-journal"}) is False
     assert _paths_available("tent_a", {"tent_a-devices"}) is False
+    assert _paths_available("tent_a", {"tent_a-activity"}) is False
 
     # Single tent named "Overview" can claim "overview" since no Overview tab is generated.
     single_overview = _make_entry("01SINGLEOV001", name="Overview")
@@ -401,12 +402,14 @@ def test_entry_path_generation_sentinel_probe_reservations_and_collisions() -> N
         "01SINGLEOV001": OVERVIEW_VIEW_PATH
     }
 
-    # Multi-tent: reserve overview, settings, lung-rooms, field-guide; probe emoji vs "Unknown".
+    # Multi-tent: reserve overview, activity, settings, lung-rooms(-activity), field-guide.
     e_ov = _make_entry("01OVERV000001", name="Overview")
+    e_act = _make_entry("01ACTIV000099", name="Activity")
     e_settings = _make_entry("01SETT0000002", name="Settings")
     e_emoji = _make_entry("01EMOJI000003", name="🌱")
     e_unknown = _make_entry("01UNKN0000004", name="Unknown")
     e_lr_id = _make_entry(LUNG_ROOMS_VIEW_PATH, name="!!!")
+    e_lr_act_id = _make_entry(LUNG_ROOMS_ACTIVITY_VIEW_PATH, name="???")
     e_fg_id = _make_entry(FIELD_GUIDE_VIEW_PATH, name="###")
     e_blank_id = _make_entry("   ", name="🌿")
     e_t1 = _make_entry("01AAAA_SAME66", name="Tent 1")
@@ -414,17 +417,35 @@ def test_entry_path_generation_sentinel_probe_reservations_and_collisions() -> N
     e_t3 = _make_entry("01CCCC_SAME66", name="Tent_1")
 
     paths = _build_entry_paths(
-        [e_ov, e_settings, e_emoji, e_unknown, e_lr_id, e_fg_id, e_blank_id, e_t1, e_t2, e_t3],
+        [
+            e_ov,
+            e_act,
+            e_settings,
+            e_emoji,
+            e_unknown,
+            e_lr_id,
+            e_lr_act_id,
+            e_fg_id,
+            e_blank_id,
+            e_t1,
+            e_t2,
+            e_t3,
+        ],
         has_lung_rooms=True,
         show_guide_tab=True,
     )
     assert paths[e_ov.entry_id] == f"{OVERVIEW_VIEW_PATH}-000001"
+    assert paths[e_act.entry_id] == f"{ACTIVITY_VIEW_PATH}-000099"
     assert paths[e_settings.entry_id] == f"{SETTINGS_VIEW_PATH}-000002"
     # Emoji-only name falls back to entry_id rather than HA's "unknown" sentinel.
     assert paths[e_emoji.entry_id] == "01emoji000003"
     # Real tent named "Unknown" keeps "unknown".
     assert paths[e_unknown.entry_id] == "unknown"
     assert paths[e_lr_id.entry_id] == f"{LUNG_ROOMS_VIEW_PATH}-{LUNG_ROOMS_VIEW_PATH[-6:]}"
+    assert (
+        paths[e_lr_act_id.entry_id]
+        == f"{LUNG_ROOMS_ACTIVITY_VIEW_PATH}-{LUNG_ROOMS_ACTIVITY_VIEW_PATH[-6:]}"
+    )
     assert paths[e_fg_id.entry_id] == f"{FIELD_GUIDE_VIEW_PATH}-{FIELD_GUIDE_VIEW_PATH[-6:]}"
     assert paths[e_blank_id.entry_id] == "growbox"
     assert paths[e_t1.entry_id] == "tent_1"
@@ -438,79 +459,71 @@ def test_entry_path_generation_sentinel_probe_reservations_and_collisions() -> N
         "box",
         "box-abcdef",
         "box-01abcdef",
-        "box-01abcdef-2-journal",
+        "box-01abcdef-2-activity",
     }
     assert _pick_unique_view_path("box", "01abcdef", occupied) == "box-01abcdef-3"
 
 
+def test_activity_button_badge_and_lung_room_activity_subview_paths() -> None:
+    """Verify native button heading badge helper and collision-free Lung Room activity paths."""
+    assert _activity_button_badge(None, label="Open control activity") is None
+    assert _activity_button_badge("   ", label="Open control activity") is None
+
+    icon_only = _activity_button_badge("tent_a-activity", label="Open control activity", text="  ")
+    assert icon_only == {
+        "type": "button",
+        "icon": "mdi:history",
+        "label": "Open control activity",
+        "tap_action": {"action": "navigate", "navigation_path": "tent_a-activity"},
+    }
+
+    with_text = _activity_button_badge(
+        "  /kraut-control/activity  ",
+        label="Open control activity",
+        text="  Activity  ",
+    )
+    assert with_text == {
+        "type": "button",
+        "icon": "mdi:history",
+        "label": "Open control activity",
+        "text": "Activity",
+        "tap_action": {"action": "navigate", "navigation_path": "/kraut-control/activity"},
+    }
+
+    # Single Lung Room always uses LUNG_ROOMS_ACTIVITY_VIEW_PATH (with or without used_paths).
+    assert _lung_room_activity_subview_path("basement", multi_room=False) == (
+        LUNG_ROOMS_ACTIVITY_VIEW_PATH
+    )
+    used_single: set[str] = set()
+    assert (
+        _lung_room_activity_subview_path("basement", multi_room=False, used_paths=used_single)
+        == LUNG_ROOMS_ACTIVITY_VIEW_PATH
+    )
+    assert used_single == {LUNG_ROOMS_ACTIVITY_VIEW_PATH}
+
+    # Multi Lung Room: slugifies room key, falls back to "room", and deduplicates collisions.
+    assert _lung_room_activity_subview_path("Basement", multi_room=True) == (
+        "lung-rooms-basement-activity"
+    )
+    assert _lung_room_activity_subview_path("🔥", multi_room=True) == "lung-rooms-room-activity"
+    used_multi: set[str] = set()
+    assert (
+        _lung_room_activity_subview_path("Basement", multi_room=True, used_paths=used_multi)
+        == "lung-rooms-basement-activity"
+    )
+    assert (
+        _lung_room_activity_subview_path("basement", multi_room=True, used_paths=used_multi)
+        == "lung-rooms-basement-2-activity"
+    )
+    assert (
+        _lung_room_activity_subview_path("BASEMENT", multi_room=True, used_paths=used_multi)
+        == "lung-rooms-basement-3-activity"
+    )
+
+
 # ---------------------------------------------------------------------------
-# Shared lung-room status grouping and entity-registry cache/lookups
+# Entity-registry cache/lookups
 # ---------------------------------------------------------------------------
-
-
-async def test_build_shared_room_status_eids_groups_and_guards_blank_keys(
-    hass: HomeAssistant,
-) -> None:
-    """Group enabled lung_room_status entities by room key and skip missing/blank ones."""
-    lr_sub_a = make_subentry(
-        subentry_type=SUBENTRY_TYPE_LUNG_ROOM,
-        subentry_id="lr_sub_a",
-        title="Basement",
-        data={CONF_ROOM_NAME: "Basement"},
-    )
-    lr_sub_b = make_subentry(
-        subentry_type=SUBENTRY_TYPE_LUNG_ROOM,
-        subentry_id="lr_sub_b",
-        title="Basement",
-        data={CONF_ROOM_NAME: "Basement"},
-    )
-    lr_sub_blank = make_subentry(
-        subentry_type=SUBENTRY_TYPE_LUNG_ROOM,
-        subentry_id="   ",
-        title="   ",
-        data={CONF_ROOM_NAME: "   "},
-    )
-    lr_sub_no_ent = make_subentry(
-        subentry_type=SUBENTRY_TYPE_LUNG_ROOM,
-        subentry_id="lr_sub_missing",
-        title="Attic",
-        data={CONF_ROOM_NAME: "Attic"},
-    )
-
-    e_no_lr = _make_entry("e_no_lr", runtime_data=make_runtime_data(), hass=hass)
-    e_blank_key = _make_entry(
-        "e_blank_key",
-        runtime_data=make_runtime_data(lung_room_subentry=lr_sub_blank, room_key="   "),
-        hass=hass,
-    )
-    e_a = _make_entry(
-        "e_lr_a",
-        runtime_data=make_runtime_data(lung_room_subentry=lr_sub_a, room_key="basement"),
-        hass=hass,
-    )
-    e_b = _make_entry(
-        "e_lr_b",
-        runtime_data=make_runtime_data(lung_room_subentry=lr_sub_b, room_key="   "),
-        hass=hass,
-    )
-    e_missing = _make_entry(
-        "e_lr_missing",
-        runtime_data=make_runtime_data(lung_room_subentry=lr_sub_no_ent, room_key="attic"),
-        hass=hass,
-    )
-
-    entity_reg = er.async_get(hass)
-    ent_a = register_entity(
-        entity_reg, entry=e_a, domain="sensor", key="lung_room_status", subentry_id="lr_sub_a"
-    )
-    ent_b = register_entity(
-        entity_reg, entry=e_b, domain="sensor", key="lung_room_status", subentry_id="lr_sub_b"
-    )
-
-    grouped = _build_shared_room_status_eids(
-        entity_reg, [e_no_lr, e_blank_key, e_a, e_b, e_missing]
-    )
-    assert grouped == {"basement": [ent_a.entity_id, ent_b.entity_id]}
 
 
 async def test_entity_registry_cache_blank_id_guards_and_disabled_filtering(

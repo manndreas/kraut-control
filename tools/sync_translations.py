@@ -82,6 +82,7 @@ CARD_I18N_SECTIONS: Final[tuple[tuple[str, str, str, str], ...]] = (
     ("overview_card", "OVERVIEW_CARD_I18N", "OverviewCardI18nKey", "OverviewCardLabels"),
     ("camera_card", "CAMERA_CARD_I18N", "CameraCardI18nKey", "CameraCardLabels"),
     ("settings_card", "SETTINGS_CARD_I18N", "SettingsCardI18nKey", "SettingsCardLabels"),
+    ("activity_card", "ACTIVITY_CARD_I18N", "ActivityCardI18nKey", "ActivityCardLabels"),
 )
 
 

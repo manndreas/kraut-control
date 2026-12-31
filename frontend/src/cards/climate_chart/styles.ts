@@ -38,6 +38,26 @@ export const CLIMATE_CHART_STYLES = css`
       var(--primary-text-color, #212121)
     );
     --cc-dark-band-fill: color-mix(in srgb, #5c6bc0 13%, transparent);
+    --cc-marker-critical: color-mix(
+      in srgb,
+      var(--error-color, #e53935) 80%,
+      var(--primary-text-color, #212121)
+    );
+    --cc-marker-warning: color-mix(
+      in srgb,
+      var(--kc-accent-amber, #f59e0b) 64%,
+      var(--primary-text-color, #212121)
+    );
+    --cc-marker-info: color-mix(
+      in srgb,
+      var(--kc-accent-cyan, #06b6d4) 64%,
+      var(--primary-text-color, #212121)
+    );
+    --cc-marker-neutral: color-mix(
+      in srgb,
+      var(--kc-accent-violet, #8b5cf6) 72%,
+      var(--primary-text-color, #212121)
+    );
   }
 
   .cc-panel {
@@ -289,6 +309,10 @@ export const CLIMATE_CHART_STYLES = css`
     padding-block: 4px;
     padding-inline: 9px;
   }
+  .cc-activity-btn {
+    color: var(--kc-subtle-muted);
+    --mdc-icon-size: 16px;
+  }
   .cc-more-info-btn {
     color: var(--kc-subtle-muted);
     --mdc-icon-size: 16px;
@@ -451,6 +475,100 @@ export const CLIMATE_CHART_STYLES = css`
   .cc-line {
     stroke: color-mix(in srgb, var(--cc-accent, var(--kc-accent-sky, #0ea5e9)) 70%, var(--primary-text-color, #212121));
   }
+  .cc-event-hairline {
+    stroke: var(--cc-marker-neutral);
+    stroke-opacity: 0.28;
+  }
+  .cc-event-hairline.is-critical {
+    stroke: var(--cc-marker-critical);
+    stroke-opacity: 0.42;
+  }
+  .cc-event-hairline.is-warning {
+    stroke: var(--cc-marker-warning);
+    stroke-opacity: 0.36;
+  }
+  .cc-event-hairline.is-info {
+    stroke: var(--cc-marker-info);
+    stroke-opacity: 0.32;
+  }
+  .cc-event-hairline.is-neutral {
+    stroke: var(--cc-marker-neutral);
+    stroke-opacity: 0.28;
+  }
+  .cc-event-hairline.is-active {
+    stroke-opacity: 0.85;
+    stroke-width: 1.5;
+  }
+  /* HTML-overlay event pins stay circular and crisp despite SVG preserveAspectRatio="none". */
+  .cc-event-pin {
+    position: absolute;
+    top: 3px;
+    z-index: 4;
+    box-sizing: border-box;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    transform: translateX(-50%);
+    pointer-events: none;
+    user-select: none;
+    --cc-marker-color: var(--cc-marker-neutral);
+  }
+  .cc-event-pin.is-critical {
+    --cc-marker-color: var(--cc-marker-critical);
+  }
+  .cc-event-pin.is-warning {
+    --cc-marker-color: var(--cc-marker-warning);
+  }
+  .cc-event-pin.is-info {
+    --cc-marker-color: var(--cc-marker-info);
+  }
+  .cc-event-pin.is-neutral {
+    --cc-marker-color: var(--cc-marker-neutral);
+  }
+  .cc-event-pin.is-single {
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    background: var(--cc-marker-color);
+    border: 1.5px solid var(--kc-surface-card, #fff);
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.22);
+  }
+  .cc-event-pin.is-single.is-active {
+    box-shadow: 0 0 0 2px var(--cc-marker-color);
+  }
+  .cc-event-pin.is-cluster {
+    min-width: 22px;
+    height: 18px;
+    padding-block: 0;
+    padding-inline: 5px;
+    border-radius: var(--kc-radius-pill);
+    background: color-mix(
+      in srgb,
+      var(--cc-marker-color, #06b6d4) 16%,
+      var(--kc-surface-card, #fff)
+    );
+    border: 1.5px solid var(--cc-marker-color);
+    box-shadow: 0 0 0 1.5px var(--kc-surface-card, #fff);
+    color: var(--primary-text-color);
+    font-size: var(--kc-font-xs, 0.78rem);
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    line-height: 1;
+    white-space: nowrap;
+  }
+  .cc-event-pin.is-cluster.is-active {
+    background: color-mix(
+      in srgb,
+      var(--cc-marker-color, #06b6d4) 26%,
+      var(--kc-surface-card, #fff)
+    );
+    box-shadow:
+      0 0 0 1.5px var(--kc-surface-card, #fff),
+      0 0 0 3px var(--cc-marker-color);
+  }
+  .cc-event-pin-count {
+    line-height: 1;
+  }
   .cc-plot-skeleton {
     grid-column: 2;
     width: 100%;
@@ -580,6 +698,54 @@ export const CLIMATE_CHART_STYLES = css`
     font-weight: 600;
     flex-shrink: 0;
   }
+  .cc-tt-events {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    margin-top: 3px;
+    padding-top: 4px;
+    border-top: 1px solid var(--kc-divider);
+  }
+  .cc-tt-event-row {
+    display: flex;
+    align-items: flex-start;
+    gap: 5px;
+    line-height: 1.3;
+  }
+  .cc-tt-event-dot {
+    width: 7px;
+    height: 7px;
+    margin-top: 4px;
+    border-radius: 50%;
+    background: var(--cc-marker-neutral);
+    flex-shrink: 0;
+  }
+  .cc-tt-event-dot.is-critical {
+    background: var(--cc-marker-critical);
+  }
+  .cc-tt-event-dot.is-warning {
+    background: var(--cc-marker-warning);
+  }
+  .cc-tt-event-dot.is-info {
+    background: var(--cc-marker-info);
+  }
+  .cc-tt-event-dot.is-neutral {
+    background: var(--cc-marker-neutral);
+  }
+  .cc-tt-event-text {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .cc-tt-event-meta {
+    color: var(--kc-subtle-muted);
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+  }
+  .cc-tt-events-more {
+    color: var(--kc-subtle-muted);
+    font-weight: 600;
+    padding-inline-start: 12px;
+  }
 
   /* ── Tier 4: Compact Borderless Material 3 Tonal Legend ─────────────────── */
   /* Right-sized min-height ladder prevents metric/range height shifts without excess empty space. */
@@ -677,9 +843,34 @@ export const CLIMATE_CHART_STYLES = css`
     padding-inline: 8px 3px;
     --mdc-icon-size: 13px;
   }
+  .cc-legend-toggles {
+    margin-inline-start: auto;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+  .cc-events-toggle {
+    gap: 4px;
+    min-width: 24px;
+    min-height: 24px;
+    padding-block: 2px;
+    padding-inline: 8px;
+    color: var(--kc-subtle-muted);
+    --mdc-icon-size: 13px;
+  }
+  .cc-events-toggle.is-active {
+    background: color-mix(
+      in srgb,
+      var(--cc-accent, var(--kc-accent-sky, #0ea5e9)) 15%,
+      var(--kc-surface-card, #fff)
+    );
+    box-shadow: inset 0 0 0 1.5px
+      color-mix(in srgb, var(--cc-accent, var(--kc-accent-sky, #0ea5e9)) 70%, var(--primary-text-color, #212121));
+    color: var(--primary-text-color);
+  }
   .cc-sensors-toggle {
     gap: 4px;
-    margin-inline-start: auto;
     min-width: 24px;
     min-height: 24px;
     padding-block: 2px;
@@ -825,6 +1016,13 @@ export const CLIMATE_CHART_STYLES = css`
     }
   }
 
+  /* When event markers add the Events toggle chip, extend the 2-row floor up to 880px to prevent +29px CLS. */
+  @container (min-width: 501px) and (max-width: 880px) {
+    .cc-legend.has-markers:not(.is-lung-room) {
+      min-height: 53px;
+    }
+  }
+
   /* Stack toolbar consistently on <=500px containers so Day+Night temp bands never jump rows. */
   @container (max-width: 500px) {
     .cc-toolbar {
@@ -841,11 +1039,15 @@ export const CLIMATE_CHART_STYLES = css`
     .cc-legend:not(.is-lung-room) {
       min-height: 82px;
     }
+    .cc-legend.is-lung-room.has-markers {
+      min-height: 53px;
+    }
   }
 
-  /* 1-col desktop widths (381-500px): single-probe 7d RH fits cleanly in 2 compact chip rows (53px). */
+  /* 1-col desktop widths (381-500px): single-probe 7d RH fits cleanly in 2 compact chip rows (53px)
+     unless event markers are present, which keeps the 3-row floor for zero-CLS across 6h/24h/7d. */
   @container (min-width: 381px) and (max-width: 500px) {
-    .cc-legend:not(.has-probe-meta):not(.is-lung-room) {
+    .cc-legend:not(.has-probe-meta):not(.has-markers):not(.is-lung-room) {
       min-height: 53px;
     }
   }
@@ -918,6 +1120,30 @@ export const CLIMATE_CHART_STYLES = css`
       box-shadow: none;
     }
 
+    .cc-event-hairline {
+      stroke: Highlight;
+      stroke-opacity: 0.7;
+    }
+
+    .cc-event-pin.is-single {
+      background: Highlight;
+      border-color: Canvas;
+      box-shadow: none;
+    }
+
+    .cc-event-pin.is-cluster {
+      background: Canvas;
+      color: CanvasText;
+      border-color: Highlight;
+      box-shadow: none;
+    }
+
+    .cc-tt-event-dot {
+      forced-color-adjust: none;
+      border: 1px solid CanvasText;
+    }
+
+    .cc-events-toggle.is-active,
     .cc-sensors-toggle.is-active {
       background: Highlight;
       color: HighlightText;

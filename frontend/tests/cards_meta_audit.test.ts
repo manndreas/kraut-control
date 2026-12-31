@@ -76,7 +76,7 @@ function extractDocsDashboardCardTags(): string[] {
 
 describe("cards/meta static catalog invariants & parity", () => {
   test("freezes CARD_METAS and every entry's card registration and gridOptions", () => {
-    assert.equal(CARD_METAS.length, 14);
+    assert.equal(CARD_METAS.length, 15);
     assert.equal(Object.isFrozen(CARD_METAS), true);
     assert.throws(() => {
       (CARD_METAS as unknown as unknown[]).push({});
@@ -202,6 +202,22 @@ describe("cards/meta static catalog invariants & parity", () => {
           ?.selector.select?.options?.map((o) => o.value),
         ["overview", "plan", "energy"],
       );
+
+      const activityForm = cardConfigForm(
+        "kraut-control-activity-card",
+      ) as unknown as ConfigFormResult;
+      assert.deepEqual(
+        activityForm.schema
+          .find((f) => f.name === "scope")
+          ?.selector.select?.options?.map((o) => o.value),
+        ["all", "growbox", "lung_room"],
+      );
+      assert.deepEqual(
+        activityForm.schema
+          .find((f) => f.name === "default_range")
+          ?.selector.select?.options?.map((o) => o.value),
+        ["6h", "24h", "7d"],
+      );
     } finally {
       document.documentElement.lang = prevLang;
     }
@@ -292,6 +308,12 @@ describe("cards/meta static catalog invariants & parity", () => {
         type: "custom:kraut-control-run-card",
         show_header: true,
         initial_tab: "overview",
+      });
+      assert.deepEqual(cardMeta("kraut-control-activity-card").stubConfig(), {
+        type: "custom:kraut-control-activity-card",
+        scope: "all",
+        default_range: "24h",
+        show_header: true,
       });
     } finally {
       document.documentElement.lang = prevLang;

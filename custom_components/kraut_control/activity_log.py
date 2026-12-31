@@ -2,16 +2,21 @@
 
 from __future__ import annotations
 
+import time
+from collections import deque
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from datetime import datetime
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Final, Protocol, Required, TypedDict
+from typing import TYPE_CHECKING, Any, Final, Literal, Protocol, Required, TypedDict
 
-from homeassistant.const import ATTR_DEVICE_ID, ATTR_ENTITY_ID, ATTR_NAME
-from homeassistant.core import Context, HomeAssistant, callback
+from homeassistant.const import ATTR_DEVICE_ID, ATTR_ENTITY_ID, ATTR_NAME, EVENT_HOMEASSISTANT_STOP
+from homeassistant.core import Context, Event, HomeAssistant, callback
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers.typing import NoEventData
+from homeassistant.util.hass_dict import HassKey
+from homeassistant.util.ulid import bytes_to_ulid_or_none, ulid_to_bytes_or_none
 
 from .coercion import ensure_utc, is_finite_number, opt_str
 from .const import (
@@ -25,6 +30,7 @@ from .i18n import normalize_language, t
 from .identifiers import (
     entity_unique_id,
     growbox_device_identifier,
+    strip_actuator_role_prefix,
     subentry_device_identifier,
 )
 
@@ -32,18 +38,30 @@ if TYPE_CHECKING:
     from .adapters import AdapterWriteResult, HardwareAdapter
 
 __all__ = [
+    "ACTIVITY_BUFFER_MAXLEN",
+    "CHART_MARKER_BASE_REASONS",
+    "CHART_MARKER_KINDS",
     "KIND_ICONS",
     "ROLE_ICONS",
     "ActivityDebouncer",
     "ActivityEventPayload",
     "ActuatorActivityTracker",
     "CommandEventPayload",
+    "RecordedActivityEvent",
     "async_fire_activity_event",
     "async_fire_command_event",
+    "canonicalize_context_id",
+    "classify_chart_marker_tone",
+    "clear_activity_buffer",
     "command_state_transition",
     "format_attribution_name",
+    "get_recent_activity_events",
+    "is_chart_marker_event",
     "is_manual_command_reason",
+    "normalize_base_reason_key",
     "priority_code",
+    "prune_activity_buffer",
+    "resolve_activity_icon",
     "resolve_device_and_status_entity",
 ]
 
@@ -69,6 +87,8 @@ class ActivityEventPayload(TypedDict, total=False):
     detail: str
     from_manual_hold: bool
     manual: bool
+    entry_id: str
+    subentry_id: str
 
 
 class CommandEventPayload(TypedDict, total=False):
@@ -157,6 +177,330 @@ KIND_ICONS: Final[Mapping[str, str]] = MappingProxyType(
         "sensor_calibration": "mdi:tune-vertical",
     }
 )
+
+
+_DEFAULT_ACTIVITY_ICON: Final = "mdi:greenhouse"
+ACTIVITY_BUFFER_MAXLEN: Final = 300
+
+CHART_MARKER_KINDS: Final[frozenset[str]] = frozenset(
+    {
+        "safety",
+        "fire_shutdown_acknowledged",
+        "phase_change",
+        "manual_hold",
+        "actuator_exclusion",
+        "maintenance",
+        "resume_autopilot",
+    }
+)
+
+CHART_MARKER_BASE_REASONS: Final[frozenset[str]] = frozenset(
+    {
+        "emergency_fire_shutdown",
+        "critical_over_temperature",
+        "emergency_thermal_cutoff",
+        "emergency_thermal_purge",
+        "water_leak_detected",
+        "emergency_leak_lockout",
+        "grow_light_stuck_on",
+        "botrytis_mold_ceiling",
+        "mold_guard_purge",
+        "high_temperature_dimming",
+        "thermal_light_dimming",
+        "canopy_temp_sensor_missing",
+        "missing_temp_light_derating",
+        "missing_temp_failsafe_exhaust",
+        "lung_room_mold_ceiling",
+        "pre_dark_purge",
+        "paused_tending",
+        "paused_window_open",
+        "lung_room_window_open",
+    }
+)
+
+_CHART_MARKER_REASON_PREFIXES: Final[tuple[str, ...]] = ("flowering_dark_period_",)
+_CRITICAL_MARKER_REASONS: Final[frozenset[str]] = frozenset(
+    {
+        "high_temperature_dimming",
+        "thermal_light_dimming",
+        "canopy_temp_sensor_missing",
+        "missing_temp_light_derating",
+        "missing_temp_failsafe_exhaust",
+        "grow_light_stuck_on",
+    }
+)
+_WARNING_MARKER_REASONS: Final[frozenset[str]] = frozenset(
+    {
+        "mold_guard_purge",
+        "botrytis_mold_ceiling",
+        "lung_room_mold_ceiling",
+    }
+)
+_INFO_MARKER_REASONS: Final[frozenset[str]] = frozenset(
+    {
+        "pre_dark_purge",
+        "paused_tending",
+        "paused_window_open",
+        "lung_room_window_open",
+    }
+)
+_WINDOW_OPEN_REASONS: Final[frozenset[str]] = frozenset(
+    {
+        "paused_window_open",
+        "window_open_pause",
+        "lung_room_window_open",
+    }
+)
+
+
+@dataclass(frozen=True, slots=True)
+class RecordedActivityEvent:
+    """Immutable snapshot of a fired or Recorder-persisted ``kraut_control_activity`` event."""
+
+    time_fired_ts: float
+    context_id: str | None
+    data: Mapping[str, object]
+    entry_id: str | None = None
+
+
+# Dedicated HassKeys so the ringbuffer never touches frozen hass.data[DOMAIN] domain data.
+_ACTIVITY_BUFFER_KEY: Final[HassKey[deque[RecordedActivityEvent]]] = HassKey(
+    "kraut_control_activity_buffer"
+)
+_ACTIVITY_BUFFER_STOP_LISTENER_KEY: Final[HassKey[object]] = HassKey(
+    "kraut_control_activity_buffer_stop_listener"
+)
+
+
+def normalize_base_reason_key(reason_key: str | None) -> str:
+    """Return the base ``reason_key`` without optional ``:detail`` qualifier."""
+    cleaned = opt_str(reason_key)
+    if cleaned is None:
+        return ""
+    return cleaned.split(":", 1)[0].strip()
+
+
+def canonicalize_context_id(raw_id: str | None) -> str | None:
+    """Return a canonical ULID string for ``raw_id`` when valid, else ``None``."""
+    cleaned = opt_str(raw_id)
+    if cleaned is None:
+        return None
+    raw_bytes = ulid_to_bytes_or_none(cleaned)
+    return bytes_to_ulid_or_none(raw_bytes) if raw_bytes is not None else None
+
+
+def is_chart_marker_event(
+    *,
+    kind: str | None,
+    reason_key: str | None,
+    priority: str | None = None,
+) -> bool:
+    """Return True when an activity event qualifies as a curated climate-chart event marker."""
+    if (opt_str(kind) or "") in CHART_MARKER_KINDS:
+        return True
+    base_reason = normalize_base_reason_key(reason_key)
+    if base_reason in CHART_MARKER_BASE_REASONS or base_reason.startswith(
+        _CHART_MARKER_REASON_PREFIXES
+    ):
+        return True
+    return opt_str(priority) == "P0"
+
+
+def classify_chart_marker_tone(
+    *,
+    kind: str | None,
+    reason_key: str | None,
+    priority: str | None = None,
+) -> Literal["critical", "warning", "info", "neutral"]:
+    """Map an activity event to its visual chart-marker severity tone."""
+    clean_kind = opt_str(kind) or ""
+    clean_priority = opt_str(priority)
+    base_reason = normalize_base_reason_key(reason_key)
+    if (
+        clean_priority == "P0"
+        or clean_kind == "fire_shutdown_acknowledged"
+        or base_reason in _CRITICAL_MARKER_REASONS
+    ):
+        return "critical"
+    if (
+        clean_priority == "P1"
+        or clean_kind == "safety"
+        or base_reason in _WARNING_MARKER_REASONS
+        or base_reason.startswith(_CHART_MARKER_REASON_PREFIXES)
+    ):
+        return "warning"
+    if clean_kind == "maintenance" or base_reason in _INFO_MARKER_REASONS:
+        return "info"
+    return "neutral"
+
+
+def resolve_activity_icon(
+    kind: str,
+    role: str | None = None,
+    *,
+    reason_key: str | None = None,
+) -> str:
+    """Resolve the MDI icon for a ``kraut_control_activity`` event."""
+    base_reason = normalize_base_reason_key(reason_key)
+    if kind == "safety" and base_reason == "emergency_fire_shutdown":
+        return "mdi:fire-alert"
+    if kind == "maintenance" and base_reason in _WINDOW_OPEN_REASONS:
+        return "mdi:window-open-variant"
+    if kind == "actuator" and role is not None:
+        return ROLE_ICONS.get(role, _DEFAULT_ACTIVITY_ICON)
+    return KIND_ICONS.get(kind, _DEFAULT_ACTIVITY_ICON)
+
+
+def _hass_data_dict(hass: HomeAssistant) -> dict[Any, Any] | None:
+    """Return ``hass.data`` when it is a mutable dict (guards bare mock ``hass`` objects)."""
+    data: object = getattr(hass, "data", None)
+    return data if isinstance(data, dict) else None
+
+
+def _get_or_create_activity_buffer(
+    hass: HomeAssistant,
+) -> deque[RecordedActivityEvent] | None:
+    """Return (creating on first use) the in-memory live activity ringbuffer on ``hass``."""
+    hass_data = _hass_data_dict(hass)
+    if hass_data is None:
+        return None
+    existing = hass_data.get(_ACTIVITY_BUFFER_KEY)
+    if isinstance(existing, deque):
+        return existing
+    buf: deque[RecordedActivityEvent] = deque(maxlen=ACTIVITY_BUFFER_MAXLEN)
+    hass_data[_ACTIVITY_BUFFER_KEY] = buf
+    if not hass_data.get(_ACTIVITY_BUFFER_STOP_LISTENER_KEY):
+        bus: object = getattr(hass, "bus", None)
+        listen_once: object = getattr(bus, "async_listen_once", None)
+        if callable(listen_once):
+
+            @callback
+            def _on_stop(_event: Event[NoEventData]) -> None:
+                hass_data.pop(_ACTIVITY_BUFFER_STOP_LISTENER_KEY, None)
+                clear_activity_buffer(hass)
+
+            unsub = listen_once(EVENT_HOMEASSISTANT_STOP, _on_stop)
+            hass_data[_ACTIVITY_BUFFER_STOP_LISTENER_KEY] = unsub if callable(unsub) else True
+    return buf
+
+
+@callback
+def ensure_activity_buffer(hass: HomeAssistant) -> None:
+    """Initialize the live activity ringbuffer and stop-cleanup hook eagerly on setup."""
+    _get_or_create_activity_buffer(hass)
+
+
+@callback
+def get_recent_activity_events(hass: HomeAssistant) -> tuple[RecordedActivityEvent, ...]:
+    """Return a snapshot of recent live activity events stored in the HA ringbuffer."""
+    hass_data = _hass_data_dict(hass)
+    if hass_data is None:
+        return ()
+    buf = hass_data.get(_ACTIVITY_BUFFER_KEY)
+    return tuple(buf) if isinstance(buf, deque) else ()
+
+
+@callback
+def clear_activity_buffer(hass: HomeAssistant) -> None:
+    """Clear and remove the in-memory activity ringbuffer from ``hass.data``."""
+    hass_data = _hass_data_dict(hass)
+    if hass_data is None:
+        return
+    unsub = hass_data.pop(_ACTIVITY_BUFFER_STOP_LISTENER_KEY, None)
+    if callable(unsub):
+        unsub()
+    buf = hass_data.pop(_ACTIVITY_BUFFER_KEY, None)
+    if isinstance(buf, deque):
+        buf.clear()
+
+
+@callback
+def prune_activity_buffer(
+    hass: HomeAssistant,
+    *,
+    entry_id: str | None = None,
+    entity_ids: Iterable[str] = (),
+    device_ids: Iterable[str] = (),
+) -> int:
+    """Remove buffered events matching a removed entry, entity IDs, or device IDs."""
+    hass_data = _hass_data_dict(hass)
+    if hass_data is None:
+        return 0
+    buf = hass_data.get(_ACTIVITY_BUFFER_KEY)
+    if not isinstance(buf, deque) or not buf:
+        return 0
+    clean_entry_id = opt_str(entry_id)
+    clean_entities = frozenset(
+        cleaned.lower() for raw in entity_ids if (cleaned := opt_str(raw)) is not None
+    )
+    clean_devices = frozenset(
+        cleaned for raw in device_ids if (cleaned := opt_str(raw)) is not None
+    )
+    if clean_entry_id is None and not clean_entities and not clean_devices:
+        return 0
+
+    kept: list[RecordedActivityEvent] = []
+    removed = 0
+    for item in buf:
+        item_eid = opt_str(item.data.get(ATTR_ENTITY_ID))
+        item_did = opt_str(item.data.get(ATTR_DEVICE_ID))
+        if (
+            (clean_entry_id is not None and item.entry_id == clean_entry_id)
+            or (item_eid is not None and item_eid.lower() in clean_entities)
+            or (item_did is not None and item_did in clean_devices)
+        ):
+            removed += 1
+            continue
+        kept.append(item)
+    if removed:
+        buf.clear()
+        buf.extend(kept)
+    return removed
+
+
+def _resolve_activity_entry_id(
+    hass: HomeAssistant,
+    *,
+    entry_id: str | None,
+    entity_id: str | None,
+) -> str | None:
+    """Resolve the owning config ``entry_id`` in O(1) via the entity registry when available."""
+    if (clean_entry_id := opt_str(entry_id)) is not None:
+        return clean_entry_id
+    hass_data = _hass_data_dict(hass)
+    if entity_id is None or hass_data is None or er.DATA_REGISTRY not in hass_data:
+        return None
+    ent = er.async_get(hass).async_get(entity_id)
+    return opt_str(ent.config_entry_id) if ent is not None else None
+
+
+def _notify_activity_subscribers(
+    hass: HomeAssistant,
+    *,
+    entry_id: str | None,
+    kind: str,
+    reason_key: str,
+    priority: str | None,
+) -> None:
+    """Broadcast activity (and optional chart-marker) push notifications to WS subscribers."""
+    if _hass_data_dict(hass) is None or not callable(
+        getattr(hass, "verify_event_loop_thread", None)
+    ):
+        return
+    # Local import avoids an import-time cycle with frontend/__init__.py -> widgets -> activity_log.
+    from .frontend.subscriptions import (
+        FRONTEND_TOPIC_ACTIVITY,
+        FRONTEND_TOPIC_ACTIVITY_MARKER,
+        async_notify_frontend_update,
+    )
+
+    async_notify_frontend_update(hass, entry_id=entry_id, topic=FRONTEND_TOPIC_ACTIVITY)
+    if is_chart_marker_event(kind=kind, reason_key=reason_key, priority=priority):
+        async_notify_frontend_update(
+            hass,
+            entry_id=entry_id,
+            topic=FRONTEND_TOPIC_ACTIVITY_MARKER,
+        )
 
 
 def _finite_level(value: float | None) -> float | None:
@@ -384,6 +728,8 @@ class ActuatorActivityTracker:
                     from_manual_hold=self.resumed_from_hold(cmd.actuator_id),
                     manual=manual,
                     context=ctx,
+                    entry_id=full_entry_id,
+                    subentry_id=subentry_id,
                 )
             else:
                 async_fire_command_event(
@@ -426,6 +772,8 @@ class ActuatorActivityTracker:
         status_eid: str | None,
         device_id: str | None,
         announce: bool = True,
+        entry_id: str | None = None,
+        subentry_id: str | None = None,
     ) -> None:
         """Fire rising-edge ``manual_hold`` events and record the current holds as logged.
 
@@ -455,6 +803,8 @@ class ActuatorActivityTracker:
                     role=adapter.role.value if adapter is not None else None,
                     target_entity_id=act_id,
                     detail=str(mins),
+                    entry_id=entry_id,
+                    subentry_id=subentry_id,
                 )
         self.logged_manual_holds = active_ids
 
@@ -557,6 +907,51 @@ def format_attribution_name(
     return base
 
 
+def _build_activity_event_payload(
+    *,
+    name: str,
+    kind: str,
+    reason_key: str,
+    clean_entity_id: str | None,
+    clean_device_id: str | None,
+    role: str | None,
+    target_entity_id: str | None,
+    from_state: str | int | float | None,
+    to_state: str | int | float | None,
+    clean_priority: str | None,
+    detail: str | None,
+    from_manual_hold: bool,
+    manual: bool,
+) -> ActivityEventPayload:
+    """Build a compact JSON/Recorder-safe ``kraut_control_activity`` event payload."""
+    payload: ActivityEventPayload = {
+        ATTR_NAME: opt_str(name) or "",
+        "kind": opt_str(kind) or "",
+        "reason_key": opt_str(reason_key) or "",
+    }
+    if clean_entity_id is not None:
+        payload[ATTR_ENTITY_ID] = clean_entity_id
+    if clean_device_id is not None:
+        payload[ATTR_DEVICE_ID] = clean_device_id
+    if (clean_role := opt_str(role)) is not None:
+        payload["role"] = clean_role
+    if (clean_target := opt_str(target_entity_id)) is not None:
+        payload["target_entity_id"] = strip_actuator_role_prefix(clean_target)
+    if (clean_from := _sanitize_event_state(from_state)) is not None:
+        payload["from_state"] = clean_from
+    if (clean_to := _sanitize_event_state(to_state)) is not None:
+        payload["to_state"] = clean_to
+    if clean_priority is not None:
+        payload["priority"] = clean_priority
+    if (clean_detail := opt_str(detail)) is not None:
+        payload["detail"] = clean_detail
+    if from_manual_hold:
+        payload["from_manual_hold"] = True
+    if manual:
+        payload["manual"] = True
+    return payload
+
+
 @callback
 def async_fire_activity_event(
     hass: HomeAssistant,
@@ -575,34 +970,67 @@ def async_fire_activity_event(
     from_manual_hold: bool = False,
     manual: bool = False,
     context: Context | None = None,
+    entry_id: str | None = None,
+    subentry_id: str | None = None,
 ) -> None:
-    """Fire a compact ``kraut_control_activity`` event for the native HA Logbook."""
-    payload: ActivityEventPayload = {
-        ATTR_NAME: opt_str(name) or "",
-        "kind": opt_str(kind) or "",
-        "reason_key": opt_str(reason_key) or "",
-    }
-    if (clean_entity_id := opt_str(entity_id)) is not None:
-        payload[ATTR_ENTITY_ID] = clean_entity_id
-    if (clean_device_id := opt_str(device_id)) is not None:
-        payload[ATTR_DEVICE_ID] = clean_device_id
-    if (clean_role := opt_str(role)) is not None:
-        payload["role"] = clean_role
-    if (clean_target := opt_str(target_entity_id)) is not None:
-        payload["target_entity_id"] = clean_target
-    if (clean_from := _sanitize_event_state(from_state)) is not None:
-        payload["from_state"] = clean_from
-    if (clean_to := _sanitize_event_state(to_state)) is not None:
-        payload["to_state"] = clean_to
-    if (clean_priority := opt_str(priority)) is not None:
-        payload["priority"] = clean_priority
-    if (clean_detail := opt_str(detail)) is not None:
-        payload["detail"] = clean_detail
-    if from_manual_hold:
-        payload["from_manual_hold"] = True
-    if manual:
-        payload["manual"] = True
-    hass.bus.async_fire(EVENT_KRAUT_CONTROL_ACTIVITY, payload, context=context)
+    """Fire a compact ``kraut_control_activity`` event, buffer it live, and notify subscribers."""
+    clean_entity_id = opt_str(entity_id)
+    clean_device_id = opt_str(device_id)
+    clean_priority = opt_str(priority)
+    payload = _build_activity_event_payload(
+        name=name,
+        kind=kind,
+        reason_key=reason_key,
+        clean_entity_id=clean_entity_id,
+        clean_device_id=clean_device_id,
+        role=role,
+        target_entity_id=target_entity_id,
+        from_state=from_state,
+        to_state=to_state,
+        clean_priority=clean_priority,
+        detail=detail,
+        from_manual_hold=from_manual_hold,
+        manual=manual,
+    )
+
+    resolved_entry_id = _resolve_activity_entry_id(
+        hass,
+        entry_id=entry_id,
+        entity_id=clean_entity_id,
+    )
+    if clean_entity_id is None and clean_device_id is None and resolved_entry_id is not None:
+        payload["entry_id"] = resolved_entry_id
+        if (clean_subentry_id := opt_str(subentry_id)) is not None:
+            payload["subentry_id"] = clean_subentry_id
+
+    # Pre-create context and timestamp before firing so the in-memory ringbuffer and Recorder
+    # share identical ULID context_id and time_fired_ts for exact deduplication.
+    resolved_context = context if context is not None else Context()
+    fired_ts = time.time()
+    hass.bus.async_fire(
+        EVENT_KRAUT_CONTROL_ACTIVITY,
+        payload,
+        context=resolved_context,
+        time_fired=fired_ts,
+    )
+
+    if (buf := _get_or_create_activity_buffer(hass)) is not None:
+        buf.append(
+            RecordedActivityEvent(
+                time_fired_ts=fired_ts,
+                context_id=canonicalize_context_id(resolved_context.id),
+                data=MappingProxyType(dict(payload)),
+                entry_id=resolved_entry_id,
+            )
+        )
+
+    _notify_activity_subscribers(
+        hass,
+        entry_id=resolved_entry_id,
+        kind=payload["kind"],
+        reason_key=payload["reason_key"],
+        priority=clean_priority,
+    )
 
 
 @callback
@@ -631,7 +1059,7 @@ def async_fire_command_event(
     if (clean_reason := opt_str(reason_key)) is not None:
         payload["reason_key"] = clean_reason
     if (clean_target := opt_str(target_entity_id)) is not None:
-        payload["target_entity_id"] = clean_target
+        payload["target_entity_id"] = strip_actuator_role_prefix(clean_target)
     if (clean_detail := opt_str(detail)) is not None:
         payload["detail"] = clean_detail
     if manual:

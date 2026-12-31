@@ -534,11 +534,11 @@ async def test_dashboard_field_guide_bilingual_toggle_and_path_collision(
     await hass.async_block_till_done()
 
     # German Home Assistant language renders localized Kraut-Guide tab & effective AKF-capped RH
-    # Single tent produces main view + 2 subviews (-journal, -devices) + Field Guide + Settings (= 5 views)
+    # Single tent produces main view + 3 subviews (-journal, -devices, -activity) + Field Guide + Settings (= 6 views)
     hass.config.language = "de"
     dash_de = build_dashboard_config(hass, include_settings=True)
     paths = [v["path"] for v in dash_de["views"]]
-    assert len(paths) == len(set(paths)) == 5
+    assert len(paths) == len(set(paths)) == 6
     assert paths[-2] == FIELD_GUIDE_VIEW_PATH
     assert paths[-1] == "settings"
     assert dash_de["views"][-2]["title"] == "Kraut-Guide"
@@ -552,12 +552,15 @@ async def test_dashboard_field_guide_bilingual_toggle_and_path_collision(
     assert sidebar_cards[3]["type"] == "custom:kraut-control-phase-tip-card"
     assert sidebar_cards[3]["growbox"] == "Field Guide"
     assert sidebar_cards[3]["show_header"] is False
-    # 24-h Activity logbook moved from cramped Journal sidebar to full-width Devices subview
+    # Control activity lives in its dedicated -activity subview (custom:kraut-control-activity-card)
     assert not any(c.get("heading") == "Aktivität" for c in sidebar_cards)
-    devices_sub = next(v for v in dash_de["views"] if str(v["path"]).endswith("-devices"))
+    activity_sub = next(v for v in dash_de["views"] if str(v["path"]).endswith("-activity"))
+    assert activity_sub["subview"] is True
+    assert activity_sub["back_path"] == dash_de["views"][0]["path"]
     assert any(
-        sec.get("column_span") == 2 and any(c.get("heading") == "Aktivität" for c in sec["cards"])
-        for sec in devices_sub["sections"]
+        sec.get("column_span") == 2
+        and any(c.get("type") == "custom:kraut-control-activity-card" for c in sec["cards"])
+        for sec in activity_sub["sections"]
     )
     live_tip = build_phase_tip_response(hass, growbox="Field Guide", language="de")
     assert_matches_typeddict(live_tip, PhaseTipPayload, label="live_tip")
@@ -663,7 +666,7 @@ async def test_dashboard_field_guide_bilingual_toggle_and_path_collision(
     await hass.async_block_till_done()
 
     dash_hidden = build_dashboard_config(hass, include_settings=True)
-    assert len(dash_hidden["views"]) == 4
+    assert len(dash_hidden["views"]) == 5
     assert all(v["path"] != FIELD_GUIDE_VIEW_PATH for v in dash_hidden["views"])
     hidden_journal = next(v for v in dash_hidden["views"] if str(v["path"]).endswith("-journal"))
     hidden_journal_cards = [c for sec in hidden_journal["sections"] for c in sec["cards"]]

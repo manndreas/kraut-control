@@ -2,7 +2,7 @@
  * Automated Shadow-DOM WCAG 2.2 AA browser accessibility audit in real Chromium.
  *
  * Complements `a11y_contrast.browser.test.ts` (WCAG 2.1 AA color contrast,
- * IACVT token probes, and tooltip halo clearance) by auditing all 14
+ * IACVT token probes, and tooltip halo clearance) by auditing all 15
  * KrautControl cards, key secondary layouts/states, `<kc-tooltip>`, and
  * `<kc-priority-badge>` across:
  *   1. Accessible names, `<h2>` card heading landmarks, Label in Name (2.5.3),
@@ -22,6 +22,7 @@
 import { describe, expect, it } from "vitest";
 import { commands, page, userEvent } from "vitest/browser";
 
+import "../../src/cards/activity/activity-card.ts";
 import "../../src/cards/actuators/actuators-card.ts";
 import "../../src/cards/camera/camera-card.ts";
 import "../../src/cards/climate_chart/climate-chart-card.ts";
@@ -42,6 +43,8 @@ import { KrautControlTooltip } from "../../src/components/tooltip.ts";
 import type { HomeAssistant } from "../../src/types.ts";
 import {
   createMockHass,
+  makeActivityEventItem,
+  makeActivityHistoryPayload,
   makeActuatorDevice,
   makeActuatorSensor,
   makeActuatorsPayload,
@@ -126,7 +129,8 @@ type KrautCardTag =
   | "kraut-control-journal-card"
   | "kraut-control-phase-tip-card"
   | "kraut-control-field-guide-card"
-  | "kraut-control-settings-card";
+  | "kraut-control-settings-card"
+  | "kraut-control-activity-card";
 
 interface KrautCardElement extends HTMLElement {
   hass: HomeAssistant | null | undefined;
@@ -661,7 +665,7 @@ function describeAnimation(label: string, anim: Animation): string {
 }
 
 // ---------------------------------------------------------------------------
-// Fixture Builders for All 14 Cards + Secondary States
+// Fixture Builders for All 15 Cards + Secondary States
 // ---------------------------------------------------------------------------
 
 function makeSampleChartHistory(
@@ -1043,7 +1047,7 @@ function makeDeterministicJournalHass(): HomeAssistant {
   }).hass;
 }
 
-function buildAllFourteenCardSpecs(fgLocaleUrl: string): readonly CardAuditSpec[] {
+function buildAllFifteenCardSpecs(fgLocaleUrl: string): readonly CardAuditSpec[] {
   return [
     {
       id: "status",
@@ -1423,11 +1427,158 @@ function buildAllFourteenCardSpecs(fgLocaleUrl: string): readonly CardAuditSpec[
         }).hass,
       waitForSelector: "[data-settings-search]",
     },
+    {
+      id: "activity",
+      tag: "kraut-control-activity-card",
+      expectHeading: true,
+      config: {
+        type: "custom:kraut-control-activity-card",
+        scope: "growbox",
+        growbox: "Flower Tent 1",
+        default_range: "24h",
+        show_header: true,
+        field_guide_path: "/kraut-control/field-guide",
+        language: "en",
+      },
+      makeHass: () =>
+        createMockHass({
+          payload: makeActivityHistoryPayload({
+            server_now_utc: FIXED_NOW_ISO,
+            include_linked_lung_room: true,
+            truncated: true,
+          }),
+        }).hass,
+      waitForSelector: ".ah-row",
+    },
   ];
 }
 
 function buildSecondaryVariantSpecs(fgLocaleUrl: string): readonly CardAuditSpec[] {
   return [
+    {
+      id: "activity_no_header",
+      tag: "kraut-control-activity-card",
+      expectHeading: true,
+      config: {
+        type: "custom:kraut-control-activity-card",
+        scope: "all",
+        default_range: "7d",
+        show_header: false,
+        language: "en",
+      },
+      makeHass: () =>
+        createMockHass({
+          payload: makeActivityHistoryPayload({
+            scope: "all",
+            range: "7d",
+            server_now_utc: FIXED_NOW_ISO,
+            recorder_unavailable: true,
+            items: [
+              makeActivityEventItem({
+                id: "ev-wcag-p0",
+                timestamp_utc: "2026-06-15T11:50:00+00:00",
+                category: "safety",
+                kind: "safety",
+                priority: "P0",
+                message: "Thermal cutoff engaged on grow light",
+                target_entity_id: "light.grow_light",
+                marker_tone: "critical",
+              }),
+              makeActivityEventItem({
+                id: "ev-wcag-static",
+                timestamp_utc: "2026-06-14T10:15:00+00:00",
+                category: "manual_lifecycle",
+                kind: "phase_change",
+                priority: null,
+                message: "Growth phase switched to Late Flower",
+                target_entity_id: null,
+                entity_id: null,
+              }),
+            ],
+          }),
+        }).hass,
+      waitForSelector: ".ah-row",
+    },
+    {
+      id: "climate_chart_markers",
+      tag: "kraut-control-climate-chart-card",
+      expectHeading: true,
+      config: {
+        growbox: "Flower Tent 1",
+        show_header: true,
+        default_metric: "vpd",
+        default_range: "24h",
+        activity_path: "/kraut-control/flower-tent-1-activity",
+        language: "en",
+      },
+      makeHass: () => {
+        const nowMs = Date.now();
+        const nowIso = new Date(nowMs).toISOString();
+        const targets = makeClimateTargetsPayload({
+          server_now_utc: nowIso,
+        });
+        const history = {
+          "sensor.browser_tent_leaf_vpd": [
+            { s: "1.08", lu: (nowMs - 3_600_000 * 16) / 1000 },
+            { s: "1.14", lu: (nowMs - 3_600_000 * 6) / 1000 },
+            { s: "1.18", lu: (nowMs - 60_000) / 1000 },
+          ],
+        };
+        const activityRes = makeActivityHistoryPayload({
+          scope: "growbox",
+          range: "24h",
+          server_now_utc: nowIso,
+          markers: [
+            {
+              id: "wcag-m1",
+              timestamp_utc: new Date(nowMs - 4 * 3_600_000).toISOString(),
+              tone: "critical",
+              kind: "safety",
+              reason_key: "mold_guard_purge",
+              icon: "mdi:alert",
+              message: "Mold guard purge engaged",
+              zone_name: "Flower Tent 1",
+              priority: "P1",
+            },
+            {
+              id: "wcag-m2",
+              timestamp_utc: new Date(nowMs - 4 * 3_600_000 + 180_000).toISOString(),
+              tone: "warning",
+              kind: "safety",
+              reason_key: "mold_guard_purge",
+              icon: "mdi:fan",
+              message: "Exhaust stepped up to 80%",
+              zone_name: "Flower Tent 1",
+              priority: "P1",
+            },
+            {
+              id: "wcag-m3",
+              timestamp_utc: new Date(nowMs - 14 * 3_600_000).toISOString(),
+              tone: "info",
+              kind: "phase_change",
+              reason_key: "phase_change",
+              icon: "mdi:sprout",
+              message: "Phase switched to Early Flower",
+              zone_name: "Flower Tent 1",
+              priority: null,
+            },
+          ],
+        });
+        return createMockHass({
+          states: {
+            "sensor.browser_tent_leaf_vpd": { state: "1.18" },
+            "sensor.browser_tent_temp": { state: "24.5" },
+            "sensor.browser_tent_rh": { state: "54.0" },
+          },
+          callWS: async (msg) => {
+            if (msg.type === "kraut_control/climate_targets") return targets;
+            if (msg.type === "kraut_control/activity_history") return activityRes;
+            return history;
+          },
+        }).hass;
+      },
+      waitForSelector: ".cc-event-pin",
+    },
     {
       id: "run_compact",
       tag: "kraut-control-run-card",
@@ -1730,11 +1881,11 @@ function buildSecondaryVariantSpecs(fgLocaleUrl: string): readonly CardAuditSpec
 // ---------------------------------------------------------------------------
 
 describe("WCAG 2.2 AA — Accessible Names, Headings, Label in Name & ARIA Semantics (4.1.2 / 1.3.1 / 2.5.3)", () => {
-  it("enforces h2 landmarks, non-empty accessible names, Label in Name, unique IDs, and valid ARIA across all 14 cards and secondary states", async () => {
+  it("enforces h2 landmarks, non-empty accessible names, Label in Name, unique IDs, and valid ARIA across all 15 cards and secondary states", async () => {
     const fgUrl = "/__browser_wcag_aria_fg";
     const restoreFetch = installFieldGuideLocaleFetchMock(fgUrl);
     try {
-      const specs = [...buildAllFourteenCardSpecs(fgUrl), ...buildSecondaryVariantSpecs(fgUrl)];
+      const specs = [...buildAllFifteenCardSpecs(fgUrl), ...buildSecondaryVariantSpecs(fgUrl)];
       const violations: string[] = [];
 
       for (const spec of specs) {
@@ -2152,11 +2303,11 @@ describe("WCAG 2.2 AA — Keyboard Operability, Focus Visibility & Escape Dismis
     { label: "desktop Light (1280px)", width: 1280, hostWidth: 960, dark: false },
     { label: "mobile Dark (360px)", width: 360, hostWidth: 344, dark: true },
   ] as const) {
-    it(`tabs cleanly through all 14 cards at ${scenario.label} with >= 2px high-contrast :focus-visible outline, unobscured focus, and zero keyboard trap`, async () => {
+    it(`tabs cleanly through all 15 cards at ${scenario.label} with >= 2px high-contrast :focus-visible outline, unobscured focus, and zero keyboard trap`, async () => {
       const fgUrl = `/__browser_wcag_kbd_${scenario.width}`;
       const restoreFetch = installFieldGuideLocaleFetchMock(fgUrl);
       try {
-        const specs = buildAllFourteenCardSpecs(fgUrl);
+        const specs = buildAllFifteenCardSpecs(fgUrl);
         const focusViolations: string[] = [];
 
         for (const spec of specs) {
@@ -2559,11 +2710,11 @@ describe("WCAG 2.2 AA — Keyboard Operability, Focus Visibility & Escape Dismis
 
 describe("WCAG 2.2 AA — Touch Target Size >= 24×24 CSS px (SC 2.5.8)", () => {
   for (const width of [360, 1280] as const) {
-    it(`enforces >= 24×24px interactive touch targets across all 14 cards and secondary states at ${width}px`, async () => {
+    it(`enforces >= 24×24px interactive touch targets across all 15 cards and secondary states at ${width}px`, async () => {
       const fgUrl = `/__browser_wcag_targets_${width}`;
       const restoreFetch = installFieldGuideLocaleFetchMock(fgUrl);
       try {
-        const specs = [...buildAllFourteenCardSpecs(fgUrl), ...buildSecondaryVariantSpecs(fgUrl)];
+        const specs = [...buildAllFifteenCardSpecs(fgUrl), ...buildSecondaryVariantSpecs(fgUrl)];
         const violations: string[] = [];
         let measuredTooltips = 0;
 
@@ -2787,11 +2938,11 @@ describe("WCAG 2.2 AA — Reduced Motion (2.3.3)", () => {
 
 describe("WCAG 2.2 AA — Mobile 320px / 360px Reflow & RTL Zero Overflow (1.4.10)", () => {
   for (const width of [320, 360] as const) {
-    it(`renders all 14 cards, secondary states, and shared components under dir="rtl" at ${width}px with zero horizontal overflow`, async () => {
+    it(`renders all 15 cards, secondary states, and shared components under dir="rtl" at ${width}px with zero horizontal overflow`, async () => {
       const fgUrl = `/__browser_wcag_rtl_${width}`;
       const restoreFetch = installFieldGuideLocaleFetchMock(fgUrl);
       try {
-        const specs = [...buildAllFourteenCardSpecs(fgUrl), ...buildSecondaryVariantSpecs(fgUrl)];
+        const specs = [...buildAllFifteenCardSpecs(fgUrl), ...buildSecondaryVariantSpecs(fgUrl)];
         const hostWidth = width - 16;
         document.documentElement.dir = "rtl";
 

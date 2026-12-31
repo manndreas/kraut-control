@@ -191,6 +191,12 @@ def test_ws_type_constants_match_typescript_frontend_usage() -> None:
         (spec.subscribe_type, spec.ws_type)
         for spec in ws_api.WIDGET_COMMAND_SPECS
         if spec.subscribe_type is not None
+    } | {
+        # Registered via dedicated async handlers in ws_api.py (Recorder executor query).
+        (
+            frontend_const.WS_TYPE_SUBSCRIBE_ACTIVITY_HISTORY,
+            frontend_const.WS_TYPE_ACTIVITY_HISTORY,
+        ),
     }
     assert ts_sub_pairs == backend_sub_pairs
 

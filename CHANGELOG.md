@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Unified Control Activity History & Climate-Chart Event Markers:** Replaced
+  the scattered native Home Assistant Logbook cards with a dedicated Material 3
+  **Control Activity** view (`custom:kraut-control-activity-card`) reachable
+  from a subtle history button in each Growbox Cockpit heading, **Devices &
+  Control**, **Lung Room**, and multi-tent **Overview** — complete with `6h /
+  24h / 7d` windows, **Safety · Climate · Irrigation · Manual & Phases**
+  filters, zone switching, live updates without extra Recorder writes, and
+  optional curated event markers directly on the **Climate History** chart
+  (showing `P0`/`P1` protections, pre-dark purges, maintenance/door/window
+  pauses, manual holds, and phase changes in the chart tooltip).
+
 ## [0.15.0] - 2026-12-31
 
 ### Upgrade Notes

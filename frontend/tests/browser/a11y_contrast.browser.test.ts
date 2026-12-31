@@ -1,5 +1,5 @@
 /**
- * Real-Chromium WCAG 2.1 AA contrast suite across all 14 KrautControl cards
+ * Real-Chromium WCAG 2.1 AA contrast suite across all 15 KrautControl cards
  * (Light & Dark Home Assistant themes) plus computed-style regression tests for
  * hover specificity, WCAG 2.5.8 target sizes, and WCAG 1.4.13 hoverable tooltips.
  */
@@ -8,6 +8,7 @@ import { html, LitElement } from "lit";
 import { describe, expect, it } from "vitest";
 import { commands, userEvent } from "vitest/browser";
 
+import { KrautControlActivityCard } from "../../src/cards/activity/activity-card.ts";
 import { KrautControlActuatorsCard } from "../../src/cards/actuators/actuators-card.ts";
 import { KrautControlCameraCard } from "../../src/cards/camera/camera-card.ts";
 import { KrautControlClimateChartCard } from "../../src/cards/climate_chart/climate-chart-card.ts";
@@ -33,6 +34,8 @@ import {
 } from "../../src/styles/tokens.ts";
 import {
   createMockHass,
+  makeActivityEventItem,
+  makeActivityHistoryPayload,
   makeActuatorDevice,
   makeActuatorSensor,
   makeActuatorsPayload,
@@ -4243,6 +4246,136 @@ describe("KC_TOKENS IACVT sentinel, Porter-Duff nested tonal compositing & place
         }
       } finally {
         restoreFetch();
+      }
+    },
+  );
+
+  it.each(THEME_CASES)(
+    "verifies activity history card text, controls, banners, and static P0-P4 chips in $mode HA theme",
+    async ({ apply, mode }) => {
+      const cardBg = apply();
+      const ah = new KrautControlActivityCard();
+      ah.setConfig({
+        scope: "growbox",
+        growbox: "Flower Tent 1",
+        include_linked_lung_room: true,
+        default_range: "24h",
+        show_header: true,
+        language: "en",
+      });
+      const mAh = mountInWrapper(540, ah);
+      try {
+        ah.hass = createMockHass({
+          payload: makeActivityHistoryPayload({
+            include_linked_lung_room: true,
+            recorder_unavailable: true,
+            truncated: true,
+            items: [
+              makeActivityEventItem({
+                id: "c-p0",
+                timestamp_utc: "2026-06-15T11:55:00+00:00",
+                category: "safety",
+                kind: "safety",
+                priority: "P0",
+                message: "Thermal emergency cutoff triggered",
+                marker_tone: "critical",
+              }),
+              makeActivityEventItem({
+                id: "c-p1",
+                timestamp_utc: "2026-06-15T11:40:00+00:00",
+                category: "safety",
+                kind: "safety",
+                priority: "P1",
+                message: "Mold ceiling purge activated",
+                marker_tone: "warning",
+              }),
+              makeActivityEventItem({
+                id: "c-p2",
+                timestamp_utc: "2026-06-15T11:10:00+00:00",
+                category: "irrigation",
+                kind: "actuator",
+                priority: "P2",
+                message: "Coco Drip Zone pulsed for 12 s",
+              }),
+              makeActivityEventItem({
+                id: "c-p3",
+                timestamp_utc: "2026-06-14T20:15:00+00:00",
+                category: "climate",
+                kind: "actuator",
+                priority: "P3",
+                message: "Exhaust fan stepped down to 40%",
+              }),
+              makeActivityEventItem({
+                id: "c-p4",
+                timestamp_utc: "2026-06-14T09:00:00+00:00",
+                zone_kind: "lung_room",
+                zone_id: "room_grow",
+                zone_name: "Grow Room",
+                category: "manual_lifecycle",
+                kind: "phase_change",
+                priority: "P4",
+                message: "Lung Room paused while window open",
+                manual: true,
+              }),
+            ],
+          }),
+        }).hass;
+        await waitForShadow(ah, ".ah-prio.prio-p4");
+        const ahRoot = requireShadow(ah, `${mode} activity card`);
+
+        assertTextContrast(
+          ahRoot.querySelector(".kc-card-title"),
+          cardBg,
+          `${mode} activity title`,
+        );
+        assertTextContrast(ahRoot.querySelector(".kc-badge"), cardBg, `${mode} activity subtitle`);
+        for (const btn of ahRoot.querySelectorAll(".kc-seg-btn")) {
+          assertTextContrast(btn, cardBg, `${mode} activity range btn`);
+        }
+        const zoneSelect = queryRequired<HTMLSelectElement>(
+          ahRoot,
+          "select.ah-zone-select",
+          `${mode} activity`,
+        );
+        assertTextContrast(zoneSelect, cardBg, `${mode} activity zone select`);
+        for (const chip of ahRoot.querySelectorAll(".ah-filter-chip")) {
+          assertTextContrast(chip, cardBg, `${mode} activity filter chip`);
+        }
+        for (const banner of ahRoot.querySelectorAll(".ah-banner")) {
+          assertTextContrast(banner, cardBg, `${mode} activity banner`);
+          assertIconContrast(
+            banner.querySelector("ha-icon"),
+            cardBg,
+            `${mode} activity banner icon`,
+          );
+        }
+        for (const heading of ahRoot.querySelectorAll(".ah-day-heading")) {
+          assertTextContrast(heading, cardBg, `${mode} activity day heading`);
+        }
+        for (const timeEl of ahRoot.querySelectorAll(".ah-time")) {
+          assertTextContrast(timeEl, cardBg, `${mode} activity timestamp`);
+        }
+        for (const msgEl of ahRoot.querySelectorAll(".ah-msg")) {
+          assertTextContrast(msgEl, cardBg, `${mode} activity message`);
+        }
+        for (const zoneTag of ahRoot.querySelectorAll(".ah-zone-tag")) {
+          assertTextContrast(zoneTag, cardBg, `${mode} activity zone tag`);
+        }
+        for (const prioEl of ahRoot.querySelectorAll(".ah-prio")) {
+          assertTextContrast(prioEl, cardBg, `${mode} activity static priority chip`);
+        }
+        for (const iconWrap of ahRoot.querySelectorAll(".ah-icon")) {
+          assertIconContrast(
+            iconWrap.querySelector("ha-icon"),
+            cardBg,
+            `${mode} activity row icon`,
+          );
+        }
+        assertZeroOverflow(
+          requireShadow(ah, `${mode} activity`).querySelector("ha-card") as HTMLElement,
+        );
+      } finally {
+        mAh.cleanup();
       }
     },
   );

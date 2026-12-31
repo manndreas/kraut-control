@@ -4,9 +4,11 @@ import {
   buildClimatePlotModel,
   buildSegmentedAreaPath,
   buildSegmentedPolylinePath,
+  clusterChartActivityMarkers,
   createPlotScales,
 } from "../src/cards/climate_chart/plot_model.ts";
 import { PLOT_H, PLOT_W, parseHistorySegments } from "../src/cards/climate_chart/series.ts";
+import type { ActivityChartMarkerPayload, ActivityMarkerTone } from "../src/generated/ws_types.ts";
 import type {
   ClimateChartPoint,
   ClimateProbeInfo,
@@ -716,5 +718,225 @@ describe("climate_chart/plot_model invalid windows, corrupt bands, RH ceiling & 
     expect(rightDay.hover!.isDark).toBe(false);
     expect(rightDay.hover!.tooltipOnLeft).toBe(true);
     expect(rightDay.hover!.targetBand).toEqual([23.0, 26.0]);
+  });
+});
+
+function makeMarker(
+  offsetMin: number,
+  overrides: Partial<ActivityChartMarkerPayload> = {},
+): ActivityChartMarkerPayload {
+  return {
+    id: `m-${offsetMin}`,
+    timestamp_utc: new Date(BASE_START_MS + offsetMin * 60_000).toISOString(),
+    tone: "info",
+    kind: "manual_hold",
+    reason_key: "paused_tending",
+    icon: "mdi:pause-circle-outline",
+    message: `Event at +${offsetMin}m`,
+    zone_name: "Kraut Tent",
+    priority: null,
+    ...overrides,
+  };
+}
+
+describe("climate_chart/plot_model activity marker clustering and pointer/Voronoi hover matching", () => {
+  it("filters out-of-window markers, clusters at 5%/6% thresholds, clamps edges to [2, 98], and ranks tones", () => {
+    const scales = createPlotScales(BASE_START_MS, BASE_END_MS, 0, 100);
+    expect(
+      clusterChartActivityMarkers([], {
+        startMs: BASE_START_MS,
+        endMs: BASE_END_MS,
+        xOf: scales.xOf,
+      }),
+    ).toEqual([]);
+    expect(
+      clusterChartActivityMarkers([makeMarker(60)], {
+        startMs: BASE_END_MS,
+        endMs: BASE_START_MS,
+        xOf: scales.xOf,
+      }),
+    ).toEqual([]);
+
+    // 6h window = 360 min -> 5% of PLOT_W = 18 min (20 SVG units), 6% = 21.6 min (24 SVG units).
+    const markers: ActivityChartMarkerPayload[] = [
+      makeMarker(-10, { id: "before" }),
+      makeMarker(370, { id: "after" }),
+      makeMarker(0, { id: "edge-start", tone: "neutral" }),
+      // Cluster around ~120 min: +120m (info) and +135m (critical, dx = 16.7 <= 20) merge,
+      // then +148m (warning, dx from center 127.5m = 20.5m = 22.8 SVG units <= 24) also merges!
+      makeMarker(120, { id: "c1", tone: "info", message: "Info event" }),
+      makeMarker(135, { id: "c2", tone: "critical", priority: "P0", message: "Critical event" }),
+      makeMarker(148, { id: "c3", tone: "warning", priority: "P1", message: "Warning event" }),
+      // Separate marker far enough beyond 6% threshold (> 24 units from cluster center ~134.3m)
+      makeMarker(210, { id: "mid-solo", tone: "warning" }),
+      makeMarker(360, { id: "edge-end", tone: "toString" as ActivityMarkerTone }),
+    ];
+
+    const clusters = clusterChartActivityMarkers(markers, {
+      startMs: BASE_START_MS,
+      endMs: BASE_END_MS,
+      xOf: scales.xOf,
+    });
+
+    expect(clusters).toHaveLength(4);
+    expect(clusters[0].x).toBe(0);
+    expect(clusters[0].xPct).toBe(2);
+    expect(clusters[0].count).toBe(1);
+
+    expect(clusters[1].count).toBe(3);
+    expect(clusters[1].tone).toBe("critical");
+    expect(clusters[1].items.map((m) => m.id)).toEqual(["c2", "c3", "c1"]);
+
+    expect(clusters[2].count).toBe(1);
+    expect(clusters[2].tone).toBe("warning");
+
+    expect(clusters[3].x).toBe(PLOT_W);
+    expect(clusters[3].xPct).toBe(98);
+
+    // Non-finite xOf or malformed marker entries are dropped cleanly.
+    const hostileClusters = clusterChartActivityMarkers(
+      [
+        null as unknown as ActivityChartMarkerPayload,
+        { ...makeMarker(30), timestamp_utc: "not-a-date" },
+        makeMarker(60),
+      ],
+      {
+        startMs: BASE_START_MS,
+        endMs: BASE_END_MS,
+        xOf: () => Number.NaN,
+      },
+    );
+    expect(hostileClusters).toEqual([]);
+  });
+
+  it("matches markers by pointer timestamp across a 90-minute flat sensor gap and by Voronoi interval on keyboard scrub", () => {
+    // Only two sensor samples 5 hours apart (simulating a long flat sensor gap in the middle).
+    const sparsePoints: ClimateChartPoint[] = [
+      { t: BASE_START_MS + 30 * 60_000, v: 24.0 },
+      { t: BASE_START_MS + 330 * 60_000, v: 24.0 },
+    ];
+    const markers = [
+      makeMarker(5, { id: "m-early", tone: "info", message: "Early event" }),
+      makeMarker(180, {
+        id: "m-midgap",
+        tone: "critical",
+        priority: "P0",
+        message: "Mid-gap event",
+      }),
+      makeMarker(355, { id: "m-late", tone: "warning", priority: "P1", message: "Late event" }),
+    ];
+
+    // Pointer directly on the mid-gap marker (150 min away from the nearest sensor sample!)
+    // MUST still match via hoverPointerMs (<= 3% of spanMs = 10.8 min).
+    const midGapMs = BASE_START_MS + 180 * 60_000;
+    const pointerHit = buildClimatePlotModel(
+      makeArgs({
+        points: sparsePoints,
+        markers,
+        showEvents: true,
+        hoverIdx: 0,
+        hoverViaKeyboard: false,
+        hoverPointerMs: midGapMs + 5 * 60_000,
+      }),
+    );
+    expect(pointerHit.hover?.matchedMarkers.map((m) => m.id)).toEqual(["m-midgap"]);
+    expect(pointerHit.hover?.activeClusterIdx).toBe(1);
+
+    // Pointer far from any marker (> 3% of spanMs) matches nothing.
+    const pointerMiss = buildClimatePlotModel(
+      makeArgs({
+        points: sparsePoints,
+        markers,
+        showEvents: true,
+        hoverIdx: 0,
+        hoverViaKeyboard: false,
+        hoverPointerMs: BASE_START_MS + 100 * 60_000,
+      }),
+    );
+    expect(pointerMiss.hover?.matchedMarkers).toEqual([]);
+    expect(pointerMiss.hover?.activeClusterIdx).toBeNull();
+
+    // Pointer fallback when hoverPointerMs is null uses hoverPt.t.
+    const pointerFallback = buildClimatePlotModel(
+      makeArgs({
+        points: sparsePoints,
+        markers: [makeMarker(32, { id: "m-near-pt", tone: "warning" })],
+        showEvents: true,
+        hoverIdx: 0,
+        hoverViaKeyboard: false,
+        hoverPointerMs: null,
+      }),
+    );
+    expect(pointerFallback.hover?.matchedMarkers.map((m) => m.id)).toEqual(["m-near-pt"]);
+
+    // Keyboard scrubbing reaches 100% of markers via Voronoi half-intervals across [startMs, endMs].
+    const reachableIds = new Set<string>();
+    for (let idx = 0; idx < sparsePoints.length; idx += 1) {
+      const kbModel = buildClimatePlotModel(
+        makeArgs({
+          points: sparsePoints,
+          markers,
+          showEvents: true,
+          hoverIdx: idx,
+          hoverViaKeyboard: true,
+        }),
+      );
+      for (const m of kbModel.hover?.matchedMarkers ?? []) {
+        reachableIds.add(m.id);
+      }
+    }
+    expect(reachableIds).toEqual(new Set(["m-early", "m-midgap", "m-late"]));
+
+    // Multiple clusters in the same Voronoi interval merge and sort by severity then newest timestamp.
+    const multiVoronoi = buildClimatePlotModel(
+      makeArgs({
+        points: [
+          { t: BASE_START_MS + 30 * 60_000, v: 24.0 },
+          { t: Number.NaN, v: 24.0 },
+          { t: BASE_START_MS + 330 * 60_000, v: 24.0 },
+        ],
+        markers: [
+          makeMarker(10, { id: "v-info-old", tone: "info" }),
+          makeMarker(60, { id: "v-info-new", tone: "info" }),
+          makeMarker(120, { id: "v-crit", tone: "critical", priority: "P0" }),
+        ],
+        showEvents: true,
+        hoverIdx: 0,
+        hoverViaKeyboard: true,
+      }),
+    );
+    expect(multiVoronoi.hover?.matchedMarkers.map((m) => m.id)).toEqual([
+      "v-crit",
+      "v-info-new",
+      "v-info-old",
+    ]);
+    expect(multiVoronoi.hover?.activeClusterIdx).toBe(0);
+
+    // Pointer hovering right half across a sparse gap flips tooltipOnLeft from hoverPointerMs
+    const rightPointerHit = buildClimatePlotModel(
+      makeArgs({
+        points: sparsePoints,
+        markers,
+        showEvents: true,
+        hoverIdx: 0,
+        hoverViaKeyboard: false,
+        hoverPointerMs: BASE_START_MS + 350 * 60_000,
+      }),
+    );
+    expect(rightPointerHit.hover?.tooltipOnLeft).toBe(true);
+
+    // showEvents: false suppresses clusters and hover matchedMarkers completely.
+    const hiddenEvents = buildClimatePlotModel(
+      makeArgs({
+        points: sparsePoints,
+        markers,
+        showEvents: false,
+        hoverIdx: 0,
+        hoverViaKeyboard: true,
+      }),
+    );
+    expect(hiddenEvents.activityClusters).toEqual([]);
+    expect(hiddenEvents.hover?.matchedMarkers).toEqual([]);
+    expect(hiddenEvents.hover?.activeClusterIdx).toBeNull();
   });
 });

@@ -546,9 +546,9 @@ describe("lazy_wrappers lifecycle, races, security, and parity", () => {
     host.remove();
   });
 
-  test("keeps all 14 CARD_METAS registered in parity with defensive getGridOptions copies", () => {
+  test("keeps all 15 CARD_METAS registered in parity with defensive getGridOptions copies", () => {
     registerAllLazyCards();
-    assert.equal(CARD_METAS.length, 14);
+    assert.equal(CARD_METAS.length, 15);
     for (const meta of CARD_METAS) {
       assert.ok(customElements.get(meta.tagName), `missing wrapper for ${meta.tagName}`);
       const matches = (window.customCards ?? []).filter((entry) => entry.type === meta.tagName);

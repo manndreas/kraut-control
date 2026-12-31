@@ -103,6 +103,7 @@ from custom_components.kraut_control.frontend import schemas as ws_schemas
 from custom_components.kraut_control.frontend import subscriptions as ws_subscriptions
 from custom_components.kraut_control.frontend.const import (
     WS_TYPE_ACKNOWLEDGE_FIRE_SHUTDOWN,
+    WS_TYPE_ACTIVITY_HISTORY,
     WS_TYPE_ACTUATOR_OVERVIEW,
     WS_TYPE_AI_UPLOAD_PHOTO,
     WS_TYPE_CAMERA_OVERVIEW,
@@ -126,10 +127,12 @@ from custom_components.kraut_control.frontend.const import (
     WS_TYPE_SETTINGS_CATALOG,
     WS_TYPE_SNOOZE_ACTION_HINT,
     WS_TYPE_STATUS_TELEMETRY,
+    WS_TYPE_SUBSCRIBE_ACTIVITY_HISTORY,
     WS_TYPE_UPDATE_SETTING,
 )
 from custom_components.kraut_control.frontend.schemas import (
     AcknowledgeFireShutdownPayload,
+    ActivityHistoryPayload,
     ActuatorOverviewPayload,
     AiUploadPhotoPayload,
     CameraOverviewPayload,
@@ -210,6 +213,11 @@ _CARD_CONFIG_ONLY_FIELDS: Final[Mapping[type[Any], frozenset[str]]] = MappingPro
 
 # Closed-domain schema Literal aliases whose full value set must be exercised by live payloads.
 _EXHAUSTED_LITERAL_ALIASES: Final[tuple[typing.TypeAliasType, ...]] = (
+    ws_schemas.ActivityCategory,
+    ws_schemas.ActivityHistoryRange,
+    ws_schemas.ActivityHistoryScope,
+    ws_schemas.ActivityMarkerTone,
+    ws_schemas.ActivityZoneKind,
     ws_schemas.ActuatorScope,
     ws_schemas.CalibrationSensorScope,
     ws_schemas.CameraCaptureBlockReason,
@@ -271,6 +279,8 @@ _CUSTOM_WS_TYPES: Final[frozenset[str]] = frozenset(
         WS_TYPE_RESET_SETUP_RECOMMENDATIONS,
         WS_TYPE_ACKNOWLEDGE_FIRE_SHUTDOWN,
         WS_TYPE_ISSUE_REPORT,
+        WS_TYPE_ACTIVITY_HISTORY,
+        WS_TYPE_SUBSCRIBE_ACTIVITY_HISTORY,
     }
 )
 
@@ -2163,6 +2173,177 @@ async def _validate_mother_and_cuttings_ws_contracts(
     )
 
 
+async def _validate_activity_history_ws_contracts(
+    hass: HomeAssistant,
+    entry: Any,
+    name: str,
+    coverage: _ContractCoverage,
+) -> None:
+    """Validate activity_history one-shot & subscribe payloads across all categories and tones."""
+    from custom_components.kraut_control.activity_log import (
+        async_fire_activity_event,
+        resolve_device_and_status_entity,
+    )
+
+    coord = entry.runtime_data.coordinator
+    tent_dev_id, tent_status_eid = resolve_device_and_status_entity(
+        hass,
+        entry_id=entry.entry_id,
+        status_key="status",
+    )
+    lung_sub = coord.lung_room_subentry
+    assert lung_sub is not None
+    lr_dev_id, lr_status_eid = resolve_device_and_status_entity(
+        hass,
+        entry_id=entry.entry_id,
+        status_key="lung_room_status",
+        subentry_id=lung_sub.subentry_id,
+    )
+
+    # Seed events spanning all 4 categories and all 4 marker tones on tent + lung room.
+    seed_events: tuple[dict[str, Any], ...] = (
+        {
+            "name": name,
+            "kind": "safety",
+            "reason_key": "water_leak_detected",
+            "entity_id": tent_status_eid,
+            "device_id": tent_dev_id,
+            "priority": "P0",
+        },
+        {
+            "name": lung_sub.title,
+            "kind": "safety",
+            "reason_key": "lung_room_mold_ceiling",
+            "entity_id": lr_status_eid,
+            "device_id": lr_dev_id,
+            "priority": "P1",
+        },
+        {
+            "name": name,
+            "kind": "actuator",
+            "reason_key": "pre_dark_purge",
+            "entity_id": tent_status_eid,
+            "device_id": tent_dev_id,
+            "role": ActuatorRole.EXHAUST_FAN.value,
+            "target_entity_id": "fan.exhaust",
+            "from_state": 30,
+            "to_state": 75,
+            "priority": "P2",
+        },
+        {
+            "name": name,
+            "kind": "actuator",
+            "reason_key": "active_irrigation_pulse",
+            "entity_id": tent_status_eid,
+            "device_id": tent_dev_id,
+            "role": ActuatorRole.IRRIGATION_VALVE.value,
+            "target_entity_id": "switch.pump",
+            "from_state": "off",
+            "to_state": "on",
+            "priority": "P3",
+        },
+        {
+            "name": name,
+            "kind": "phase_change",
+            "reason_key": "phase_change",
+            "entity_id": tent_status_eid,
+            "device_id": tent_dev_id,
+            "from_state": GrowthPhase.EARLY_VEG.value,
+            "to_state": GrowthPhase.EARLY_FLOWER.value,
+            "manual": True,
+        },
+    )
+    for ev_kwargs in seed_events:
+        async_fire_activity_event(hass, entry_id=entry.entry_id, **ev_kwargs)
+
+    queries: tuple[tuple[int, dict[str, Any], str], ...] = (
+        (
+            395,
+            {
+                "type": WS_TYPE_ACTIVITY_HISTORY,
+                "scope": "all",
+                "range": "24h",
+                "language": "en",
+            },
+            "activity_history.all",
+        ),
+        (
+            396,
+            {
+                "type": WS_TYPE_ACTIVITY_HISTORY,
+                "scope": "growbox",
+                "growbox": name,
+                "range": "6h",
+                "include_linked_lung_room": True,
+                "language": "en",
+            },
+            "activity_history.growbox",
+        ),
+        (
+            397,
+            {
+                "type": WS_TYPE_ACTIVITY_HISTORY,
+                "scope": "lung_room",
+                "growbox": name,
+                "range": "7d",
+                "language": "en",
+            },
+            "activity_history.lung_room",
+        ),
+        (
+            398,
+            {
+                "type": WS_TYPE_ACTIVITY_HISTORY,
+                "scope": "all",
+                "range": "24h",
+                "markers_only": True,
+                "language": "en",
+            },
+            "activity_history.markers",
+        ),
+        (
+            399,
+            {
+                "type": WS_TYPE_ACTIVITY_HISTORY,
+                "scope": "growbox",
+                "growbox": "Nonexistent Activity Tent",
+                "range": "24h",
+                "language": "en",
+            },
+            "activity_history.not_found",
+        ),
+    )
+    for msg_id, msg, label in queries:
+        payload = await _call_ws_command(hass, {"id": msg_id, **msg})
+        assert_matches_typeddict(
+            payload,
+            ActivityHistoryPayload,
+            label=label,
+            coverage=coverage,
+            forbid_secrets=_CONTRACT_FORBIDDEN_SECRETS,
+        )
+
+    sub_initial = await _subscribe_ws_initial_payload(
+        hass,
+        {
+            "id": 400,
+            "type": WS_TYPE_SUBSCRIBE_ACTIVITY_HISTORY,
+            "scope": "growbox",
+            "growbox": name,
+            "range": "6h",
+            "include_linked_lung_room": True,
+            "language": "en",
+        },
+    )
+    assert_matches_typeddict(
+        sub_initial,
+        ActivityHistoryPayload,
+        label="activity_history.subscribe_initial",
+        coverage=coverage,
+        forbid_secrets=_CONTRACT_FORBIDDEN_SECRETS,
+    )
+
+
 @pytest.mark.usefixtures("entity_registry_enabled_by_default")
 async def test_live_ws_builders_cover_all_schema_typeddicts(
     hass: HomeAssistant,
@@ -2183,6 +2364,7 @@ async def test_live_ws_builders_cover_all_schema_typeddicts(
     await _validate_unified_wiring_ws_contracts(hass, coverage)
     await _validate_heat_wave_ws_contracts(hass, coverage)
     await _validate_mother_and_cuttings_ws_contracts(hass, entry, name, coverage)
+    await _validate_activity_history_ws_contracts(hass, entry, name, coverage)
     await _validate_not_found_ws_contracts(hass, coverage)
 
     _assert_full_schema_coverage(coverage)

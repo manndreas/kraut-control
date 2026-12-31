@@ -18,7 +18,12 @@ from homeassistant.components.logbook import (
 from homeassistant.const import ATTR_ENTITY_ID, ATTR_NAME
 from homeassistant.core import HomeAssistant, callback
 
-from .activity_log import KIND_ICONS, ROLE_ICONS, format_attribution_name
+from .activity_log import (
+    ROLE_ICONS,
+    format_attribution_name,
+    normalize_base_reason_key,
+    resolve_activity_icon,
+)
 from .coercion import is_finite_number, opt_str, strict_finite_float
 from .const import DOMAIN, EVENT_KRAUT_CONTROL_ACTIVITY, EVENT_KRAUT_CONTROL_COMMAND
 from .engine.models import ActuatorRole
@@ -31,6 +36,7 @@ from .i18n import (
     t,
     t_or,
 )
+from .identifiers import strip_actuator_role_prefix
 
 __all__ = [
     "async_describe_events",
@@ -45,6 +51,9 @@ _INDEFINITE_DETAIL: Final = "indefinite"
 _MISSING_VALUE: Final = "—"
 _SHIFT_RATE_SUFFIX: Final = " min/d"
 _TANK_DETAIL_TARGETS: Final[frozenset[str]] = frozenset({"humidifier", "dehumidifier"})
+_WINDOW_OPEN_REASONS: Final[frozenset[str]] = frozenset(
+    {"paused_window_open", "window_open_pause", "lung_room_window_open"}
+)
 
 
 class _ActivityFormatter(Protocol):
@@ -97,7 +106,7 @@ def _resolve_target_label(data: Mapping[str, object], *, lang: str) -> str:
     if (role := opt_str(data.get("role"))) is not None:
         return _role_label(lang, role)
     if (target_entity_id := opt_str(data.get("target_entity_id"))) is not None:
-        return target_entity_id
+        return strip_actuator_role_prefix(target_entity_id)
     return _role_label(lang, None)
 
 
@@ -185,7 +194,13 @@ def _format_actuator_action(
     return f"{subject} {action}", from_manual_hold
 
 
-def _format_actuator_message(data: Mapping[str, object], *, lang: str, reason_key: str) -> str:
+def _format_actuator_message(
+    data: Mapping[str, object],
+    *,
+    lang: str,
+    reason_key: str,
+    include_priority: bool = True,
+) -> str:
     role = opt_str(data.get("role"))
     role_text = _role_label(lang, role)
     detail = _opt_scalar_text(data.get("detail"))
@@ -197,7 +212,7 @@ def _format_actuator_message(data: Mapping[str, object], *, lang: str, reason_ke
         parts.append(_safe_t(lang, "logbook.templates.after_manual_hold", "after manual hold"))
     if reason_text := _reason_label(lang, reason_key):
         parts.append(reason_text)
-    if priority := opt_str(data.get("priority")):
+    if include_priority and (priority := opt_str(data.get("priority"))):
         parts.append(priority)
     return f"{base} ({_DETAIL_SEPARATOR.join(parts)})" if parts else base
 
@@ -242,7 +257,13 @@ def _format_actuator_exclusion_message(
     )
 
 
-def _format_safety_message(data: Mapping[str, object], *, lang: str, reason_key: str) -> str:
+def _format_safety_message(
+    data: Mapping[str, object],
+    *,
+    lang: str,
+    reason_key: str,
+    include_priority: bool = True,
+) -> str:
     reason_text = _reason_label(lang, reason_key)
     if reason_text:
         base = _safe_t(
@@ -255,7 +276,7 @@ def _format_safety_message(data: Mapping[str, object], *, lang: str, reason_key:
         base = _safe_t(lang, "logbook.templates.safety", "Safety alert", reason="").rstrip(": ")
     if (detail := _opt_scalar_text(data.get("detail"))) is not None:
         base = f"{base} — {detail}"
-    priority = opt_str(data.get("priority"))
+    priority = opt_str(data.get("priority")) if include_priority else None
     return f"{base} ({priority})" if priority else base
 
 
@@ -356,6 +377,13 @@ def _format_phase_change_message(data: Mapping[str, object], *, lang: str, reaso
 
 
 def _format_maintenance_message(data: Mapping[str, object], *, lang: str, reason_key: str) -> str:
+    base_reason = normalize_base_reason_key(reason_key)
+    if base_reason in _WINDOW_OPEN_REASONS:
+        window_title = _reason_label(lang, "lung_room_window_open")
+        if base_reason == "lung_room_window_open":
+            return window_title
+        pause_text = _reason_label(lang, base_reason)
+        return f"{window_title}{_DETAIL_SEPARATOR}{pause_text}"
     detail = _opt_scalar_text(data.get("detail")) or _MISSING_VALUE
     return _safe_t(
         lang,
@@ -508,12 +536,31 @@ _ACTIVITY_FORMATTERS: Final[Mapping[str, _ActivityFormatter]] = MappingProxyType
 )
 
 
-def format_activity_message(data: Mapping[str, object], *, language: str | None) -> str:
+def format_activity_message(
+    data: Mapping[str, object],
+    *,
+    language: str | None,
+    include_priority: bool = True,
+) -> str:
     """Format a ``kraut_control_activity`` payload into a localized human-readable sentence."""
     lang = _resolve_language(language)
     kind = _resolve_activity_kind(data)
     reason_key = opt_str(data.get("reason_key")) or ""
 
+    if kind == "actuator":
+        return _format_actuator_message(
+            data,
+            lang=lang,
+            reason_key=reason_key,
+            include_priority=include_priority,
+        )
+    if kind == "safety":
+        return _format_safety_message(
+            data,
+            lang=lang,
+            reason_key=reason_key,
+            include_priority=include_priority,
+        )
     if (formatter := _ACTIVITY_FORMATTERS.get(kind)) is not None:
         return formatter(data, lang=lang, reason_key=reason_key)
     return _reason_label(lang, reason_key) or _reason_label(lang, kind) or kind
@@ -557,11 +604,7 @@ def _event_payload(event: LazyEventPartialState) -> Mapping[str, object]:
 
 def _activity_icon(kind: str, role: str | None, *, reason_key: str | None = None) -> str:
     """Resolve the MDI icon for an activity event."""
-    if kind == "safety" and reason_key == "emergency_fire_shutdown":
-        return "mdi:fire-alert"
-    if kind == _DEFAULT_ACTIVITY_KIND and role is not None:
-        return ROLE_ICONS.get(role, _DEFAULT_ICON)
-    return KIND_ICONS.get(kind, _DEFAULT_ICON)
+    return resolve_activity_icon(kind, role, reason_key=reason_key)
 
 
 @callback

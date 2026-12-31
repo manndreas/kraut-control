@@ -39,6 +39,7 @@ _JS_ONLY_CARD_SECTIONS: Final[frozenset[str]] = frozenset(
         "overview_card",
         "camera_card",
         "settings_card",
+        "activity_card",
     }
 )
 

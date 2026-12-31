@@ -36,8 +36,10 @@ from custom_components.kraut_control.const import (
     SUBENTRY_TYPE_LUNG_ROOM,
 )
 from custom_components.kraut_control.frontend.const import (
+    ACTIVITY_VIEW_PATH,
     DASHBOARD_URL_PATH,
     FIELD_GUIDE_VIEW_PATH,
+    LUNG_ROOMS_ACTIVITY_VIEW_PATH,
     LUNG_ROOMS_VIEW_PATH,
     SETTINGS_VIEW_PATH,
 )
@@ -46,6 +48,8 @@ from custom_components.kraut_control.frontend.dashboard.views import (
     _SECTION_BUILDERS,
     _active_coordinator,
     _arrange_growbox_secondary_columns,
+    _build_global_activity_subview,
+    _build_growbox_activity_subview,
     _build_growbox_devices_subview,
     _build_growbox_journal_subview,
     _build_growbox_view,
@@ -416,10 +420,20 @@ def test_multi_tent_overview_view_path_constant_missing_paths_and_strict_bools(
     )
     assert view_two["path"] == OVERVIEW_VIEW_PATH
     assert view_two["max_columns"] == 2
-    assert view_two["sections"][0]["cards"][0]["navigation_path"] == "tent_one"
-    assert "navigation_path" not in view_two["sections"][1]["cards"][0]
+    assert view_two["sections"][0]["column_span"] == 2
+    assert view_two["sections"][0]["cards"][0]["badges"] == [
+        {
+            "type": "button",
+            "icon": "mdi:history",
+            "label": _EN_LABELS["open_activity"],
+            "text": _EN_LABELS["subview_activity"],
+            "tap_action": {"action": "navigate", "navigation_path": ACTIVITY_VIEW_PATH},
+        }
+    ]
+    assert view_two["sections"][1]["cards"][0]["navigation_path"] == "tent_one"
+    assert "navigation_path" not in view_two["sections"][2]["cards"][0]
 
-    # 3 entries -> max_columns=3; non-bool truthy standalone/sidebar_enabled treated as False.
+    # 3 entries -> max_columns=3; non-bool truthy standalone/sidebar_enabled treated as False -> no dead badge.
     view_three = _build_multi_tent_overview_view(
         [e1, e2, e3],
         entry_paths={e1.entry_id: "tent_one", e2.entry_id: "  ", e3.entry_id: "tent_three"},
@@ -430,6 +444,7 @@ def test_multi_tent_overview_view_path_constant_missing_paths_and_strict_bools(
         field_guide_path="   ",
     )
     assert view_three["max_columns"] == 3
+    assert len(view_three["sections"]) == 3
     assert view_three["sections"][0]["cards"][0]["language"] == "de"
     assert view_three["sections"][0]["cards"][0]["field_guide_path"] is None
     assert "navigation_path" not in view_three["sections"][0]["cards"][0]
@@ -445,11 +460,77 @@ def test_multi_tent_overview_view_path_constant_missing_paths_and_strict_bools(
         sidebar_enabled=True,
         field_guide_path="/kraut-control/field-guide",
     )
-    assert view_abs["sections"][0]["cards"][0]["navigation_path"] == "/kraut-control/tent_one"
-    assert view_abs["sections"][1]["cards"][0]["navigation_path"] == "/kraut-control/tent_two"
+    assert view_abs["sections"][0]["cards"][0]["badges"][0]["tap_action"]["navigation_path"] == (
+        f"/{DASHBOARD_URL_PATH}/{ACTIVITY_VIEW_PATH}"
+    )
+    assert view_abs["sections"][1]["cards"][0]["navigation_path"] == "/kraut-control/tent_one"
+    assert view_abs["sections"][2]["cards"][0]["navigation_path"] == "/kraut-control/tent_two"
+
+    # Single-entry standalone overview omits global activity header (no global activity subview exists).
+    view_single = _build_multi_tent_overview_view(
+        [e1],
+        entry_paths={e1.entry_id: "tent_one"},
+        labels=_EN_LABELS,
+        language="en",
+        standalone=True,
+        sidebar_enabled=True,
+    )
+    assert len(view_single["sections"]) == 1
+    assert view_single["sections"][0]["cards"][0]["type"] == "custom:kraut-control-overview-card"
+
     dumped = yaml_dump(view_abs)
     assert "&id" not in dumped
     assert "*id" not in dumped
+
+
+def test_global_and_growbox_activity_subview_builders(hass: HomeAssistant) -> None:
+    """Verify global and per-growbox Activity subviews in built-in and standalone modes."""
+    entry = _make_stub_entry(hass, name="Solo Tent", entry_id="01ACT_SUBV000001")
+
+    global_builtin = _build_global_activity_subview(
+        labels=_EN_LABELS,
+        language="en-US",
+        field_guide_path="field-guide",
+    )
+    assert global_builtin["subview"] is True
+    assert global_builtin["back_path"] == OVERVIEW_VIEW_PATH
+    assert global_builtin["path"] == ACTIVITY_VIEW_PATH
+    assert global_builtin["sections"][0]["column_span"] == 2
+    assert global_builtin["sections"][0]["cards"][1]["scope"] == "all"
+
+    global_standalone = _build_global_activity_subview(
+        labels=_DE_LABELS,
+        language="de-AT",
+        standalone=True,
+    )
+    assert global_standalone["subview"] is False
+    assert "back_path" not in global_standalone
+    assert global_standalone["sections"][0]["cards"][1]["language"] == "de"
+
+    tent_builtin = _build_growbox_activity_subview(
+        entry,
+        view_path="  /solo_tent  ",
+        labels=_EN_LABELS,
+        language="en",
+        field_guide_path="field-guide",
+    )
+    assert tent_builtin["subview"] is True
+    assert tent_builtin["back_path"] == "solo_tent"
+    assert tent_builtin["path"] == "solo_tent-activity"
+    assert tent_builtin["title"] == f"Solo Tent · {_EN_LABELS['subview_activity']}"
+    assert tent_builtin["sections"][0]["cards"][1]["scope"] == "growbox"
+    assert tent_builtin["sections"][0]["cards"][1]["growbox"] == "Solo Tent"
+    assert tent_builtin["sections"][0]["cards"][1]["include_linked_lung_room"] is False
+
+    tent_standalone = _build_growbox_activity_subview(
+        entry,
+        view_path="solo_tent",
+        labels=_EN_LABELS,
+        language="en",
+        standalone=True,
+    )
+    assert tent_standalone["subview"] is False
+    assert "back_path" not in tent_standalone
 
 
 # ---------------------------------------------------------------------------
@@ -704,12 +785,10 @@ def test_direct_growbox_view_devices_and_guide_guard_inactive_entries(
     }
 
     dev_view = _build_growbox_devices_subview(
-        entity_reg,
         no_runtime,
         view_path="   ",
         labels=_EN_LABELS,
         language="en",
-        shared_room_status_eids={},
         standalone=False,
     )
     assert dev_view["subview"] is True
@@ -924,6 +1003,15 @@ async def test_build_dashboard_config_single_multi_guide_settings_and_yaml_ancho
     dash_two = build_dashboard_config(hass, language="en", include_settings=True)
     assert dash_two["views"][0]["path"] == OVERVIEW_VIEW_PATH
     assert dash_two["views"][0]["max_columns"] == 2
+    assert dash_two["views"][1]["path"] == ACTIVITY_VIEW_PATH
+    assert dash_two["views"][1]["subview"] is True
+    assert dash_two["views"][1]["back_path"] == OVERVIEW_VIEW_PATH
+    two_paths = {v["path"] for v in dash_two["views"]}
+    assert {
+        "tent_alpha-activity",
+        "tent_beta-activity",
+        LUNG_ROOMS_ACTIVITY_VIEW_PATH,
+    } <= two_paths
     fg_view = next(v for v in dash_two["views"] if v["path"] == FIELD_GUIDE_VIEW_PATH)
     assert [ctx["name"] for ctx in fg_view["sections"][0]["cards"][0]["tent_contexts"]] == [
         "Tent Beta"
@@ -1013,7 +1101,28 @@ async def test_build_view_config_all_views_fallbacks_and_edge_cases(
 
     ov_view = build_view_config(hass, view="overview", language="en")
     assert ov_view["path"] == OVERVIEW_VIEW_PATH
-    assert len(ov_view["sections"]) == 2
+    assert len(ov_view["sections"]) == 3
+    assert ov_view["sections"][0]["column_span"] == 2
+    assert ov_view["sections"][0]["cards"][0]["badges"][0]["tap_action"]["navigation_path"] == (
+        f"/{DASHBOARD_URL_PATH}/{ACTIVITY_VIEW_PATH}"
+    )
+
+    act_all = build_view_config(hass, view="activity", growbox="   ", language="en")
+    assert act_all["subview"] is False
+    assert "back_path" not in act_all
+    assert act_all["path"] == ACTIVITY_VIEW_PATH
+    assert act_all["sections"][0]["cards"][1]["scope"] == "all"
+
+    act_one = build_view_config(hass, view="activity", growbox="Second Box", language="en")
+    assert act_one["subview"] is False
+    assert "back_path" not in act_one
+    assert act_one["path"] == "second_box-activity"
+    assert act_one["sections"][0]["cards"][1]["scope"] == "growbox"
+    assert act_one["sections"][0]["cards"][1]["growbox"] == "Second Box"
+    assert act_one["sections"][0]["cards"][1]["include_linked_lung_room"] is True
+
+    act_missing = build_view_config(hass, view="activity", growbox="Ghost", language="en")
+    assert "Ghost" in act_missing["sections"][0]["cards"][0]["content"]
 
     settings_all = build_view_config(hass, view="settings", growbox="   ", language="en")
     assert settings_all["path"] == SETTINGS_VIEW_PATH

@@ -108,15 +108,16 @@ async def test_run_lifecycle_services_restore_energy_and_dashboard_export(
     tent1 = await create_tent(hass, "Bloom Tent")
     tent2 = await create_tent(hass, "Veg Tent")
 
-    # Overview + 2*(main + journal + devices) + Field Guide + Settings = 9 views
+    # Overview + global activity + 2*(main + journal + devices + activity) + Field Guide + Settings = 12 views
     ws_handlers = hass.data["websocket_api"]
     ws_handler, _ = ws_handlers[WS_TYPE_DASHBOARD_CONFIG]
     mock_conn = MagicMock()
     mock_conn.user.is_admin = True
     ws_handler(hass, mock_conn, {"id": 42, "type": WS_TYPE_DASHBOARD_CONFIG})
     ws_payload = mock_conn.send_result.call_args[0][1]
-    assert len(ws_payload["views"]) == 9
+    assert len(ws_payload["views"]) == 12
     assert ws_payload["views"][0]["path"] == "overview"
+    assert ws_payload["views"][1]["path"] == "activity"
     assert ws_payload["views"][-2]["path"] == "field-guide"
     assert ws_payload["views"][-1]["path"] == "settings"
 

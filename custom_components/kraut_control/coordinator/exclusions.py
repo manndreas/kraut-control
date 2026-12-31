@@ -13,7 +13,7 @@ from homeassistant.util import dt as dt_util
 
 from ..activity_log import async_fire_activity_event, resolve_device_and_status_entity
 from ..coercion import ensure_utc, opt_str
-from ..const import DOMAIN
+from ..const import CONF_ROOM_NAME, DOMAIN
 from ..identifiers import strip_actuator_role_prefix
 from ..models import KrautControlRuntimeData
 from .config import sanitize_duration_minutes
@@ -498,14 +498,29 @@ async def async_set_actuator_exclusion(
         extend=extend,
     )
 
-    device_id, status_eid = resolve_device_and_status_entity(
-        coordinator.hass,
-        entry_id=coordinator.entry.entry_id,
-        status_key="status",
-    )
+    lung_sub = None if is_tent_act else coordinator.lung_room_subentry
+    if lung_sub is not None:
+        device_id, status_eid = resolve_device_and_status_entity(
+            coordinator.hass,
+            entry_id=coordinator.entry.entry_id,
+            status_key="lung_room_status",
+            subentry_id=lung_sub.subentry_id,
+        )
+        event_name = (
+            opt_str(lung_sub.data.get(CONF_ROOM_NAME))
+            or opt_str(lung_sub.title)
+            or coordinator.growbox_display_name()
+        )
+    else:
+        device_id, status_eid = resolve_device_and_status_entity(
+            coordinator.hass,
+            entry_id=coordinator.entry.entry_id,
+            status_key="status",
+        )
+        event_name = coordinator.growbox_display_name()
     async_fire_activity_event(
         coordinator.hass,
-        name=coordinator.growbox_display_name(),
+        name=event_name,
         kind="actuator_exclusion",
         reason_key="actuator_excluded" if excluded else "actuator_resumed",
         entity_id=status_eid,
@@ -513,6 +528,8 @@ async def async_set_actuator_exclusion(
         role=adapter.role.value,
         target_entity_id=strip_actuator_role_prefix(matching_ids[0]),
         detail=_format_exclusion_detail(excluded=excluded, until_utc=until_utc, now_utc=now_utc),
+        entry_id=coordinator.entry.entry_id,
+        subentry_id=lung_sub.subentry_id if lung_sub is not None else None,
     )
 
     # Sync siblings outside coordinator.tick_lock to avoid AB-BA deadlocks when two

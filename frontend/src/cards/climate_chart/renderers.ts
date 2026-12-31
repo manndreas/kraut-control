@@ -13,6 +13,7 @@ import {
 } from "../../components/bullet_gauge.ts";
 import { renderHorizontalAxis } from "../../components/x_axis.ts";
 import type { ClimateChartI18nKey } from "../../generated/i18n/climate_chart.ts";
+import type { ActivityChartMarkerPayload, ActivityMarkerTone } from "../../generated/ws_types.ts";
 import { formatPercent } from "../../shared/format.ts";
 import type {
   ClimateChartMetric,
@@ -31,6 +32,7 @@ import {
 import {
   computeBulletGauge,
   formatBandShort,
+  formatEventClock,
   formatMetricValue,
   formatNum,
   formatTooltipTime,
@@ -41,10 +43,18 @@ import {
   PLOT_H,
   PLOT_W,
   sampleSeriesAtTimestamp,
+  toEpochMs,
 } from "./series.ts";
 
 const _DEFAULT_ACCENT_COLOR = "#0ea5e9";
 const _DEFAULT_PROBE_COLOR = "#9ca3af";
+const _MAX_TOOLTIP_EVENTS = 3;
+const _VALID_MARKER_TONES: ReadonlySet<string> = new Set<ActivityMarkerTone>([
+  "critical",
+  "warning",
+  "info",
+  "neutral",
+]);
 
 // Keep a null-prototype frozen table so untrusted metric keys cannot resolve Object.prototype properties.
 const _METRIC_TAB_KEYS: Readonly<Record<ClimateChartMetric, ClimateChartI18nKey>> = Object.freeze(
@@ -93,11 +103,15 @@ export interface ClimatePlotStageRenderArgs {
    */
   probeSegments?: Readonly<Record<string, readonly (readonly ClimateChartPoint[])[]>>;
   showSensors: boolean;
+  markers?: readonly ActivityChartMarkerPayload[];
+  showEvents?: boolean;
+  hasSeenMarkers?: boolean;
   loadingSeries: boolean;
   recorderUnavailable: boolean;
   seriesError: string | null;
   hoverIdx: number | null;
   hoverViaKeyboard: boolean;
+  hoverPointerMs?: number | null;
   chartAriaLabel: string;
   lbl: ClimateChartLabelFn;
   onRetry: () => void;
@@ -105,6 +119,7 @@ export interface ClimatePlotStageRenderArgs {
   onKeydown: (ev: KeyboardEvent, points: ClimateChartPoint[]) => void;
   onClearHover: () => void;
   onToggleSensors: () => void;
+  onToggleEvents?: () => void;
 }
 
 interface HoverProbeRow {
@@ -153,6 +168,39 @@ function _resolvePlacementColor(placement: string): string {
 
 function _placementModifierClass(placement: string): string {
   return Object.hasOwn(PLACEMENT_COLORS, placement) ? `is-${placement}` : "";
+}
+
+function _markerToneClass(tone: string): string {
+  return _VALID_MARKER_TONES.has(tone) ? `is-${tone}` : "is-neutral";
+}
+
+function _isSameLocalDay(aMs: number, bMs: number): boolean {
+  const a = new Date(aMs);
+  const b = new Date(bMs);
+  return (
+    a.getFullYear() === b.getFullYear() &&
+    a.getMonth() === b.getMonth() &&
+    a.getDate() === b.getDate()
+  );
+}
+
+function _formatMatchedEventLine(
+  ev: ActivityChartMarkerPayload,
+  lang: string,
+  plotRange: ClimateChartRange,
+  refHoverMs: number,
+): { readonly prefix: string; readonly message: string } {
+  const tsMs = toEpochMs(ev.timestamp_utc);
+  let clock = "";
+  if (tsMs !== null) {
+    clock =
+      plotRange === "7d" && !_isSameLocalDay(tsMs, refHoverMs)
+        ? formatTooltipTime(tsMs, "7d", lang)
+        : formatEventClock(tsMs, lang);
+  }
+  const prio = typeof ev.priority === "string" ? ev.priority.trim() : "";
+  const prefix = [clock, prio].filter(Boolean).join(" · ");
+  return { prefix, message: ev.message };
 }
 
 function _dotPos(pctX: number, pctY: number): string {
@@ -385,6 +433,17 @@ function _formatHoverLiveText(
   for (const row of hoverProbeRows) {
     parts.push(`${row.label}: ${row.valueText}`);
   }
+  if (hover.matchedMarkers.length > 0) {
+    const visible = hover.matchedMarkers.slice(0, _MAX_TOOLTIP_EVENTS);
+    for (const ev of visible) {
+      const { prefix, message } = _formatMatchedEventLine(ev, lang, plotRange, hover.pt.t);
+      parts.push(prefix ? `${prefix} · ${message}` : message);
+    }
+    const remaining = hover.matchedMarkers.length - visible.length;
+    if (remaining > 0) {
+      parts.push(lbl("events_more_count", { count: remaining }));
+    }
+  }
   return parts.join(", ");
 }
 
@@ -561,6 +620,24 @@ function _renderPlotSvg(model: ClimatePlotModel, accent: string, gradId: string)
           : nothing
       }
 
+      ${model.activityClusters.map((cluster, idx) => {
+        const cx = formatSvgCoord(cluster.x);
+        const isActive = model.hover?.activeClusterIdx === idx;
+        const toneCls = _markerToneClass(cluster.tone);
+        return svg`
+          <line
+            class=${isActive ? `cc-event-hairline ${toneCls} is-active` : `cc-event-hairline ${toneCls}`}
+            x1=${cx}
+            y1="0"
+            x2=${cx}
+            y2=${PLOT_H}
+            stroke-width="1"
+            stroke-dasharray="2 3"
+            vector-effect="non-scaling-stroke"
+          />
+        `;
+      })}
+
       ${
         hoverXCoord !== null
           ? svg`
@@ -664,6 +741,44 @@ function _renderHoverOverlay(
           `
           : nothing
       }
+      ${
+        hover.matchedMarkers.length > 0
+          ? html`
+            <div class="cc-tt-events">
+              ${hover.matchedMarkers.slice(0, _MAX_TOOLTIP_EVENTS).map((ev) => {
+                const { prefix, message } = _formatMatchedEventLine(
+                  ev,
+                  lang,
+                  plotRange,
+                  hover.pt.t,
+                );
+                return html`
+                  <div class="cc-tt-event-row">
+                    <span
+                      class=${`cc-tt-event-dot ${_markerToneClass(ev.tone)}`}
+                      aria-hidden="true"
+                    ></span>
+                    <span class="cc-tt-event-text">
+                      ${prefix ? html`<span class="cc-tt-event-meta">${prefix} · </span>` : nothing}<span>${message}</span>
+                    </span>
+                  </div>
+                `;
+              })}
+              ${
+                hover.matchedMarkers.length > _MAX_TOOLTIP_EVENTS
+                  ? html`
+                    <div class="cc-tt-events-more">
+                      ${lbl("events_more_count", {
+                        count: hover.matchedMarkers.length - _MAX_TOOLTIP_EVENTS,
+                      })}
+                    </div>
+                  `
+                  : nothing
+              }
+            </div>
+          `
+          : nothing
+      }
     </div>
   `;
 }
@@ -675,12 +790,16 @@ function _renderLegend(args: {
   plotMetric: ClimateChartMetric;
   plotProbes: readonly ClimateProbeInfo[];
   showSensors: boolean;
+  hasMarkers: boolean;
+  showEvents: boolean;
+  hasMarkersModifier: boolean;
   isLungRoom: boolean;
   hasProbeMeta: boolean;
   accent: string;
   lang: string;
   lbl: ClimateChartLabelFn;
   onToggleSensors: () => void;
+  onToggleEvents?: () => void;
 }): TemplateResult {
   const {
     meta,
@@ -689,20 +808,26 @@ function _renderLegend(args: {
     plotMetric,
     plotProbes,
     showSensors,
+    hasMarkers,
+    showEvents,
+    hasMarkersModifier,
     isLungRoom,
     hasProbeMeta,
     accent,
     lang,
     lbl,
     onToggleSensors,
+    onToggleEvents,
   } = args;
   const legendCls = [
     "cc-legend",
     hasProbeMeta ? "has-probe-meta" : "",
+    hasMarkersModifier ? "has-markers" : "",
     isLungRoom ? "is-lung-room" : "",
   ]
     .filter(Boolean)
     .join(" ");
+  const hasSensorsToggle = plotProbes.length >= 2;
   const isAkfCap = meta.targets?.akf_cap_active === true;
   const ceilLabel = lbl(isAkfCap ? "legend_akf_max_rh" : "legend_hard_max_rh");
   const ceilTip = lbl(isAkfCap ? "tip_akf_ceiling" : "tip_mold_ceiling");
@@ -777,18 +902,44 @@ function _renderLegend(args: {
       }
       ${_renderStratificationChip(meta, activeMetric, lang, lbl)}
       ${
-        plotProbes.length >= 2
+        hasMarkers || hasSensorsToggle
           ? html`
-            <button
-              type="button"
-              class=${showSensors ? "kc-chip cc-sensors-toggle is-active" : "kc-chip cc-sensors-toggle"}
-              aria-pressed=${showSensors ? "true" : "false"}
-              data-action="toggle-sensors"
-              @click=${onToggleSensors}
-            >
-              <ha-icon icon="mdi:thermometer-lines" aria-hidden="true"></ha-icon>
-              <span>${lbl("toggle_sensors")}</span>
-            </button>
+            <span class="cc-legend-toggles">
+              ${
+                hasMarkers
+                  ? html`
+                    <button
+                      type="button"
+                      class=${showEvents ? "kc-chip cc-events-toggle is-active" : "kc-chip cc-events-toggle"}
+                      aria-pressed=${showEvents ? "true" : "false"}
+                      aria-description=${lbl("events_toggle_aria")}
+                      title=${lbl("events_toggle_aria")}
+                      data-action="toggle-events"
+                      @click=${onToggleEvents}
+                    >
+                      <ha-icon icon="mdi:map-marker-outline" aria-hidden="true"></ha-icon>
+                      <span>${lbl("events_toggle")}</span>
+                    </button>
+                  `
+                  : nothing
+              }
+              ${
+                hasSensorsToggle
+                  ? html`
+                    <button
+                      type="button"
+                      class=${showSensors ? "kc-chip cc-sensors-toggle is-active" : "kc-chip cc-sensors-toggle"}
+                      aria-pressed=${showSensors ? "true" : "false"}
+                      data-action="toggle-sensors"
+                      @click=${onToggleSensors}
+                    >
+                      <ha-icon icon="mdi:thermometer-lines" aria-hidden="true"></ha-icon>
+                      <span>${lbl("toggle_sensors")}</span>
+                    </button>
+                  `
+                  : nothing
+              }
+            </span>
           `
           : nothing
       }
@@ -835,11 +986,15 @@ export function renderClimatePlotStage(args: ClimatePlotStageRenderArgs): Templa
     probeSeries,
     probeSegments,
     showSensors,
+    markers,
+    showEvents = true,
+    hasSeenMarkers = false,
     loadingSeries,
     recorderUnavailable,
     seriesError,
     hoverIdx,
     hoverViaKeyboard,
+    hoverPointerMs = null,
     chartAriaLabel,
     lbl,
     onRetry,
@@ -847,16 +1002,26 @@ export function renderClimatePlotStage(args: ClimatePlotStageRenderArgs): Templa
     onKeydown,
     onClearHover,
     onToggleSensors,
+    onToggleEvents,
   } = args;
 
   const effectivePoints = _resolveEffectivePoints(points, segments);
   const isStale = loadingSeries && effectivePoints.length > 0;
   const isLungRoom = meta.scope === "lung_room";
   const hasProbeMeta = _hasAnyProbeMeta(meta);
+  const hasValidWindow = Number.isFinite(startMs) && Number.isFinite(endMs) && endMs > startMs;
+  const hasMarkers =
+    Array.isArray(markers) &&
+    markers.some((m) => {
+      const ts = toEpochMs(m.timestamp_utc);
+      return ts !== null && (!hasValidWindow || (ts >= startMs && ts <= endMs));
+    });
+  const hasMarkersModifier = Boolean(hasSeenMarkers || hasMarkers);
   const placeholderLegendCls = [
     "cc-legend",
     "is-placeholder",
     hasProbeMeta ? "has-probe-meta" : "",
+    hasMarkersModifier ? "has-markers" : "",
     isLungRoom ? "is-lung-room" : "",
   ]
     .filter(Boolean)
@@ -948,6 +1113,10 @@ export function renderClimatePlotStage(args: ClimatePlotStageRenderArgs): Templa
     showSensors,
     isStale,
     hoverIdx,
+    hoverViaKeyboard,
+    hoverPointerMs,
+    markers,
+    showEvents,
   });
   const gradId = `cc-area-${_resolveMetricIdSuffix(plotMetric)}`;
   const showDayNightContext =
@@ -1019,6 +1188,31 @@ export function renderClimatePlotStage(args: ClimatePlotStageRenderArgs): Templa
           >
             ${_renderPlotSvg(model, accent, gradId)}
 
+            ${model.activityClusters.map((cluster, idx) => {
+              const isActive = hover?.activeClusterIdx === idx;
+              const isCluster = cluster.count > 1;
+              const cls = [
+                "cc-event-pin",
+                _markerToneClass(cluster.tone),
+                isCluster ? "is-cluster" : "is-single",
+                isActive ? "is-active" : "",
+              ]
+                .filter(Boolean)
+                .join(" ");
+              const pinStyle = isCluster
+                ? `left:clamp(14px, ${cluster.xPct.toFixed(2)}%, calc(100% - 14px));`
+                : `left:${cluster.xPct.toFixed(2)}%;`;
+              return html`
+                <span
+                  class=${cls}
+                  data-tone=${cluster.tone}
+                  data-count=${String(cluster.count)}
+                  style=${pinStyle}
+                  aria-hidden="true"
+                >${isCluster ? html`<span class="cc-event-pin-count">+${cluster.count}</span>` : nothing}</span>
+              `;
+            })}
+
             ${
               hover
                 ? _renderHoverOverlay(
@@ -1059,12 +1253,16 @@ export function renderClimatePlotStage(args: ClimatePlotStageRenderArgs): Templa
         plotMetric,
         plotProbes,
         showSensors,
+        hasMarkers,
+        showEvents,
+        hasMarkersModifier,
         isLungRoom,
         hasProbeMeta,
         accent,
         lang,
         lbl,
         onToggleSensors,
+        onToggleEvents,
       })}
     </div>
   `;

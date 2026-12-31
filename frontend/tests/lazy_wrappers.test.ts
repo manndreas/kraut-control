@@ -730,6 +730,42 @@ describe("registerAllLazyCards", () => {
       },
       deLabels: { journal_path: "Tagebuch-Navigationspfad (optional)" },
     },
+    {
+      tag: "kraut-control-activity-card",
+      size: 5,
+      fields: [
+        "growbox",
+        "show_header",
+        "scope",
+        "default_range",
+        "room",
+        "include_linked_lung_room",
+        "field_guide_path",
+        "entity",
+      ],
+      enLabels: {
+        scope: "Scope",
+        default_range: "Default time range",
+        room: "Lung Room name or key (optional)",
+        include_linked_lung_room: "Include linked Lung Room",
+        field_guide_path: "Field Guide navigation path (optional)",
+      },
+      deLabels: {
+        scope: "Bereich",
+        default_range: "Standard-Zeitraum",
+        room: "Lung-Room-Name oder -Schlüssel (optional)",
+        include_linked_lung_room: "Verknüpften Lung Room einschließen",
+        field_guide_path: "Kraut-Guide-Navigationspfad (optional)",
+      },
+      enSelects: {
+        scope: { all: "All zones", growbox: "Growbox", lung_room: "Lung Room" },
+        default_range: { "6h": "6 h", "24h": "24 h", "7d": "7 d" },
+      },
+      deSelects: {
+        scope: { all: "Alle Bereiche", growbox: "Growbox", lung_room: "Lung Room" },
+        default_range: { "6h": "6\u00a0Std.", "24h": "24\u00a0Std.", "7d": "7\u00a0Tage" },
+      },
+    },
   ];
 
   const assertConfigForm = (
@@ -804,7 +840,7 @@ describe("registerAllLazyCards", () => {
     }
   };
 
-  test("registers all 14 KrautControl cards once, matches CARD_METAS, excludes removed report card, and exposes wrapper metadata", () => {
+  test("registers all 15 KrautControl cards once, matches CARD_METAS, excludes removed report card, and exposes wrapper metadata", () => {
     // Keep test expectations locked 1:1 to CARD_METAS so new cards cannot bypass coverage
     assert.deepEqual(
       EXPECTED_CARDS.map((c) => c.tag).sort(),

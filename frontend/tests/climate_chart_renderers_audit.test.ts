@@ -16,6 +16,7 @@ import {
   CLIMATE_CHART_I18N,
   type ClimateChartI18nKey,
 } from "../src/generated/i18n/climate_chart.ts";
+import type { ActivityChartMarkerPayload, ActivityMarkerTone } from "../src/generated/ws_types.ts";
 import type {
   ClimateChartMetric,
   ClimateChartPoint,
@@ -987,5 +988,183 @@ describe("climate_chart/renderers accessibility, fallbacks, and legend parity", 
     );
     expect(ptrHost.querySelector(".cc-tooltip")).not.toBeNull();
     expect(ptrHost.querySelector('[data-sr-live="true"]')?.textContent?.trim()).toBe("");
+  });
+
+  it("renders distortion-free HTML overlay event pins, SVG hairlines, tooltip event rows (+N more), SR live summary, and legend toggles", () => {
+    const onToggleEvents = vi.fn();
+    const markers: ActivityChartMarkerPayload[] = [
+      {
+        id: "ev1",
+        timestamp_utc: new Date(START_MS + HOUR_MS).toISOString(),
+        tone: "critical",
+        kind: "safety",
+        reason_key: "emergency_thermal_cutoff",
+        icon: "mdi:alert",
+        message: "Thermal cutoff active",
+        zone_name: "Kraut Tent",
+        priority: "P0",
+      },
+      {
+        id: "ev2",
+        timestamp_utc: new Date(START_MS + HOUR_MS + 60_000).toISOString(),
+        tone: "warning",
+        kind: "safety",
+        reason_key: "mold_guard_purge",
+        icon: "mdi:fan",
+        message: "Mold guard purge",
+        zone_name: "Kraut Tent",
+        priority: "P1",
+      },
+      {
+        id: "ev3",
+        timestamp_utc: new Date(START_MS + HOUR_MS + 120_000).toISOString(),
+        tone: "info",
+        kind: "phase_change",
+        reason_key: "phase_change",
+        icon: "mdi:sprout",
+        message: "Phase changed to Early Flower",
+        zone_name: "Kraut Tent",
+        priority: null,
+      },
+      {
+        id: "ev4",
+        timestamp_utc: new Date(START_MS + HOUR_MS + 180_000).toISOString(),
+        tone: "neutral",
+        kind: "manual_hold",
+        reason_key: "paused_tending",
+        icon: "mdi:pause",
+        message: "Tending pause started",
+        zone_name: "Kraut Tent",
+        priority: null,
+      },
+      {
+        id: "ev5",
+        timestamp_utc: new Date(START_MS + 5 * HOUR_MS).toISOString(),
+        tone: "toString" as ActivityMarkerTone,
+        kind: "maintenance",
+        reason_key: "maintenance",
+        icon: "mdi:wrench",
+        message: "Solo event",
+        zone_name: "Kraut Tent",
+        priority: null,
+      },
+    ];
+
+    const host = renderTpl(
+      renderClimatePlotStage(
+        makeStageArgs({
+          markers,
+          showEvents: true,
+          hasSeenMarkers: true,
+          hoverIdx: 0,
+          hoverViaKeyboard: true,
+          onToggleEvents,
+        }),
+      ),
+    );
+
+    // SVG must NEVER render <circle> or <text>; only 1px non-scaling-stroke hairlines.
+    const svgEl = host.querySelector("svg.cc-plot-svg");
+    expect(svgEl?.querySelector("circle")).toBeNull();
+    expect(svgEl?.querySelector("text")).toBeNull();
+    const hairlines = Array.from(svgEl?.querySelectorAll("line.cc-event-hairline") ?? []);
+    expect(hairlines).toHaveLength(2);
+    expect(hairlines[0].getAttribute("vector-effect")).toBe("non-scaling-stroke");
+    expect(hairlines[0].classList.contains("is-active")).toBe(true);
+    expect(hairlines[0].classList.contains("is-critical")).toBe(true);
+    expect(hairlines[1].classList.contains("is-neutral")).toBe(true);
+
+    // HTML overlay pins live inside .cc-plot-wrap with aria-hidden="true".
+    const pins = Array.from(host.querySelectorAll(".cc-plot-wrap > .cc-event-pin"));
+    expect(pins).toHaveLength(2);
+    expect(pins[0].getAttribute("aria-hidden")).toBe("true");
+    expect(pins[0].classList.contains("is-cluster")).toBe(true);
+    expect(pins[0].classList.contains("is-active")).toBe(true);
+    expect(pins[0].getAttribute("style")).toContain("clamp(14px,");
+    expect(pins[0].textContent?.trim()).toBe("+4");
+    expect(pins[1].classList.contains("is-single")).toBe(true);
+    expect(pins[1].classList.contains("is-neutral")).toBe(true);
+
+    // Tooltip shows divider + top 3 matched rows + "+1 more", and live region includes summary.
+    const eventRows = Array.from(host.querySelectorAll(".cc-tooltip .cc-tt-event-row"));
+    expect(eventRows).toHaveLength(3);
+    expect(eventRows[0].textContent).toContain("P0");
+    expect(eventRows[0].textContent).toContain("Thermal cutoff active");
+    expect(host.querySelector(".cc-tt-events-more")?.textContent?.trim()).toBe("+1 more");
+    const srText = host.querySelector('[data-sr-live="true"]')?.textContent ?? "";
+    expect(srText).toContain("Thermal cutoff active");
+    expect(srText).toContain("+1 more");
+
+    // Events toggle chip lives in .cc-legend-toggles with aria-pressed="true" and fires callback.
+    expect(host.querySelector(".cc-legend")?.classList.contains("has-markers")).toBe(true);
+    const evBtn = host.querySelector<HTMLButtonElement>(
+      '.cc-legend-toggles button.cc-events-toggle[data-action="toggle-events"]',
+    );
+    expect(evBtn?.getAttribute("aria-pressed")).toBe("true");
+    expect(evBtn?.textContent?.trim()).toBe("Events");
+    evBtn?.click();
+    expect(onToggleEvents).toHaveBeenCalledTimes(1);
+
+    // Zero markers hides .cc-events-toggle and omits .cc-legend-toggles (for single-probe charts),
+    // while hasSeenMarkers still preserves .has-markers on .cc-legend for zero-CLS.
+    const zeroHost = renderTpl(
+      renderClimatePlotStage(
+        makeStageArgs({
+          markers: [],
+          showEvents: false,
+          hasSeenMarkers: true,
+        }),
+      ),
+    );
+    expect(zeroHost.querySelector(".cc-events-toggle")).toBeNull();
+    expect(zeroHost.querySelector(".cc-legend-toggles")).toBeNull();
+    expect(zeroHost.querySelector(".cc-legend")?.classList.contains("has-markers")).toBe(true);
+
+    // Out-of-window markers do not render a phantom Events toggle button.
+    const outOfWindowHost = renderTpl(
+      renderClimatePlotStage(
+        makeStageArgs({
+          markers: [
+            {
+              ...markers[0],
+              timestamp_utc: new Date(START_MS - 3 * HOUR_MS).toISOString(),
+            },
+          ],
+          showEvents: true,
+          hasSeenMarkers: false,
+        }),
+      ),
+    );
+    expect(outOfWindowHost.querySelector(".cc-events-toggle")).toBeNull();
+
+    // 7d chart with a cross-day matched marker formats a date+time prefix instead of bare HH:MM.
+    const dayMs = 24 * HOUR_MS;
+    const sevenDayStart = START_MS - 6 * dayMs;
+    const sevenDayHost = renderTpl(
+      renderClimatePlotStage(
+        makeStageArgs({
+          plotRange: "7d",
+          startMs: sevenDayStart,
+          endMs: START_MS + dayMs,
+          points: [
+            { t: sevenDayStart + HOUR_MS, v: 24.0 },
+            { t: START_MS + 12 * HOUR_MS, v: 24.5 },
+          ],
+          markers: [
+            {
+              ...markers[0],
+              timestamp_utc: new Date(sevenDayStart + 36 * HOUR_MS).toISOString(),
+              message: "Cross-day cutoff",
+            },
+          ],
+          showEvents: true,
+          hoverIdx: 0,
+          hoverViaKeyboard: true,
+        }),
+      ),
+    );
+    const crossDayMeta = sevenDayHost.querySelector(".cc-tt-event-meta")?.textContent?.trim() ?? "";
+    expect(crossDayMeta.length).toBeGreaterThan(8);
+    expect(sevenDayHost.querySelector(".cc-tooltip")?.textContent).toContain("Cross-day cutoff");
   });
 });

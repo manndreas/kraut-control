@@ -304,7 +304,7 @@ describe("frontend entry bootstrap", () => {
       const entryJs = fs.readFileSync(entryPath, "utf8");
       const entryBytes = Buffer.byteLength(entryJs, "utf8");
       assert.ok(
-        entryBytes > 2_000 && entryBytes < 15_000,
+        entryBytes > 2_000 && entryBytes < 16_000,
         `Unexpected eager entry size: ${entryBytes} B`,
       );
       assert.equal(entryJs.includes("LitElement"), false);

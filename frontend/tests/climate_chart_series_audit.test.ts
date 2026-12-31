@@ -9,6 +9,7 @@ import {
   findNearestPointIndex,
   formatAxisTime,
   formatBandShort,
+  formatEventClock,
   formatMetricValue,
   formatTooltipTime,
   isRecorderUnavailableError,
@@ -18,6 +19,7 @@ import {
   METRIC_ICONS,
   PLACEMENT_COLORS,
   PLACEMENT_DASH,
+  parseActivityChartMarkers,
   parseFiniteState,
   parseHistorySegments,
   parseHistorySeries,
@@ -766,5 +768,67 @@ describe("climate_chart/series status, live reading, bounds, gauge, error & form
     expect(formatMetricValue(-0, "vpd", "en")).toBe("0.00 kPa");
     expect(formatAxisTime(Number.NaN, "24h", "en")).toBe("—");
     expect(formatTooltipTime(Number.POSITIVE_INFINITY, "7d", "de")).toBe("—");
+    expect(formatEventClock(Number.NaN, "en")).toBe("—");
+    expect(formatEventClock(Date.parse("2026-06-15T14:30:00Z"), "en")).toMatch(/\d{2}:\d{2}/);
+  });
+
+  it("defensively parses activity chart markers and degrades silently on malformed or incompatible payloads", () => {
+    expect(parseActivityChartMarkers(null)).toEqual([]);
+    expect(parseActivityChartMarkers({ "sensor.x": [] })).toEqual([]);
+    expect(parseActivityChartMarkers({ found: false, markers: [] })).toEqual([]);
+    expect(parseActivityChartMarkers({ found: true, markers: "bad" })).toEqual([]);
+
+    const inherited = Object.create({ found: true, markers: [] });
+    expect(parseActivityChartMarkers(inherited)).toEqual([]);
+
+    const parsed = parseActivityChartMarkers({
+      found: true,
+      markers: [
+        null,
+        "bad",
+        { timestamp_utc: 123, tone: "warning", message: "Non-string ts" },
+        { timestamp_utc: "not-a-date", tone: "warning", message: "Bad ts" },
+        { timestamp_utc: "2026-06-15T10:00:00Z", tone: "unknown", message: "Bad tone" },
+        { timestamp_utc: "2026-06-15T10:00:00Z", tone: "info", message: "   " },
+        {
+          id: "  m1  ",
+          timestamp_utc: " 2026-06-15T10:00:00Z ",
+          tone: "critical",
+          kind: " safety ",
+          reason_key: " emergency_thermal_cutoff ",
+          icon: " mdi:alert ",
+          message: " Emergency cutoff ",
+          zone_name: " Tent A ",
+          priority: " P0 ",
+        },
+        {
+          id: "",
+          timestamp_utc: "2026-06-15T11:00:00Z",
+          tone: "neutral",
+          kind: 42,
+          reason_key: null,
+          icon: undefined,
+          message: "Maintenance pause",
+          zone_name: "",
+          priority: "   ",
+        },
+      ],
+    });
+
+    expect(parsed).toHaveLength(2);
+    expect(parsed[0]).toEqual({
+      id: "m1",
+      timestamp_utc: "2026-06-15T10:00:00Z",
+      tone: "critical",
+      kind: "safety",
+      reason_key: "emergency_thermal_cutoff",
+      icon: "mdi:alert",
+      message: "Emergency cutoff",
+      zone_name: "Tent A",
+      priority: "P0",
+    });
+    expect(parsed[1].id).toContain("neutral|Maintenance pause");
+    expect(parsed[1].kind).toBe("");
+    expect(parsed[1].priority).toBeNull();
   });
 });

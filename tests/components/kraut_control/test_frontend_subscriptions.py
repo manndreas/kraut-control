@@ -61,6 +61,8 @@ def test_public_exports_and_immutable_constants() -> None:
     """Verify public ``__all__`` exports and immutable module constants."""
     assert set(subs.__all__) == {
         "ALL_SUBSCRIPTION_TOPICS",
+        "FRONTEND_TOPIC_ACTIVITY",
+        "FRONTEND_TOPIC_ACTIVITY_MARKER",
         "FRONTEND_TOPIC_ALL",
         "FRONTEND_TOPIC_CONFIG",
         "FRONTEND_TOPIC_JOURNAL",

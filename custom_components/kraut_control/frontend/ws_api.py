@@ -29,6 +29,7 @@ from ..runs.snapshots import unique_run_media
 from ..settings_catalog import VALID_GROUP_KEYS
 from .const import (
     WS_TYPE_ACKNOWLEDGE_FIRE_SHUTDOWN,
+    WS_TYPE_ACTIVITY_HISTORY,
     WS_TYPE_ACTUATOR_OVERVIEW,
     WS_TYPE_AI_UPLOAD_PHOTO,
     WS_TYPE_CAMERA_OVERVIEW,
@@ -52,6 +53,7 @@ from .const import (
     WS_TYPE_SETTINGS_CATALOG,
     WS_TYPE_SNOOZE_ACTION_HINT,
     WS_TYPE_STATUS_TELEMETRY,
+    WS_TYPE_SUBSCRIBE_ACTIVITY_HISTORY,
     WS_TYPE_SUBSCRIBE_ACTUATOR_OVERVIEW,
     WS_TYPE_SUBSCRIBE_CAMERA_OVERVIEW,
     WS_TYPE_SUBSCRIBE_CLIMATE_TARGETS,
@@ -70,6 +72,8 @@ from .const import (
 from .dashboard import build_field_guide_payload
 from .subscriptions import (
     ALL_SUBSCRIPTION_TOPICS,
+    FRONTEND_TOPIC_ACTIVITY,
+    FRONTEND_TOPIC_ACTIVITY_MARKER,
     FRONTEND_TOPIC_CONFIG,
     FRONTEND_TOPIC_JOURNAL,
     FRONTEND_TOPIC_TICK,
@@ -77,6 +81,7 @@ from .subscriptions import (
     subscribe_widget_payload,
 )
 from .widgets import (
+    async_build_activity_history_response,
     build_actuator_overview_response,
     build_camera_overview_response,
     build_climate_targets_response,
@@ -91,6 +96,13 @@ from .widgets import (
     build_settings_catalog_response,
     build_status_telemetry_response,
     resolve_active_timelapse_rel_paths,
+)
+from .widgets.activity_history import (
+    MAX_ACTIVITY_MAX_EVENTS,
+    MIN_ACTIVITY_MAX_EVENTS,
+    VALID_ACTIVITY_RANGES,
+    VALID_ACTIVITY_SCOPES,
+    resolve_activity_history_entry_ids,
 )
 from .widgets.climate import resolve_default_lung_room_entry
 from .widgets.common import (
@@ -173,6 +185,10 @@ _TICK_AND_JOURNAL_TOPICS: Final[frozenset[FrontendUpdateTopic]] = frozenset(
     {FRONTEND_TOPIC_TICK, FRONTEND_TOPIC_JOURNAL}
 )
 _CONFIG_ONLY_TOPICS: Final[frozenset[FrontendUpdateTopic]] = frozenset({FRONTEND_TOPIC_CONFIG})
+_ACTIVITY_ONLY_TOPICS: Final[frozenset[FrontendUpdateTopic]] = frozenset({FRONTEND_TOPIC_ACTIVITY})
+_ACTIVITY_MARKER_ONLY_TOPICS: Final[frozenset[FrontendUpdateTopic]] = frozenset(
+    {FRONTEND_TOPIC_ACTIVITY_MARKER}
+)
 
 _MAX_INT_STR_DIGITS: Final = 12
 _MAX_LANGUAGE_LENGTH: Final = 32
@@ -187,6 +203,7 @@ _DASHBOARD_VIEWS: Final[frozenset[str]] = frozenset(
         "growbox",
         "journal",
         "devices",
+        "activity",
         "lung_rooms",
         "field_guide",
         "settings",
@@ -750,6 +767,95 @@ def _make_subscribe_handler(
     return websocket_api.require_admin(_sub_handler) if spec.require_admin else _sub_handler
 
 
+_ACTIVITY_HISTORY_SCHEMA_FIELDS: Final[Mapping[vol.Marker, object]] = MappingProxyType(
+    {
+        vol.Optional("scope"): _optional_enum_str(VALID_ACTIVITY_SCOPES, "scope"),
+        vol.Optional("range"): _optional_enum_str(VALID_ACTIVITY_RANGES, "range"),
+        vol.Optional("growbox"): _IDENTIFIER_SCHEMA,
+        vol.Optional("room"): _IDENTIFIER_SCHEMA,
+        vol.Optional("entity_id"): _IDENTIFIER_SCHEMA,
+        vol.Optional("include_linked_lung_room"): bool,
+        vol.Optional("markers_only"): bool,
+        vol.Optional("max_events"): vol.All(
+            _strict_int_validator,
+            vol.Range(min=MIN_ACTIVITY_MAX_EVENTS, max=MAX_ACTIVITY_MAX_EVENTS),
+        ),
+        vol.Optional("language"): _LANGUAGE_SCHEMA,
+    }
+)
+
+
+def _extract_activity_history_kwargs(msg: Mapping[str, object]) -> dict[str, object]:
+    """Extract normalized parameters for ``activity_history`` one-shot and subscription calls."""
+    raw_max = msg.get("max_events")
+    return {
+        "scope": opt_str(msg.get("scope")),
+        "range_key": opt_str(msg.get("range")),
+        "growbox": opt_str(msg.get("growbox")),
+        "room": opt_str(msg.get("room")),
+        "entity_id": opt_str(msg.get("entity_id")),
+        "include_linked_lung_room": bool(msg.get("include_linked_lung_room", False)),
+        "markers_only": bool(msg.get("markers_only", False)),
+        "max_events": raw_max if is_strict_int(raw_max) else None,
+        "language": opt_str(msg.get("language")),
+    }
+
+
+@websocket_api.async_response
+@_ws_action_boundary(WS_TYPE_ACTIVITY_HISTORY)
+async def _ws_handle_activity_history(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Return one-shot unified activity history or compact climate-chart markers."""
+    kwargs = _extract_activity_history_kwargs(msg)
+    payload = await async_build_activity_history_response(
+        hass,
+        scope=opt_str(kwargs["scope"]),
+        range_key=opt_str(kwargs["range_key"]),
+        growbox=opt_str(kwargs["growbox"]),
+        room=opt_str(kwargs["room"]),
+        entity_id=opt_str(kwargs["entity_id"]),
+        include_linked_lung_room=bool(kwargs["include_linked_lung_room"]),
+        markers_only=bool(kwargs["markers_only"]),
+        max_events=kwargs["max_events"] if is_strict_int(kwargs["max_events"]) else None,
+        language=opt_str(kwargs["language"]),
+    )
+    connection.send_result(msg["id"], payload)
+
+
+@callback
+def _ws_handle_subscribe_activity_history(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Subscribe to live activity-history or chart-marker push updates."""
+    kwargs = _extract_activity_history_kwargs(msg)
+    markers_only = bool(kwargs["markers_only"])
+    topics = _ACTIVITY_MARKER_ONLY_TOPICS if markers_only else _ACTIVITY_ONLY_TOPICS
+    subscribe_widget_payload(
+        hass,
+        connection,
+        msg["id"],
+        async_build_payload=lambda: async_build_activity_history_response(
+            hass,
+            scope=opt_str(kwargs["scope"]),
+            range_key=opt_str(kwargs["range_key"]),
+            growbox=opt_str(kwargs["growbox"]),
+            room=opt_str(kwargs["room"]),
+            entity_id=opt_str(kwargs["entity_id"]),
+            include_linked_lung_room=bool(kwargs["include_linked_lung_room"]),
+            markers_only=markers_only,
+            max_events=kwargs["max_events"] if is_strict_int(kwargs["max_events"]) else None,
+            language=opt_str(kwargs["language"]),
+        ),
+        topics=topics,
+        resolve_target_entry_ids=lambda: resolve_activity_history_entry_ids(hass, kwargs),
+    )
+
+
 @dataclass(frozen=True, slots=True)
 class _CustomCommandSpec:
     """Declarative registration spec for non-widget action and dashboard WS commands."""
@@ -914,6 +1020,26 @@ _CUSTOM_COMMAND_SPECS: Final[tuple[_CustomCommandSpec, ...]] = (
             {
                 vol.Required("type"): WS_TYPE_ISSUE_REPORT,
                 vol.Optional("language"): _LANGUAGE_SCHEMA,
+            }
+        ),
+    ),
+    _CustomCommandSpec(
+        ws_type=WS_TYPE_ACTIVITY_HISTORY,
+        handler=_ws_handle_activity_history,
+        schema_fields=MappingProxyType(
+            {
+                vol.Required("type"): WS_TYPE_ACTIVITY_HISTORY,
+                **_ACTIVITY_HISTORY_SCHEMA_FIELDS,
+            }
+        ),
+    ),
+    _CustomCommandSpec(
+        ws_type=WS_TYPE_SUBSCRIBE_ACTIVITY_HISTORY,
+        handler=_ws_handle_subscribe_activity_history,
+        schema_fields=MappingProxyType(
+            {
+                vol.Required("type"): WS_TYPE_SUBSCRIBE_ACTIVITY_HISTORY,
+                **_ACTIVITY_HISTORY_SCHEMA_FIELDS,
             }
         ),
     ),
