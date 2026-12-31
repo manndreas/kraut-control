@@ -48,6 +48,7 @@ from .models import (
     VentilationBoostAxis,
     VentilationFeasibility,
     VentilationRecoveryType,
+    ZoneEnvironment,
     ZoneKind,
 )
 from .photoperiod import is_time_in_window
@@ -612,6 +613,133 @@ def _evaluate_room_moisture_demand(
     )
 
 
+@dataclass(frozen=True, slots=True)
+class _RoomSensorContext:
+    """Resolved room/outdoor readings, mold ceiling breach flag, and outdoor feasibility."""
+
+    room_temp_c: float | None
+    room_rh_pct: float | None
+    outdoor_temp_c: float | None
+    max_room_rh_pct: float
+    room_mold_breach: bool
+    outdoor_feas: VentilationFeasibility | None
+
+
+@dataclass(frozen=True, slots=True)
+class _RoomVentDemand:
+    """Resolved KWL ventilation bounds, quiet state, throttle/conflict flags, and boost target."""
+
+    throttle_vent: bool
+    room_cool_vs_hum_share: float | None
+    cold_outdoor_unrecovered: bool
+    heat_vs_dehum_cold_outdoor: bool
+    req_co2_vent: bool
+    min_vent: float
+    max_vent: float
+    in_room_quiet: bool
+    quiet_max_vent: float
+    desired_vent_pct: float | None
+    vent_boost_axis: VentilationBoostAxis | None
+
+
+def _resolve_room_temp_bounds_and_base_cool(
+    snapshot: TickSnapshot,
+    *,
+    room_temp_c: float | None,
+    temp_band: RangeBand,
+) -> tuple[float, float, bool, bool, float]:
+    """Resolve room temp bounds, limit-edge flags, and baseline cooling setpoint."""
+    cfg = snapshot.config
+    room_min_t = finite_or(cfg.lung_room_min_temp_c, DEFAULT_LUNG_ROOM_MIN_TEMP_C)
+    room_max_t = max(room_min_t, finite_or(cfg.lung_room_max_temp_c, DEFAULT_LUNG_ROOM_MAX_TEMP_C))
+    room_at_or_below_min_temp = room_temp_c is not None and room_temp_c <= room_min_t
+    room_at_or_above_max_temp = room_temp_c is not None and room_temp_c >= room_max_t
+    thermal_dim_start_c = finite_or(cfg.thermal_dim_start_c, DEFAULT_THERMAL_DIM_START_TEMP_C)
+    raw_base_cool = (
+        temp_band.low - _BASE_COOL_TEMP_MARGIN_C
+        if snapshot.targets.control_temperature
+        else thermal_dim_start_c - _BASE_COOL_THERMAL_DIM_MARGIN_C
+    )
+    base_cool_room_temp = round(min(room_max_t, max(room_min_t, raw_base_cool)), 1)
+    return (
+        room_min_t,
+        room_max_t,
+        room_at_or_below_min_temp,
+        room_at_or_above_max_temp,
+        base_cool_room_temp,
+    )
+
+
+def _resolve_room_cool_and_heat_requests(
+    snapshot: TickSnapshot,
+    signals: LungDemandSignals,
+    *,
+    room_temp_c: float | None,
+    room_at_or_below_min_temp: bool,
+    room_at_or_above_max_temp: bool,
+    desired_cool_room_temp: float,
+    effective_need_cooling: bool,
+    safe_temp_err: float,
+) -> tuple[bool, bool, bool]:
+    """Resolve ``(req_cool, new_cool_latch, req_heat)`` with dry-cool and tent-heater staging."""
+    # Request closed-room cooling/shading early when tent exhaust is throttled to preserve VPD,
+    # and latch assist until tent recovers or room reaches desired_cool_room_temp.
+    req_cool_base = (
+        effective_need_cooling
+        and not signals.suppress_room_cool
+        and not room_at_or_below_min_temp
+        and (
+            signals.cooling_saturated
+            or signals.high_temp_override
+            or (
+                signals.dry_cooling_constrained
+                and (
+                    room_temp_c is None
+                    or room_temp_c > desired_cool_room_temp + _DRY_COOL_CONSTRAINED_MARGIN_C
+                )
+            )
+        )
+    )
+    cool_latch_hold = (
+        snapshot.counters.climate_loop.lung_cool_assist_latched
+        and effective_need_cooling
+        and not signals.suppress_room_cool
+        and not room_at_or_below_min_temp
+        and not signals.window_open
+        and (room_temp_c is None or room_temp_c > desired_cool_room_temp)
+    )
+    req_cool = req_cool_base or cool_latch_hold
+    new_cool_latch = req_cool and not signals.window_open
+    # Stage room heating behind a tent heater unless tent deficit reaches >= 1.0 °C.
+    tent_heat_needs_assist = (
+        not signals.has_tent_heater or safe_temp_err <= _TENT_HEAT_ASSIST_TEMP_ERR_C
+    )
+    req_heat = (
+        signals.need_heating
+        and tent_heat_needs_assist
+        and not signals.suppress_room_heat
+        and not req_cool
+        and not room_at_or_above_max_temp
+    )
+    return req_cool, new_cool_latch, req_heat
+
+
+def _resolve_cool_baseline_temps(
+    *,
+    new_cool_latch: bool,
+    next_base_room_t: float | None,
+    next_base_tent_t: float | None,
+    room_temp_c: float | None,
+    tent_temp_c: float | None,
+) -> tuple[float | None, float | None]:
+    """Return baseline ``(room_temp_c, tent_temp_c)`` tracked while room cooling assist latches."""
+    if new_cool_latch and next_base_room_t is not None and next_base_tent_t is not None:
+        return next_base_room_t, next_base_tent_t
+    if new_cool_latch and room_temp_c is not None and tent_temp_c is not None:
+        return round(room_temp_c, 2), round(tent_temp_c, 2)
+    return None, None
+
+
 def _evaluate_room_thermal_demand(
     snapshot: TickSnapshot,
     signals: LungDemandSignals,
@@ -620,23 +748,18 @@ def _evaluate_room_thermal_demand(
     temp_band: RangeBand,
 ) -> _RoomThermalDemand:
     """Update learned room-to-tent gain, dynamic pre-cool setpoint, and cool/heat staging."""
-    cfg = snapshot.config
-    targets = snapshot.targets
     loop = snapshot.counters.climate_loop
-    lung_metrics = signals.lung_metrics
-
-    room_min_t = finite_or(cfg.lung_room_min_temp_c, DEFAULT_LUNG_ROOM_MIN_TEMP_C)
-    room_max_t = max(room_min_t, finite_or(cfg.lung_room_max_temp_c, DEFAULT_LUNG_ROOM_MAX_TEMP_C))
-    room_at_or_below_min_temp = room_temp_c is not None and room_temp_c <= room_min_t
-    room_at_or_above_max_temp = room_temp_c is not None and room_temp_c >= room_max_t
-
-    thermal_dim_start_c = finite_or(cfg.thermal_dim_start_c, DEFAULT_THERMAL_DIM_START_TEMP_C)
-    raw_base_cool = (
-        temp_band.low - _BASE_COOL_TEMP_MARGIN_C
-        if targets.control_temperature
-        else thermal_dim_start_c - _BASE_COOL_THERMAL_DIM_MARGIN_C
+    (
+        room_min_t,
+        room_max_t,
+        room_at_or_below_min_temp,
+        room_at_or_above_max_temp,
+        base_cool_room_temp,
+    ) = _resolve_room_temp_bounds_and_base_cool(
+        snapshot,
+        room_temp_c=room_temp_c,
+        temp_band=temp_band,
     )
-    base_cool_room_temp = round(min(room_max_t, max(room_min_t, raw_base_cool)), 1)
     sat_map = dict(snapshot.counters.saturation_active_seconds)
     room_cooler_sat_s = finite_or(
         sat_map.get(room_assist_saturation_key(ActuatorRole.COOLER), 0.0),
@@ -664,7 +787,9 @@ def _evaluate_room_thermal_demand(
         room_min_t=room_min_t,
         room_max_t=room_max_t,
         room_temp_c=room_temp_c,
-        room_dew_point_c=lung_metrics.dew_point_c if lung_metrics is not None else None,
+        room_dew_point_c=(
+            signals.lung_metrics.dew_point_c if signals.lung_metrics is not None else None
+        ),
         prev_offset_c=prev_offset_c,
         need_cooling=effective_need_cooling,
         cooling_saturated=signals.cooling_saturated,
@@ -675,55 +800,23 @@ def _evaluate_room_thermal_demand(
         cooler_at_capacity=room_cooler_at_capacity,
         no_cooling_benefit=no_cooling_benefit and prev_offset_c > 0.0,
     )
-
-    # Request closed-room cooling/shading early when tent exhaust is throttled to preserve VPD,
-    # and latch assist until tent recovers or room reaches desired_cool_room_temp.
-    req_cool_base = (
-        effective_need_cooling
-        and not signals.suppress_room_cool
-        and not room_at_or_below_min_temp
-        and (
-            signals.cooling_saturated
-            or signals.high_temp_override
-            or (
-                signals.dry_cooling_constrained
-                and (
-                    room_temp_c is None
-                    or room_temp_c > desired_cool_room_temp + _DRY_COOL_CONSTRAINED_MARGIN_C
-                )
-            )
-        )
+    req_cool, new_cool_latch, req_heat = _resolve_room_cool_and_heat_requests(
+        snapshot,
+        signals,
+        room_temp_c=room_temp_c,
+        room_at_or_below_min_temp=room_at_or_below_min_temp,
+        room_at_or_above_max_temp=room_at_or_above_max_temp,
+        desired_cool_room_temp=desired_cool_room_temp,
+        effective_need_cooling=effective_need_cooling,
+        safe_temp_err=safe_temp_err,
     )
-    cool_latch_hold = (
-        loop.lung_cool_assist_latched
-        and effective_need_cooling
-        and not signals.suppress_room_cool
-        and not room_at_or_below_min_temp
-        and not signals.window_open
-        and (room_temp_c is None or room_temp_c > desired_cool_room_temp)
+    cool_baseline_room_temp_c, cool_baseline_tent_temp_c = _resolve_cool_baseline_temps(
+        new_cool_latch=new_cool_latch,
+        next_base_room_t=next_base_room_t,
+        next_base_tent_t=next_base_tent_t,
+        room_temp_c=room_temp_c,
+        tent_temp_c=tent_temp_c,
     )
-    req_cool = req_cool_base or cool_latch_hold
-    new_cool_latch = req_cool and not signals.window_open
-    # Stage room heating behind a tent heater unless tent deficit reaches >= 1.0 °C.
-    tent_heat_needs_assist = (
-        not signals.has_tent_heater or safe_temp_err <= _TENT_HEAT_ASSIST_TEMP_ERR_C
-    )
-    req_heat = (
-        signals.need_heating
-        and tent_heat_needs_assist
-        and not signals.suppress_room_heat
-        and not req_cool
-        and not room_at_or_above_max_temp
-    )
-    if new_cool_latch and next_base_room_t is not None and next_base_tent_t is not None:
-        cool_baseline_room_temp_c: float | None = next_base_room_t
-        cool_baseline_tent_temp_c: float | None = next_base_tent_t
-    elif new_cool_latch and room_temp_c is not None and tent_temp_c is not None:
-        cool_baseline_room_temp_c = round(room_temp_c, 2)
-        cool_baseline_tent_temp_c = round(tent_temp_c, 2)
-    else:
-        cool_baseline_room_temp_c = None
-        cool_baseline_tent_temp_c = None
     return _RoomThermalDemand(
         room_min_t=room_min_t,
         room_max_t=room_max_t,
@@ -817,29 +910,22 @@ def _resolve_room_priorities_and_targets(
     )
 
 
-def build_lung_room_demand(
+def _read_room_sensor_context(
     snapshot: TickSnapshot,
+    lung_room: ZoneEnvironment,
     signals: LungDemandSignals,
     safety_events: list[SafetyEvent],
-) -> LungDemandOutcome:
-    """Compute a growbox's coupled Lung-Room demand, assist latches, and dynamic cool offset."""
-    loop = snapshot.counters.climate_loop
-    if snapshot.lung_room is None:
-        return LungDemandOutcome(
-            demand=None,
-            room_to_tent_gain=round(_clamp_room_to_tent_gain(loop.room_to_tent_gain), 3),
-        )
-
+) -> _RoomSensorContext:
+    """Read Lung-Room/outdoor sensors, emit P1 room mold safety event, and check outdoor air."""
     cfg = snapshot.config
-    targets = snapshot.targets
     lung_metrics = signals.lung_metrics
     room_temp_c = strict_finite_float(
-        lung_metrics.air_temp_c if lung_metrics is not None else snapshot.lung_room.temperature_c
+        lung_metrics.air_temp_c if lung_metrics is not None else lung_room.temperature_c
     )
     room_rh_pct = strict_finite_float(
         lung_metrics.relative_humidity_pct
         if lung_metrics is not None
-        else snapshot.lung_room.relative_humidity_pct
+        else lung_room.relative_humidity_pct
     )
     outdoor_temp_c = (
         strict_finite_float(snapshot.outdoor.temperature_c)
@@ -884,36 +970,63 @@ def build_lung_room_demand(
         if room_temp_c is not None and outdoor_temp_c is not None
         else None
     )
-
-    temp_band = (
-        signals.effective_temp_band
-        if signals.effective_temp_band is not None
-        else (targets.day_temp_c if signals.is_lights_on else targets.night_temp_c)
-    )
-    moisture = _evaluate_room_moisture_demand(
-        snapshot,
-        signals,
+    return _RoomSensorContext(
         room_temp_c=room_temp_c,
         room_rh_pct=room_rh_pct,
+        outdoor_temp_c=outdoor_temp_c,
         max_room_rh_pct=max_room_rh_pct,
         room_mold_breach=room_mold_breach,
-        temp_band=temp_band,
+        outdoor_feas=outdoor_feas,
     )
-    thermal = _evaluate_room_thermal_demand(
-        snapshot,
-        signals,
-        room_temp_c=room_temp_c,
-        temp_band=temp_band,
+
+
+def _resolve_room_vent_bounds_and_quiet(
+    snapshot: TickSnapshot,
+) -> tuple[float, float, bool, float]:
+    """Return ``(min_vent, max_vent, in_room_quiet, quiet_max_vent)`` from config."""
+    cfg = snapshot.config
+    min_vent = clamp_pct(
+        cfg.min_room_ventilation_pct,
+        default=DEFAULT_MIN_ROOM_VENTILATION_PCT,
     )
+    max_vent = clamp_pct(
+        cfg.max_room_ventilation_pct,
+        default=DEFAULT_MAX_ROOM_VENTILATION_PCT,
+        low=min_vent,
+    )
+    in_room_quiet = cfg.lung_room_quiet_hours_enabled and is_time_in_window(
+        snapshot.local_time,
+        cfg.lung_room_quiet_hours_start,
+        cfg.lung_room_quiet_hours_end,
+    )
+    quiet_max_vent = clamp_pct(
+        cfg.lung_room_quiet_max_ventilation_pct,
+        default=DEFAULT_LUNG_ROOM_QUIET_MAX_VENTILATION_PCT,
+        low=min_vent,
+        high=max_vent,
+    )
+    return min_vent, max_vent, in_room_quiet, quiet_max_vent
+
+
+def _evaluate_room_vent_demand(
+    snapshot: TickSnapshot,
+    signals: LungDemandSignals,
+    *,
+    sensors: _RoomSensorContext,
+    moisture: _RoomMoistureDemand,
+    thermal: _RoomThermalDemand,
+) -> _RoomVentDemand:
+    """Resolve KWL bounds, quiet-hours cap, humidification throttling, and boost axis."""
+    cfg = snapshot.config
+    outdoor_feas = sensors.outdoor_feas
     cold_outdoor_blocked = _is_cold_outdoor_blocked(
         snapshot,
-        room_temp_c=room_temp_c,
-        outdoor_temp_c=outdoor_temp_c,
+        room_temp_c=sensors.room_temp_c,
+        outdoor_temp_c=sensors.outdoor_temp_c,
         outdoor_feas=outdoor_feas,
         room_min_t=thermal.room_min_t,
         room_at_or_below_min_temp=thermal.room_at_or_below_min_temp,
     )
-
     # Prevent exhausting expensive humidifier moisture outdoors when outdoor air is drier
     # (or outdoor RH is unknown), unless an acute P1 high-temperature override requires cooling.
     outdoor_may_dry = (
@@ -954,7 +1067,7 @@ def build_lung_room_demand(
         cold_outdoor_unrecovered
         and thermal.req_heat
         and moisture.req_dehum
-        and not room_mold_breach
+        and not sensors.room_mold_breach
         and not signals.mold_risk
         and outdoor_feas is not None
         and outdoor_feas.humidity_axis_known
@@ -962,33 +1075,15 @@ def build_lung_room_demand(
     )
     req_co2_vent = _should_request_co2_vent(
         signals,
-        room_mold_breach=room_mold_breach,
+        room_mold_breach=sensors.room_mold_breach,
         cold_outdoor_blocked=cold_outdoor_blocked,
         throttle_vent=throttle_vent,
     )
-    min_vent = clamp_pct(
-        cfg.min_room_ventilation_pct,
-        default=DEFAULT_MIN_ROOM_VENTILATION_PCT,
+    min_vent, max_vent, in_room_quiet, quiet_max_vent = _resolve_room_vent_bounds_and_quiet(
+        snapshot
     )
-    max_vent = clamp_pct(
-        cfg.max_room_ventilation_pct,
-        default=DEFAULT_MAX_ROOM_VENTILATION_PCT,
-        low=min_vent,
-    )
-    in_room_quiet = cfg.lung_room_quiet_hours_enabled and is_time_in_window(
-        snapshot.local_time,
-        cfg.lung_room_quiet_hours_start,
-        cfg.lung_room_quiet_hours_end,
-    )
-    quiet_max_vent = clamp_pct(
-        cfg.lung_room_quiet_max_ventilation_pct,
-        default=DEFAULT_LUNG_ROOM_QUIET_MAX_VENTILATION_PCT,
-        low=min_vent,
-        high=max_vent,
-    )
-
     desired_vent_pct, vent_boost_axis = _select_desired_room_vent_pct(
-        room_mold_breach=room_mold_breach,
+        room_mold_breach=sensors.room_mold_breach,
         throttle_vent=throttle_vent,
         req_dehum=moisture.req_dehum,
         req_cool=thermal.req_cool,
@@ -998,31 +1093,87 @@ def build_lung_room_demand(
         req_co2_vent=req_co2_vent,
         room_at_or_above_max_temp=thermal.room_at_or_above_max_temp,
         room_rh_near_ceiling=(
-            room_rh_pct is not None
-            and room_rh_pct >= max_room_rh_pct - _ROOM_DEHUM_CEILING_MARGIN_PCT
+            sensors.room_rh_pct is not None
+            and sensors.room_rh_pct >= sensors.max_room_rh_pct - _ROOM_DEHUM_CEILING_MARGIN_PCT
         ),
         cold_outdoor_blocked=cold_outdoor_blocked,
         outdoor_feas=outdoor_feas,
         min_vent=min_vent,
         max_vent=max_vent,
     )
+    return _RoomVentDemand(
+        throttle_vent=throttle_vent,
+        room_cool_vs_hum_share=room_cool_vs_hum_share,
+        cold_outdoor_unrecovered=cold_outdoor_unrecovered,
+        heat_vs_dehum_cold_outdoor=heat_vs_dehum_cold_outdoor,
+        req_co2_vent=req_co2_vent,
+        min_vent=min_vent,
+        max_vent=max_vent,
+        in_room_quiet=in_room_quiet,
+        quiet_max_vent=quiet_max_vent,
+        desired_vent_pct=desired_vent_pct,
+        vent_boost_axis=vent_boost_axis,
+    )
+
+
+def build_lung_room_demand(
+    snapshot: TickSnapshot,
+    signals: LungDemandSignals,
+    safety_events: list[SafetyEvent],
+) -> LungDemandOutcome:
+    """Compute a growbox's coupled Lung-Room demand, assist latches, and dynamic cool offset."""
+    loop = snapshot.counters.climate_loop
+    if snapshot.lung_room is None:
+        return LungDemandOutcome(
+            demand=None,
+            room_to_tent_gain=round(_clamp_room_to_tent_gain(loop.room_to_tent_gain), 3),
+        )
+
+    targets = snapshot.targets
+    sensors = _read_room_sensor_context(snapshot, snapshot.lung_room, signals, safety_events)
+    temp_band = (
+        signals.effective_temp_band
+        if signals.effective_temp_band is not None
+        else (targets.day_temp_c if signals.is_lights_on else targets.night_temp_c)
+    )
+    moisture = _evaluate_room_moisture_demand(
+        snapshot,
+        signals,
+        room_temp_c=sensors.room_temp_c,
+        room_rh_pct=sensors.room_rh_pct,
+        max_room_rh_pct=sensors.max_room_rh_pct,
+        room_mold_breach=sensors.room_mold_breach,
+        temp_band=temp_band,
+    )
+    thermal = _evaluate_room_thermal_demand(
+        snapshot,
+        signals,
+        room_temp_c=sensors.room_temp_c,
+        temp_band=temp_band,
+    )
+    vent = _evaluate_room_vent_demand(
+        snapshot,
+        signals,
+        sensors=sensors,
+        moisture=moisture,
+        thermal=thermal,
+    )
     # >= 24C outdoor gate avoids closing blinds for cooling on cool/overcast days.
     close_shading = (
         thermal.req_cool
         and not signals.window_open
-        and outdoor_temp_c is not None
-        and outdoor_temp_c >= _SHADING_MIN_OUTDOOR_TEMP_C
+        and sensors.outdoor_temp_c is not None
+        and sensors.outdoor_temp_c >= _SHADING_MIN_OUTDOOR_TEMP_C
     )
-
     resolved = _resolve_room_priorities_and_targets(
         snapshot,
         signals,
         temp_band=temp_band,
-        max_room_rh_pct=max_room_rh_pct,
-        room_mold_breach=room_mold_breach,
+        max_room_rh_pct=sensors.max_room_rh_pct,
+        room_mold_breach=sensors.room_mold_breach,
         moisture=moisture,
         thermal=thermal,
-        vent_boost_axis=vent_boost_axis,
+        vent_boost_axis=vent.vent_boost_axis,
     )
     return LungDemandOutcome(
         demand=LungRoomDemand(
@@ -1038,20 +1189,20 @@ def build_lung_room_demand(
             request_humidify=moisture.req_hum and not signals.window_open,
             request_cool=thermal.req_cool and not signals.window_open,
             request_heat=thermal.req_heat and not signals.window_open,
-            request_co2_ventilation=req_co2_vent and not signals.window_open,
-            throttle_ventilation=throttle_vent,
-            desired_ventilation_pct=desired_vent_pct,
-            ventilation_boost_axis=vent_boost_axis,
+            request_co2_ventilation=vent.req_co2_vent and not signals.window_open,
+            throttle_ventilation=vent.throttle_vent,
+            desired_ventilation_pct=vent.desired_vent_pct,
+            ventilation_boost_axis=vent.vent_boost_axis,
             close_shading=close_shading,
-            room_mold_breach=room_mold_breach,
-            max_room_rh_pct=max_room_rh_pct,
+            room_mold_breach=sensors.room_mold_breach,
+            max_room_rh_pct=sensors.max_room_rh_pct,
             min_room_temp_c=thermal.room_min_t,
             max_room_temp_c=thermal.room_max_t,
-            min_room_ventilation_pct=min_vent,
-            max_room_ventilation_pct=max_vent,
-            quiet_hours_active=in_room_quiet,
-            quiet_max_room_ventilation_pct=quiet_max_vent,
-            quiet_pause_appliances=cfg.lung_room_quiet_pause_appliances,
+            min_room_ventilation_pct=vent.min_vent,
+            max_room_ventilation_pct=vent.max_vent,
+            quiet_hours_active=vent.in_room_quiet,
+            quiet_max_room_ventilation_pct=vent.quiet_max_vent,
+            quiet_pause_appliances=snapshot.config.lung_room_quiet_pause_appliances,
             target_room_temp_c=resolved.target_room_temp_c,
             target_room_rh_pct=resolved.target_room_rh_pct,
             target_room_dehum_rh_pct=resolved.target_room_dehum_rh_pct,
@@ -1064,9 +1215,9 @@ def build_lung_room_demand(
                 else None
             ),
             thermal_error_c=round(abs(finite_or(signals.temp_err, 0.0)), 3),
-            cooling_vs_humidity_share=room_cool_vs_hum_share,
-            heat_vs_dehum_cold_outdoor=heat_vs_dehum_cold_outdoor,
-            cold_outdoor_unrecovered=cold_outdoor_unrecovered,
+            cooling_vs_humidity_share=vent.room_cool_vs_hum_share,
+            heat_vs_dehum_cold_outdoor=vent.heat_vs_dehum_cold_outdoor,
+            cold_outdoor_unrecovered=vent.cold_outdoor_unrecovered,
             reason_key="window_open_pause" if signals.window_open else "coupled_room_assist",
         ),
         cool_assist_latched=thermal.new_cool_latch,
