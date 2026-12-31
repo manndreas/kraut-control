@@ -295,6 +295,60 @@ def test_mold_alert_detail_survives_template_errors(
     )
 
 
+def test_format_mold_alert_detail_clearing_hysteresis_text() -> None:
+    """Truthful clearing detail renders when latched=True in the -1.5 %RH release band."""
+    assert (
+        format_mold_alert_detail(
+            lang="en",
+            rh_pct=67.2,
+            max_rh_pct=68.0,
+            condensation_risk=False,
+            dew_point_spread_c=4.0,
+            min_dew_point_spread_c=2.0,
+            latched=True,
+        )
+        == "67.2% RH (mold guard clearing ≤ 66.5%)"
+    )
+    assert (
+        format_mold_alert_detail(
+            lang="de",
+            rh_pct=67.2,
+            max_rh_pct=68.0,
+            condensation_risk=False,
+            dew_point_spread_c=4.0,
+            min_dew_point_spread_c=2.0,
+            latched=True,
+        )
+        == "67,2\u00a0% rF (Schimmelschutz klingt ab ≤\u00a066,5\u00a0%)"
+    )
+    # Active RH breach still reports the direct ceiling message rather than clearing text.
+    assert (
+        format_mold_alert_detail(
+            lang="en",
+            rh_pct=69.0,
+            max_rh_pct=68.0,
+            condensation_risk=False,
+            dew_point_spread_c=4.0,
+            min_dew_point_spread_c=2.0,
+            latched=True,
+        )
+        == "69.0% RH > max 68%"
+    )
+    # Non-finite values with latched=True degrade cleanly to "".
+    assert (
+        format_mold_alert_detail(
+            lang="en",
+            rh_pct=float("nan"),
+            max_rh_pct=68.0,
+            condensation_risk=False,
+            dew_point_spread_c=4.0,
+            min_dew_point_spread_c=2.0,
+            latched=True,
+        )
+        == ""
+    )
+
+
 def test_format_action_hint_all_known_codes_and_locales() -> None:
     """Every canonical action hint code formats cleanly across all supported locales."""
     for locale in available_locales():

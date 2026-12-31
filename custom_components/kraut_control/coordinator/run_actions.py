@@ -285,7 +285,11 @@ async def _async_finalize_run_mutation(
     await async_sync_sidebar_dashboard(coord.hass)
 
 
-def _reset_climate_loop_for_target_switch(coord: KrautControlCoordinator) -> None:
+def _reset_climate_loop_for_target_switch(
+    coord: KrautControlCoordinator,
+    *,
+    preserve_smoothing: bool = True,
+) -> None:
     """Reset PI integral and appliance latches when switching target sources/axes."""
     prev_loop = coord.stored_state.counters.climate_loop
     coord.stored_state.counters = replace(
@@ -293,6 +297,10 @@ def _reset_climate_loop_for_target_switch(coord: KrautControlCoordinator) -> Non
         climate_loop=ClimateLoopState(
             room_to_tent_gain=prev_loop.room_to_tent_gain,
             lung_cool_no_benefit=prev_loop.lung_cool_no_benefit,
+            room_mold_breach_latched=(
+                prev_loop.room_mold_breach_latched if preserve_smoothing else False
+            ),
+            last_exhaust_pct=prev_loop.last_exhaust_pct if preserve_smoothing else None,
         ),
     )
 
@@ -307,10 +315,28 @@ def _apply_mode_transition_side_effects(
     if next_mode is OperatingMode.ADVISOR:
         # Read-only Advisor never switches grow lights; drop any lingering inspection timer.
         coord.stored_state.inspection_light_until = None
+    leaving_advisor = prev_mode is OperatingMode.ADVISOR and next_mode.is_active_control
     if prev_mode is not next_mode and (
         prev_mode is OperatingMode.MANUAL or next_mode is OperatingMode.MANUAL
     ):
-        _reset_climate_loop_for_target_switch(coord)
+        _reset_climate_loop_for_target_switch(coord, preserve_smoothing=not leaving_advisor)
+    elif leaving_advisor:
+        # Clear frozen pre-Advisor smoothing latches and slew anchor on return to Autopilot.
+        prev_loop = coord.stored_state.counters.climate_loop
+        coord.stored_state.counters = replace(
+            coord.stored_state.counters,
+            climate_loop=replace(
+                prev_loop,
+                mold_guard_latched=False,
+                high_temp_override_latched=False,
+                circ_heat_boost_latched=False,
+                circ_rh_boost_latched=False,
+                circ_stratification_latched=False,
+                circ_anti_stagnation_latched=False,
+                room_mold_breach_latched=False,
+                last_exhaust_pct=None,
+            ),
+        )
 
 
 def seed_missing_manual_targets(coord: KrautControlCoordinator) -> None:

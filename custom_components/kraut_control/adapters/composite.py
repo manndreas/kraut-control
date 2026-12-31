@@ -253,6 +253,15 @@ class ModeGuardedAdapter(HardwareAdapter):
                 return False
         return self._control_adapter._is_already_converged(command)
 
+    def _is_within_step_hysteresis(self, command: ActuatorCommand) -> bool:
+        if command_wants_off(command):
+            return False
+        if self._mode_entity_id is not None:
+            mode_state = live_state(self._hass, self._mode_entity_id)
+            if mode_state is None or not self._mode_matches(mode_state, self._on_mode_option):
+                return False
+        return self._control_adapter._is_within_step_hysteresis(command)
+
     def sync_sibling_command(self, command: ActuatorCommand) -> None:
         super().sync_sibling_command(command)
         self._control_adapter.sync_sibling_command(command)
@@ -561,6 +570,14 @@ class SwitchedPowerAdapter(HardwareAdapter):
         if sw_state.state != STATE_ON:
             return False
         return self._control_adapter._is_already_converged(command)
+
+    def _is_within_step_hysteresis(self, command: ActuatorCommand) -> bool:
+        if command_wants_off(command):
+            return False
+        sw_state = live_state(self._hass, self._power_switch_entity_id)
+        if sw_state is None or sw_state.state != STATE_ON:
+            return False
+        return self._control_adapter._is_within_step_hysteresis(command)
 
     def _register_inner_power_echo_window(self) -> None:
         """Suppress uncontextualized power-cycle echoes on downstream entities without masking relay."""

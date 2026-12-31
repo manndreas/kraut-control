@@ -450,6 +450,10 @@ class SimulationConfig:
     door_open_windows: tuple[DoorOpenWindow, ...] = ()
     fire_alarm_windows: tuple[FireAlarmWindow, ...] = ()
     force_tent_rh_pct: float | None = None
+    min_exhaust_pct: float | None = None
+    max_exhaust_pct: float | None = None
+    lower_rh_offset_pct: float = 0.0
+    exhaust_step_pct: float | None = None
 
     def __post_init__(self) -> None:
         _validate_positive_int("hours", self.hours, maximum=MAX_SIMULATION_HOURS)
@@ -518,6 +522,31 @@ class SimulationConfig:
                 minimum=MIN_VALID_RH_PCT,
                 maximum=MAX_VALID_RH_PCT,
             )
+        if self.min_exhaust_pct is not None:
+            _validate_finite_float(
+                "min_exhaust_pct", self.min_exhaust_pct, minimum=0.0, maximum=100.0
+            )
+        if self.max_exhaust_pct is not None:
+            _validate_finite_float(
+                "max_exhaust_pct", self.max_exhaust_pct, minimum=0.0, maximum=100.0
+            )
+        if (
+            self.min_exhaust_pct is not None
+            and self.max_exhaust_pct is not None
+            and self.min_exhaust_pct > self.max_exhaust_pct
+        ):
+            msg = (
+                f"min_exhaust_pct ({self.min_exhaust_pct}) must be <= "
+                f"max_exhaust_pct ({self.max_exhaust_pct})"
+            )
+            raise ValueError(msg)
+        _validate_finite_float(
+            "lower_rh_offset_pct", self.lower_rh_offset_pct, minimum=-50.0, maximum=50.0
+        )
+        if self.exhaust_step_pct is not None:
+            _validate_finite_float(
+                "exhaust_step_pct", self.exhaust_step_pct, minimum=1.0, maximum=100.0
+            )
 
 
 @dataclass(frozen=True, slots=True)
@@ -577,6 +606,7 @@ class SimulationSummary:
     dehum_paused_implausible_ticks: int = 0
     fire_shutdown_ticks: int = 0
     fire_shutdown_active_load_violations: int = 0
+    exhaust_step_changes: int = 0
 
     def __post_init__(self) -> None:
         # Copy into MappingProxyType so callers cannot mutate summary mappings.
@@ -687,6 +717,7 @@ class _TickMetrics:
     dehum_paused_implausible_ticks: int = 0
     fire_shutdown_ticks: int = 0
     fire_shutdown_active_load_violations: int = 0
+    exhaust_step_changes: int = 0
 
     def record_environment(self, tent_temp_c: float, tent_rh_pct: float) -> None:
         """Record observed growbox temperature and humidity extrema for the current tick."""
@@ -895,6 +926,7 @@ class _TickMetrics:
             dehum_paused_implausible_ticks=self.dehum_paused_implausible_ticks,
             fire_shutdown_ticks=self.fire_shutdown_ticks,
             fire_shutdown_active_load_violations=self.fire_shutdown_active_load_violations,
+            exhaust_step_changes=self.exhaust_step_changes,
         )
 
 
@@ -1122,6 +1154,33 @@ def _apply_fault_overrides(
             )
 
 
+def _quantize_exhaust_level_pct(
+    prev_level_pct: float | None,
+    cmd: ActuatorCommand,
+    *,
+    step_pct: float | None,
+) -> float | None:
+    """Quantize an exhaust level to discrete steps using the adapter's Schmitt hysteresis."""
+    if step_pct is None or cmd.level_pct is None:
+        return cmd.level_pct
+    if not cmd.turn_on or cmd.level_pct <= 0.0:
+        return 0.0
+    clamped_pct = min(100.0, max(1.0, cmd.level_pct))
+    is_emergency = cmd.priority.outranks_or_equals(PriorityTier.P1_CROP_AND_MOLD_GUARD)
+    if (
+        5.0 <= step_pct <= 50.0
+        and not is_emergency
+        and prev_level_pct is not None
+        and prev_level_pct > 0.0
+        and 1.5 < clamped_pct < 99.5
+    ):
+        hyst_steps = 0.5 + min(0.20, 3.0 / step_pct)
+        if abs(clamped_pct - prev_level_pct) <= step_pct * hyst_steps + 1e-9:
+            return prev_level_pct
+    steps = max(1, round(clamped_pct / step_pct))
+    return round(min(100.0, steps * step_pct), 2)
+
+
 def _apply_sim_commands(
     act_state: dict[str, ActuatorStateSnapshot],
     commands: Sequence[ActuatorCommand],
@@ -1129,6 +1188,7 @@ def _apply_sim_commands(
     now: datetime,
     blocked_actuator_ids: frozenset[str] = frozenset(),
     on_cycles: dict[str, int] | None = None,
+    exhaust_step_pct: float | None = None,
 ) -> int:
     """Apply tick commands to simulated actuator states; return cooler transition count."""
     cooler_toggles = 0
@@ -1143,13 +1203,18 @@ def _apply_sim_commands(
             and not cmd.priority.outranks_or_equals(PriorityTier.P1_CROP_AND_MOLD_GUARD)
         ):
             continue
+        applied_level_pct = (
+            _quantize_exhaust_level_pct(prev.level_pct, cmd, step_pct=exhaust_step_pct)
+            if cmd.role is ActuatorRole.EXHAUST_FAN
+            else cmd.level_pct
+        )
         changed_at = now if prev.is_on != cmd.turn_on else (prev.last_changed_at or now)
         if cmd.role is ActuatorRole.COOLER and prev.is_on != cmd.turn_on:
             cooler_toggles += 1
         if on_cycles is not None and cmd.role in _APPLIANCE_CYCLE_ROLES:
             if not prev.is_on and cmd.turn_on:
                 on_cycles[cmd.actuator_id] = on_cycles.get(cmd.actuator_id, 0) + 1
-        level_pct = 100.0 if cmd.level_pct is None else cmd.level_pct
+        level_pct = 100.0 if applied_level_pct is None else applied_level_pct
         power_w = (
             _GROW_LIGHT_NOMINAL_POWER_W * (level_pct / 100.0)
             if (cmd.role is ActuatorRole.GROW_LIGHT and cmd.turn_on)
@@ -1159,7 +1224,7 @@ def _apply_sim_commands(
             actuator_id=cmd.actuator_id,
             role=cmd.role,
             is_on=cmd.turn_on,
-            level_pct=cmd.level_pct,
+            level_pct=applied_level_pct,
             power_w=power_w,
             last_changed_at=changed_at,
             manual_hold_until=prev.manual_hold_until,
@@ -1257,13 +1322,18 @@ def _build_initial_actuators(
     hold_until: datetime | None,
 ) -> dict[str, ActuatorStateSnapshot]:
     """Create deterministic initial actuator snapshots for the simulated growbox."""
+    initial_exhaust_pct = (
+        config.exhaust_hold_pct
+        if config.exhaust_hold_pct is not None
+        else (config.min_exhaust_pct if config.min_exhaust_pct is not None else 25.0)
+    )
     act_state: dict[str, ActuatorStateSnapshot] = {
         "light.led": ActuatorStateSnapshot("light.led", ActuatorRole.GROW_LIGHT, False, 0.0),
         "fan.exhaust": ActuatorStateSnapshot(
             "fan.exhaust",
             ActuatorRole.EXHAUST_FAN,
-            config.exhaust_hold_pct is None or config.exhaust_hold_pct > 0.0,
-            25.0 if config.exhaust_hold_pct is None else config.exhaust_hold_pct,
+            initial_exhaust_pct > 0.0,
+            initial_exhaust_pct,
             manual_hold_until=hold_until,
         ),
         "fan.circ": ActuatorStateSnapshot("fan.circ", ActuatorRole.CIRCULATION_FAN, True, 30.0),
@@ -1544,6 +1614,10 @@ def run_simulation_config(config: SimulationConfig) -> SimulationSummary:
         min_cycle_on_seconds=120.0,
         nominal_ppfd_umol=DEFAULT_NOMINAL_PPFD_UMOL,
     )
+    if config.min_exhaust_pct is not None:
+        cfg = replace(cfg, min_exhaust_pct=config.min_exhaust_pct)
+    if config.max_exhaust_pct is not None:
+        cfg = replace(cfg, max_exhaust_pct=config.max_exhaust_pct)
 
     now = datetime.combine(_SIM_START_DATE, config.lights_on_time, tzinfo=UTC)
     tent_temp = _INITIAL_TENT_TEMP_C
@@ -1723,6 +1797,17 @@ def run_simulation_config(config: SimulationConfig) -> SimulationSummary:
                     ZoneKind.GROWBOX, observed_tent_temp, round(tent_rh, 2)
                 )
 
+            if config.lower_rh_offset_pct != 0.0 and growbox_env.relative_humidity_pct is not None:
+                lower_rh = min(
+                    MAX_VALID_RH_PCT,
+                    max(
+                        MIN_VALID_RH_PCT,
+                        round(growbox_env.relative_humidity_pct + config.lower_rh_offset_pct, 2),
+                    ),
+                )
+                mold_rh = max(growbox_env.relative_humidity_pct, lower_rh)
+                growbox_env = replace(growbox_env, mold_relative_humidity_pct=mold_rh)
+
             (
                 grow_fire_on,
                 grow_fire_ids,
@@ -1805,13 +1890,18 @@ def run_simulation_config(config: SimulationConfig) -> SimulationSummary:
                 in_startup_grace=_in_post_outage_startup_grace(config.ha_outage_windows, elapsed_h),
                 is_post_outage=(last_outage_end_h is not None and elapsed_h >= last_outage_end_h),
             )
+            prev_exh_state = (act_state["fan.exhaust"].is_on, act_state["fan.exhaust"].level_pct)
             metrics.cooler_transitions += _apply_sim_commands(
                 act_state,
                 res.commands,
                 now=now,
                 blocked_actuator_ids=frozenset(active_faults),
                 on_cycles=metrics.appliance_on_cycles,
+                exhaust_step_pct=config.exhaust_step_pct,
             )
+            next_exh_state = (act_state["fan.exhaust"].is_on, act_state["fan.exhaust"].level_pct)
+            if next_exh_state != prev_exh_state:
+                metrics.exhaust_step_changes += 1
             metrics.fire_shutdown_active_load_violations += int(
                 res.status is ControllerStatus.EMERGENCY_FIRE_SHUTDOWN
                 and room_ac_state is not None
@@ -2367,6 +2457,27 @@ def _build_scenario_registry() -> Mapping[str, ScenarioSpec]:
                         entity_id="binary_sensor.room_smoke",
                     ),
                 ),
+            ),
+        ),
+        ScenarioSpec(
+            name="early_veg_dark_sensor_spread_stepped_exhaust",
+            description=(
+                "24h Early Veg (18/6) with +3.5% RH lower/controller probe spread, 10–80% "
+                "10-stepped exhaust fan, and cool dry Lung Room verifying zero P1 bang-bang "
+                "cycling and calm discrete step equilibrium across day, pre-dark, and dark."
+            ),
+            config=SimulationConfig(
+                phase=GrowthPhase.EARLY_VEG,
+                hours=24,
+                step_seconds=60,
+                lung_temp_c=19.8,
+                lung_rh_pct=42.0,
+                include_tent_cooler=False,
+                led_heat_c_min=0.30,
+                min_exhaust_pct=10.0,
+                max_exhaust_pct=80.0,
+                lower_rh_offset_pct=3.5,
+                exhaust_step_pct=10.0,
             ),
         ),
     )

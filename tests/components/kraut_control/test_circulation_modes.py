@@ -25,11 +25,13 @@ from custom_components.kraut_control.engine import (
     ActuatorCommand,
     ActuatorRole,
     ActuatorStateSnapshot,
+    ClimateLoopState,
     ControllerConfig,
     EffectivePhaseTargets,
     GeneticsType,
     GrowthPhase,
     ManualTargetMode,
+    OperatingMode,
     PersistentCounters,
     PriorityTier,
     TickResult,
@@ -283,9 +285,20 @@ def test_multi_fan_binary_protection_and_excluded_spares() -> None:
     assert cmds_mixed["switch.circ_clip"].level_pct == pytest.approx(30.0)
     assert cmds_mixed["switch.circ_clip"].turn_on is True
 
-    cmds_mixed_boost = _circ_cmds_by_id(
+    # Mild P1 RH breach (+1.0 %RH over 68% AKF cap) ramps circulation smoothly (72.5%) for both
+    # variable and binary fans; severe breach (>= +2.0 %RH) reaches full max_circulation_pct (75%).
+    cmds_mixed_mild = _circ_cmds_by_id(
         evaluate_tick(
             _circ_snapshot(now=_PEAK_TIME, rh_pct=69.0, actuators=mixed, config=cfg_breeze)
+        )
+    )
+    for cmd in cmds_mixed_mild.values():
+        assert cmd.reason_key == "humidity_spike_canopy_boost"
+        assert cmd.level_pct == pytest.approx(72.5)
+
+    cmds_mixed_boost = _circ_cmds_by_id(
+        evaluate_tick(
+            _circ_snapshot(now=_PEAK_TIME, rh_pct=70.5, actuators=mixed, config=cfg_breeze)
         )
     )
     for cmd in cmds_mixed_boost.values():
@@ -1253,3 +1266,276 @@ async def test_breeze_variation_switch_gating_persistence_adapter_flag_and_dashb
         bin_uid = entity_unique_id(entry_bin.entry_id, "circulation_breeze_variation")
         assert ent_reg.async_get_entity_id("switch", DOMAIN, bin_uid) is None
         assert await hass.config_entries.async_unload(entry_bin.entry_id)
+
+
+def test_circulation_boost_hysteresis_latches_mild_p1_and_advisor_statelessness() -> None:
+    """Verify hysteresis latches on all four circulation boosts, mild P1, and Advisor mode."""
+    now = _PEAK_TIME
+    cfg = ControllerConfig(
+        min_circulation_pct=10.0,
+        max_circulation_pct=80.0,
+        circulation_breeze_variation=False,
+    )
+    circ = (ActuatorStateSnapshot("fan.circ", ActuatorRole.CIRCULATION_FAN, True, 10.0),)
+
+    # 1) heat_boost: EARLY_VEG day_temp_c=[24.5, 25.5]; does NOT engage at temp_err=0.4 °C (25.9),
+    #    engages at >= 1.0 °C (26.6), holds at 0.6 °C (26.1), and releases below 0.5 °C (25.9).
+    res_low_err = evaluate_tick(
+        _circ_snapshot(
+            now=now,
+            phase=GrowthPhase.EARLY_VEG,
+            temp_c=25.9,
+            rh_pct=58.0,
+            actuators=circ,
+            config=cfg,
+        )
+    )
+    assert _circ_cmd(res_low_err).reason_key == "canopy_baseline_breeze"
+    assert res_low_err.counters.climate_loop.circ_heat_boost_latched is False
+
+    res_heat_enter = evaluate_tick(
+        _circ_snapshot(
+            now=now,
+            phase=GrowthPhase.EARLY_VEG,
+            temp_c=26.6,
+            rh_pct=58.0,
+            actuators=circ,
+            config=cfg,
+        )
+    )
+    assert _circ_cmd(res_heat_enter).reason_key == "heat_spike_canopy_boost"
+    assert _circ_cmd(res_heat_enter).level_pct == pytest.approx(80.0)
+    assert res_heat_enter.counters.climate_loop.circ_heat_boost_latched is True
+
+    res_heat_hold = evaluate_tick(
+        replace(
+            _circ_snapshot(
+                now=now + timedelta(seconds=30),
+                phase=GrowthPhase.EARLY_VEG,
+                temp_c=26.1,
+                rh_pct=58.0,
+                actuators=circ,
+                config=cfg,
+            ),
+            counters=res_heat_enter.counters,
+        )
+    )
+    assert _circ_cmd(res_heat_hold).reason_key == "heat_spike_canopy_boost"
+    assert res_heat_hold.counters.climate_loop.circ_heat_boost_latched is True
+
+    res_heat_rel = evaluate_tick(
+        replace(
+            _circ_snapshot(
+                now=now + timedelta(seconds=60),
+                phase=GrowthPhase.EARLY_VEG,
+                temp_c=25.9,
+                rh_pct=58.0,
+                actuators=circ,
+                config=cfg,
+            ),
+            counters=res_heat_hold.counters,
+        )
+    )
+    assert _circ_cmd(res_heat_rel).reason_key == "canopy_baseline_breeze"
+    assert res_heat_rel.counters.climate_loop.circ_heat_boost_latched is False
+
+    # 2) rh_boost: enters > 68.0 (target 65 + 3 without AKF), holds at 66.5 (> 66.0), releases <= 66.0.
+    veg_no_akf = resolve_effective_targets(GrowthPhase.EARLY_VEG, carbon_filter_installed=False)
+    res_rh_enter = evaluate_tick(
+        replace(
+            _circ_snapshot(now=now, temp_c=24.0, rh_pct=68.5, actuators=circ, config=cfg),
+            targets=veg_no_akf,
+        )
+    )
+    assert _circ_cmd(res_rh_enter).reason_key == "humidity_spike_canopy_boost"
+    assert res_rh_enter.counters.climate_loop.circ_rh_boost_latched is True
+
+    res_rh_hold = evaluate_tick(
+        replace(
+            _circ_snapshot(
+                now=now + timedelta(seconds=30),
+                temp_c=24.0,
+                rh_pct=66.5,
+                actuators=circ,
+                config=cfg,
+            ),
+            targets=veg_no_akf,
+            counters=res_rh_enter.counters,
+        )
+    )
+    assert _circ_cmd(res_rh_hold).reason_key == "humidity_spike_canopy_boost"
+    assert res_rh_hold.counters.climate_loop.circ_rh_boost_latched is True
+
+    res_rh_rel = evaluate_tick(
+        replace(
+            _circ_snapshot(
+                now=now + timedelta(seconds=60),
+                temp_c=24.0,
+                rh_pct=66.0,
+                actuators=circ,
+                config=cfg,
+            ),
+            targets=veg_no_akf,
+            counters=res_rh_hold.counters,
+        )
+    )
+    assert _circ_cmd(res_rh_rel).reason_key == "canopy_baseline_breeze"
+    assert res_rh_rel.counters.climate_loop.circ_rh_boost_latched is False
+
+    # 3) stratification_boost: enters |ΔT| > 3.0, holds at 2.7 (> 2.5), releases at <= 2.5.
+    res_strat_enter = evaluate_tick(
+        replace(
+            _circ_snapshot(now=now, temp_c=24.0, rh_pct=55.0, actuators=circ, config=cfg),
+            growbox=ZoneEnvironment(
+                ZoneKind.GROWBOX,
+                temperature_c=24.0,
+                relative_humidity_pct=55.0,
+                stratification_temp_delta_c=3.2,
+            ),
+        )
+    )
+    assert _circ_cmd(res_strat_enter).reason_key == "stratification_mixing_boost"
+    assert res_strat_enter.counters.climate_loop.circ_stratification_latched is True
+
+    res_strat_hold = evaluate_tick(
+        replace(
+            _circ_snapshot(
+                now=now + timedelta(seconds=30),
+                temp_c=24.0,
+                rh_pct=55.0,
+                actuators=circ,
+                config=cfg,
+            ),
+            growbox=ZoneEnvironment(
+                ZoneKind.GROWBOX,
+                temperature_c=24.0,
+                relative_humidity_pct=55.0,
+                stratification_temp_delta_c=2.7,
+            ),
+            counters=res_strat_enter.counters,
+        )
+    )
+    assert _circ_cmd(res_strat_hold).reason_key == "stratification_mixing_boost"
+    assert res_strat_hold.counters.climate_loop.circ_stratification_latched is True
+
+    res_strat_rel = evaluate_tick(
+        replace(
+            _circ_snapshot(
+                now=now + timedelta(seconds=60),
+                temp_c=24.0,
+                rh_pct=55.0,
+                actuators=circ,
+                config=cfg,
+            ),
+            growbox=ZoneEnvironment(
+                ZoneKind.GROWBOX,
+                temperature_c=24.0,
+                relative_humidity_pct=55.0,
+                stratification_temp_delta_c=2.5,
+            ),
+            counters=res_strat_hold.counters,
+        )
+    )
+    assert _circ_cmd(res_strat_rel).reason_key == "canopy_baseline_breeze"
+    assert res_strat_rel.counters.climate_loop.circ_stratification_latched is False
+
+    # 4) anti_stagnation_needed in flower: LATE_FLOWER target_rh=[42, 48]; enters >= 48.0%,
+    #    holds at 47.0% (> 46.5%), releases at <= 46.5%.
+    res_as_enter = evaluate_tick(
+        _circ_snapshot(
+            now=now,
+            phase=GrowthPhase.LATE_FLOWER,
+            temp_c=22.0,
+            rh_pct=48.0,
+            actuators=circ,
+            config=cfg,
+        )
+    )
+    assert _circ_cmd(res_as_enter).level_pct == pytest.approx(20.0)
+    assert res_as_enter.counters.climate_loop.circ_anti_stagnation_latched is True
+
+    res_as_hold = evaluate_tick(
+        replace(
+            _circ_snapshot(
+                now=now + timedelta(seconds=30),
+                phase=GrowthPhase.LATE_FLOWER,
+                temp_c=22.0,
+                rh_pct=47.0,
+                actuators=circ,
+                config=cfg,
+            ),
+            counters=res_as_enter.counters,
+        )
+    )
+    assert _circ_cmd(res_as_hold).level_pct == pytest.approx(20.0)
+    assert res_as_hold.counters.climate_loop.circ_anti_stagnation_latched is True
+
+    res_as_rel = evaluate_tick(
+        replace(
+            _circ_snapshot(
+                now=now + timedelta(seconds=60),
+                phase=GrowthPhase.LATE_FLOWER,
+                temp_c=22.0,
+                rh_pct=46.5,
+                actuators=circ,
+                config=cfg,
+            ),
+            counters=res_as_hold.counters,
+        )
+    )
+    assert _circ_cmd(res_as_rel).level_pct == pytest.approx(10.0)
+    assert res_as_rel.counters.climate_loop.circ_anti_stagnation_latched is False
+
+    # 5) Mild P1 circulation (DRYING effective_max_rh_pct=62.0; breach=0.4 < 2.0) reports honest
+    #    unconstrained_pct=56.0 when capped with max_circulation_pct == drying_circulation_pct == 25%.
+    res_dry_mild = evaluate_tick(
+        _circ_snapshot(
+            now=now,
+            phase=GrowthPhase.DRYING,
+            temp_c=19.0,
+            rh_pct=62.4,
+            actuators=circ,
+            config=ControllerConfig(
+                min_circulation_pct=10.0,
+                max_circulation_pct=25.0,
+                drying_circulation_pct=25.0,
+            ),
+        )
+    )
+    cmd_dry_mild = _circ_cmd(res_dry_mild)
+    assert cmd_dry_mild.limit is not None
+    assert cmd_dry_mild.limit.kind == "user_max"
+    assert cmd_dry_mild.limit.unconstrained_pct == pytest.approx(56.0)
+
+    # 6) Advisor mode stays stateless even with all circulation latches True in frozen counters.
+    all_latched = PersistentCounters(
+        climate_loop=ClimateLoopState(
+            circ_heat_boost_latched=True,
+            circ_rh_boost_latched=True,
+            circ_stratification_latched=True,
+            circ_anti_stagnation_latched=True,
+        )
+    )
+    res_adv = evaluate_tick(
+        replace(
+            _circ_snapshot(
+                now=now,
+                phase=GrowthPhase.LATE_FLOWER,
+                temp_c=22.0,
+                rh_pct=47.0,
+                actuators=circ,
+                config=cfg,
+            ),
+            operating_mode=OperatingMode.ADVISOR,
+            growbox=ZoneEnvironment(
+                ZoneKind.GROWBOX,
+                temperature_c=22.0,
+                relative_humidity_pct=47.0,
+                stratification_temp_delta_c=2.7,
+            ),
+            counters=all_latched,
+        )
+    )
+    adv_circ = next(c for c in res_adv.planned_commands if c.role is ActuatorRole.CIRCULATION_FAN)
+    assert adv_circ.reason_key == "canopy_baseline_breeze"
+    assert adv_circ.level_pct == pytest.approx(10.0)

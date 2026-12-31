@@ -1255,3 +1255,110 @@ def test_evaluate_growbox_alerts_all_alert_channels_and_name_fallbacks() -> None
     assert is_positive_zero(snap.curing_burp_jars[2].threshold_rh_pct)
     assert snap.carbon_filter_replace is not None
     assert snap.carbon_filter_replace.alert_severity == "error"
+
+
+def test_mold_assessment_hysteresis_latch_growbox_and_lung_room() -> None:
+    """MoldAssessment.at_risk includes latched state for active control and Lung-Room MOLD_GUARD."""
+    from custom_components.kraut_control.engine import (
+        ClimateLoopState,
+        LungRoomDemand,
+        LungRoomStatus,
+    )
+
+    in_band_gb = compute_psychrometrics(22.0, 66.8, leaf_temp_c=21.5)
+    latched_counters = PersistentCounters(climate_loop=ClimateLoopState(mold_guard_latched=True))
+    # Active control with latched mold_guard_latched marks at_risk=True even at 66.8 <= 68.0%.
+    gb_active_data = _make_coord_data(
+        targets=_make_targets(effective_max_rh_pct=68.0),
+        result=_make_tick_result(
+            growbox_metrics=in_band_gb,
+            counters=latched_counters,
+        ),
+    )
+    gb_active = assess_growbox_mold(gb_active_data)
+    assert gb_active is not None
+    assert gb_active.latched is True
+    assert gb_active.at_risk is True
+
+    # Advisor mode ignores frozen mold_guard_latched so read-only alerts never pin.
+    gb_advisor = assess_growbox_mold(
+        replace(
+            gb_active_data,
+            snapshot=replace(gb_active_data.snapshot, operating_mode=OperatingMode.ADVISOR),
+        )
+    )
+    assert gb_advisor is not None
+    assert gb_advisor.latched is False
+    assert gb_advisor.at_risk is False
+
+    # Lung room: MOLD_GUARD arbitration status or demand.room_mold_breach sets latched=True.
+    room_in_band = compute_psychrometrics(20.0, 59.0, leaf_temp_c=20.0)
+    lr_from_arb = assess_lung_room_mold(
+        _make_coord_data(
+            config=ControllerConfig(lung_room_max_rh_pct=60.0),
+            result=_make_tick_result(lung_room_metrics=room_in_band),
+            room_arbitration=LungRoomArbitrationResult(
+                winning_growbox_id="tent_1",
+                winning_priority=PriorityTier.P1_CROP_AND_MOLD_GUARD,
+                effective_max_room_rh_pct=60.0,
+                window_open_paused=False,
+                transient_ventilation_throttled=False,
+                all_standby=False,
+                commands=(),
+                status=LungRoomStatus.MOLD_GUARD,
+            ),
+        )
+    )
+    assert lr_from_arb is not None
+    assert lr_from_arb.latched is True
+    assert lr_from_arb.at_risk is True
+
+    lr_from_demand = assess_lung_room_mold(
+        _make_coord_data(
+            config=ControllerConfig(lung_room_max_rh_pct=60.0),
+            result=replace(
+                _make_tick_result(lung_room_metrics=room_in_band),
+                lung_room_demand=LungRoomDemand(
+                    growbox_id="tent_1",
+                    operating_mode=OperatingMode.AUTOPILOT,
+                    phase=GrowthPhase.EARLY_VEG,
+                    priority=PriorityTier.P1_CROP_AND_MOLD_GUARD,
+                    room_mold_breach=True,
+                ),
+            ),
+        )
+    )
+    assert lr_from_demand is not None
+    assert lr_from_demand.latched is True
+    assert lr_from_demand.at_risk is True
+
+    # Stateless ADVISOR growbox demand must not falsely latch shared Lung-Room mold alert.
+    room_61 = compute_psychrometrics(20.0, 61.0, leaf_temp_c=20.0)
+    lr_advisor_shared = assess_lung_room_mold(
+        _make_coord_data(
+            config=ControllerConfig(lung_room_max_rh_pct=60.0),
+            result=replace(
+                _make_tick_result(lung_room_metrics=room_61),
+                lung_room_demand=LungRoomDemand(
+                    growbox_id="tent_advisor",
+                    operating_mode=OperatingMode.ADVISOR,
+                    phase=GrowthPhase.EARLY_VEG,
+                    priority=PriorityTier.P1_CROP_AND_MOLD_GUARD,
+                    room_mold_breach=True,
+                ),
+            ),
+            room_arbitration=LungRoomArbitrationResult(
+                winning_growbox_id="tent_auto",
+                winning_priority=PriorityTier.P3_AGRONOMIC_TARGET,
+                effective_max_room_rh_pct=65.0,
+                window_open_paused=False,
+                transient_ventilation_throttled=False,
+                all_standby=False,
+                commands=(),
+                status=LungRoomStatus.IDLE,
+            ),
+        )
+    )
+    assert lr_advisor_shared is not None
+    assert lr_advisor_shared.latched is False
+    assert lr_advisor_shared.at_risk is False

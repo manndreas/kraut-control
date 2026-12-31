@@ -369,6 +369,67 @@ async def test_set_operating_mode_advisor_clears_inspection_and_rolls_back(
     assert coord.stored_state.inspection_light_until is None
     assert saved_loops[-1].pi_integral_error == 0.0
 
+    # Leaving ADVISOR -> AUTOPILOT clears frozen pre-Advisor smoothing latches and slew anchor
+    coord.stored_state.counters = replace(
+        coord.stored_state.counters,
+        climate_loop=ClimateLoopState(
+            pi_integral_error=2.0,
+            mold_guard_latched=True,
+            high_temp_override_latched=True,
+            circ_heat_boost_latched=True,
+            circ_rh_boost_latched=True,
+            circ_stratification_latched=True,
+            circ_anti_stagnation_latched=True,
+            room_mold_breach_latched=True,
+            last_exhaust_pct=77.5,
+        ),
+    )
+    saved_loops.clear()
+    with patch.object(coord.store, "async_save", side_effect=_record_save):
+        await coord.async_set_operating_mode(OperatingMode.AUTOPILOT)
+    assert saved_loops[0].pi_integral_error == 2.0
+    assert saved_loops[0].mold_guard_latched is False
+    assert saved_loops[0].high_temp_override_latched is False
+    assert saved_loops[0].circ_heat_boost_latched is False
+    assert saved_loops[0].circ_rh_boost_latched is False
+    assert saved_loops[0].circ_stratification_latched is False
+    assert saved_loops[0].circ_anti_stagnation_latched is False
+    assert saved_loops[0].room_mold_breach_latched is False
+    assert saved_loops[0].last_exhaust_pct is None
+
+    # Active-control handoff AUTOPILOT -> MANUAL preserves last_exhaust_pct & room_mold_breach
+    coord.stored_state.counters = replace(
+        coord.stored_state.counters,
+        climate_loop=ClimateLoopState(
+            pi_integral_error=2.0,
+            mold_guard_latched=True,
+            room_mold_breach_latched=True,
+            last_exhaust_pct=48.0,
+        ),
+    )
+    saved_loops.clear()
+    with patch.object(coord.store, "async_save", side_effect=_record_save):
+        await coord.async_set_operating_mode(OperatingMode.MANUAL)
+    assert saved_loops[0].pi_integral_error == 0.0
+    assert saved_loops[0].mold_guard_latched is False
+    assert saved_loops[0].room_mold_breach_latched is True
+    assert saved_loops[0].last_exhaust_pct == pytest.approx(48.0)
+
+    # ADVISOR -> MANUAL clears frozen pre-Advisor last_exhaust_pct and room_mold_breach_latched
+    await coord.async_set_operating_mode(OperatingMode.ADVISOR)
+    coord.stored_state.counters = replace(
+        coord.stored_state.counters,
+        climate_loop=ClimateLoopState(
+            room_mold_breach_latched=True,
+            last_exhaust_pct=65.0,
+        ),
+    )
+    saved_loops.clear()
+    with patch.object(coord.store, "async_save", side_effect=_record_save):
+        await coord.async_set_operating_mode(OperatingMode.MANUAL)
+    assert saved_loops[0].room_mold_breach_latched is False
+    assert saved_loops[0].last_exhaust_pct is None
+
 
 async def test_select_phase_option_recipes_eviction_isolation_and_rollback(
     hass: HomeAssistant,

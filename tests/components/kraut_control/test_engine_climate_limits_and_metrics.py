@@ -1661,9 +1661,10 @@ def test_exhaust_and_circulation_limit_attribution_edge_cases() -> None:
     assert pp_exh.limit is not None
     assert pp_exh.limit.kind == "quiet_hours"
 
-    # 3) High-temp override with thermal_dim_start_c <= temp_band.high (proportional == 0) capped
-    #    at max_exhaust_pct=60 reports user_max (100% -> 60%).
-    ht_capped = evaluate_tick(
+    # 3) High-temp override with thermal_dim_start_c <= temp_band.high anchors cooldown error to
+    #    release_c (dim_start_c - 0.5) so mild over-dim temps modulate smoothly without spiking
+    #    to 100%, while larger thermal excess hits max_exhaust_pct=60 and reports user_max.
+    ht_taper = evaluate_tick(
         make_tick(
             now,
             targets=flower,
@@ -1679,11 +1680,32 @@ def test_exhaust_and_circulation_limit_attribution_edge_cases() -> None:
             ),
         )
     )
+    ht_taper_exh = _cmd_for_role(ht_taper.commands, ActuatorRole.EXHAUST_FAN)
+    assert ht_taper_exh.priority is PriorityTier.P1_CROP_AND_MOLD_GUARD
+    assert ht_taper_exh.level_pct is not None and 35.0 < ht_taper_exh.level_pct < 60.0
+    assert ht_taper_exh.limit is None
+
+    ht_capped = evaluate_tick(
+        make_tick(
+            now,
+            targets=flower,
+            temp_c=27.5,
+            rh_pct=50.0,
+            lung_temp_c=20.0,
+            lung_rh_pct=48.0,
+            actuators=acts,
+            config=ControllerConfig(
+                max_exhaust_pct=60.0,
+                thermal_dim_start_c=24.0,
+                thermal_critical_shutoff_c=35.0,
+            ),
+        )
+    )
     ht_exh = _cmd_for_role(ht_capped.commands, ActuatorRole.EXHAUST_FAN)
     assert ht_exh.priority is PriorityTier.P1_CROP_AND_MOLD_GUARD
     assert ht_exh.limit is not None
     assert ht_exh.limit.kind == "user_max"
-    assert ht_exh.limit.unconstrained_pct == pytest.approx(100.0)
+    assert ht_exh.limit.unconstrained_pct > 65.0
     assert ht_exh.limit.applied_pct == pytest.approx(60.0)
 
     # 4) Quiet hours tighter than max_exhaust by < 5 pp (50% vs 48%) falls through to user_max.

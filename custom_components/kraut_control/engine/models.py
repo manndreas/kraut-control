@@ -1038,6 +1038,14 @@ class ClimateLoopState:
     lung_cool_baseline_tent_temp_c: float | None = None
     lung_cool_no_benefit: bool = False
     heat_limited_light_cut_pct: float = 0.0
+    mold_guard_latched: bool = False
+    high_temp_override_latched: bool = False
+    circ_heat_boost_latched: bool = False
+    circ_rh_boost_latched: bool = False
+    circ_stratification_latched: bool = False
+    circ_anti_stagnation_latched: bool = False
+    room_mold_breach_latched: bool = False
+    last_exhaust_pct: float | None = None
 
 
 @dataclass(frozen=True, slots=True)

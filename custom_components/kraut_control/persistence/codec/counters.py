@@ -241,6 +241,16 @@ def _climate_loop_to_dict(loop: ClimateLoopState) -> dict[str, bool | float | No
         ),
         "lung_cool_no_benefit": bool(loop.lung_cool_no_benefit),
         "heat_limited_light_cut_pct": _non_negative_round(loop.heat_limited_light_cut_pct, 2),
+        "mold_guard_latched": bool(loop.mold_guard_latched),
+        "high_temp_override_latched": bool(loop.high_temp_override_latched),
+        "circ_heat_boost_latched": bool(loop.circ_heat_boost_latched),
+        "circ_rh_boost_latched": bool(loop.circ_rh_boost_latched),
+        "circ_stratification_latched": bool(loop.circ_stratification_latched),
+        "circ_anti_stagnation_latched": bool(loop.circ_anti_stagnation_latched),
+        "room_mold_breach_latched": bool(loop.room_mold_breach_latched),
+        "last_exhaust_pct": finite_optional_round(
+            _optional_bounded_float(loop.last_exhaust_pct, 0.0, 100.0), 3
+        ),
     }
 
 
@@ -291,6 +301,14 @@ def parse_climate_loop(raw: object) -> ClimateLoopState:
             0.0,
             MAX_HEAT_LIMITED_LIGHT_MAX_CUT_PCT,
         ),
+        mold_guard_latched=raw.get("mold_guard_latched") is True,
+        high_temp_override_latched=raw.get("high_temp_override_latched") is True,
+        circ_heat_boost_latched=raw.get("circ_heat_boost_latched") is True,
+        circ_rh_boost_latched=raw.get("circ_rh_boost_latched") is True,
+        circ_stratification_latched=raw.get("circ_stratification_latched") is True,
+        circ_anti_stagnation_latched=raw.get("circ_anti_stagnation_latched") is True,
+        room_mold_breach_latched=raw.get("room_mold_breach_latched") is True,
+        last_exhaust_pct=_optional_bounded_float(raw.get("last_exhaust_pct"), 0.0, 100.0),
     )
 
 

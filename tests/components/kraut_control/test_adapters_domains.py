@@ -2325,3 +2325,485 @@ def test_entity_adapters_ui_capability_kinds(hass: HomeAssistant) -> None:
     assert cover.ui_capability_kind() == "binary"
     hass.states.async_set("cover.cap", "open", {"supported_features": 0, "current_position": 100})
     assert cover.ui_capability_kind() == "variable"
+
+
+async def test_number_actuator_step_hysteresis_bands_bounds_and_min_dim(
+    hass: HomeAssistant,
+) -> None:
+    """Verify NumberActuatorAdapter Schmitt step hysteresis across 0..10, 1..10, float, and fine."""
+    now = datetime(2026, 7, 1, 12, 0, tzinfo=UTC)
+    no_guard = WriteGuardConfig(min_command_interval_s=0.0)
+    calls = register_recording_services(hass, {"number": ("set_value",)})
+
+    # 1) 10-step integer actuator (0..10): holds step 1 across 13%..17%, switches at 18%.
+    hass.states.async_set("number.ac_speed", "1", {"min": 0, "max": 10, "step": 1})
+    num_int = NumberActuatorAdapter(
+        hass,
+        actuator_id="number.ac_speed",
+        role=ActuatorRole.EXHAUST_FAN,
+        entity_id="number.ac_speed",
+        default_max=10.0,
+        integer_steps=True,
+        write_guard=no_guard,
+    )
+    assert (
+        await num_int.async_apply(
+            ActuatorCommand("number.ac_speed", ActuatorRole.EXHAUST_FAN, True, level_pct=10.0),
+            now_utc=now,
+        )
+    ).reason == "already_converged"
+
+    for pct in (15.0, 16.0, 17.0):
+        res = await num_int.async_apply(
+            ActuatorCommand("number.ac_speed", ActuatorRole.EXHAUST_FAN, True, level_pct=pct),
+            now_utc=now,
+        )
+        assert res.coalesced is True, pct
+        assert res.reason == "step_hysteresis", pct
+    assert calls == []
+
+    # 18% crosses the +0.70 step hysteresis threshold and dispatches step 2.
+    res_up = await num_int.async_apply(
+        ActuatorCommand("number.ac_speed", ActuatorRole.EXHAUST_FAN, True, level_pct=18.0),
+        now_utc=now,
+    )
+    assert res_up.dispatched is True
+    assert calls[-1].data == {"entity_id": "number.ac_speed", "value": 2}
+
+    # Simulate hardware settling at step 2: holds step 2 down to 13%, switches back to step 1 at 12%.
+    hass.states.async_set("number.ac_speed", "2", {"min": 0, "max": 10, "step": 1})
+    for pct in (14.0, 13.0):
+        res_down_hold = await num_int.async_apply(
+            ActuatorCommand("number.ac_speed", ActuatorRole.EXHAUST_FAN, True, level_pct=pct),
+            now_utc=now,
+        )
+        assert res_down_hold.coalesced is True, pct
+        assert res_down_hold.reason == "step_hysteresis", pct
+
+    res_down = await num_int.async_apply(
+        ActuatorCommand("number.ac_speed", ActuatorRole.EXHAUST_FAN, True, level_pct=12.0),
+        now_utc=now,
+    )
+    assert res_down.dispatched is True
+    assert calls[-1].data == {"entity_id": "number.ac_speed", "value": 1}
+
+    # Endpoint snap: >= 99.5% and <= 1.5% always dispatch immediately when not converged.
+    hass.states.async_set("number.ac_speed", "9", {"min": 0, "max": 10, "step": 1})
+    num_int._last_applied_command = None
+    assert (
+        await num_int.async_apply(
+            ActuatorCommand("number.ac_speed", ActuatorRole.EXHAUST_FAN, True, level_pct=99.5),
+            now_utc=now,
+        )
+    ).dispatched is True
+    assert calls[-1].data["value"] == 10
+
+    hass.states.async_set("number.ac_speed", "2", {"min": 0, "max": 10, "step": 1})
+    num_int._last_applied_command = None
+    assert (
+        await num_int.async_apply(
+            ActuatorCommand("number.ac_speed", ActuatorRole.EXHAUST_FAN, True, level_pct=1.5),
+            now_utc=now,
+        )
+    ).dispatched is True
+    assert calls[-1].data["value"] == 1
+
+    # Step 0 (OFF) -> active 10% is NEVER coalesced.
+    hass.states.async_set("number.ac_speed", "0", {"min": 0, "max": 10, "step": 1})
+    num_int._last_applied_command = None
+    assert (
+        await num_int.async_apply(
+            ActuatorCommand("number.ac_speed", ActuatorRole.EXHAUST_FAN, True, level_pct=5.0),
+            now_utc=now,
+        )
+    ).dispatched is True
+    assert calls[-1].data["value"] == 1
+
+    # P1 emergency bypasses step hysteresis even inside 15%..17% band.
+    hass.states.async_set("number.ac_speed", "1", {"min": 0, "max": 10, "step": 1})
+    num_int._last_applied_command = None
+    res_p1 = await num_int.async_apply(
+        ActuatorCommand(
+            "number.ac_speed",
+            ActuatorRole.EXHAUST_FAN,
+            True,
+            level_pct=16.0,
+            priority=PriorityTier.P1_CROP_AND_MOLD_GUARD,
+        ),
+        now_utc=now,
+    )
+    assert res_p1.dispatched is True
+    assert calls[-1].data["value"] == 2
+
+    # 2) Non-zero min_v (1..10, span=9): raw_val=1 (OFF) never coalesces; raw_val=2 holds around 18%.
+    hass.states.async_set("number.min1_speed", "1", {"min": 1, "max": 10, "step": 1})
+    num_min1 = NumberActuatorAdapter(
+        hass,
+        actuator_id="number.min1_speed",
+        role=ActuatorRole.EXHAUST_FAN,
+        entity_id="number.min1_speed",
+        default_max=10.0,
+        integer_steps=True,
+        write_guard=no_guard,
+    )
+    assert (
+        await num_min1.async_apply(
+            ActuatorCommand("number.min1_speed", ActuatorRole.EXHAUST_FAN, True, level_pct=5.0),
+            now_utc=now,
+        )
+    ).dispatched is True
+    assert calls[-1].data["value"] == 2
+
+    hass.states.async_set("number.min1_speed", "2", {"min": 1, "max": 10, "step": 1})
+    assert (
+        await num_min1.async_apply(
+            ActuatorCommand("number.min1_speed", ActuatorRole.EXHAUST_FAN, True, level_pct=18.0),
+            now_utc=now,
+        )
+    ).reason == "step_hysteresis"
+    assert (
+        await num_min1.async_apply(
+            ActuatorCommand("number.min1_speed", ActuatorRole.EXHAUST_FAN, True, level_pct=20.0),
+            now_utc=now,
+        )
+    ).dispatched is True
+    assert calls[-1].data["value"] == 3
+
+    # 3) Non-integer stepped number (0..10, step=1) + min_dim_percent applied before hysteresis.
+    hass.states.async_set("number.float_step", "0.0", {"min": 0.0, "max": 10.0, "step": 1.0})
+    num_float = NumberActuatorAdapter(
+        hass,
+        actuator_id="number.float_step",
+        role=ActuatorRole.EXHAUST_FAN,
+        entity_id="number.float_step",
+        min_dim_percent=16.0,
+        default_max=10.0,
+        integer_steps=False,
+        write_guard=no_guard,
+    )
+    # At 0.0 (OFF), active command never coalesces.
+    assert (
+        await num_float.async_apply(
+            ActuatorCommand("number.float_step", ActuatorRole.EXHAUST_FAN, True, level_pct=5.0),
+            now_utc=now,
+        )
+    ).dispatched is True
+    # At 1.0 with min_dim_percent=16%, level_pct=5% becomes effective_pct=16% -> holds step 1.
+    hass.states.async_set("number.float_step", "1.0", {"min": 0.0, "max": 10.0, "step": 1.0})
+    num_float._last_applied_command = None
+    assert (
+        await num_float.async_apply(
+            ActuatorCommand("number.float_step", ActuatorRole.EXHAUST_FAN, True, level_pct=5.0),
+            now_utc=now,
+        )
+    ).reason == "step_hysteresis"
+    # With min_dim_percent=18%, level_pct=5% becomes effective_pct=18% -> crosses hysteresis, dispatches 2.0.
+    num_float_high = NumberActuatorAdapter(
+        hass,
+        actuator_id="number.float_step",
+        role=ActuatorRole.EXHAUST_FAN,
+        entity_id="number.float_step",
+        min_dim_percent=18.0,
+        default_max=10.0,
+        integer_steps=False,
+        write_guard=no_guard,
+    )
+    assert (
+        await num_float_high.async_apply(
+            ActuatorCommand("number.float_step", ActuatorRole.EXHAUST_FAN, True, level_pct=5.0),
+            now_utc=now,
+        )
+    ).dispatched is True
+    assert calls[-1].data["value"] == 2.0
+
+    # 4) Fine 1% dimmer (0..100, step=1) is bypassed (step_pct=1.0 < 5.0).
+    hass.states.async_set("number.fine_dim", "10", {"min": 0, "max": 100, "step": 1})
+    num_fine = NumberActuatorAdapter(
+        hass,
+        actuator_id="number.fine_dim",
+        role=ActuatorRole.GROW_LIGHT,
+        entity_id="number.fine_dim",
+        write_guard=no_guard,
+    )
+    assert (
+        await num_fine.async_apply(
+            ActuatorCommand("number.fine_dim", ActuatorRole.GROW_LIGHT, True, level_pct=11.0),
+            now_utc=now,
+        )
+    ).dispatched is True
+
+    # 5) Direct edge-case guards: OFF, unavailable/non-finite state, infinite/zero span.
+    assert (
+        num_int._is_within_step_hysteresis(
+            ActuatorCommand("number.ac_speed", ActuatorRole.EXHAUST_FAN, False, level_pct=0.0)
+        )
+        is False
+    )
+    hass.states.async_set("number.ac_speed", "unavailable", {"min": 0, "max": 10, "step": 1})
+    assert (
+        num_int._is_within_step_hysteresis(
+            ActuatorCommand("number.ac_speed", ActuatorRole.EXHAUST_FAN, True, level_pct=16.0)
+        )
+        is False
+    )
+    hass.states.async_set("number.float_step", "1.0", {"min": -1e308, "max": 1e308, "step": 1.0})
+    assert (
+        num_float._is_within_step_hysteresis(
+            ActuatorCommand("number.float_step", ActuatorRole.EXHAUST_FAN, True, level_pct=16.0)
+        )
+        is False
+    )
+
+
+async def test_fan_actuator_step_hysteresis_coarse_capped_and_bypasses(
+    hass: HomeAssistant,
+) -> None:
+    """Verify FanActuatorAdapter step hysteresis across 10%/25%/33%/50% steps and bypasses."""
+    now = datetime(2026, 7, 1, 12, 0, tzinfo=UTC)
+    no_guard = WriteGuardConfig(min_command_interval_s=0.0)
+    calls = register_recording_services(
+        hass, {"fan": ("set_percentage", "set_preset_mode", "turn_on", "turn_off")}
+    )
+    speed_feat = int(FanEntityFeature.SET_SPEED)
+    both_feat = int(FanEntityFeature.SET_SPEED | FanEntityFeature.PRESET_MODE)
+
+    fan = FanActuatorAdapter(
+        hass,
+        actuator_id="fan.step_hyst",
+        role=ActuatorRole.EXHAUST_FAN,
+        entity_id="fan.step_hyst",
+        write_guard=no_guard,
+    )
+
+    # 1) 10% step fan: holds 10% at 16%/17%, switches at 18%; holds 20% at 13%, switches at 12%.
+    hass.states.async_set(
+        "fan.step_hyst",
+        "on",
+        {"percentage": 10, "percentage_step": 10.0, "supported_features": speed_feat},
+    )
+    assert (
+        await fan.async_apply(
+            ActuatorCommand("fan.step_hyst", ActuatorRole.EXHAUST_FAN, True, level_pct=17.0),
+            now_utc=now,
+        )
+    ).reason == "step_hysteresis"
+    assert (
+        await fan.async_apply(
+            ActuatorCommand("fan.step_hyst", ActuatorRole.EXHAUST_FAN, True, level_pct=18.0),
+            now_utc=now,
+        )
+    ).dispatched is True
+    assert calls[-1].data == {"entity_id": "fan.step_hyst", "percentage": 18}
+
+    hass.states.async_set(
+        "fan.step_hyst",
+        "on",
+        {"percentage": 20, "percentage_step": 10.0, "supported_features": speed_feat},
+    )
+    fan._last_applied_command = None
+    assert (
+        await fan.async_apply(
+            ActuatorCommand("fan.step_hyst", ActuatorRole.EXHAUST_FAN, True, level_pct=13.0),
+            now_utc=now,
+        )
+    ).reason == "step_hysteresis"
+    assert (
+        await fan.async_apply(
+            ActuatorCommand("fan.step_hyst", ActuatorRole.EXHAUST_FAN, True, level_pct=12.0),
+            now_utc=now,
+        )
+    ).dispatched is True
+
+    # 2) 25% 4-step fan: capped extra margin (+3% -> radius 15.5% around 50%).
+    hass.states.async_set(
+        "fan.step_hyst",
+        "on",
+        {"percentage": 50, "percentage_step": 25.0, "supported_features": speed_feat},
+    )
+    fan._last_applied_command = None
+    assert (
+        await fan.async_apply(
+            ActuatorCommand("fan.step_hyst", ActuatorRole.EXHAUST_FAN, True, level_pct=65.0),
+            now_utc=now,
+        )
+    ).reason == "step_hysteresis"
+    assert (
+        await fan.async_apply(
+            ActuatorCommand("fan.step_hyst", ActuatorRole.EXHAUST_FAN, True, level_pct=66.0),
+            now_utc=now,
+        )
+    ).dispatched is True
+
+    # 3) 33.33% 3-step fan and 50% 2-step fan: capped ±3% margin ensures max_exhaust_pct=80%
+    # reaches top speed cleanly without stalling below midpoint+margin.
+    hass.states.async_set(
+        "fan.step_hyst",
+        "on",
+        {"percentage": 33, "percentage_step": 33.33, "supported_features": speed_feat},
+    )
+    fan._last_applied_command = None
+    assert (
+        await fan.async_apply(
+            ActuatorCommand("fan.step_hyst", ActuatorRole.EXHAUST_FAN, True, level_pct=52.0),
+            now_utc=now,
+        )
+    ).reason == "step_hysteresis"
+    assert (
+        await fan.async_apply(
+            ActuatorCommand("fan.step_hyst", ActuatorRole.EXHAUST_FAN, True, level_pct=53.0),
+            now_utc=now,
+        )
+    ).dispatched is True
+
+    hass.states.async_set(
+        "fan.step_hyst",
+        "on",
+        {"percentage": 50, "percentage_step": 50.0, "supported_features": speed_feat},
+    )
+    fan._last_applied_command = None
+    assert (
+        await fan.async_apply(
+            ActuatorCommand("fan.step_hyst", ActuatorRole.EXHAUST_FAN, True, level_pct=77.0),
+            now_utc=now,
+        )
+    ).reason == "step_hysteresis"
+    assert (
+        await fan.async_apply(
+            ActuatorCommand("fan.step_hyst", ActuatorRole.EXHAUST_FAN, True, level_pct=80.0),
+            now_utc=now,
+        )
+    ).dispatched is True
+    assert calls[-1].data == {"entity_id": "fan.step_hyst", "percentage": 80}
+
+    # 4) Malformed percentage_step=200.0 and missing percentage_step are bypassed.
+    hass.states.async_set(
+        "fan.step_hyst",
+        "on",
+        {"percentage": 10, "percentage_step": 200.0, "supported_features": speed_feat},
+    )
+    fan._last_applied_command = None
+    assert (
+        await fan.async_apply(
+            ActuatorCommand("fan.step_hyst", ActuatorRole.EXHAUST_FAN, True, level_pct=16.0),
+            now_utc=now,
+        )
+    ).dispatched is True
+
+    hass.states.async_set(
+        "fan.step_hyst",
+        "on",
+        {"percentage": 10, "supported_features": speed_feat},
+    )
+    fan._last_applied_command = None
+    assert (
+        await fan.async_apply(
+            ActuatorCommand("fan.step_hyst", ActuatorRole.EXHAUST_FAN, True, level_pct=16.0),
+            now_utc=now,
+        )
+    ).dispatched is True
+
+    # 5) Matched preset_mode command is ALWAYS bypassed; unmatched preset falls through to speed.
+    hass.states.async_set(
+        "fan.step_hyst",
+        "on",
+        {
+            "percentage": 10,
+            "percentage_step": 10.0,
+            "preset_mode": "Eco",
+            "preset_modes": ["Eco", "Boost"],
+            "supported_features": both_feat,
+        },
+    )
+    fan._last_applied_command = None
+    res_preset = await fan.async_apply(
+        ActuatorCommand(
+            "fan.step_hyst",
+            ActuatorRole.EXHAUST_FAN,
+            True,
+            level_pct=16.0,
+            preset_mode="boost",
+        ),
+        now_utc=now,
+    )
+    assert res_preset.dispatched is True
+    assert calls[-1].service == "set_preset_mode"
+
+    fan._last_applied_command = None
+    res_unmatched = await fan.async_apply(
+        ActuatorCommand(
+            "fan.step_hyst",
+            ActuatorRole.EXHAUST_FAN,
+            True,
+            level_pct=16.0,
+            preset_mode="nonexistent",
+        ),
+        now_utc=now,
+    )
+    assert res_unmatched.reason == "step_hysteresis"
+
+    # 6) OFF -> ON, percentage=0/None, endpoint snap (>=99.5 / <=1.5), and missing SET_SPEED/level.
+    hass.states.async_set(
+        "fan.step_hyst",
+        "off",
+        {"percentage": 10, "percentage_step": 10.0, "supported_features": speed_feat},
+    )
+    fan._last_applied_command = None
+    assert (
+        await fan.async_apply(
+            ActuatorCommand("fan.step_hyst", ActuatorRole.EXHAUST_FAN, True, level_pct=16.0),
+            now_utc=now,
+        )
+    ).dispatched is True
+
+    hass.states.async_set(
+        "fan.step_hyst",
+        "on",
+        {"percentage": 0, "percentage_step": 10.0, "supported_features": speed_feat},
+    )
+    fan._last_applied_command = None
+    assert (
+        await fan.async_apply(
+            ActuatorCommand("fan.step_hyst", ActuatorRole.EXHAUST_FAN, True, level_pct=5.0),
+            now_utc=now,
+        )
+    ).dispatched is True
+
+    hass.states.async_set(
+        "fan.step_hyst",
+        "on",
+        {"percentage": 93, "percentage_step": 10.0, "supported_features": speed_feat},
+    )
+    fan._last_applied_command = None
+    assert (
+        await fan.async_apply(
+            ActuatorCommand("fan.step_hyst", ActuatorRole.EXHAUST_FAN, True, level_pct=99.5),
+            now_utc=now,
+        )
+    ).dispatched is True
+
+    hass.states.async_set(
+        "fan.step_hyst",
+        "on",
+        {"percentage": 8, "percentage_step": 10.0, "supported_features": speed_feat},
+    )
+    fan._last_applied_command = None
+    assert (
+        await fan.async_apply(
+            ActuatorCommand("fan.step_hyst", ActuatorRole.EXHAUST_FAN, True, level_pct=1.5),
+            now_utc=now,
+        )
+    ).dispatched is True
+
+    # Direct method checks for OFF command and missing level/SET_SPEED.
+    assert (
+        fan._is_within_step_hysteresis(
+            ActuatorCommand("fan.step_hyst", ActuatorRole.EXHAUST_FAN, False, level_pct=0.0)
+        )
+        is False
+    )
+    assert (
+        fan._is_within_step_hysteresis(
+            ActuatorCommand("fan.step_hyst", ActuatorRole.EXHAUST_FAN, True, level_pct=None)
+        )
+        is False
+    )

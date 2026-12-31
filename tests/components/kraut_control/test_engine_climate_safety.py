@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Sequence
+from dataclasses import replace
 from datetime import UTC, datetime, time, timedelta, timezone
 
 import pytest
@@ -1613,8 +1614,9 @@ def test_stratified_thermal_override_and_shutoff_engage_exhaust_cooler_and_lung_
     assert res_p0.lung_room_demand.request_cool is True
     assert res_p0.lung_room_demand.thermal_priority is PriorityTier.P1_CROP_AND_MOLD_GUARD
 
-    # 3) Edge case: high_temp_override with thermal_dim_start_c <= temp_band.high so
-    #    proportional == 0 while can_vent_cool is True still engages P1 max exhaust.
+    # 3) Edge case: high_temp_override with thermal_dim_start_c <= temp_band.high anchors
+    #    thermal_ref_high to release_c (dim_start_c - 0.5 = 23.5 °C) so P1 exhaust modulates
+    #    smoothly above min_exhaust instead of spiking immediately to max_exhaust.
     res_edge = evaluate_tick(
         make_tick(
             now,
@@ -1639,7 +1641,7 @@ def test_stratified_thermal_override_and_shutoff_engage_exhaust_cooler_and_lung_
     )
     exh_edge = next(c for c in res_edge.commands if c.role is ActuatorRole.EXHAUST_FAN)
     assert exh_edge.priority is PriorityTier.P1_CROP_AND_MOLD_GUARD
-    assert exh_edge.level_pct == 85.0
+    assert exh_edge.level_pct == pytest.approx(36.5)
 
 
 def test_headline_status_strict_priority_order_failsafe_and_pre_dark_purge() -> None:
@@ -2649,3 +2651,151 @@ def test_propagation_akf_cap_humidifier_headroom_and_domed_dew_point_spread() ->
     assert res_domed_92.growbox_metrics is not None
     assert res_domed_92.growbox_metrics.condensation_risk is True
     assert res_domed_92.active_priority is PriorityTier.P1_CROP_AND_MOLD_GUARD
+
+
+def test_high_temp_override_hysteresis_smooth_cooldown_and_standby_fire_resets() -> None:
+    """Verify high_temp_override -0.5 °C hysteresis, smooth taper, Advisor, and standby/fire resets."""
+    now = datetime(2026, 6, 15, 12, 0, tzinfo=UTC)
+    rh_only = replace(
+        resolve_effective_targets(GrowthPhase.EARLY_FLOWER),
+        control_temperature=False,
+    )
+    acts = (
+        ActuatorStateSnapshot("light.grow", ActuatorRole.GROW_LIGHT, True, 100.0),
+        ActuatorStateSnapshot("fan.exh", ActuatorRole.EXHAUST_FAN, True, 20.0),
+        ActuatorStateSnapshot("fan.circ", ActuatorRole.CIRCULATION_FAN, True, 20.0),
+    )
+    cfg = ControllerConfig(
+        min_exhaust_pct=10.0,
+        max_exhaust_pct=90.0,
+        thermal_dim_start_c=31.0,
+        thermal_critical_shutoff_c=36.0,
+    )
+
+    # 1) Enter high_temp_override at 31.3 °C -> latches high_temp_override_latched=True.
+    res_enter = evaluate_tick(
+        make_tick(
+            now,
+            targets=rh_only,
+            temp_c=31.3,
+            rh_pct=50.0,
+            lung_temp_c=22.0,
+            lung_rh_pct=45.0,
+            actuators=acts,
+            config=cfg,
+        )
+    )
+    assert res_enter.counters.climate_loop.high_temp_override_latched is True
+    enter_exh = _require_cmd(res_enter.commands, ActuatorRole.EXHAUST_FAN)
+    assert enter_exh.priority is PriorityTier.P1_CROP_AND_MOLD_GUARD
+
+    # 2) Cooling to 30.8 °C (in (30.5, 31.0]) stays latched and tapers smoothly (no 100% spike!).
+    res_hold = evaluate_tick(
+        make_tick(
+            now + timedelta(seconds=30),
+            targets=rh_only,
+            temp_c=30.8,
+            rh_pct=50.0,
+            lung_temp_c=22.0,
+            lung_rh_pct=45.0,
+            actuators=acts,
+            counters=res_enter.counters,
+            config=cfg,
+        )
+    )
+    assert res_hold.counters.climate_loop.high_temp_override_latched is True
+    hold_exh = _require_cmd(res_hold.commands, ActuatorRole.EXHAUST_FAN)
+    assert hold_exh.priority is PriorityTier.P1_CROP_AND_MOLD_GUARD
+    assert hold_exh.level_pct is not None and hold_exh.level_pct < 50.0
+
+    # 3) At 30.5 °C (<= dim_start_c - 0.5) releases high_temp_override cleanly.
+    res_rel = evaluate_tick(
+        make_tick(
+            now + timedelta(seconds=60),
+            targets=rh_only,
+            temp_c=30.5,
+            rh_pct=50.0,
+            lung_temp_c=22.0,
+            lung_rh_pct=45.0,
+            actuators=acts,
+            counters=res_hold.counters,
+            config=cfg,
+        )
+    )
+    assert res_rel.counters.climate_loop.high_temp_override_latched is False
+    assert _require_cmd(res_rel.commands, ActuatorRole.EXHAUST_FAN).priority is (
+        PriorityTier.P3_AGRONOMIC_TARGET
+    )
+
+    # 4) Offline temp sensor or ADVISOR mode never pins high_temp_override.
+    res_adv = evaluate_tick(
+        make_tick(
+            now + timedelta(seconds=60),
+            operating_mode=OperatingMode.ADVISOR,
+            targets=rh_only,
+            temp_c=30.8,
+            rh_pct=50.0,
+            lung_temp_c=22.0,
+            lung_rh_pct=45.0,
+            actuators=acts,
+            counters=res_hold.counters,
+            config=cfg,
+        )
+    )
+    adv_exh = _require_cmd(res_adv.planned_commands, ActuatorRole.EXHAUST_FAN)
+    assert adv_exh.priority is PriorityTier.P3_AGRONOMIC_TARGET
+
+    # 5) Standby and Fire shutdown clear all transient latches and last_exhaust_pct.
+    populated_loop = ClimateLoopState(
+        mold_guard_latched=True,
+        high_temp_override_latched=True,
+        circ_heat_boost_latched=True,
+        circ_rh_boost_latched=True,
+        circ_stratification_latched=True,
+        circ_anti_stagnation_latched=True,
+        room_mold_breach_latched=True,
+        last_exhaust_pct=55.0,
+    )
+    res_standby = evaluate_tick(
+        make_tick(
+            now,
+            operating_mode=OperatingMode.STANDBY,
+            targets=rh_only,
+            temp_c=24.0,
+            rh_pct=50.0,
+            actuators=acts,
+            counters=PersistentCounters(climate_loop=populated_loop),
+            config=cfg,
+        )
+    )
+    sb_loop = res_standby.counters.climate_loop
+    assert sb_loop.mold_guard_latched is False
+    assert sb_loop.high_temp_override_latched is False
+    assert sb_loop.circ_heat_boost_latched is False
+    assert sb_loop.circ_rh_boost_latched is False
+    assert sb_loop.circ_stratification_latched is False
+    assert sb_loop.circ_anti_stagnation_latched is False
+    assert sb_loop.room_mold_breach_latched is False
+    assert sb_loop.last_exhaust_pct is None
+
+    res_fire = evaluate_tick(
+        make_tick(
+            now,
+            targets=rh_only,
+            growbox=ZoneEnvironment(
+                ZoneKind.GROWBOX,
+                temperature_c=24.0,
+                relative_humidity_pct=50.0,
+                fire_alarm_active=True,
+                fire_alarm_entity_ids=("binary_sensor.smoke",),
+                fire_detectors_configured=True,
+            ),
+            actuators=acts,
+            counters=PersistentCounters(climate_loop=populated_loop),
+            config=cfg,
+        )
+    )
+    fire_loop = res_fire.counters.climate_loop
+    assert fire_loop.mold_guard_latched is False
+    assert fire_loop.room_mold_breach_latched is False
+    assert fire_loop.last_exhaust_pct is None

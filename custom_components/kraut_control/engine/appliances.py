@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 from typing import Final
 
-from ..coercion import clamp_finite_float, is_finite_number
+from ..coercion import clamp_finite_float, is_finite_number, strict_finite_float
 from ..const import (
     DEFAULT_HEAT_LIMITED_LIGHT_STEP_PCT,
     DEFAULT_HEAT_LIMITED_LIGHT_TRIGGER_ERR_C,
@@ -45,6 +45,7 @@ _COOLER_EXHAUST_STAGING_RATIO: Final = 0.85
 _PASSIVE_HEAT_EXHAUST_STAGING_RATIO: Final = 0.75
 _DEHUM_TEMP_CEILING_MARGIN_C: Final = 0.8
 _DEHUM_CEILING_HYSTERESIS_RH_PCT: Final = 3.0
+_HUMIDIFIER_MOLD_BLOCK_MARGIN_RH_PCT: Final = 2.0
 _MIN_MOISTURE_TARGET_RH_PCT: Final = 30.0
 _COOLER_DEHUM_LOW_BAND_MARGIN_C: Final = 0.5
 _COOLER_DEHUM_UNCONTROLLED_FLOOR_C: Final = 18.0
@@ -587,12 +588,28 @@ def _evaluate_humidifier_intent(
             hum_off_cap - _HUMIDIFIER_EXHAUST_HYSTERESIS_PCT,
         )
     )
+    mold_rh_candidates = [
+        v
+        for v in (
+            strict_finite_float(ctx.grow_metrics.relative_humidity_pct)
+            if ctx.grow_metrics is not None
+            else strict_finite_float(needs.rh_tent),
+            strict_finite_float(snapshot.growbox.mold_relative_humidity_pct),
+        )
+        if v is not None
+    ]
+    mold_rh = max(mold_rh_candidates) if mold_rh_candidates else None
+    near_mold_ceiling = needs.mold_approach_excess > 0.0 or (
+        mold_rh is not None
+        and mold_rh >= snapshot.targets.effective_max_rh_pct - _HUMIDIFIER_MOLD_BLOCK_MARGIN_RH_PCT
+    )
     hum_continue_latch = (
         has_hum
         and snapshot.counters.climate_loop.humidifier_latched
         and hum_below_midpoint
         and not needs.mold_risk
         and not needs.akf_ceiling_hit
+        and not near_mold_ceiling
         and not needs.pre_dark_humidity_risk
         and not needs.need_drying
     )

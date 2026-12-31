@@ -995,3 +995,130 @@ async def test_override_tracker_binding_and_child_dispatch_delegation(
     assert child_contexts[-1] is explicit_ctx
     assert parent._active_dispatch_context is None
     assert child._active_dispatch_context is None
+
+
+async def test_step_hysteresis_gates_packet_drop_failure_emergency_and_inner_guard(
+    hass: HomeAssistant,
+) -> None:
+    """Verify base step-hysteresis bypasses on emergency, OFF, failure, packet drop, and inner guard."""
+
+    class _HystStubAdapter(_StubSingleAdapter):
+        def __init__(self, *args: Any, **kwargs: Any) -> None:
+            super().__init__(*args, **kwargs)
+            self.hyst_active = True
+            self.converged = False
+
+        def _is_already_converged(self, command: ActuatorCommand) -> bool:
+            del command
+            return self.converged
+
+        def _is_within_step_hysteresis(self, command: ActuatorCommand) -> bool:
+            del command
+            return self.hyst_active
+
+    hass.states.async_set("fan.hyst_base", STATE_ON)
+    mode = {"behavior": "dispatch"}
+
+    async def _dispatch(ad: _StubSingleAdapter, cmd: ActuatorCommand) -> AdapterWriteResult:
+        del ad, cmd
+        if mode["behavior"] == "fail":
+            raise ServiceNotFound("fan", "set_percentage")
+        if mode["behavior"] == "inner_hyst":
+            return AdapterWriteResult(dispatched=False, coalesced=True, reason="step_hysteresis")
+        return AdapterWriteResult(dispatched=True)
+
+    adapter = _HystStubAdapter(
+        hass,
+        entity_id="fan.hyst_base",
+        write_guard=WriteGuardConfig(min_command_interval_s=0.0),
+        dispatch_fn=_dispatch,
+    )
+
+    # First apply with no _last_applied_command coalesces via step_hysteresis without setting it.
+    cmd_16 = ActuatorCommand("fan.hyst_base", ActuatorRole.EXHAUST_FAN, True, level_pct=16.0)
+    res_hyst = await adapter.async_apply(cmd_16, now_utc=NOW)
+    assert res_hyst.dispatched is False
+    assert res_hyst.coalesced is True
+    assert res_hyst.reason == "step_hysteresis"
+    assert adapter._last_applied_command is None
+
+    # Dispatch a real command so _last_applied_command is recorded.
+    adapter.hyst_active = False
+    cmd_10 = ActuatorCommand("fan.hyst_base", ActuatorRole.EXHAUST_FAN, True, level_pct=10.0)
+    assert (await adapter.async_apply(cmd_10, now_utc=NOW)).dispatched is True
+    assert adapter._last_applied_command == cmd_10
+
+    # Packet-drop guard: when hardware has NOT converged with _last_applied_command,
+    # step hysteresis is bypassed so the dropped command is retried immediately.
+    adapter.hyst_active = True
+    adapter.converged = False
+    res_retry = await adapter.async_apply(cmd_16, now_utc=NOW)
+    assert res_retry.dispatched is True
+    assert adapter._last_applied_command == cmd_16
+
+    # Once hardware converges with _last_applied_command (simulated via separate convergence
+    # for last command vs new command), step_hysteresis coalesces and keeps _last_applied_command.
+    class _SelectiveHystStub(_HystStubAdapter):
+        def _is_already_converged(self, command: ActuatorCommand) -> bool:
+            return command == cmd_10
+
+    sel_adapter = _SelectiveHystStub(
+        hass,
+        entity_id="fan.hyst_base",
+        write_guard=WriteGuardConfig(min_command_interval_s=0.0),
+        dispatch_fn=_dispatch,
+    )
+    sel_adapter.hyst_active = False
+    assert (await sel_adapter.async_apply(cmd_10, now_utc=NOW)).coalesced is True
+    assert sel_adapter._last_applied_command == cmd_10
+
+    sel_adapter.hyst_active = True
+    res_hold = await sel_adapter.async_apply(cmd_16, now_utc=NOW)
+    assert res_hold.coalesced is True
+    assert res_hold.reason == "step_hysteresis"
+    assert sel_adapter._last_applied_command == cmd_10
+
+    # P1 emergency bypasses step hysteresis.
+    cmd_p1 = ActuatorCommand(
+        "fan.hyst_base",
+        ActuatorRole.EXHAUST_FAN,
+        True,
+        level_pct=16.0,
+        priority=PriorityTier.P1_CROP_AND_MOLD_GUARD,
+    )
+    assert (await sel_adapter.async_apply(cmd_p1, now_utc=NOW)).dispatched is True
+
+    # OFF command bypasses step hysteresis.
+    sel_adapter._last_applied_command = cmd_10
+    cmd_off = ActuatorCommand("fan.hyst_base", ActuatorRole.EXHAUST_FAN, False, level_pct=0.0)
+    assert (await sel_adapter.async_apply(cmd_off, now_utc=NOW)).dispatched is True
+
+    # Failed prior dispatch bypasses step hysteresis on retry.
+    sel_adapter._last_applied_command = cmd_10
+    sel_adapter.hyst_active = False
+    mode["behavior"] = "fail"
+    assert (await sel_adapter.async_apply(cmd_16, now_utc=NOW)).failed is True
+    assert sel_adapter.last_dispatch_failed is True
+
+    sel_adapter.hyst_active = True
+    mode["behavior"] = "dispatch"
+    assert (await sel_adapter.async_apply(cmd_16, now_utc=NOW)).dispatched is True
+    assert sel_adapter.last_dispatch_failed is False
+
+    # Defense-in-depth: an inner dispatch returning coalesced reason="step_hysteresis"
+    # must NOT overwrite _last_applied_command.
+    sel_adapter._last_applied_command = cmd_10
+    sel_adapter.hyst_active = False
+    mode["behavior"] = "inner_hyst"
+    res_inner = await sel_adapter.async_apply(cmd_16, now_utc=NOW)
+    assert res_inner.coalesced is True
+    assert res_inner.reason == "step_hysteresis"
+    assert sel_adapter._last_applied_command == cmd_10
+
+    # Base HardwareAdapter default _is_within_step_hysteresis returns False.
+    plain = _StubSingleAdapter(
+        hass,
+        entity_id="fan.hyst_base",
+        write_guard=WriteGuardConfig(min_command_interval_s=0.0),
+    )
+    assert plain._is_within_step_hysteresis(cmd_16) is False

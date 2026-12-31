@@ -280,7 +280,11 @@ async def async_sync_reconfigured_state_for_entry(
         evicted_journal_entries=evicted_entries,
     )
     if changed:
-        # Match loaded coordinator behavior: drop stale PI/latch state when entering/leaving Manual.
+        # Match loaded coordinator behavior: drop stale PI/latch state when entering/leaving Manual
+        # and clear frozen pre-Advisor smoothing latches/slew state when re-entering active control.
+        leaving_advisor = (
+            prev_mode is OperatingMode.ADVISOR and state.operating_mode.is_active_control
+        )
         if prev_mode is not state.operating_mode and (
             prev_mode is OperatingMode.MANUAL or state.operating_mode is OperatingMode.MANUAL
         ):
@@ -290,6 +294,26 @@ async def async_sync_reconfigured_state_for_entry(
                 climate_loop=ClimateLoopState(
                     room_to_tent_gain=prev_loop.room_to_tent_gain,
                     lung_cool_no_benefit=prev_loop.lung_cool_no_benefit,
+                    room_mold_breach_latched=(
+                        False if leaving_advisor else prev_loop.room_mold_breach_latched
+                    ),
+                    last_exhaust_pct=None if leaving_advisor else prev_loop.last_exhaust_pct,
+                ),
+            )
+        elif leaving_advisor:
+            prev_loop = state.counters.climate_loop
+            state.counters = replace(
+                state.counters,
+                climate_loop=replace(
+                    prev_loop,
+                    mold_guard_latched=False,
+                    high_temp_override_latched=False,
+                    circ_heat_boost_latched=False,
+                    circ_rh_boost_latched=False,
+                    circ_stratification_latched=False,
+                    circ_anti_stagnation_latched=False,
+                    room_mold_breach_latched=False,
+                    last_exhaust_pct=None,
                 ),
             )
         await store.async_save(state)

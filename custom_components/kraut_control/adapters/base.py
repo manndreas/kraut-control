@@ -505,6 +505,17 @@ class HardwareAdapter(ABC):
                     reason="dispatch_backoff",
                 )
 
+            if self._should_coalesce_step_hysteresis(
+                command,
+                effective_on=effective_on,
+                is_emergency=is_emergency,
+            ):
+                return AdapterWriteResult(
+                    dispatched=False,
+                    coalesced=True,
+                    reason="step_hysteresis",
+                )
+
             if self._is_rate_limited(
                 command,
                 effective_on=effective_on,
@@ -547,7 +558,11 @@ class HardwareAdapter(ABC):
                 self._clear_dispatch_failure_state()
                 if is_emergency and self._override_tracker is not None:
                     self._override_tracker.clear_hold(self._actuator_id)
-            elif result.coalesced and not result.failed:
+            elif (
+                result.coalesced
+                and not result.failed
+                and result.reason not in ("rate_limited", "step_hysteresis")
+            ):
                 self._last_applied_command = command
                 self._clear_dispatch_failure_state()
             return result
@@ -672,6 +687,32 @@ class HardwareAdapter(ABC):
             allow_full_off=True,
         )
         return not self._is_already_converged(p0_off)
+
+    def _is_within_step_hysteresis(self, command: ActuatorCommand) -> bool:
+        """Return True when a coarse-stepped actuator should hold its current step near a boundary."""
+        del command
+        return False
+
+    def _should_coalesce_step_hysteresis(
+        self,
+        command: ActuatorCommand,
+        *,
+        effective_on: bool,
+        is_emergency: bool,
+    ) -> bool:
+        """Return True when a routine command falls inside a coarse actuator's hysteresis band."""
+        # Never suppress emergencies, OFF transitions, recovery after a failed dispatch, or
+        # dropped packets where hardware has not converged with the last applied command.
+        if (
+            is_emergency
+            or not effective_on
+            or self._last_dispatch_failed
+            or (
+                self._last_applied_command is not None and not self.is_converged_with_last_command()
+            )
+        ):
+            return False
+        return self._is_within_step_hysteresis(command)
 
     def _is_already_converged(self, command: ActuatorCommand) -> bool:
         """Return True if live Home Assistant state already matches binary ``command``."""

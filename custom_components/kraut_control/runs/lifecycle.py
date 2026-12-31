@@ -984,6 +984,8 @@ def apply_phase_change(
         climate_loop=ClimateLoopState(
             room_to_tent_gain=prev.climate_loop.room_to_tent_gain,
             lung_cool_no_benefit=prev.climate_loop.lung_cool_no_benefit,
+            room_mold_breach_latched=prev.climate_loop.room_mold_breach_latched,
+            last_exhaust_pct=prev.climate_loop.last_exhaust_pct,
         ),
         energy=replace(
             prev.energy,

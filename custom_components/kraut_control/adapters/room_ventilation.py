@@ -546,6 +546,22 @@ class RoomVentilationAdapter(HardwareAdapter):
         extract_cmd = self._extract_command(command) if self._extract_adapter is not None else None
         return self._channels_converged(command, extract_cmd)
 
+    def _is_within_step_hysteresis(self, command: ActuatorCommand) -> bool:
+        if command_wants_off(command):
+            return False
+        if any(is_missing_or_unavailable(self._hass, eid) for eid in self.watched_entity_ids):
+            return False
+        primary_hyst = self._primary_adapter._is_within_step_hysteresis(command)
+        if not (primary_hyst or self._primary_adapter._is_already_converged(command)):
+            return False
+        if self._extract_adapter is None:
+            return primary_hyst
+        extract_cmd = self._extract_command(command)
+        extract_hyst = self._extract_adapter._is_within_step_hysteresis(extract_cmd)
+        if not (extract_hyst or self._extract_adapter._is_already_converged(extract_cmd)):
+            return False
+        return primary_hyst or extract_hyst
+
     async def _async_dispatch_command(self, command: ActuatorCommand) -> AdapterWriteResult:
         extract_cmd = self._extract_command(command)
         ctx = self._driver.create_dispatch_context(

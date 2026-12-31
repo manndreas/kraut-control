@@ -184,16 +184,28 @@ and `compute_exhaust_plan` (`engine/exhaust_and_air.py`):
   **0.6 g/m³** drying) so the P-term keeps holding steady airflow instead of
   dropping to `min_exhaust`, while PI integration freezes and active
   appliance/room assist escalates immediately.
-- **Dynamic-headroom PI anti-windup:** Proportional gains are `16 %/°C`
-  (`_KP_TEMP`, scaled `0.75×` to `12 %/°C` for `vpd_headroom_cool`),
-  `90 %/kPa` (`_KP_VPD_LOW`), and `4 %/% RH` (`_KP_RH_EXCESS`); integral gain
-  is `2.0` (`_KI_EXHAUST`, adding `0.25 * raw_err` per `30 s` tick scaled up to
-  `4×`). The integral ceiling scales dynamically to usable fan headroom up to
-  `balance_cap`, freezes when authority is lost, Lung-Room temperature is
-  unknown, heat/moisture retention is active, exhaust is manually held (or all
-  exhaust fans are excluded), or output is already at cap, decays smoothly when
-  in band, and bleeds down when conflict balancing strongly favors retention
-  (`balance_share < 0.35`).
+- **Dynamic-headroom PI anti-windup & mold-approach pre-ramp:** Proportional
+  gains are `16 %/°C` (`_KP_TEMP`, scaled `0.75×` to `12 %/°C` for
+  `vpd_headroom_cool`), `90 %/kPa` (`_KP_VPD_LOW`), `4 %/% RH`
+  (`_KP_RH_EXCESS`), and `8 %/% RH` (`_KP_MOLD_APPROACH` when the worst-case
+  mold/controller RH probe enters the pre-limit approach band below
+  `effective_max_rh_pct`, blocking humidification and VPD warming headroom so
+  the tent stabilizes before hitting `P1`); integral gain is `2.0`
+  (`_KI_EXHAUST`, adding `0.25 * raw_err` or `0.35 * mold_approach_excess` per
+  `30 s` tick scaled up to `4×`). The integral ceiling scales dynamically to
+  usable fan headroom up to `balance_cap`, freezes when authority is lost,
+  Lung-Room temperature is unknown, heat/moisture retention is active, exhaust
+  is manually held (or all exhaust fans are excluded), or output is already at
+  cap, decays smoothly into `odor_baseline` when in band (avoiding a cliff drop
+  to `min_exhaust` when `proportional == 0` while intake remains safe), carries
+  a bumpless handoff floor across `P1` `mold_guard_purge`, and bleeds down when
+  conflict balancing strongly favors retention (`balance_share < 0.35`).
+- **Exhaust slew-rate limiting (active control only):** To prevent 1-tick fan
+  jumps (for example on `pre_dark_purge` onset or recovery), `P2`/`P3` exhaust
+  changes are slew-limited to **`+15%` up / `-10%` down per `30 s` tick**
+  (scaled linearly by `dt`); `P0`/`P1` safety overrides ramp **upward
+  unthrottled** and use `-10%/30 s` downward. `OperatingMode.ADVISOR` remains
+  stateless with all hysteresis latches and slew limits disabled.
 - **In-band Leaf-VPD temperature headroom:** When `vpd_control_active`,
   `control_temperature`, `temp_err == 0`, band width `>= 0.4 °C`, and no
   mold/carbon-filter/pre-dark/thermal override is active:
@@ -210,9 +222,9 @@ and `compute_exhaust_plan` (`engine/exhaust_and_air.py`):
 - **Drying 60/60 equilibrium effort check:** Drying equilibrium counts hours in
   the **55–62% RH** band without active moisture intervention. Active drying
   exhaust (`desired_exhaust > min_exhaust + 10%` or `pi_integral > 2.0` while
-  `need_drying`) counts as intervention; brief interventions pause accumulation
-  (and decay `1×` linearly on calm ticks) up to **15 min** (`900 s`) before
-  resetting, while `RH > 64%` resets immediately.
+  `need_drying` or `mold_approach_excess > 0.0`) counts as intervention; brief
+  interventions pause accumulation (and decay `1×` linearly on calm ticks) up
+  to **15 min** (`900 s`) before resetting, while `RH > 64%` resets immediately.
 
 ---
 
@@ -227,9 +239,9 @@ strict top-to-bottom order. `effective_fan_cap` equals `max_exhaust` on any
 ```mermaid
 flowchart TD
     E0{"P0: thermal_shutoff_active (>= 43 C latched)?"} -- "Yes" --> R0["max_exhaust · P0 · emergency_thermal_purge"]
-    E0 -- "No" --> E1{"P1: mold_risk AND can_vent_dry?"}
-    E1 -- "Yes" --> R1["max_exhaust · P1 · mold_guard_purge"]
-    E1 -- "No" --> E2{"P1: high_temp_override (> 31 C) AND (proportional > 0 OR can_vent_cool)?"}
+    E0 -- "No" --> E1{"P1: mold_risk (condensation or RH > max, -1.5% release) AND can_vent_dry?"}
+    E1 -- "Yes" --> R1["graduated P1 target (full max_exhaust on condensation / >= +3% RH) · P1 · mold_guard_purge"]
+    E1 -- "No" --> E2{"P1: high_temp_override (> 31 C, -0.5 C release) AND (proportional > 0 OR can_vent_cool)?"}
     E2 -- "Yes" --> R2["proportional_exhaust (or max_exhaust if P = 0) · P1 · passive_exhaust_*"]
     E2 -- "No" --> E3{"P1: missing_temp_failsafe (canopy temp lost)?"}
     E3 -- "Yes" --> R3["max(failsafe_floor 60%, proportional_exhaust) · P1 · missing_temp_failsafe_exhaust"]
@@ -239,7 +251,7 @@ flowchart TD
     E5 -- "Yes" --> R5["min_exhaust · P3 · retain_heat_or_moisture"]
     E5 -- "No" --> E6{"P3: proportional > 0?"}
     E6 -- "Yes" --> R6["proportional_exhaust (up to balance_cap) · P3 · balanced_* / passive_exhaust_* / vpd_thermal_headroom_cooling"]
-    E6 -- "No" --> R7["min_exhaust · P3 · odor_baseline"]
+    E6 -- "No" --> R7["in-band decaying PI coast-down or min_exhaust · P3 · odor_baseline"]
 ```
 
 Cascade nuances worth remembering:
@@ -299,8 +311,8 @@ Verified threshold table:
 | **Tent Cooler** | `cooling_authority_used_up`, `dry_cooling_constrained`, or `desired_exhaust >= 85%` of `effective_fan_cap`; fallback latent dehum (`active_cooling_dehumidify`) when in-tent dehum is heat-trapped and `T_tent >= band.low + 0.5 °C` (`>= 18.0 °C` when temp uncontrolled) | Sunset hold (`30 min`, bypassed if `temp_err > 2.5 °C` or `P0`/`P1`); latched ON until `T_tent <= temp_band.midpoint`; mutual exclusion vs. Heater |
 | **Tent Heater** | `need_heating` (not deferred), or in-band VPD headroom (`vpd_headroom_warm` without warm intake: engages `< band.high - 0.35 °C`, releases at `band.high - 0.15 °C`) | Deferred by warm Lung-Room intake when `T_lung >= band.low + 0.5 °C`, exhaust active and unheld, `desired_exhaust < 75%` cap, and `temp_err > -1.5 °C`; sunrise hold (`sunrise_ramp + 10 min` + warmup EMA, bypassed at `< -3.0 °C` or `< night.low - 1.0 °C`); blocked by `pre_dark_purge_active`, `want_cooler`, `P0`/`P1` heat; latched ON until `T_tent >= temp_band.midpoint` |
 | **Tent Dehumidifier** | `drying_authority_used_up`, `exhaust_retaining`, `hot_intake_drying_constrained`, or `desired_exhaust >= 75%` of `effective_fan_cap` | **Heat-trap guard:** blocked when non-mold and (`high_temp_override` or `T_tent + 1.5 °C > ceiling`, where `ceiling = band.high + 0.8 °C` when temp-controlled or `thermal_dim_start_c` otherwise), unless mitigated (non-`P0`/`P1` only) by `need_heating`, spare cool exhaust `< 65%` cap, or `< 30 min` post-lights-off; deferred on mild `abs(vpd_err) <= 0.15 kPa` VPD warming headroom; blocked on `P0` shutoff; latched ON until crossing Leaf-VPD or RH midpoint |
-| **Tent Humidifier** | `need_humidifying` (not deferred by mild `vpd_err <= 0.15 kPa` VPD cooling headroom) | Blocked by `mold_risk`, `akf_ceiling_hit` (`68%` default), `pre_dark_humidity_risk`, `need_drying`, `want_dehum`, `P0` shutoff. **Exhaust interlock:** suspends above `hum_off_cap = max(min_exhaust + 35%, effective_fan_cap * 0.65)`; re-enables at `<= max(min_exhaust + 15%, hum_off_cap - 5%)` (`5%` hysteresis). Latched ON until crossing Leaf-VPD or RH midpoint |
-| **Canopy Circulation** | Baseline `min_circulation_pct` (`30%` default; `20%` anti-stagnation floor when humid in flower/drying or on `mold_risk`); opt-in `P3` **Canopy breeze variation** (unipolar **`+0` to `+15%`** across `[base, min(comfort_max_circ, base + 15%)]`, `6 min` deterministic sine wave quantized to `5%` steps on non-binary fans only); proportional `P3` stratification mixing boost (`+15..+30 pp` in `5%` steps on `\|ΔT\| > 3.0 °C` or `\|ΔRH\| > 10.0%`); boosts to `comfort_max_circ` on `RH > target_rh.high + 3%` (`> effective_max_rh - 2%` in non-RH modes) or exhausted cooling authority (`heat_spike_canopy_boost`); `raw_max_circ` on `P1` mold or high-temp override | Drying anti-case-hardening locks to `drying_circulation_pct` (**25%**, quiet-capped unless `mold_risk`, which enforces the **20%** floor); binary `switch.*` fans never duty-cycle for breeze variation |
+| **Tent Humidifier** | `need_humidifying` (not deferred by mild `vpd_err <= 0.15 kPa` VPD cooling headroom) | Blocked by `mold_risk`, `akf_ceiling_hit` (`68%` default), the `-2.0% RH` pre-ceiling / `mold_approach_excess > 0` guard, `pre_dark_humidity_risk`, `need_drying`, `want_dehum`, `P0` shutoff. **Exhaust interlock:** suspends above `hum_off_cap = max(min_exhaust + 35%, effective_fan_cap * 0.65)`; re-enables at `<= max(min_exhaust + 15%, hum_off_cap - 5%)` (`5%` hysteresis). Latched ON until crossing Leaf-VPD or RH midpoint |
+| **Canopy Circulation** | Baseline `min_circulation_pct` (`30%` default; `20%` anti-stagnation floor when humid in flower/drying with `-1.5%` RH release hysteresis, or on `mold_risk`); opt-in `P3` **Canopy breeze variation** (unipolar **`+0` to `+15%`** across `[base, min(comfort_max_circ, base + 15%)]`, `6 min` deterministic sine wave quantized to `5%` steps on non-binary fans only); proportional `P3` stratification mixing boost (`+15..+30 pp` in `5%` steps on `\|ΔT\| > 3.0 °C` or `\|ΔRH\| > 10.0%`, releasing at `<= 2.5 °C` / `<= 8.0%`); boosts to `comfort_max_circ` on `RH > target_rh.high + 3%` (`-2%` release hysteresis; `> effective_max_rh - 2%` in non-RH modes) or exhausted cooling authority with `temp_err >= 1.0 °C` (`< 0.5 °C` release, `heat_spike_canopy_boost`); graduated `45%..100%` on mild RH-only `P1` mold (`< +2.0% RH`) and full `raw_max_circ` on condensation, `>= +2.0% RH` mold breach, or `high_temp_override` | Drying anti-case-hardening locks to `drying_circulation_pct` (**25%**, quiet-capped unless `mold_risk`, which enforces the **20%** floor); binary `switch.*` fans never duty-cycle for breeze variation |
 | **P3 Heat-Limited Light Trim** | Opt-in (`heat_limited_light_max_cut_pct` `0–20%`, default `0%`); ramps down `<= 2%/tick` (scaled by `dt`) when `cooling_authority_used_up` and `temp_err >= 0.8 °C` | Holds in `(0, 0.8 °C)`, releases `2%/tick` at `temp_err <= 0 °C`; never overrides `P0`/`P1` light protection or inspection dim; freezes `PPFD_TARGET` closed loop |
 | **CO₂ Fresh-Air Boost** | Active HRV/ERV fresh-air boost: lights-on `< 400 ppm` or any-time `> 1200 ppm` → up to `50%` `P3` room ventilation | Yields to window-open, room mold breach, cold-outdoor guard, humidification throttle, and room quiet-hours ceiling |
 | **Lung-Room Assist & Arbiter** | **P0 fire short-circuit** (`fire_shutdown_active`, evaluated before `if not active:` and `if window_open:`): cuts all room HRV/ERV ventilation, extract fans, and room climate appliances OFF while holding `SHADING_COVER` in place. Normal assist: cool/dehum assist latched until tent recovers or room hits target; dynamic pre-cooling steps `-0.5 °C / 10 min` (max `-4.0 °C`, triggered at `temp_err >= 0.3 °C` while saturated, tuned by learned `room_to_tent_gain` EMA `[0.30, 1.00]`, freezing deeper steps when cooler is at capacity or shows no tent cooling benefit, floored by `min_room_temp_c` & `2.5 °C` dew-point spread); room heat staged behind tent heater (`temp_err <= -1.0 °C`); room hum staged behind tent hum (blocked, `vpd_err >= 0.20`, or `rh_deficit >= 6%`); shading closes on `req_cool` and outdoor `>= 24 °C` (outside quiet hours) | Window open pauses non-fire room appliances (`P2`); cold-outdoor guard (`-5 °C` deep-frost shutoff for HRV/ERV; unheated chill margin `1.5 °C`); room-wide heating defers cold unrecovered outdoor drying (with room dehum) or caps at `mid_vent_cap` (`min_vent + 60% * (max_vent - min_vent)`) without dehum, bypassed on `P1` safety/mold; `180 s` room cycle guards on separate & dual-mode climate entities |
@@ -345,7 +357,9 @@ flowchart TD
     CONV -- "Yes" --> COAL_C["Coalesce (already_converged), clear failure state"]
     CONV -- "No" --> BACK{"In failure backoff (30 s..120 s)?"}
     BACK -- "Yes & same ON/OFF, same preset, P3/P4" --> COAL_B["Coalesce (dispatch_backoff)"]
-    BACK -- "No" --> RATE{"Within 30 s min_command_interval?"}
+    BACK -- "No" --> HYST{"Coarse-step fan within Schmitt hysteresis band?"}
+    HYST -- "Yes & P2-P4, converged with last cmd, outer mode/power live" --> COAL_H["Coalesce (step_hysteresis), keep _last_applied_command"]
+    HYST -- "No" --> RATE{"Within 30 s min_command_interval?"}
     RATE -- "Yes & P2-P4, same ON/OFF, same preset, no P2 shift" --> COAL_R["Coalesce (rate_limited)"]
     RATE -- "No" --> SEND["Dispatch HA service call (15 s timeout) with tracked Context ID + 15 s echo window"]
     SEND --> POST["Sync sibling adapters + update activity debouncer (10% continuous delta) + clear hold if P0/P1 succeeded"]
@@ -361,7 +375,9 @@ Key dispatch and override mechanics:
   heater/cooler `climate.*` entity). After dispatch, `sync_sibling_command`
   aligns `_last_applied_command` on every sibling adapter watching the same
   entity (and clears sibling manual holds on `P0`/`P1` emergency dispatch) so
-  convergence and fault checks stay consistent.
+  convergence and fault checks stay consistent; `rate_limited` and
+  `step_hysteresis` coalesced skips intentionally leave `_last_applied_command`
+  untouched on both the adapter and its shared-entity siblings.
 - **Manual override tracking (`adapters/override.py`):** Every outgoing service
   call carries a fresh Home Assistant `Context` ID (tracked in a 256-entry FIFO
   queue with a **5 min** TTL, matching both `ctx.id` and `ctx.parent_id`) and
@@ -394,7 +410,7 @@ Key dispatch and override mechanics:
 | Appliance stays ON even after tent returned inside band | `engine/appliances.py` (`compute_tent_appliance_plan`), `engine/cycle_guards.py` (`guarded_binary_command`, `guard_opposing_room_commands`, `guard_shared_climate_command`) | Midpoint hysteresis latch (`climate_loop.{cooler,heater,dehumidifier,humidifier}_latched`, `climate_loop.lung_{cool,dehum}_assist_latched`) or `min_on_cycle_guard` (`180 s`) |
 | Grow light dimmed unexpectedly | `engine/lighting.py` (`evaluate_light_schedule`), `engine/appliances.py` (`compute_heat_limited_light_cut`, `apply_heat_limited_light_dimming`) | `thermal_light_dimming` (`P1 > 31 °C`, event `high_temperature_dimming`), `missing_temp_light_derating` (`P1 70%`, event `canopy_temp_sensor_missing`), `heat_limited_light_dimming` (`P3`, `climate_loop.heat_limited_light_cut_pct`), `inspection_light_dim` |
 | Inspection light or camera snapshot refused | `engine/controller.py` (`_build_tick_context`), `engine/photoperiod.py` (`is_manual_inspection_light_active`), `coordinator/__init__.py` (`camera_capture_block_key`) | `dark_period_light_leak_guard`, `dark_period_flowering_snapshot_blocked`, `dark_period_snapshot_blocked`, `water_leak_detected`, `critical_over_temperature`, Standby |
-| Command planned in engine but hardware did not move | `coordinator/dispatch.py`, `adapters/base.py` (`async_apply`), `adapters/override.py` | `actuator_excluded`, `manual_hold_active`, `already_converged`, `rate_limited` (`30 s`), `dispatch_backoff`, `OperatingMode.ADVISOR` / `STANDBY` |
+| Command planned in engine but hardware did not move | `coordinator/dispatch.py`, `adapters/base.py` (`async_apply`), `adapters/override.py` | `actuator_excluded`, `manual_hold_active`, `already_converged`, `step_hysteresis` (coarse-stepped fans `5–50%` step), `rate_limited` (`30 s`), `dispatch_backoff`, `OperatingMode.ADVISOR` / `STANDBY` |
 | Lung Room chooses unexpected direction with 2+ tents | `engine/arbiter.py` (`_resolve_thermal_demands`, `_resolve_opposing_demands`), `engine/arbiter_commands.py` (`build_ventilation_commands`) | Strict `PriorityTier` (`P1 > P3`), same-tier thermal error tiebreak (`>= 0.5 °C`), `PHASE_SENSITIVITY_RANK` (`Drying > Late Flower > … > Propagation`), `window_open_paused` |
 | Status shows `OUT_OF_RANGE` vs. active Lung-Room assist | `engine/tick_status.py` (`resolve_headline_status`), `engine/lung_reconcile.py` (`reconcile_lung_room_assist`), `engine/capacity.py` (`reconcile_lung_assist_capacity`) | Room actuator paused/held/unavailable, `window_open_paused`, `arbiter_room_ventilation_boost` not active, or `room_assist:*` sustained `>= 30 min` (`capacity_states`) |
 | Actuator shows **At capacity** or **Short-cycling / oversized** | `engine/capacity.py` (`evaluate_capacity_diagnostics`, `is_appliance_oversized`, `is_exhaust_oversized`) | Binary appliance continuous ON `>= 30 min` (`saturation_active_seconds`), exhaust `>= 95%` for `180 s` without user cap, `PPFD_TARGET` at `100%` below target, `min_on_cycle_guard` overshoot, or `>= 168 h` short-cycling / `>= 90%` min-pinned exhaust |

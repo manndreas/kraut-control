@@ -1217,3 +1217,176 @@ async def test_read_state_unavailable_convergence_and_write_guard(
     snap_solo_off = rv_solo.read_snapshot(now_utc=NOW)
     assert snap_solo_off.is_on is False
     assert snap_solo_off.level_pct == 0.0
+
+
+async def test_room_ventilation_step_hysteresis_single_and_paired_channels(
+    hass: HomeAssistant,
+) -> None:
+    """Verify RoomVentilationAdapter step hysteresis across single and paired channels."""
+    calls = register_recording_services(
+        hass,
+        {
+            "fan": ("set_percentage", "turn_on", "turn_off"),
+            "select": ("select_option",),
+        },
+    )
+    speed_feat = int(FanEntityFeature.SET_SPEED)
+
+    # 1) Single coarse-stepped fan channel.
+    hass.states.async_set(
+        "fan.hrv_solo_hyst",
+        STATE_ON,
+        {"percentage": 10, "percentage_step": 10.0, "supported_features": speed_feat},
+    )
+    rv_solo = RoomVentilationAdapter(
+        hass,
+        primary_entity_id="fan.hrv_solo_hyst",
+        role=ActuatorRole.ROOM_VENTILATION,
+        write_guard=NO_GUARD,
+    )
+    cmd_16 = ActuatorCommand(
+        "fan.hrv_solo_hyst", ActuatorRole.ROOM_VENTILATION, True, level_pct=16.0
+    )
+    res_solo = await rv_solo.async_apply(cmd_16, now_utc=NOW)
+    assert res_solo.coalesced is True
+    assert res_solo.reason == "step_hysteresis"
+    assert calls == []
+
+    # Direct OFF and unavailable checks.
+    assert (
+        rv_solo._is_within_step_hysteresis(
+            ActuatorCommand("fan.hrv_solo_hyst", ActuatorRole.ROOM_VENTILATION, False)
+        )
+        is False
+    )
+    hass.states.async_set("fan.hrv_solo_hyst", STATE_UNAVAILABLE)
+    assert rv_solo._is_within_step_hysteresis(cmd_16) is False
+
+    # 2) Paired coarse fans: both converged/in-hysteresis coalesces; real step on either dispatches.
+    hass.states.async_set(
+        "fan.hrv_sup_hyst",
+        STATE_ON,
+        {"percentage": 10, "percentage_step": 10.0, "supported_features": speed_feat},
+    )
+    hass.states.async_set(
+        "fan.hrv_ext_hyst",
+        STATE_ON,
+        {"percentage": 40, "percentage_step": 10.0, "supported_features": speed_feat},
+    )
+    rv_pair = RoomVentilationAdapter(
+        hass,
+        primary_entity_id="fan.hrv_sup_hyst",
+        extract_fan_entity_id="fan.hrv_ext_hyst",
+        role=ActuatorRole.ROOM_VENTILATION,
+        write_guard=NO_GUARD,
+    )
+
+    # Primary in hysteresis (16% vs 10%), extract already converged (40% vs 40%) -> coalesces!
+    res_pair_hyst = await rv_pair.async_apply(
+        ActuatorCommand(
+            "fan.hrv_sup_hyst",
+            ActuatorRole.ROOM_VENTILATION,
+            True,
+            level_pct=16.0,
+            secondary_level_pct=40.0,
+        ),
+        now_utc=NOW,
+    )
+    assert res_pair_hyst.coalesced is True
+    assert res_pair_hyst.reason == "step_hysteresis"
+    assert calls == []
+
+    # Primary in hysteresis (16% vs 10%), extract needs a real jump (70% vs 40%) -> dispatches!
+    res_ext_jump = await rv_pair.async_apply(
+        ActuatorCommand(
+            "fan.hrv_sup_hyst",
+            ActuatorRole.ROOM_VENTILATION,
+            True,
+            level_pct=16.0,
+            secondary_level_pct=70.0,
+        ),
+        now_utc=NOW,
+    )
+    assert res_ext_jump.dispatched is True
+    assert len(calls) == 2
+
+    # Primary needs a real jump (30% vs 10%), extract in hysteresis (46% vs 40%) -> dispatches!
+    calls.clear()
+    rv_pair._last_applied_command = None
+    res_prim_jump = await rv_pair.async_apply(
+        ActuatorCommand(
+            "fan.hrv_sup_hyst",
+            ActuatorRole.ROOM_VENTILATION,
+            True,
+            level_pct=30.0,
+            secondary_level_pct=46.0,
+        ),
+        now_utc=NOW,
+    )
+    assert res_prim_jump.dispatched is True
+    assert len(calls) == 2
+
+    # Extract unavailable bypasses step hysteresis even when primary is in hysteresis.
+    hass.states.async_set("fan.hrv_ext_hyst", STATE_UNAVAILABLE)
+    assert (
+        rv_pair._is_within_step_hysteresis(
+            ActuatorCommand(
+                "fan.hrv_sup_hyst",
+                ActuatorRole.ROOM_VENTILATION,
+                True,
+                level_pct=16.0,
+                secondary_level_pct=40.0,
+            )
+        )
+        is False
+    )
+
+    # Select primary (converged at "low") + extract fan (in hysteresis 46% vs 40%) -> coalesces;
+    # when both are converged with neither in hysteresis (select + fine 1% fan), returns False.
+    hass.states.async_set(
+        "select.hrv_mode_hyst",
+        "low",
+        {"options": ["inactive", "low", "medium", "high"]},
+    )
+    hass.states.async_set(
+        "fan.hrv_ext_sel",
+        STATE_ON,
+        {"percentage": 40, "percentage_step": 10.0, "supported_features": speed_feat},
+    )
+    rv_sel_pair = RoomVentilationAdapter(
+        hass,
+        primary_entity_id="select.hrv_mode_hyst",
+        extract_fan_entity_id="fan.hrv_ext_sel",
+        role=ActuatorRole.ROOM_VENTILATION,
+        write_guard=NO_GUARD,
+    )
+    res_sel_hyst = await rv_sel_pair.async_apply(
+        ActuatorCommand(
+            "select.hrv_mode_hyst",
+            ActuatorRole.ROOM_VENTILATION,
+            True,
+            level_pct=20.0,
+            secondary_level_pct=46.0,
+        ),
+        now_utc=NOW,
+    )
+    assert res_sel_hyst.coalesced is True
+    assert res_sel_hyst.reason == "step_hysteresis"
+
+    hass.states.async_set(
+        "fan.hrv_ext_sel",
+        STATE_ON,
+        {"percentage": 40, "percentage_step": 1.0, "supported_features": speed_feat},
+    )
+    assert (
+        rv_sel_pair._is_within_step_hysteresis(
+            ActuatorCommand(
+                "select.hrv_mode_hyst",
+                ActuatorRole.ROOM_VENTILATION,
+                True,
+                level_pct=20.0,
+                secondary_level_pct=40.0,
+            )
+        )
+        is False
+    )

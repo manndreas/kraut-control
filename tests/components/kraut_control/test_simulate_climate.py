@@ -362,9 +362,9 @@ def test_run_simulation_reconciles_lung_room_ac_assist() -> None:
     assert assisted.lung_ac_transitions > 0
     assert assisted.min_lung_cool_setpoint_c is not None
     assert assisted.status_counts.get(ControllerStatus.COOLING_ACTIVE.value, 0) > 0
-    assert assisted.status_counts.get(ControllerStatus.OUT_OF_RANGE.value, 0) < (
-        unassisted.status_counts.get(ControllerStatus.OUT_OF_RANGE.value, 0)
-    )
+    assert assisted.at_capacity_ticks < unassisted.at_capacity_ticks
+    assert assisted.in_target_band_ticks > unassisted.in_target_band_ticks
+    assert assisted.final_stability_score > unassisted.final_stability_score
     assert assisted.max_temp_c < unassisted.max_temp_c
 
 
@@ -1557,6 +1557,18 @@ def test_scenario_regression_sensor_plausibility_guards() -> None:
     assert manual_dome_summary.simultaneous_hum_and_dehum_ticks == 0
     assert manual_dome_summary.max_rh_pct > 68.0
 
+    # Early Veg with +3.5% RH lower/controller probe spread and 10-stepped exhaust:
+    # zero P1 mold-guard bang-bang spikes, smooth max exhaust well below 80%, high stability.
+    spread_stepped = _cached_scenario("early_veg_dark_sensor_spread_stepped_exhaust")
+    assert spread_stepped.simultaneous_heat_and_cool_ticks == 0
+    assert spread_stepped.simultaneous_hum_and_dehum_ticks == 0
+    assert spread_stepped.safety_event_counts == {}
+    assert spread_stepped.max_exhaust_pct <= 50.0
+    assert spread_stepped.max_rh_pct <= 66.0
+    assert spread_stepped.final_stability_score >= 92.0
+    assert spread_stepped.in_target_band_ratio >= 0.90
+    assert spread_stepped.exhaust_step_changes > 0
+
 
 def test_sensor_fault_and_door_open_window_validation() -> None:
     """SensorFault and DoorOpenWindow reject invalid bounds, metrics, and fault kinds."""
@@ -1589,3 +1601,51 @@ def test_sensor_fault_and_door_open_window_validation() -> None:
         DoorOpenWindow(start_hour=1.0, end_hour=1.0)
     with pytest.raises(ValueError, match="force_tent_rh_pct must be <="):
         SimulationConfig(force_tent_rh_pct=150.0)
+    with pytest.raises(ValueError, match="min_exhaust_pct .* must be <= max_exhaust_pct"):
+        SimulationConfig(min_exhaust_pct=70.0, max_exhaust_pct=50.0)
+    with pytest.raises(ValueError, match="lower_rh_offset_pct must be <="):
+        SimulationConfig(lower_rh_offset_pct=60.0)
+    with pytest.raises(ValueError, match="exhaust_step_pct must be >="):
+        SimulationConfig(exhaust_step_pct=0.5)
+
+
+def test_quantize_exhaust_level_pct_hysteresis_and_bypasses() -> None:
+    """Simulator exhaust quantization matches Schmitt hysteresis and P1/endpoint bypasses."""
+    p3_16 = ActuatorCommand(
+        "fan.exhaust",
+        ActuatorRole.EXHAUST_FAN,
+        True,
+        level_pct=16.0,
+        priority=PriorityTier.P3_AGRONOMIC_TARGET,
+    )
+    p3_18 = ActuatorCommand(
+        "fan.exhaust",
+        ActuatorRole.EXHAUST_FAN,
+        True,
+        level_pct=18.0,
+        priority=PriorityTier.P3_AGRONOMIC_TARGET,
+    )
+    p1_16 = ActuatorCommand(
+        "fan.exhaust",
+        ActuatorRole.EXHAUST_FAN,
+        True,
+        level_pct=16.0,
+        priority=PriorityTier.P1_CROP_AND_MOLD_GUARD,
+    )
+    p3_off = ActuatorCommand("fan.exhaust", ActuatorRole.EXHAUST_FAN, False, level_pct=0.0)
+    p3_low_snap = ActuatorCommand(
+        "fan.exhaust",
+        ActuatorRole.EXHAUST_FAN,
+        True,
+        level_pct=1.5,
+        priority=PriorityTier.P3_AGRONOMIC_TARGET,
+    )
+
+    assert simulate_climate._quantize_exhaust_level_pct(10.0, p3_16, step_pct=None) == 16.0
+    assert simulate_climate._quantize_exhaust_level_pct(10.0, p3_off, step_pct=10.0) == 0.0
+    # Holds Step 1 (10%) inside ±7% Schmitt band for P3, moves at 18%, and bypasses on P1.
+    assert simulate_climate._quantize_exhaust_level_pct(10.0, p3_16, step_pct=10.0) == 10.0
+    assert simulate_climate._quantize_exhaust_level_pct(10.0, p3_18, step_pct=10.0) == 20.0
+    assert simulate_climate._quantize_exhaust_level_pct(10.0, p1_16, step_pct=10.0) == 20.0
+    # Active ON low-endpoint snap floors at 1 step (10.0%), never 0.0% OFF airflow.
+    assert simulate_climate._quantize_exhaust_level_pct(20.0, p3_low_snap, step_pct=10.0) == 10.0
