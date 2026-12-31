@@ -13,7 +13,7 @@ and post-`v1.0` subsystems.
 
 ## How to Use This Backlog
 
-- **IDs are permanent and monotonic** (`#2..#73`; *next free ID: `#74`*) so
+- **IDs are permanent and monotonic** (`#2..#74`; *next free ID: `#75`*) so
   cross-references in [TECHNICAL_DEBT.md](./TECHNICAL_DEBT.md),
   [archive/IDEAS_ARCHIVE.md](./archive/IDEAS_ARCHIVE.md), and git history stay
   valid.
@@ -42,6 +42,7 @@ and post-`v1.0` subsystems.
 | **P2** | **#56** | Runs / Analytics | Compare past runs side by side (yield, g/W, kWh/g, climate stability, phase lengths, strain) | `M` | `Low` | data exists (archived runs, `LastRunSummary`); synergy `#60` |
 | **P2** | **#58** | Safety / Hardware | Device-level fail-safe: integration keeps renewing an auto-off timer on supported plugs so heater/humidifier/pump switch off when HA is down | `M` | `Medium` | follow-up of `TD-49`; hardware-dependent (e.g. Shelly) |
 | **P2** | **#71** | Diagnostics / Setup | Actuator check: switch each bound actuator briefly and verify state feedback, power draw, and (qualitatively) the expected climate response; controller paused, `P0` guards respected | `M` | `Medium` | proposal 2026-12-28; meltem-ha `#33`; power check benefits from `#2` |
+| **P2** | **#74** | Frontend / UX | Unified Control Activity History subview (Material 3, filterable `kraut_control_activity` log across growboxes & Lung Rooms) + optional event markers on the Climate Chart | `M` (staged) | `Low` | proposal 2026-12-31; replaces scattered native HA logbook cards; reuses existing `kraut_control_activity` events |
 | **P3** | **#20** | i18n | Additional community UI languages via local `locale/<lang>.json` assets + RTL polish | `M` | `Medium` | Per-user WS language already shipped in `v0.10.0` |
 | **P3** | **#41** | Camera / Journal | Timelapse viewer: progress feedback and playback controls (pause, play, restart) | `M` | `Low` | Today the GIF is built on demand per request |
 | **P3** | **#46** | Services / Flows UX | Use `visible` field conditions in actions and flows | `S` | `Low` | HA `2027.1` for `services.yaml`; flows already support it in `2026.12` |
@@ -536,3 +537,43 @@ and post-`v1.0` subsystems.
     visually reviewed during generation).
 - **Open questions:** Pure SVG vs. Hybrid `.webp` + SVG? Keep `svg-check`
   strictly for SVG charts while tracking raster assets in a manifest?
+
+### 74. Unified Control Activity History & Climate-Chart Event Markers
+
+- **Priority:** `P2` · **Effort:** `M` (staged) · **Risk:** `Low` · **Status:** open (proposal 2026-12-31)
+- **Idea:**
+  - **Stage 1 — Dedicated Control Activity History (Material 3 subview / drawer):**
+    Replace the inconsistently placed native Home Assistant `logbook` cards
+    (currently visible in Column 3 of the Lung-Room tab while buried at the
+    bottom of the *Devices & Control* subview for growboxes, and mixing raw
+    actuator state changes with KrautControl decisions in Lung Rooms) with one
+    calm, consistent **Control Activity / Protocol** view reachable via a subtle
+    history icon in the Cockpit header and Overview/utility bar.
+  - Back it directly with the already-emitted `kraut_control_activity` events
+    from the HA Recorder/Logbook (zero extra Recorder DB write load), showing
+    localized reasons, `P0`–`P4` priority badges, role icons, and `from → to`
+    transitions.
+  - Provide compact filter chips (**All · Safety `P0`/`P1` · Climate & Fans ·
+    Irrigation · Manual & Phases**), selectable time windows (`6h` / `24h` /
+    `7d`), and an optional zone selector (Growbox / Lung Room / All) in
+    multi-tent setups.
+  - Remove the tall native `logbook` cards from Column 3 of the Lung-Room view
+    and the bottom of *Devices & Control* once the unified view ships.
+  - **Stage 2 — Contextual Event Markers on the Climate History Chart:**
+    Overlay optional toggleable event markers (e.g. `P1` mold guard,
+    `pre_dark_purge`, door/window open, manual hold, phase change) on the
+    `kraut-control-climate-chart-card` timeline so growers inspecting a spike or
+    dip immediately see what the controller decided at that timestamp.
+- **Assessment (score `A-`):**
+  - Pros: solves both the Lung-Room vs. Growbox layout asymmetry and the
+    real-world debugging need ("why did exhaust ramp up at 09:42?") without
+    cluttering the Cockpit; zero new Recorder DB load because
+    `kraut_control_activity` already carries structured `priority`, `role`,
+    `reason_key`, and state transitions.
+  - Cons / risks: depends on HA Recorder retention for `7d` lookups (handle
+    shorter retention / missing Recorder gracefully); keep chart markers
+    subtle/clustered on dense windows so curves never become noisy.
+- **Open questions:** Should the history view live as a dedicated subview per
+  growbox plus a global entry point in Overview, or as a single shared utility
+  subview pre-filtered to the calling zone? Default chart markers off or on
+  (only `P0`/`P1` + door/phase events by default)?
