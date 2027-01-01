@@ -64,8 +64,6 @@ Nährstoffmobilität und pH-Verfügbarkeit folgen der klassischen Pflanzenphysio
 
 Die Unterscheidung zwischen **mobilen** (die Pflanze verlagert sie bei Bedarf aus alten Blättern in neue Triebspitzen) und **immobilen** Elementen (einmal eingebaut, bleiben sie fest im Gewebe) grenzt jedes Schadbild am Blatt sofort ein:
 
-![Schematische Übersicht typischer Nährstoffmangel- und Salzstress-Blattmuster](../../images/guide/nutrient-deficiencies-overview.svg)
-
 | Nährstoff | Gruppe | Mobilität | Physiologische Kernaufgabe | Typisches Mangelbild |
 | --- | --- | --- | --- | --- |
 | **Stickstoff (`N`)** | Primär-Makro | **Mobil** | Chlorophyll, Aminosäuren, Proteine, Wuchskraft | Gleichmäßiges Aufhellen bzw. Vergilben von unten nach oben |
@@ -79,7 +77,7 @@ Die Unterscheidung zwischen **mobilen** (die Pflanze verlagert sie bei Bedarf au
 
 ## pH-Verfügbarkeitsfenster & pH-Drift in der Wurzelzone
 
-![pH-Nährstoffverfügbarkeits-Chart für Erde sowie Kokos und Hydro](../../images/guide/ch06-ph-nutrient-availability.svg)
+![pH-Nährstoffverfügbarkeits-Chart für Erde sowie Kokos und Hydro](../../images/guide/ch06-ph-nutrient-availability-de.svg)
 
 Die `pH`-Skala ist logarithmisch – eine Änderung um `1,0` entspricht der **10-fachen** Säurestärke. Außerhalb des passenden Fensters fallen Mineralien chemisch aus oder werden blockiert, obwohl genug Dünger im Topf ist.
 

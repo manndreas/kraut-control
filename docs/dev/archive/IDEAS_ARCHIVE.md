@@ -61,6 +61,7 @@ Original idea numbers are preserved so references from
 | **61** | Fit into the Home Assistant Ecosystem (Native Tile Card Features, Assist Intents & Bridge Exposure Guide) | `S`–`M` | `Unreleased` |
 | **70** | Weather-Forecast Planning (Heat Waves) | `M` | `Unreleased` |
 | **69** | Mother Plants and Clones (Propagation Phase, Mother Mode, Cuttings Log & Lineage) | `M`–`L` | `Unreleased` |
+| **73** | Editorial Redesign of Bilingual Field Guide Diagrams & Brand/README Assets | `M` | `Unreleased` |
 
 ---
 
@@ -911,3 +912,21 @@ Original idea numbers are preserved so references from
      clustered event markers on `custom:kraut-control-climate-chart-card` with
      pointer/touch mid-gap matching, keyboard Voronoi scrubbing, and Zero-CLS
      baseline preservation.
+
+### 73. Editorial Redesign of Bilingual Field Guide Diagrams & Brand/README Assets
+
+- **Status:** `Implemented` (`Unreleased`)
+- **Effort:** `M`
+- **Summary:** Replaced the 17 programmatic Field Guide SVGs with 32 curated
+  bilingual (`EN`/`DE`), light/dark-adaptive editorial SVG diagrams
+  (`docs/images/guide/ch00..ch15-{en,de}.svg`) in a warm paper/charcoal book
+  aesthetic, consolidating the legacy Ch. 06/Ch. 08 symptom sheets into the new
+  Ch. 06 pH/EC and Ch. 08 diagnostics/leaf-patterns/IPM diagrams while keeping
+  the interactive in-app botanical SVGs in `frontend/src/cards/field_guide/svgs.ts`.
+  Refreshed the Home Assistant integration icon (`docs/images/brand/logo-icon.svg`
+  and `custom_components/kraut_control/brand/*.png`), switched the README header
+  to a single adaptive light/dark vectorized SVG (`docs/images/logo-banner.svg`,
+  editable text source in `docs/images/brand/logo-banner.svg`), switched the
+  README architecture diagram to a single adaptive light/dark
+  `docs/images/how-it-works.svg`, and retired `tools/generate_guide_svgs.mjs`
+  and `tools/generate_brand_assets.py`.

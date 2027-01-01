@@ -188,10 +188,6 @@ jobs:
         if: ${{ needs.changes.outputs.frontend == 'true' }}
         run: npm run test:cov
 
-      - name: Verify generated handbook SVGs are in sync
-        if: ${{ needs.changes.outputs.frontend == 'true' }}
-        run: node tools/generate_guide_svgs.mjs --check
-
       - name: Lint Markdown
         if: ${{ needs.changes.outputs.docs == 'true' }}
         run: npm run --silent lint:md

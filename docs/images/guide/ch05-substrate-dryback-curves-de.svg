@@ -1,0 +1,309 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 560 838" width="560" height="838" role="img" aria-labelledby="svg-title svg-desc">
+  <title id="svg-title">Gießrhythmus, Abtrocknung (Dryback) &amp; Wurzelzone</title>
+  <desc id="svg-desc">Bodenfeuchte im 48-Stunden-Verlauf — Kokos, Living Soil &amp; Erde im Vergleich</desc>
+  <style><![CDATA[
+    :root {
+      --bg: #FAF9F5;
+      --surface: #F2F0E8;
+      --surface-2: #FFFFFF;
+      --ink: #1C231F;
+      --ink-2: #4A554F;
+      --ink-3: #68736D;
+      --rule: #DCD9CE;
+      --grid: #E6E3D9;
+      --green: #2F6F4E;
+      --green-soft: #E3EFE8;
+      --amber: #C48323;
+      --amber-soft: #FAF0DC;
+      --amber-deep: #9A6212;
+      --blue: #2E6B8A;
+      --blue-soft: #E3EFF5;
+      --coral: #C2533E;
+      --coral-soft: #FAE8E4;
+      --purple: #6A5289;
+      --purple-soft: #EFEBF5;
+      --soil: #7A5C43;
+      --soil-soft: #F1EAE3;
+      --plot-day: #FDF8EC;
+      --plot-night: #EEF0F6;
+      --plot-grid: #DDD9CE;
+      --earth-line: #B56535;
+      --pot-body: #7D583E;
+      --pot-shade: #64442E;
+      --pot-rim: #8E6649;
+      --pot-edge: #4B3322;
+      --soil-fill: #432F1F;
+      --root-line: #F7F5EE;
+      --pore-air: #FFFFFF;
+      --pore-water: #4FA2C9;
+      --therm-tube: #E5E2D7;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #151917;
+        --surface: #1D2320;
+        --surface-2: #252D29;
+        --ink: #ECEEEB;
+        --ink-2: #B8C2BC;
+        --ink-3: #8D9993;
+        --rule: #2E3732;
+        --grid: #27302B;
+        --green: #5BB885;
+        --green-soft: #1C3327;
+        --amber: #E5A645;
+        --amber-soft: #332714;
+        --amber-deep: #F0B85C;
+        --blue: #62A8CC;
+        --blue-soft: #182C36;
+        --coral: #E07560;
+        --coral-soft: #361E1A;
+        --purple: #A58CC7;
+        --purple-soft: #261F30;
+        --soil: #B08B6C;
+        --soil-soft: #2B231C;
+        --plot-day: #20251F;
+        --plot-night: #161B22;
+        --plot-grid: #2D3631;
+        --earth-line: #DF8B57;
+        --pot-body: #6F4D36;
+        --pot-shade: #553927;
+        --pot-rim: #825C42;
+        --pot-edge: #2B1C12;
+        --soil-fill: #2C1E14;
+        --root-line: #DFEAE2;
+        --pore-air: #B8CCC0;
+        --pore-water: #5BB4DE;
+        --therm-tube: #2C3530;
+      }
+    }
+    svg {
+      font-family: system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+      text-rendering: geometricPrecision;
+    }
+    .bg { fill: var(--bg); }
+    .surface { fill: var(--surface); }
+    .surface2 { fill: var(--surface-2); }
+    .ink { fill: var(--ink); }
+    .ink2 { fill: var(--ink-2); }
+    .ink3 { fill: var(--ink-3); }
+    .rule { stroke: var(--rule); stroke-width: 1; fill: none; }
+    .grid { stroke: var(--plot-grid); stroke-width: 1; fill: none; }
+    .tag { font-size: 10.5px; font-weight: 700; letter-spacing: 0.08em; fill: var(--green); text-transform: uppercase; }
+    .title { font-size: 18.5px; font-weight: 700; fill: var(--ink); letter-spacing: -0.015em; }
+    .subtitle { font-size: 11.3px; fill: var(--ink-2); }
+    .sec { font-size: 9.8px; font-weight: 700; letter-spacing: 0.055em; fill: var(--ink-3); text-transform: uppercase; }
+    .num { font-variant-numeric: tabular-nums; }
+    
+    @media (prefers-reduced-motion: reduce) {
+      * { animation: none !important; transition: none !important; }
+    }
+    ]]></style>
+  <rect class="bg" x="0" y="0" width="560" height="838" rx="14"/>
+  <rect x="0.5" y="0.5" width="559" height="837" rx="13.5" fill="none" stroke="var(--rule)" stroke-width="1"/>
+
+  <g id="header">
+    <text class="tag" x="24" y="30">KAPITEL 05 · SUBSTRATE &amp; WURZELZONE</text>
+    <text class="title" x="24" y="54">Gießrhythmus, Abtrocknung (Dryback) &amp; Wurzelzone</text>
+    <text class="subtitle" x="24" y="73">Bodenfeuchte im 48-Stunden-Verlauf — Kokos, Living Soil &amp; Erde im Vergleich</text>
+    <line class="rule" x1="24" y1="86" x2="536" y2="86"/>
+  </g>
+  <!-- ZONE 1: 48-HOUR SUBSTRATE MOISTURE & DRYBACK PLOT -->
+  <g id="dryback-plot">
+    <text class="sec" x="24" y="106">1. BODENFEUCHTE (% VWC) ÜBER 48 STUNDEN — 3 TYPISCHE GIESS-STRATEGIEN</text>
+
+    <!-- Self-explanatory Crop-Steering Phase Pills above Day 1 / Night 1 -->
+    <rect x="72" y="118" width="100" height="21" rx="10.5" fill="var(--blue-soft)" stroke="var(--blue)" stroke-opacity="0.6"/>
+    <text font-size="9.6" font-weight="700" fill="var(--blue)" x="122" y="132" text-anchor="middle">P1 · Aufsättigen</text>
+    <path d="M 122 139 L 122 148 L 105.0 148 L 105.0 158" fill="none" stroke="var(--blue)" stroke-width="1.2"/>
+
+    <rect x="178" y="118" width="84" height="21" rx="10.5" fill="var(--green-soft)" stroke="var(--green)" stroke-opacity="0.6"/>
+    <text font-size="9.6" font-weight="700" fill="var(--green)" x="220" y="132" text-anchor="middle">P2 · Halten</text>
+    <path d="M 220 139 L 220 151 L 146.4 151 L 146.4 158" fill="none" stroke="var(--green)" stroke-width="1.2"/>
+
+    <rect x="268" y="118" width="156" height="21" rx="10.5" fill="var(--purple-soft)" stroke="var(--purple)" stroke-opacity="0.6"/>
+    <text font-size="9.6" font-weight="700" fill="var(--purple)" x="346" y="132" text-anchor="middle">P3 · Nacht-Abtrocknung (O₂)</text>
+    <path d="M 346 139 L 346 149 L 233.0 149 L 233.0 158" fill="none" stroke="var(--purple)" stroke-width="1.2"/>
+
+    <!-- Crisp Day / Night background bands -->
+    <rect x="72.0" y="160" width="113.0" height="190" fill="var(--plot-day)"/>
+    <rect x="185.0" y="160" width="113.0" height="190" fill="var(--plot-night)"/>
+    <rect x="298.0" y="160" width="113.0" height="190" fill="var(--plot-day)"/>
+    <rect x="411.0" y="160" width="113.0" height="190" fill="var(--plot-night)"/>
+
+    <line x1="185.0" y1="160" x2="185.0" y2="350" class="grid"/>
+    <line x1="298.0" y1="160" x2="298.0" y2="350" class="grid"/>
+    <line x1="411.0" y1="160" x2="411.0" y2="350" class="grid"/>
+
+    <rect x="85.2" y="158" width="39.5" height="3.5" rx="1.5" fill="var(--blue)"/>
+    <rect x="124.7" y="158" width="43.3" height="3.5" rx="1.5" fill="var(--green)"/>
+    <rect x="168.0" y="158" width="130.0" height="3.5" rx="1.5" fill="var(--purple)"/>
+
+    <text font-size="9.5" font-weight="700" fill="var(--amber)" x="128.5" y="175" text-anchor="middle">☀ Tag 1 (Licht)</text>
+    <text font-size="9.5" font-weight="700" fill="var(--purple)" x="241.5" y="175" text-anchor="middle">☾ Nacht 1 (Pause)</text>
+    <text font-size="9.5" font-weight="700" fill="var(--amber)" x="354.5" y="175" text-anchor="middle">☀ Tag 2 (Licht)</text>
+    <text font-size="9.5" font-weight="700" fill="var(--purple)" x="467.5" y="175" text-anchor="middle">☾ Nacht 2 (Pause)</text>
+
+    <line x1="72" y1="179.0" x2="524" y2="179.0" class="grid"/>
+    <line x1="72" y1="217.0" x2="524" y2="217.0" class="grid"/>
+    <line x1="72" y1="255.0" x2="524" y2="255.0" class="grid"/>
+    <line x1="72" y1="293.0" x2="524" y2="293.0" class="grid"/>
+    <line x1="72" y1="331.0" x2="524" y2="331.0" class="grid"/>
+
+    <rect x="72" y="160" width="452" height="190" fill="none" stroke="var(--rule)" stroke-width="1"/>
+    <line x1="72" y1="160" x2="72" y2="350" stroke="var(--ink-2)" stroke-width="1.5"/>
+    <line x1="72" y1="350" x2="524" y2="350" stroke="var(--ink-2)" stroke-width="1.5"/>
+
+    <text class="num" font-size="10" fill="var(--ink-3)" x="64" y="182.5" text-anchor="end">70 %</text>
+    <text class="num" font-size="10" fill="var(--ink-3)" x="64" y="220.5" text-anchor="end">60 %</text>
+    <text class="num" font-size="10" fill="var(--ink-3)" x="64" y="258.5" text-anchor="end">50 %</text>
+    <text class="num" font-size="10" fill="var(--ink-3)" x="64" y="296.5" text-anchor="end">40 %</text>
+    <text class="num" font-size="10" fill="var(--ink-3)" x="64" y="334.5" text-anchor="end">30 %</text>
+    <text font-size="10.2" font-weight="600" fill="var(--ink-2)" x="19" y="255" text-anchor="middle" transform="rotate(-90 19 255)">Bodenfeuchte (% VWC)</text>
+
+    <text class="num" font-size="10" fill="var(--ink-3)" x="72.0" y="366" text-anchor="middle">0 h</text>
+    <text class="num" font-size="10" fill="var(--ink-3)" x="128.5" y="366" text-anchor="middle">6 h</text>
+    <text class="num" font-size="10" fill="var(--ink-3)" x="185.0" y="366" text-anchor="middle">12 h</text>
+    <text class="num" font-size="10" fill="var(--ink-3)" x="241.5" y="366" text-anchor="middle">18 h</text>
+    <text class="num" font-size="10" fill="var(--ink-3)" x="298.0" y="366" text-anchor="middle">24 h</text>
+    <text class="num" font-size="10" fill="var(--ink-3)" x="354.5" y="366" text-anchor="middle">30 h</text>
+    <text class="num" font-size="10" fill="var(--ink-3)" x="411.0" y="366" text-anchor="middle">36 h</text>
+    <text class="num" font-size="10" fill="var(--ink-3)" x="467.5" y="366" text-anchor="middle">42 h</text>
+    <text class="num" font-size="10" fill="var(--ink-3)" x="524.0" y="366" text-anchor="middle">48 h</text>
+    <text font-size="10.2" font-weight="600" fill="var(--ink-2)" x="298" y="384" text-anchor="middle">Zeitverlauf (48 Stunden · Gießpulse nur tagsüber, nachts Gießpause)</text>
+
+    <path d="M 72.0 308.2 L 89.0 312.0 L 102.1 211.3 L 185.0 256.9 L 298.0 269.4 L 411.0 306.3 L 524.0 316.6" fill="none" stroke="var(--earth-line)" stroke-width="2.3" stroke-dasharray="6 4" stroke-linejoin="round" stroke-linecap="round"/>
+    <path d="M 72.0 234.1 L 185.0 249.3 L 298.0 258.8 L 312.1 260.7 L 324.4 230.3 L 411.0 245.5 L 524.0 255.0" fill="none" stroke="var(--green)" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"/>
+    <path id="cocoTrack05" d="M 72.0 285.4 L 85.2 291.1 L 90.8 256.9 L 100.2 263.4 L 106.8 226.5 L 116.3 233.0 L 122.8 199.9 L 141.7 216.2 L 147.3 203.7 L 162.4 218.9 L 167.1 207.5 L 185.0 223.8 L 298.0 285.4 L 311.2 291.1 L 316.8 256.9 L 326.2 263.4 L 332.8 226.5 L 342.3 233.0 L 348.8 199.9 L 367.7 216.2 L 373.3 203.7 L 388.4 218.9 L 393.1 207.5 L 411.0 223.8 L 524.0 285.4" fill="none" stroke="var(--blue)" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round"/>
+
+    <circle r="4.5" fill="var(--blue)" stroke="var(--bg)" stroke-width="1.8" opacity="0">
+      <animate attributeName="opacity" values="1;1" dur="9s" repeatCount="indefinite"/>
+      <animateMotion dur="9s" repeatCount="indefinite" path="M 72.0 285.4 L 85.2 291.1 L 90.8 256.9 L 100.2 263.4 L 106.8 226.5 L 116.3 233.0 L 122.8 199.9 L 141.7 216.2 L 147.3 203.7 L 162.4 218.9 L 167.1 207.5 L 185.0 223.8 L 298.0 285.4 L 311.2 291.1 L 316.8 256.9 L 326.2 263.4 L 332.8 226.5 L 342.3 233.0 L 348.8 199.9 L 367.7 216.2 L 373.3 203.7 L 388.4 218.9 L 393.1 207.5 L 411.0 223.8 L 524.0 285.4"/>
+    </circle>
+
+    <!-- Symmetrically balanced Legend Strip (generous right margin!) -->
+    <line x1="24" y1="406" x2="41" y2="406" stroke="var(--blue)" stroke-width="2.6" stroke-linecap="round"/>
+    <text font-size="9.9" font-weight="700" fill="var(--ink)" x="47" y="409.5">Kokos / Steinwolle (Pulse)</text>
+
+    <line x1="190" y1="406" x2="207" y2="406" stroke="var(--green)" stroke-width="2.4" stroke-linecap="round"/>
+    <text font-size="9.9" font-weight="700" fill="var(--ink)" x="213" y="409.5">Living Soil (konstant feucht)</text>
+
+    <line x1="366" y1="406" x2="383" y2="406" stroke="var(--earth-line)" stroke-width="2.3" stroke-dasharray="5 3" stroke-linecap="round"/>
+    <text font-size="9.9" font-weight="700" fill="var(--ink)" x="389" y="409.5">Standard-Erde (alle 2–4 d)</text>
+  </g>
+
+  <!-- ZONE 2: PRACTICAL SUBSTRATE COMPARISON TABLE (ZERO HEADER COLLISION!) -->
+  <g id="profiles-table">
+    <line class="rule" x1="24" y1="424" x2="536" y2="424"/>
+    <text class="sec" x="24" y="444">2. SUBSTRAT-VERGLEICH: GIESSRHYTHMUS, DRAIN-REGEL &amp; ZIELWERTE</text>
+
+    <text font-size="9.6" font-weight="700" fill="var(--ink-3)" x="34" y="465">Substrat</text>
+    <text font-size="9.6" font-weight="700" fill="var(--ink-3)" x="164" y="465">Rhythmus &amp; Drain (Abfluss)</text>
+    <text font-size="9.6" font-weight="700" fill="var(--ink-3)" x="326" y="465">Vegi / Blüte</text>
+    <text font-size="9.6" font-weight="700" fill="var(--ink-3)" x="420" y="465">Endtopf</text>
+    <text font-size="9.6" font-weight="700" fill="var(--ink-3)" x="528" y="465" text-anchor="end">Ziel-pH</text>
+    <line class="rule" x1="24" y1="472" x2="536" y2="472"/>
+    
+    <rect x="24" y="486" width="512" height="28" rx="5" fill="var(--surface)"/>
+    <circle cx="35" cy="500" r="3.8" fill="var(--earth-line)"/>
+    <text font-size="10.4" font-weight="700" fill="var(--ink)" x="45" y="504">Standard-Erde</text>
+    <text font-size="9.8" font-weight="500" fill="var(--ink-2)" x="164" y="504">Alle 2–4 d · 10–20 % Drain</text>
+    <text class="num" font-size="9.8" font-weight="600" fill="var(--ink)" x="326" y="504">38–62 / 32–58 %</text>
+    <text class="num" font-size="9.8" fill="var(--ink-2)" x="420" y="504">11–19 L</text>
+    <text class="num" font-size="10.2" font-weight="700" fill="var(--earth-line)" x="528" y="504" text-anchor="end">6,0–6,8</text>
+    <rect x="24" y="517" width="512" height="28" rx="5" fill="var(--bg)"/>
+    <circle cx="35" cy="531" r="3.8" fill="var(--green)"/>
+    <text font-size="10.4" font-weight="700" fill="var(--ink)" x="45" y="535">Living Soil</text>
+    <text font-size="9.8" font-weight="700" fill="var(--green)" x="164" y="535">Konstant feucht · kein Drain!</text>
+    <text class="num" font-size="9.8" font-weight="600" fill="var(--ink)" x="326" y="535">48–60 / 45–56 %</text>
+    <text class="num" font-size="9.8" fill="var(--ink-2)" x="420" y="535">20–40+ L</text>
+    <text class="num" font-size="10.2" font-weight="700" fill="var(--green)" x="528" y="535" text-anchor="end">6,2–6,8</text>
+    <rect x="24" y="548" width="512" height="28" rx="5" fill="var(--surface)"/>
+    <circle cx="35" cy="562" r="3.8" fill="var(--blue)"/>
+    <text font-size="10.4" font-weight="700" fill="var(--ink)" x="45" y="566">Kokos 70/30 (Ca/Mg)</text>
+    <text font-size="9.8" font-weight="500" fill="var(--ink-2)" x="164" y="566">Tägl. Pulse · 10–20 % Drain</text>
+    <text class="num" font-size="9.8" font-weight="600" fill="var(--ink)" x="326" y="566">50–68 / 35–62 %</text>
+    <text class="num" font-size="9.8" fill="var(--ink-2)" x="420" y="566">6–11 L</text>
+    <text class="num" font-size="10.2" font-weight="700" fill="var(--blue)" x="528" y="566" text-anchor="end">5,6–6,2</text>
+    <rect x="24" y="579" width="512" height="28" rx="5" fill="var(--bg)"/>
+    <circle cx="35" cy="593" r="3.8" fill="var(--purple)"/>
+    <text font-size="10.4" font-weight="700" fill="var(--ink)" x="45" y="597">Steinwolle / DWC</text>
+    <text font-size="9.8" font-weight="500" fill="var(--ink-2)" x="164" y="597">Pulse (DWC: belüfteter Tank)</text>
+    <text class="num" font-size="9.8" font-weight="600" fill="var(--ink)" x="326" y="597">50–68 / 35–62 %*</text>
+    <text class="num" font-size="9.8" fill="var(--ink-2)" x="420" y="597">Block/Tank</text>
+    <text class="num" font-size="10.2" font-weight="700" fill="var(--purple)" x="528" y="597" text-anchor="end">5,5–6,0</text>
+    <text font-size="9.0" fill="var(--ink-3)" x="28" y="623">* %-Werte (VWC) gelten für Steinwolle; DWC-Wasserkultur arbeitet substratlos mit 24/7-Tankbelüftung.</text>
+  </g>
+
+  <!-- ZONE 3: 3 VISUAL ROOT-ZONE RULES (DEDICATED MINI-ILLUSTRATION HEADER ON EVERY CARD -> ZERO OVERLAP!) -->
+  <g id="root-rules">
+    <line class="rule" x1="24" y1="636" x2="536" y2="636"/>
+    <text class="sec" x="24" y="655">3. DIE 3 WICHTIGSTEN REGELN FÜR GESUNDE WURZELN</text>
+
+    <!-- CARD 1: Root Oxygen & Pore Balance (x=24..186, y=665..814, h=149) -->
+    <rect x="24" y="665" width="162" height="149" rx="9" fill="var(--surface)" stroke="var(--blue)" stroke-opacity="0.45"/>
+    <!-- Dedicated Visual Strip (y=673..705): Grounded Non-Ghostly Root-Pot Cross-Section centered at x=105 -->
+    <g id="icon-pores">
+      <polygon points="88,678 122,678 118,703 92,703" fill="var(--pot-body)" stroke="var(--pot-edge)" stroke-width="1.1"/>
+      <polygon points="109,678 122,678 118,703 106,703" fill="var(--pot-shade)" opacity="0.45"/>
+      <rect x="85" y="675" width="40" height="3.8" rx="1.8" fill="var(--pot-rim)" stroke="var(--pot-edge)" stroke-width="1"/>
+      <polygon points="90.5,679.5 119.5,679.5 116.2,701 93.8,701" fill="var(--soil-fill)"/>
+      <!-- Healthy fibrous root system + air/water pores -->
+      <path d="M 105 679.5 L 105 698 M 105 684 Q 99 689, 96.5 696 M 105 686 Q 111 691, 113.5 697 M 105 691 Q 100 695, 99 699" fill="none" stroke="var(--root-line)" stroke-width="1.35" stroke-linecap="round"/>
+      <circle cx="96.5" cy="684.5" r="1.6" fill="var(--pore-water)"/>
+      <circle cx="113.5" cy="685" r="1.6" fill="var(--pore-air)" opacity="0.9"/>
+      <circle cx="99.5" cy="698" r="1.4" fill="var(--pore-air)" opacity="0.9"/>
+      <circle cx="110.5" cy="698" r="1.4" fill="var(--pore-water)"/>
+    </g>
+    <text font-size="9.4" font-weight="800" fill="var(--blue)" x="105" y="719" text-anchor="middle">LUFT AN DEN WURZELN</text>
+    <text font-size="9.6" font-weight="700" fill="var(--ink)" x="105" y="733" text-anchor="middle">15–30 % Luftporen nötig</text>
+    <line class="rule" x1="34" y1="741" x2="176" y2="741"/>
+    <text font-size="8.7" fill="var(--ink)" x="31" y="757">• Zu oft gießen = O₂-Mangel</text>
+    <text font-size="8.7" fill="var(--ink-2)" x="31" y="775">• 20–30 % Perlit einmischen</text>
+    <text font-size="8.2" font-weight="700" fill="var(--coral)" x="31" y="793">• Kein Kies/Blähton am Boden!</text>
+
+    <!-- CARD 2: Root Temperature (x=199..361, y=665..814, h=149) -->
+    <rect x="199" y="665" width="162" height="149" rx="9" fill="var(--surface)" stroke="var(--green)" stroke-opacity="0.45"/>
+    <!-- Dedicated Visual Strip: Horizontal 3-Zone Temperature Gauge Bar + Bulb centered at x=280 -->
+    <g id="icon-temp">
+      <rect x="242" y="685" width="76" height="10" rx="5" fill="var(--therm-tube)" stroke="var(--rule)" stroke-width="1"/>
+      <rect x="243" y="686" width="21" height="8" rx="4" fill="var(--blue)" opacity="0.75"/>
+      <rect x="264" y="686" width="32" height="8" rx="2" fill="var(--green)"/>
+      <rect x="296" y="686" width="21" height="8" rx="4" fill="var(--coral)" opacity="0.8"/>
+      <circle cx="280" cy="690" r="6.5" fill="var(--surface-2)" stroke="var(--green)" stroke-width="2"/>
+      <circle cx="280" cy="690" r="2.6" fill="var(--green)"/>
+      <text class="num" font-size="7.8" font-weight="700" fill="var(--blue)" x="252" y="681" text-anchor="middle">&lt;16°</text>
+      <text class="num" font-size="8.0" font-weight="800" fill="var(--green)" x="280" y="680" text-anchor="middle">18–22°</text>
+      <text class="num" font-size="7.8" font-weight="700" fill="var(--coral)" x="308" y="681" text-anchor="middle">&gt;24°</text>
+    </g>
+    <text font-size="9.4" font-weight="800" fill="var(--green)" x="280" y="719" text-anchor="middle">WURZELTEMPERATUR</text>
+    <text class="num" font-size="9.8" font-weight="800" fill="var(--ink)" x="280" y="733" text-anchor="middle">18–22 °C Idealbereich</text>
+    <line class="rule" x1="209" y1="741" x2="351" y2="741"/>
+    <text class="num" font-size="8.7" fill="var(--ink)" x="206" y="757">• DWC-Wassertank: 18–20 °C</text>
+    <text class="num" font-size="8.7" font-weight="600" fill="var(--blue)" x="206" y="775">• &lt; 16 °C bremst P &amp; Mg stark</text>
+    <text class="num" font-size="8.2" font-weight="700" fill="var(--coral)" x="206" y="793">• &gt; 24 °C wenig O₂ · Pythium!</text>
+
+    <!-- CARD 3: Timing & Pot Strategy (x=374..536, y=665..814, h=149) -->
+    <rect x="374" y="665" width="162" height="149" rx="9" fill="var(--surface)" stroke="var(--amber)" stroke-opacity="0.5"/>
+    <!-- Dedicated Visual Strip: Step-Up Pots (Small -> Final Pot) + Daytime Sun Icon centered at x=455 -->
+    <g id="icon-pots">
+      <!-- Small starter pot -->
+      <polygon points="424,689 438,689 436,702 426,702" fill="var(--pot-body)" stroke="var(--pot-edge)" stroke-width="1"/>
+      <rect x="422.5" y="686.8" width="17" height="2.6" rx="1.2" fill="var(--pot-rim)" stroke="var(--pot-edge)" stroke-width="0.9"/>
+      <!-- Arrow -->
+      <path d="M 443 694 L 453 694 M 450 691 L 454 694 L 450 697" fill="none" stroke="var(--amber)" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+      <!-- Larger final pot -->
+      <polygon points="459,680 483,680 479.5,702 462.5,702" fill="var(--pot-body)" stroke="var(--pot-edge)" stroke-width="1.1"/>
+      <polygon points="474,680 483,680 479.5,702 472,702" fill="var(--pot-shade)" opacity="0.45"/>
+      <rect x="457" y="677.2" width="28" height="3.2" rx="1.5" fill="var(--pot-rim)" stroke="var(--pot-edge)" stroke-width="1"/>
+      <!-- Small green sprout stem in final pot -->
+      <path d="M 471 677 L 471 672 M 471 673 Q 467 670, 465 672 M 471 673 Q 475 670, 477 672" fill="none" stroke="var(--green)" stroke-width="1.5" stroke-linecap="round"/>
+    </g>
+    <text font-size="9.4" font-weight="800" fill="var(--amber)" x="455" y="719" text-anchor="middle">TIMING &amp; UMTOPFEN</text>
+    <text font-size="9.6" font-weight="700" fill="var(--ink)" x="455" y="733" text-anchor="middle">Tages-Gießfenster nutzen</text>
+    <line class="rule" x1="384" y1="741" x2="526" y2="741"/>
+    <text class="num" font-size="8.7" fill="var(--ink)" x="381" y="757">• Start 30–90 m nach Licht-An</text>
+    <text class="num" font-size="8.7" fill="var(--ink-2)" x="381" y="775">• Stopp 2–3 h vor Dunkelphase</text>
+    <text font-size="8.2" font-weight="700" fill="var(--green)" x="381" y="793">• Photo: umtopfen · Auto: Endtopf</text>
+  </g>
+</svg>

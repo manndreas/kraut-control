@@ -1,0 +1,183 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 560 936" width="560" height="936" role="img" aria-labelledby="svg-title svg-desc">
+  <title id="svg-title">Evidence Pyramid &amp; Myth Fact-Check</title>
+  <desc id="svg-desc">How reliable common growing tips really are — and which fundamentals actually matter</desc>
+  <style><![CDATA[
+    :root {
+      --bg: #FAF9F5;
+      --surface: #F2F0E8;
+      --surface-2: #FFFFFF;
+      --ink: #1C231F;
+      --ink-2: #4A554F;
+      --ink-3: #68736D;
+      --rule: #DCD9CE;
+      --grid: #E6E3D9;
+      --green: #2F6F4E;
+      --green-soft: #E3EFE8;
+      --teal: #24706B;
+      --teal-soft: #DFEFEF;
+      --blue: #2E6B8A;
+      --blue-soft: #E3EFF5;
+      --amber: #C48323;
+      --amber-soft: #FAF0DC;
+      --coral: #C2533E;
+      --coral-soft: #FAE8E4;
+      --pyr-1: #2F6F4E;
+      --pyr-1-edge: #23553B;
+      --pyr-2: #28726B;
+      --pyr-2-edge: #1D5651;
+      --pyr-3: #2E6B8A;
+      --pyr-3-edge: #225068;
+      --pyr-4: #C48323;
+      --pyr-4-edge: #9A6518;
+      --pyr-5: #C2533E;
+      --pyr-5-edge: #993F2E;
+      --pyr-num: #FAF9F5;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #151917;
+        --surface: #1D2320;
+        --surface-2: #252D29;
+        --ink: #ECEEEB;
+        --ink-2: #B8C2BC;
+        --ink-3: #8D9993;
+        --rule: #2E3732;
+        --grid: #27302B;
+        --green: #5BB885;
+        --green-soft: #1C3327;
+        --teal: #5AC2BA;
+        --teal-soft: #16302F;
+        --blue: #62A8CC;
+        --blue-soft: #182C36;
+        --amber: #E5A645;
+        --amber-soft: #332714;
+        --coral: #E07560;
+        --coral-soft: #361E1A;
+        --pyr-1: #2E7853;
+        --pyr-1-edge: #489E73;
+        --pyr-2: #27736D;
+        --pyr-2-edge: #459B94;
+        --pyr-3: #2D6B8A;
+        --pyr-3-edge: #4D92B5;
+        --pyr-4: #B5781E;
+        --pyr-4-edge: #D99B3E;
+        --pyr-5: #B64D3A;
+        --pyr-5-edge: #DA6E5A;
+        --pyr-num: #F5F7F5;
+      }
+    }
+    svg {
+      font-family: system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+      text-rendering: geometricPrecision;
+    }
+    .bg { fill: var(--bg); }
+    .surface { fill: var(--surface); }
+    .surface2 { fill: var(--surface-2); }
+    .ink { fill: var(--ink); }
+    .ink2 { fill: var(--ink-2); }
+    .ink3 { fill: var(--ink-3); }
+    .rule { stroke: var(--rule); stroke-width: 1; fill: none; }
+    .grid { stroke: var(--grid); stroke-width: 1; fill: none; }
+    .tag { font-size: 10.5px; font-weight: 700; letter-spacing: 0.08em; fill: var(--green); text-transform: uppercase; }
+    .title { font-size: 18.5px; font-weight: 700; fill: var(--ink); letter-spacing: -0.015em; }
+    .subtitle { font-size: 11.3px; fill: var(--ink-2); }
+    .sec { font-size: 9.8px; font-weight: 700; letter-spacing: 0.055em; fill: var(--ink-3); text-transform: uppercase; }
+    .num { font-variant-numeric: tabular-nums; }
+    
+    @keyframes apexPulse14 { 0%, 100% { opacity: 0.92; } 50% { opacity: 1; } }
+    .top-tier { animation: apexPulse14 3.5s ease-in-out infinite; }
+    
+    @media (prefers-reduced-motion: reduce) {
+      * { animation: none !important; transition: none !important; }
+    }
+    ]]></style>
+  <rect class="bg" x="0" y="0" width="560" height="936" rx="14"/>
+  <rect x="0.5" y="0.5" width="559" height="935" rx="13.5" fill="none" stroke="var(--rule)" stroke-width="1"/>
+
+  <g id="header">
+    <text class="tag" x="24" y="30">CHAPTER 14 · SCIENCE VS. BRO-SCIENCE</text>
+    <text class="title" x="24" y="54">Evidence Pyramid &amp; Myth Fact-Check</text>
+    <text class="subtitle" x="24" y="73">How reliable common growing tips really are — and which fundamentals actually matter</text>
+    <line class="rule" x1="24" y1="86" x2="536" y2="86"/>
+  </g>
+  <!-- ZONE 1: GEOMETRIC EVIDENCE PYRAMID + ALIGNED EXPLANATIONS -->
+  <g id="evidence-pyramid">
+    <text class="sec" x="24" y="106">1. HOW RELIABLE IS A GROWING TIP? (EVIDENCE STRENGTH TOP TO BOTTOM)</text>
+    <text font-size="9.3" font-weight="800" fill="var(--green)" x="100.0" y="123" text-anchor="middle">▲ Reliable</text><text font-size="9.3" font-weight="800" fill="var(--coral)" x="100.0" y="362.0" text-anchor="middle">▼ Error-prone</text><polygon class="top-tier" points="86.0,132.0 114.0,132.0 125.2,171.0 74.8,171.0" fill="var(--pyr-1)" stroke="var(--pyr-1-edge)" stroke-width="1" stroke-linejoin="round"/><text class="num" font-size="12.5" font-weight="800" fill="var(--pyr-num)" x="100.0" y="156.0" text-anchor="middle">1</text><line x1="122.6" y1="151.5" x2="190" y2="151.5" stroke="var(--green)" stroke-width="1.2" stroke-dasharray="2.5 2.5" opacity="0.75"/><rect x="192" y="132.0" width="344" height="39.0" rx="7" fill="var(--surface)" stroke="var(--green)" stroke-width="1.3"/><rect x="197.5" y="138.0" width="3.5" height="27.0" rx="1.75" fill="var(--pyr-1)"/><text font-size="10.8" font-weight="800" fill="var(--ink)" x="210" y="147.5">Multi-Cultivar Controlled Studies</text><text font-size="9.5" fill="var(--ink-2)" x="210" y="162.5">Peer-reviewed trials with control groups — highest reliability</text><polygon points="73.3,176.0 126.7,176.0 137.9,215.0 62.1,215.0" fill="var(--pyr-2)" stroke="var(--pyr-2-edge)" stroke-width="1" stroke-linejoin="round"/><text class="num" font-size="12.5" font-weight="800" fill="var(--pyr-num)" x="100.0" y="200.0" text-anchor="middle">2</text><line x1="135.3" y1="195.5" x2="190" y2="195.5" stroke="var(--teal)" stroke-width="1.2" stroke-dasharray="2.5 2.5" opacity="0.75"/><rect x="192" y="176.0" width="344" height="39.0" rx="7" fill="var(--surface)" stroke="var(--rule)" stroke-width="1"/><rect x="197.5" y="182.0" width="3.5" height="27.0" rx="1.75" fill="var(--pyr-2)"/><text font-size="10.8" font-weight="800" fill="var(--ink)" x="210" y="191.5">Single-Cultivar Lab Trials</text><text font-size="9.5" fill="var(--ink-2)" x="210" y="206.5">Real lab effect, yet often narrow to cultivar &amp; timing</text><polygon points="60.6,220.0 139.4,220.0 150.6,259.0 49.4,259.0" fill="var(--pyr-3)" stroke="var(--pyr-3-edge)" stroke-width="1" stroke-linejoin="round"/><text class="num" font-size="12.5" font-weight="800" fill="var(--pyr-num)" x="100.0" y="244.0" text-anchor="middle">3</text><line x1="148.0" y1="239.5" x2="190" y2="239.5" stroke="var(--blue)" stroke-width="1.2" stroke-dasharray="2.5 2.5" opacity="0.75"/><rect x="192" y="220.0" width="344" height="39.0" rx="7" fill="var(--surface)" stroke="var(--rule)" stroke-width="1"/><rect x="197.5" y="226.0" width="3.5" height="27.0" rx="1.75" fill="var(--pyr-3)"/><text font-size="10.8" font-weight="800" fill="var(--ink)" x="210" y="235.5">Plant Physiology &amp; Physics</text><text font-size="9.5" fill="var(--ink-2)" x="210" y="250.5">Sound mechanism (e.g. cool late flower protects aroma)</text><polygon points="47.9,264.0 152.1,264.0 163.3,303.0 36.7,303.0" fill="var(--pyr-4)" stroke="var(--pyr-4-edge)" stroke-width="1" stroke-linejoin="round"/><text class="num" font-size="12.5" font-weight="800" fill="var(--pyr-num)" x="100.0" y="288.0" text-anchor="middle">4</text><line x1="160.7" y1="283.5" x2="190" y2="283.5" stroke="var(--amber)" stroke-width="1.2" stroke-dasharray="2.5 2.5" opacity="0.75"/><rect x="192" y="264.0" width="344" height="39.0" rx="7" fill="var(--surface)" stroke="var(--rule)" stroke-width="1"/><rect x="197.5" y="270.0" width="3.5" height="27.0" rx="1.75" fill="var(--pyr-4)"/><text font-size="10.8" font-weight="800" fill="var(--ink)" x="210" y="279.5">Your Own Split-Clone Comparison</text><text font-size="9.5" fill="var(--ink-2)" x="210" y="294.5">Identical clones · change 1 factor · measure objectively</text><polygon points="35.2,308.0 164.8,308.0 176.0,347.0 24.0,347.0" fill="var(--pyr-5)" stroke="var(--pyr-5-edge)" stroke-width="1" stroke-linejoin="round"/><text class="num" font-size="12.5" font-weight="800" fill="var(--pyr-num)" x="100.0" y="332.0" text-anchor="middle">5</text><line x1="173.4" y1="327.5" x2="190" y2="327.5" stroke="var(--coral)" stroke-width="1.2" stroke-dasharray="2.5 2.5" opacity="0.75"/><rect x="192" y="308.0" width="344" height="39.0" rx="7" fill="var(--surface)" stroke="var(--rule)" stroke-width="1"/><rect x="197.5" y="314.0" width="3.5" height="27.0" rx="1.75" fill="var(--pyr-5)"/><text font-size="10.8" font-weight="800" fill="var(--ink)" x="210" y="323.5">Forum Lore, Anecdotes &amp; Marketing</text><text font-size="9.5" fill="var(--ink-2)" x="210" y="338.5">Single run without a control plant — high wishful-thinking risk</text>
+  </g>
+
+  <!-- ZONE 2: 8 MYTHS & CLAIMS REALITY CHECK -->
+  <g id="myths-check">
+    <line class="rule" x1="24" y1="374" x2="536" y2="374"/>
+    <text class="sec" x="24" y="393">2. EIGHT POPULAR GROWING CLAIMS IN THE REALITY CHECK</text>
+    
+    <rect x="24" y="404" width="512" height="42" rx="7" fill="var(--surface)" stroke="var(--rule)"/>
+    <rect x="32" y="414" width="88" height="22" rx="11" fill="var(--coral-soft)" stroke="var(--coral)" stroke-width="1"/>
+    <text font-size="9.2" font-weight="800" fill="var(--coral)" x="76" y="428.2" text-anchor="middle">✗ Myth</text>
+    <text font-size="10.7" font-weight="800" fill="var(--ink)" x="131" y="420.5">2-week plain-water flush (“for white ash”)</text>
+    <text font-size="9.5" fill="var(--ink-2)" x="131" y="436.5">No smoother smoke, lowers yield → gently lower feed in final 7–10 days</text>
+    <rect x="24" y="451" width="512" height="42" rx="7" fill="var(--surface)" stroke="var(--rule)"/>
+    <rect x="32" y="461" width="88" height="22" rx="11" fill="var(--coral-soft)" stroke="var(--coral)" stroke-width="1"/>
+    <text font-size="9.2" font-weight="800" fill="var(--coral)" x="76" y="475.2" text-anchor="middle">✗ Myth</text>
+    <text font-size="10.7" font-weight="800" fill="var(--ink)" x="131" y="467.5">48–72 h total darkness before harvest</text>
+    <text font-size="9.5" fill="var(--ink-2)" x="131" y="483.5">No proven resin or aroma gain — invites gray mold in dense buds</text>
+    <rect x="24" y="498" width="512" height="42" rx="7" fill="var(--surface)" stroke="var(--rule)"/>
+    <rect x="32" y="508" width="88" height="22" rx="11" fill="var(--coral-soft)" stroke="var(--coral)" stroke-width="1"/>
+    <text font-size="9.2" font-weight="800" fill="var(--coral)" x="76" y="522.2" text-anchor="middle">✗ Myth</text>
+    <text font-size="10.7" font-weight="800" fill="var(--ink)" x="131" y="514.5">Ice-water drench or splitting / nailing stems</text>
+    <text font-size="9.5" fill="var(--ink-2)" x="131" y="530.5">Cold shock stalls roots (purple comes from cool air); wounds invite rot</text>
+    <rect x="24" y="545" width="512" height="42" rx="7" fill="var(--surface)" stroke="var(--rule)"/>
+    <rect x="32" y="555" width="88" height="22" rx="11" fill="var(--coral-soft)" stroke="var(--coral)" stroke-width="1"/>
+    <text font-size="9.2" font-weight="800" fill="var(--coral)" x="76" y="569.2" text-anchor="middle">✗ Myth</text>
+    <text font-size="10.7" font-weight="800" fill="var(--ink)" x="131" y="561.5">Supplemental UV lamps for higher potency</text>
+    <text font-size="9.5" fill="var(--ink-2)" x="131" y="577.5">No potency boost, often lower top yield — plus eye &amp; skin hazards</text>
+    <rect x="24" y="592" width="512" height="42" rx="7" fill="var(--surface)" stroke="var(--rule)"/>
+    <rect x="32" y="602" width="88" height="22" rx="11" fill="var(--coral-soft)" stroke="var(--coral)" stroke-width="1"/>
+    <text font-size="9.2" font-weight="800" fill="var(--coral)" x="76" y="616.2" text-anchor="middle">✗ Myth</text>
+    <text font-size="10.7" font-weight="800" fill="var(--ink)" x="131" y="608.5">Extreme bloom boosters (PK) &amp; molasses water</text>
+    <text font-size="9.5" fill="var(--ink-2)" x="131" y="624.5">Plants make their own sugars; excess salts lock out calcium &amp; magnesium</text>
+    <rect x="24" y="639" width="512" height="42" rx="7" fill="var(--surface)" stroke="var(--rule)"/>
+    <rect x="32" y="649" width="88" height="22" rx="11" fill="var(--coral-soft)" stroke="var(--coral)" stroke-width="1"/>
+    <text font-size="9.2" font-weight="800" fill="var(--coral)" x="76" y="663.2" text-anchor="middle">✗ Myth</text>
+    <text font-size="10.7" font-weight="800" fill="var(--ink)" x="131" y="655.5">Clay-pebble or gravel drainage layer in pots</text>
+    <text font-size="9.5" fill="var(--ink-2)" x="131" y="671.5">Physically raises saturated water toward roots → mix perlite evenly</text>
+    <rect x="24" y="686" width="512" height="42" rx="7" fill="var(--surface)" stroke="var(--rule)"/>
+    <rect x="32" y="696" width="88" height="22" rx="11" fill="var(--amber-soft)" stroke="var(--amber)" stroke-width="1"/>
+    <text font-size="9.2" font-weight="800" fill="var(--amber)" x="76" y="710.2" text-anchor="middle">~ Overhyped</text>
+    <text font-size="10.7" font-weight="800" fill="var(--ink)" x="131" y="702.5">Stripping 60–80 % of healthy fan leaves</text>
+    <text font-size="9.5" fill="var(--ink-2)" x="131" y="718.5">Removes healthy “solar panels” without yield gain → clear lower shade</text>
+    <rect x="24" y="733" width="512" height="42" rx="7" fill="var(--surface)" stroke="var(--rule)"/>
+    <rect x="32" y="743" width="88" height="22" rx="11" fill="var(--blue-soft)" stroke="var(--blue)" stroke-width="1"/>
+    <text font-size="9.2" font-weight="800" fill="var(--blue)" x="76" y="757.2" text-anchor="middle">✓ By Medium</text>
+    <text font-size="10.7" font-weight="800" fill="var(--ink)" x="131" y="749.5">Targeted root-zone drybacks in flower</text>
+    <text font-size="9.5" fill="var(--ink-2)" x="131" y="765.5">Moderately useful in coco/rockwool (never wilt!) — keep living soil moist</text>
+  </g>
+
+  <!-- ZONE 3: 5 PROVEN FUNDAMENTALS + OWN CLONE TEST RULE -->
+  <g id="proven-levers">
+    <line class="rule" x1="24" y1="786" x2="536" y2="786"/>
+    <text class="sec" x="24" y="804">3. WHAT ACTUALLY WORKS: THE 5 PROVEN QUALITY FUNDAMENTALS</text>
+    
+    <rect x="24.0" y="814" width="97.6" height="44" rx="7" fill="var(--green-soft)" stroke="var(--green)" stroke-opacity="0.55" stroke-width="1.1"/>
+    <text font-size="10.0" font-weight="800" fill="var(--green)" x="72.8" y="831.5" text-anchor="middle">1. Genetics</text>
+    <text font-size="8.7" font-weight="600" fill="var(--ink-2)" x="72.8" y="847" text-anchor="middle">proven &amp; suited</text>
+    <rect x="127.6" y="814" width="97.6" height="44" rx="7" fill="var(--green-soft)" stroke="var(--green)" stroke-opacity="0.55" stroke-width="1.1"/>
+    <text font-size="10.0" font-weight="800" fill="var(--green)" x="176.4" y="831.5" text-anchor="middle">2. Flat Canopy</text>
+    <text font-size="8.7" font-weight="600" fill="var(--ink-2)" x="176.4" y="847" text-anchor="middle">evenly lit tops</text>
+    <rect x="231.2" y="814" width="97.6" height="44" rx="7" fill="var(--green-soft)" stroke="var(--green)" stroke-opacity="0.55" stroke-width="1.1"/>
+    <text font-size="10.0" font-weight="800" fill="var(--green)" x="280.0" y="831.5" text-anchor="middle">3. Tent Climate</text>
+    <text font-size="8.7" font-weight="600" fill="var(--ink-2)" x="280.0" y="847" text-anchor="middle">temp &amp; humidity</text>
+    <rect x="334.8" y="814" width="97.6" height="44" rx="7" fill="var(--green-soft)" stroke="var(--green)" stroke-opacity="0.55" stroke-width="1.1"/>
+    <text font-size="10.0" font-weight="800" fill="var(--green)" x="383.6" y="831.5" text-anchor="middle">4. Root Zone</text>
+    <text font-size="8.7" font-weight="600" fill="var(--ink-2)" x="383.6" y="847" text-anchor="middle">airy · balanced pH</text>
+    <rect x="438.4" y="814" width="97.6" height="44" rx="7" fill="var(--green-soft)" stroke="var(--green)" stroke-opacity="0.55" stroke-width="1.1"/>
+    <text font-size="10.0" font-weight="800" fill="var(--green)" x="487.2" y="831.5" text-anchor="middle">5. Slow Drying</text>
+    <text font-size="8.7" font-weight="600" fill="var(--ink-2)" x="487.2" y="847" text-anchor="middle">10–14 days &amp; cure</text>
+
+    <rect x="24" y="866" width="512" height="46" rx="9" fill="var(--surface)" stroke="var(--rule)"/>
+    <rect x="30" y="874" width="3.5" height="30" rx="1.75" fill="var(--amber)"/>
+    <text font-size="10.0" font-weight="800" fill="var(--ink)" x="43" y="885">Testing a tip in your own tent? How to avoid false conclusions:</text>
+    <text font-size="9.5" fill="var(--ink-2)" x="43" y="902">Compare identical clones · change only 1 factor per run · log climate &amp; dry harvest weight</text>
+  </g>
+</svg>

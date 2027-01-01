@@ -29,7 +29,7 @@ Warum reagieren Menschen überhaupt so gezielt auf pflanzliche Wirkstoffe wie `�
 
 ## Wie das ECS funktioniert
 
-![ECS-Rezeptoren (CB1/CB2), Hauptwirkstoffe, biphasische THC-Kurve sowie Toleranz und Risikominimierung](../../images/guide/ch12-ecs-actives-and-onset.svg)
+![ECS-Rezeptoren (CB1/CB2), Hauptwirkstoffe, biphasische THC-Kurve sowie Toleranz und Risikominimierung](../../images/guide/ch12-ecs-actives-and-onset-de.svg)
 
 Das **`ECS`** *(Endo-Ca…oid-System)* ist ein evolutionär altes Signalsystem, das bei allen Wirbeltieren vorkommt. Es besteht aus drei Bausteinen (Lu & Mackie, 2016):
 

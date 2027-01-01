@@ -398,102 +398,155 @@ describe("Field Guide botanical SVGs & zone silhouettes", () => {
   });
 });
 
-describe("Handbook SVG diagrams & SSOT sync", () => {
-  const guideDir = path.resolve(import.meta.dirname, "../../docs/images/guide");
+describe("Handbook, README & brand SVG assets", () => {
+  const docsImagesDir = path.resolve(import.meta.dirname, "../../docs/images");
+  const guideDir = path.join(docsImagesDir, "guide");
 
-  test("all 17 generated handbook SVG diagrams parse with valid viewBox, primitives, and resolved IDs", () => {
-    const expectedFiles = [
-      "ch00-tent-airflow-setup.svg",
-      "ch01-lifecycle-photoperiod.svg",
-      "ch02-propagation-clones-breeding.svg",
-      "ch03-ppfd-dli-distance.svg",
-      "ch04-vpd-coupled-climate.svg",
-      "ch05-substrate-dryback-curves.svg",
-      "ch06-ph-nutrient-availability.svg",
-      "nutrient-deficiencies-overview.svg",
-      "ch07-canopy-training-methods.svg",
-      "diagnostics-patterns-overview.svg",
-      "ch09-trichomes-and-6060-drying.svg",
-      "ch10-terpenes-aroma-volatility.svg",
-      "ch11-solventless-processing-edibles.svg",
-      "ch12-ecs-actives-and-onset.svg",
-      "ch13-history-domestication-timeline.svg",
-      "ch14-evidence-hierarchy.svg",
-      "ch15-priority-stack-and-dewpoint.svg",
+  function parseSvgFile(content: string, label: string): SVGSVGElement {
+    // happy-dom's HTML parser truncates SVG markup when <style> contains CSS/CDATA blocks.
+    const htmlSafe = content
+      .trim()
+      .replace(/^<\?xml[^?]*\?>\s*/, "")
+      .replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, "");
+    return parseSingleSvg(htmlSafe, label);
+  }
+
+  test("all 32 bilingual handbook SVG diagrams and README/brand SVGs parse with valid viewBox, primitives, and resolved IDs", () => {
+    const chapterStems = [
+      "ch00-tent-airflow-setup",
+      "ch01-lifecycle-photoperiod",
+      "ch02-propagation-clones-breeding",
+      "ch03-ppfd-dli-distance",
+      "ch04-vpd-coupled-climate",
+      "ch05-substrate-dryback-curves",
+      "ch06-ph-nutrient-availability",
+      "ch07-canopy-training-methods",
+      "ch08-diagnostics-pests-and-ipm",
+      "ch09-trichomes-and-6060-drying",
+      "ch10-terpenes-aroma-volatility",
+      "ch11-solventless-processing-edibles",
+      "ch12-ecs-actives-and-onset",
+      "ch13-history-domestication-timeline",
+      "ch14-evidence-hierarchy",
+      "ch15-priority-stack-and-dewpoint",
     ] as const;
+    const expectedGuideFiles = chapterStems.flatMap((stem) => [`${stem}-en.svg`, `${stem}-de.svg`]);
+    const actualGuideFiles = fs
+      .readdirSync(guideDir)
+      .filter((f) => f.endsWith(".svg"))
+      .sort();
+    assert.deepEqual(actualGuideFiles, [...expectedGuideFiles].sort());
 
-    for (const name of expectedFiles) {
-      const content = fs.readFileSync(path.join(guideDir, name), "utf8");
+    const svgPaths: Array<[string, string]> = [
+      ...expectedGuideFiles.map((name): [string, string] => [name, path.join(guideDir, name)]),
+      ["how-it-works.svg", path.join(docsImagesDir, "how-it-works.svg")],
+      ["logo-banner.svg", path.join(docsImagesDir, "logo-banner.svg")],
+      ["brand/logo-banner.svg", path.join(docsImagesDir, "brand", "logo-banner.svg")],
+      ["brand/logo-icon.svg", path.join(docsImagesDir, "brand", "logo-icon.svg")],
+    ];
+
+    for (const [name, filePath] of svgPaths) {
+      const content = fs.readFileSync(filePath, "utf8");
       const trimmed = content.trim();
-      assert.ok(trimmed.startsWith("<svg "), `${name} must start with <svg`);
-      assert.ok(trimmed.endsWith("</svg>"), `${name} must end with </svg>`);
+      const withoutProlog = trimmed.replace(/^<\?xml[^?]*\?>\s*/, "");
+      assert.ok(withoutProlog.startsWith("<svg "), `${name} must start with <svg`);
+      assert.ok(withoutProlog.endsWith("</svg>"), `${name} must end with </svg>`);
       assert.ok(
-        !/\b(?:NaN|Infinity|undefined)\b/.test(trimmed),
+        !/\b(?:NaN|Infinity|undefined)\b/.test(withoutProlog),
         `${name} contains non-finite text`,
       );
 
-      const svg = parseSingleSvg(trimmed, name);
+      const svg = parseSvgFile(trimmed, name);
       assert.ok(
         svg.querySelectorAll("path, rect, circle, ellipse, line, polygon, polyline").length > 0,
         `${name} must contain vector primitives`,
       );
       assertSvgIdsAndRefs(svg, name);
     }
+
+    // Vectorized README banner must not rely on system <text> glyphs.
+    const bannerSvg = parseSvgFile(
+      fs.readFileSync(path.join(docsImagesDir, "logo-banner.svg"), "utf8"),
+      "logo-banner.svg",
+    );
+    assert.equal(bannerSvg.querySelectorAll("text").length, 0);
   });
 
   test("handbook diagrams stay synchronized with FALLBACK_PHASES and FALLBACK_SUBSTRATES", () => {
     const phaseByKey = new Map(FALLBACK_PHASES.map((p) => [p.phase, p]));
     const subByKey = new Map(FALLBACK_SUBSTRATES.map((s) => [s.substrate, s]));
 
-    const earlyVeg = phaseByKey.get("early_veg");
-    const earlyFlower = phaseByKey.get("early_flower");
     const drying = phaseByKey.get("drying");
+    const curing = phaseByKey.get("curing");
     const coco = subByKey.get("coco_rockwool");
     const livingSoil = subByKey.get("living_soil");
-    assert.ok(earlyVeg && earlyFlower && drying && coco && livingSoil);
-    assert.ok(earlyVeg.target_rh_pct && earlyFlower.leaf_vpd_kpa && drying.target_rh_pct);
+    const soil = subByKey.get("standard_soil");
+    assert.ok(drying && curing && coco && livingSoil && soil);
+    assert.ok(drying.target_rh_pct && curing.target_rh_pct);
     assert.ok(
       coco.veg_vwc_pct &&
         coco.flower_vwc_pct &&
         livingSoil.veg_vwc_pct &&
-        livingSoil.flower_vwc_pct,
+        livingSoil.flower_vwc_pct &&
+        soil.veg_vwc_pct &&
+        soil.flower_vwc_pct,
     );
 
-    const ch01 = fs.readFileSync(path.join(guideDir, "ch01-lifecycle-photoperiod.svg"), "utf8");
-    const ch01Text = parseSingleSvg(ch01, "ch01").textContent ?? "";
+    const ch01 = fs.readFileSync(path.join(guideDir, "ch01-lifecycle-photoperiod-en.svg"), "utf8");
+    const ch01Text = parseSvgFile(ch01, "ch01").textContent ?? "";
     assert.ok(
-      ch01Text.includes(`RH ${earlyVeg.target_rh_pct[0]}–${earlyVeg.target_rh_pct[1]}%`),
-      "ch01 Early Veg RH must match FALLBACK_PHASES",
-    );
-    assert.ok(
-      ch01Text.includes(`VPD ${earlyFlower.leaf_vpd_kpa[0]}–${earlyFlower.leaf_vpd_kpa[1]}`),
-      "ch01 Early Flower VPD must match FALLBACK_PHASES",
-    );
-    assert.ok(
-      ch01Text.includes(`RH ${drying.target_rh_pct[0]}–${drying.target_rh_pct[1]}%`),
+      ch01Text.includes(`${drying.target_rh_pct[0]}–${drying.target_rh_pct[1]} % RH`),
       "ch01 Drying RH must match FALLBACK_PHASES",
     );
+    assert.ok(
+      ch01Text.includes(`${curing.target_rh_pct[0]}–${curing.target_rh_pct[1]} % RH`),
+      "ch01 Curing RH must match FALLBACK_PHASES",
+    );
 
-    const ch05 = fs.readFileSync(path.join(guideDir, "ch05-substrate-dryback-curves.svg"), "utf8");
-    const ch05Text = parseSingleSvg(ch05, "ch05").textContent ?? "";
+    const ch05 = fs.readFileSync(
+      path.join(guideDir, "ch05-substrate-dryback-curves-en.svg"),
+      "utf8",
+    );
+    const ch05Text = parseSvgFile(ch05, "ch05").textContent ?? "";
     assert.ok(
       ch05Text.includes(
-        `${coco.veg_vwc_pct[0]}–${coco.veg_vwc_pct[1]}% veg / ${coco.flower_vwc_pct[0]}–${coco.flower_vwc_pct[1]}% flw`,
+        `${coco.veg_vwc_pct[0]}–${coco.veg_vwc_pct[1]} / ${coco.flower_vwc_pct[0]}–${coco.flower_vwc_pct[1]} %`,
       ),
       "ch05 Coco VWC must match FALLBACK_SUBSTRATES",
     );
     assert.ok(
       ch05Text.includes(
-        `${livingSoil.veg_vwc_pct[0]}–${livingSoil.veg_vwc_pct[1]}% veg / ${livingSoil.flower_vwc_pct[0]}–${livingSoil.flower_vwc_pct[1]}% flw`,
+        `${livingSoil.veg_vwc_pct[0]}–${livingSoil.veg_vwc_pct[1]} / ${livingSoil.flower_vwc_pct[0]}–${livingSoil.flower_vwc_pct[1]} %`,
       ),
       "ch05 Living Soil VWC must match FALLBACK_SUBSTRATES",
     );
-
-    const ch06 = fs.readFileSync(path.join(guideDir, "ch06-ph-nutrient-availability.svg"), "utf8");
-    const ch06Text = parseSingleSvg(ch06, "ch06").textContent ?? "";
     assert.ok(
-      ch06Text.includes(`Coco / Hydro (${coco.i18n.en.ph_range})`),
-      "ch06 Coco pH must match FALLBACK_SUBSTRATES",
+      ch05Text.includes(
+        `${soil.veg_vwc_pct[0]}–${soil.veg_vwc_pct[1]} / ${soil.flower_vwc_pct[0]}–${soil.flower_vwc_pct[1]} %`,
+      ),
+      "ch05 Soil VWC must match FALLBACK_SUBSTRATES",
+    );
+    assert.ok(
+      ch05Text.includes(coco.i18n.en.ph_range),
+      "ch05 Coco pH must match FALLBACK_SUBSTRATES",
+    );
+    assert.ok(
+      ch05Text.includes(livingSoil.i18n.en.ph_range),
+      "ch05 Living Soil pH must match FALLBACK_SUBSTRATES",
+    );
+    assert.ok(
+      ch05Text.includes(soil.i18n.en.ph_range),
+      "ch05 Soil pH must match FALLBACK_SUBSTRATES",
+    );
+
+    const ch06 = fs.readFileSync(
+      path.join(guideDir, "ch06-ph-nutrient-availability-en.svg"),
+      "utf8",
+    );
+    const ch06Text = parseSvgFile(ch06, "ch06").textContent ?? "";
+    assert.ok(
+      ch06Text.includes(`Soil ${soil.i18n.en.ph_range}`),
+      "ch06 Soil pH must match FALLBACK_SUBSTRATES",
     );
   });
 });

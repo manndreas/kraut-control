@@ -39,7 +39,7 @@ Ignore “1000W equivalent” product titles — always check the **actual power
 
 ## PAR, PPFD & Daily Light Integral (DLI)
 
-![PPFD canopy distribution, hanging height, and DLI curves for 18 h vs. 12 h](../../images/guide/ch03-ppfd-dli-distance.svg)
+![PPFD canopy distribution, hanging height, and DLI curves for 18 h vs. 12 h](../../images/guide/ch03-ppfd-dli-distance-en.svg)
 
 - **PAR (Photosynthetically Active Radiation, `400–700 nm`):** The wavelength band driving chlorophyll and carotenoid photosynthesis, grounded in crop photosynthetic action and quantum-yield curves (McCree, 1972). Lumens measure human eye brightness (peaking at `555 nm` green), not plant-usable photons.
 - **PPFD (`µmol/m²/s`):** Instantaneous photon flux landing on one square meter of canopy every second — like measuring rain rate in `mm/hour`.

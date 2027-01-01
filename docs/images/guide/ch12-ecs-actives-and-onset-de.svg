@@ -1,0 +1,263 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 560 896" width="560" height="896" role="img" aria-labelledby="svg-title svg-desc">
+  <title id="svg-title">Körpereigenes ECS, Wirkstoffe &amp; Dosis-Kurve</title>
+  <desc id="svg-desc">Wie CB1/CB2-Rezeptoren arbeiten, warum weniger oft mehr ist und wie Toleranz abklingt</desc>
+  <style><![CDATA[
+    :root {
+      --bg: #FAF9F5;
+      --surface: #F2F0E8;
+      --surface-2: #FFFFFF;
+      --ink: #1C231F;
+      --ink-2: #4A554F;
+      --ink-3: #68736D;
+      --rule: #DCD9CE;
+      --grid: #E6E3D9;
+      --green: #2F6F4E;
+      --green-soft: #E3EFE8;
+      --teal: #24706B;
+      --teal-soft: #DFEFEF;
+      --amber: #C48323;
+      --amber-soft: #FAF0DC;
+      --amber-deep: #9A6212;
+      --blue: #2E6B8A;
+      --blue-soft: #E3EFF5;
+      --coral: #C2533E;
+      --coral-soft: #FAE8E4;
+      --purple: #6A5289;
+      --purple-soft: #EFEBF5;
+      --plot-bg: #F5F3EC;
+      --pos-area: #2F6F4E;
+      --neg-area: #C2533E;
+      --pill-bg: #FFFFFF;
+      --bar-track: #DFDDD2;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #151917;
+        --surface: #1D2320;
+        --surface-2: #252D29;
+        --ink: #ECEEEB;
+        --ink-2: #B8C2BC;
+        --ink-3: #8D9993;
+        --rule: #2E3732;
+        --grid: #27302B;
+        --green: #5BB885;
+        --green-soft: #1C3327;
+        --teal: #5AC2BA;
+        --teal-soft: #16302F;
+        --amber: #E5A645;
+        --amber-soft: #332714;
+        --amber-deep: #F0B85C;
+        --blue: #62A8CC;
+        --blue-soft: #182C36;
+        --coral: #E07560;
+        --coral-soft: #361E1A;
+        --purple: #A58CC7;
+        --purple-soft: #261F30;
+        --plot-bg: #1A201D;
+        --pos-area: #4EA877;
+        --neg-area: #D96B56;
+        --pill-bg: #232B27;
+        --bar-track: #2C3530;
+      }
+    }
+    svg {
+      font-family: system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+      text-rendering: geometricPrecision;
+    }
+    .bg { fill: var(--bg); }
+    .surface { fill: var(--surface); }
+    .surface2 { fill: var(--surface-2); }
+    .ink { fill: var(--ink); }
+    .ink2 { fill: var(--ink-2); }
+    .ink3 { fill: var(--ink-3); }
+    .rule { stroke: var(--rule); stroke-width: 1; fill: none; }
+    .grid { stroke: var(--grid); stroke-width: 1; fill: none; }
+    .tag { font-size: 10.5px; font-weight: 700; letter-spacing: 0.08em; fill: var(--green); text-transform: uppercase; }
+    .title { font-size: 18.5px; font-weight: 700; fill: var(--ink); letter-spacing: -0.015em; }
+    .subtitle { font-size: 11.3px; fill: var(--ink-2); }
+    .sec { font-size: 9.8px; font-weight: 700; letter-spacing: 0.055em; fill: var(--ink-3); text-transform: uppercase; }
+    .num { font-variant-numeric: tabular-nums; }
+    
+    @keyframes sweetPulse12 { 0%, 100% { opacity: 0.82; } 50% { opacity: 1; } }
+    @keyframes sigFlow12 { to { stroke-dashoffset: -14; } }
+    .sw-dot { animation: sweetPulse12 3s ease-in-out infinite; }
+    .retro-sig { stroke-dasharray: 4 3; animation: sigFlow12 1.8s linear infinite; }
+    
+    @media (prefers-reduced-motion: reduce) {
+      * { animation: none !important; transition: none !important; }
+    }
+    ]]></style>
+  <rect class="bg" x="0" y="0" width="560" height="896" rx="14"/>
+  <rect x="0.5" y="0.5" width="559" height="895" rx="13.5" fill="none" stroke="var(--rule)" stroke-width="1"/>
+
+  <g id="header">
+    <text class="tag" x="24" y="30">KAPITEL 12 · ECS, WIRKSTOFFE &amp; VERANTWORTUNG</text>
+    <text class="title" x="24" y="54">Körpereigenes ECS, Wirkstoffe &amp; Dosis-Kurve</text>
+    <text class="subtitle" x="24" y="73">Wie CB1/CB2-Rezeptoren arbeiten, warum weniger oft mehr ist und wie Toleranz abklingt</text>
+    <line class="rule" x1="24" y1="86" x2="536" y2="86"/>
+  </g>
+  <!-- ZONE 1: ECS RECEPTORS + RETROGRADE BRAKE + 4 ACTIVE COMPOUNDS -->
+  <g id="ecs-and-actives">
+    <text class="sec" x="24" y="106">1. DAS KÖRPEREIGENE REGULATIONS-SYSTEM (ECS) &amp; DIE HAUPTWIRKSTOFFE</text>
+
+    <!-- CB1 Card (x=24..272, y=114..184) -->
+    <rect x="24" y="114" width="248" height="70" rx="9" fill="var(--purple-soft)" stroke="var(--purple)" stroke-opacity="0.55"/>
+    <rect x="30" y="122" width="4" height="54" rx="2" fill="var(--purple)"/>
+    <g transform="translate(254, 129)" stroke="var(--purple)" stroke-width="1.3" fill="none">
+      <circle cx="0" cy="0" r="4" fill="var(--bg)"/>
+      <line x1="-3.8" y1="-2" x2="-7.5" y2="-4.8"/><line x1="3.8" y1="-2" x2="7.5" y2="-4.8"/>
+      <line x1="0" y1="4" x2="0" y2="8.5"/>
+    </g>
+    <text font-size="10.6" font-weight="800" fill="var(--purple)" x="42" y="133">CB1-Rezeptoren · Gehirn &amp; Nerven</text>
+    <text font-size="9.2" fill="var(--ink)" x="42" y="151">•  Wahrnehmung, Gedächtnis, Appetit &amp; Schmerz</text>
+    <text font-size="9.1" fill="var(--ink-2)" x="42" y="169">•  Kaum im Hirnstamm (Atmung/Herz geschützt)</text>
+
+    <!-- CB2 Card (x=288..536, y=114..184) -->
+    <rect x="288" y="114" width="248" height="70" rx="9" fill="var(--teal-soft)" stroke="var(--teal)" stroke-opacity="0.55"/>
+    <rect x="294" y="122" width="4" height="54" rx="2" fill="var(--teal)"/>
+    <path d="M 518 122.5 L 523.8 125 L 523.8 130.2 C 523.8 133.5, 521 136, 518 137.2 C 515 136, 512.2 133.5, 512.2 130.2 L 512.2 125 Z" fill="var(--bg)" stroke="var(--teal)" stroke-width="1.3" stroke-linejoin="round"/>
+    <text font-size="10.6" font-weight="800" fill="var(--teal)" x="306" y="133">CB2-Rezeptoren · Immunsystem</text>
+    <text font-size="9.2" fill="var(--ink)" x="306" y="151">•  Auf Immunzellen &amp; im peripheren Gewebe</text>
+    <text font-size="9.1" fill="var(--ink-2)" x="306" y="169">•  Entzündungs-Regulation — kein Rausch</text>
+
+    <!-- Retrograde Synapse Brake Strip (y=192..220) — single text with tspans so spacing is exact! -->
+    <rect x="24" y="192" width="512" height="28" rx="7" fill="var(--surface)" stroke="var(--rule)"/>
+    <circle cx="38" cy="206" r="3.4" fill="var(--ink-3)" opacity="0.55"/>
+    <circle cx="62" cy="206" r="3.7" fill="var(--purple)"/>
+    <line class="retro-sig" x1="57" y1="206" x2="45" y2="206" stroke="var(--purple)" stroke-width="1.6"/>
+    <polygon points="43,206 48,203 48,209" fill="var(--purple)"/>
+    <text font-size="9.3" x="73" y="209.5"><tspan font-weight="800" fill="var(--purple)">Rückwärts-Bremse: </tspan><tspan fill="var(--ink-2)">Eigene Botenstoffe (Anandamid, 2-AG) bremsen kurz — THC wirkt länger.</tspan></text>
+
+    <!-- Precursor / Heat Activation Lead-in (y=238) -->
+    <text font-size="8.9" font-weight="600" fill="var(--ink-3)" x="24" y="238">Roh liegen Wirkstoffe als inaktive Säuren vor (THCA, CBDA aus Vorstufe CBGA) → erst Wärme aktiviert sie:</text>
+
+    <!-- 4 Spacious 2-Line Active Compound Cards -->
+    
+    <rect x="24" y="248" width="512" height="40" rx="7" fill="var(--surface)" stroke="var(--rule)" stroke-opacity="0.65"/>
+    <text font-size="11" font-weight="800" fill="var(--purple)" x="34" y="272">Δ⁹-THC</text>
+    <rect x="88" y="258" width="106" height="20" rx="10" fill="var(--purple-soft)" stroke="var(--purple)" stroke-opacity="0.55"/>
+    <text font-size="8.8" font-weight="700" fill="var(--purple)" x="141" y="271.3" text-anchor="middle">Berauschend</text>
+    <text font-size="9.6" font-weight="700" fill="var(--ink)" x="204" y="264.5">Dockt direkt an CB1 &amp; CB2 an</text>
+    <text font-size="9.2" fill="var(--ink-2)" x="204" y="279.5">Entspannung &amp; Euphorie — hohe Dosen kippen rasch in Unruhe</text>
+    <rect x="24" y="293" width="512" height="40" rx="7" fill="var(--bg)" stroke="var(--rule)" stroke-opacity="0.65"/>
+    <text font-size="11" font-weight="800" fill="var(--green)" x="34" y="317">CBD</text>
+    <rect x="88" y="303" width="106" height="20" rx="10" fill="var(--green-soft)" stroke="var(--green)" stroke-opacity="0.55"/>
+    <text font-size="8.8" font-weight="700" fill="var(--green)" x="141" y="316.3" text-anchor="middle">Nicht berauschend</text>
+    <text font-size="9.6" font-weight="700" fill="var(--ink)" x="204" y="309.5">Dämpft CB1 indirekt &amp; wirkt regulierend</text>
+    <text font-size="9.2" fill="var(--ink-2)" x="204" y="324.5">Höhere orale Dosen bremsen Leberenzyme (Medikamente prüfen!)</text>
+    <rect x="24" y="338" width="512" height="40" rx="7" fill="var(--surface)" stroke="var(--rule)" stroke-opacity="0.65"/>
+    <text font-size="11" font-weight="800" fill="var(--teal)" x="34" y="362">CBG</text>
+    <rect x="88" y="348" width="106" height="20" rx="10" fill="var(--teal-soft)" stroke="var(--teal)" stroke-opacity="0.55"/>
+    <text font-size="8.8" font-weight="700" fill="var(--teal)" x="141" y="361.3" text-anchor="middle">Nicht berauschend</text>
+    <text font-size="9.6" font-weight="700" fill="var(--ink)" x="204" y="354.5">Entsteht aus der gemeinsamen Vorstufe CBGA</text>
+    <text font-size="9.2" fill="var(--ink-2)" x="204" y="369.5">Eigene Bindungsstellen — Humanstudien stehen noch am Anfang</text>
+    <rect x="24" y="383" width="512" height="40" rx="7" fill="var(--bg)" stroke="var(--rule)" stroke-opacity="0.65"/>
+    <text font-size="11" font-weight="800" fill="var(--amber-deep)" x="34" y="407">CBN</text>
+    <rect x="88" y="393" width="106" height="20" rx="10" fill="var(--amber-soft)" stroke="var(--amber-deep)" stroke-opacity="0.55"/>
+    <text font-size="8.8" font-weight="700" fill="var(--amber-deep)" x="141" y="406.3" text-anchor="middle">Kaum berauschend</text>
+    <text font-size="9.6" font-weight="700" fill="var(--ink)" x="204" y="399.5">Alterungsprodukt von THC (Wärme, Luft &amp; Licht)</text>
+    <text font-size="9.2" fill="var(--ink-2)" x="204" y="414.5">Nur schwache CB1-Bindung — Ruf als Schlafmittel kaum belegt</text>
+  </g>
+
+  <!-- ZONE 2: BIPHASIC DOSE-RESPONSE CURVE + 3 ROUTE CARDS -->
+  <g id="biphasic-and-routes">
+    <line class="rule" x1="24" y1="436" x2="536" y2="436"/>
+    <text class="sec" x="24" y="455">2. BIPHASISCHE THC-WIRKUNG („WENIGER IST OFT MEHR“) &amp; AUFNAHMEWEGE</text>
+
+    <!-- Clean plot container -->
+    <rect x="92" y="468" width="436" height="128" rx="8" fill="var(--plot-bg)" stroke="var(--rule)"/>
+
+    <!-- Vertical dose-zone dividers -->
+    <line x1="238" y1="468" x2="238" y2="596" class="grid"/>
+    <line x1="382" y1="468" x2="382" y2="596" class="grid"/>
+
+    <!-- Shaded area under curve -->
+    <path d="M 92 538 C 136 528, 176 496, 222 496 C 266 496, 296 516, 326 538 L 92 538 Z" fill="var(--pos-area)" opacity="0.18"/>
+    <path d="M 326 538 C 356 560, 392 582, 446 584 C 478 585, 502 585, 520 585 L 520 538 L 326 538 Z" fill="var(--neg-area)" opacity="0.18"/>
+
+    <!-- Neutral Baseline -->
+    <line x1="92" y1="538" x2="528" y2="538" stroke="var(--ink-3)" stroke-width="1.2" stroke-dasharray="4 3"/>
+
+    <!-- Y-Axis Labels -->
+    <text font-size="8.6" font-weight="700" fill="var(--green)" x="86" y="486" text-anchor="end">+ Entspannung</text>
+    <text font-size="8.6" font-weight="600" fill="var(--ink-3)" x="86" y="541" text-anchor="end">Neutral</text>
+    <text font-size="8.6" font-weight="700" fill="var(--coral)" x="86" y="586" text-anchor="end">− Unruhe</text>
+
+    <!-- Biphasic Curves -->
+    <path d="M 92 538 C 136 528, 176 496, 222 496 C 266 496, 296 516, 326 538" fill="none" stroke="var(--green)" stroke-width="2.8" stroke-linecap="round"/>
+    <path d="M 326 538 C 356 560, 392 582, 446 584 C 478 585, 502 585, 520 585" fill="none" stroke="var(--coral)" stroke-width="2.8" stroke-linecap="round"/>
+
+    <!-- Sweet Spot Marker at (222, 496) + Crisp Callout Pill above (y=473..489 -> 7px clear above dot!) -->
+    <circle class="sw-dot" cx="222" cy="496" r="5" fill="var(--green)" stroke="var(--bg)" stroke-width="1.8"/>
+    <rect x="128" y="473" width="188" height="16" rx="8" fill="var(--pill-bg)" stroke="var(--green)" stroke-opacity="0.65" stroke-width="1"/>
+    <text font-size="8.5" font-weight="800" fill="var(--green)" x="222" y="484" text-anchor="middle">Wohlfühlbereich (stressmildernd)</text>
+
+    <!-- Tipping Point Marker at (326, 538) -->
+    <circle cx="326" cy="538" r="3.8" fill="var(--amber)" stroke="var(--bg)" stroke-width="1.5"/>
+    <text font-size="8.8" font-weight="700" fill="var(--amber-deep)" x="334" y="532">Kipppunkt</text>
+
+    <!-- High-Dose Flip Pill safely above negative tail (y=547..563, curve is at y=576..585!) -->
+    <rect x="350" y="547" width="172" height="16" rx="8" fill="var(--pill-bg)" stroke="var(--coral)" stroke-opacity="0.65" stroke-width="1"/>
+    <text font-size="8.5" font-weight="800" fill="var(--coral)" x="436" y="558" text-anchor="middle">Zu viel: Herzklopfen &amp; Unruhe</text>
+
+    <!-- X-Axis Dose Labels -->
+    <text font-size="9.5" font-weight="700" fill="var(--green)" x="165" y="611" text-anchor="middle">Niedrige Dosis</text>
+    <text font-size="9.5" font-weight="600" fill="var(--ink-2)" x="310" y="611" text-anchor="middle">Moderat</text>
+    <text font-size="9.5" font-weight="700" fill="var(--coral)" x="455" y="611" text-anchor="middle">Hohe Dosis →</text>
+
+    <!-- 3 Structured Route Cards (y=622..682) -->
+    <rect x="24" y="622" width="164" height="60" rx="8" fill="var(--surface)" stroke="var(--blue)" stroke-opacity="0.48"/>
+    <rect x="30" y="630" width="3.5" height="44" rx="1.75" fill="var(--blue)"/>
+    <text font-size="10.2" font-weight="800" fill="var(--blue)" x="39" y="639">Verdampfen</text>
+    <text class="num" font-size="8.2" font-weight="600" fill="var(--ink)" x="39" y="655">Start 1–5 Min. · Peak 15–30 Min.</text>
+    <text class="num" font-size="8.2" fill="var(--ink-2)" x="39" y="670">2–4 Std. · gut dosierbar</text>
+
+    <rect x="198" y="622" width="164" height="60" rx="8" fill="var(--surface)" stroke="var(--teal)" stroke-opacity="0.48"/>
+    <rect x="204" y="630" width="3.5" height="44" rx="1.75" fill="var(--teal)"/>
+    <text font-size="10.2" font-weight="800" fill="var(--teal)" x="213" y="639">Tropfen unter Zunge</text>
+    <text class="num" font-size="8.2" font-weight="600" fill="var(--ink)" x="213" y="655">Start 15–45 Min. · Peak 1–2 Std.</text>
+    <text class="num" font-size="8.2" fill="var(--ink-2)" x="213" y="670">3–6 Std. · Mundschleimhaut</text>
+
+    <rect x="372" y="622" width="164" height="60" rx="8" fill="var(--surface)" stroke="var(--purple)" stroke-opacity="0.48"/>
+    <rect x="378" y="630" width="3.5" height="44" rx="1.75" fill="var(--purple)"/>
+    <text font-size="10.2" font-weight="800" fill="var(--purple)" x="387" y="639">Edibles (Essen)</text>
+    <text class="num" font-size="8.2" font-weight="600" fill="var(--ink)" x="387" y="655">Start 30–90 Min. · Peak 2–4 Std.</text>
+    <text class="num" font-size="8.2" fill="var(--ink-2)" x="387" y="670">4–8+ Std. · 11-OH-THC (Leber)</text>
+  </g>
+
+  <!-- ZONE 3: REVERSIBLE TOLERANCE & RESPONSIBLE USE -->
+  <g id="tolerance-and-safety">
+    <line class="rule" x1="24" y1="696" x2="536" y2="696"/>
+    <text class="sec" x="24" y="715">3. TOLERANZ-PAUSE &amp; VERANTWORTUNGSVOLLER UMGANG</text>
+
+    <!-- Tolerance Reset Card with symmetric 3-step CB1 gauge -->
+    <rect x="24" y="724" width="512" height="66" rx="9" fill="var(--surface)" stroke="var(--rule)"/>
+    <rect x="30" y="732" width="4" height="50" rx="2" fill="var(--green)"/>
+    <text font-size="10.2" font-weight="800" fill="var(--ink)" x="44" y="742">Gewöhnung ist umkehrbar (CB1-Rezeptoren im Gehirn):</text>
+    <text font-size="9.4" fill="var(--ink-2)" x="44" y="758">Täglich viel THC senkt CB1 um ~20 % → ca. 4 Wochen Pause stellen sie weitgehend wieder her</text>
+
+    <!-- Symmetric 3-Step CB1 Receptor Gauge Bars -->
+    <text class="num" font-size="8.3" font-weight="700" fill="var(--ink-2)" x="44" y="778">Basis 100 %</text>
+    <rect x="104" y="770" width="76" height="8" rx="4" fill="var(--green)"/>
+
+    <text font-size="9.5" fill="var(--ink-3)" x="191" y="778" text-anchor="middle">→</text>
+
+    <text class="num" font-size="8.3" font-weight="700" fill="var(--amber-deep)" x="202" y="778">Täglich ~80 %</text>
+    <rect x="270" y="770" width="76" height="8" rx="4" fill="var(--bar-track)"/>
+    <rect x="270" y="770" width="58" height="8" rx="4" fill="var(--amber)"/>
+
+    <text font-size="9.5" fill="var(--ink-3)" x="357" y="778" text-anchor="middle">→</text>
+
+    <text class="num" font-size="8.3" font-weight="700" fill="var(--green)" x="368" y="778">~4 W. Pause</text>
+    <rect x="434" y="770" width="84" height="8" rx="4" fill="var(--bar-track)"/>
+    <rect x="434" y="770" width="80" height="8" rx="4" fill="var(--green)"/>
+
+    <!-- Responsible Use Box (3 concise, zero-overflow lines) -->
+    <rect x="24" y="800" width="512" height="72" rx="9" fill="var(--coral-soft)" stroke="var(--coral)" stroke-opacity="0.55" stroke-width="1.1"/>
+    <rect x="30" y="808" width="4" height="56" rx="2" fill="var(--coral)"/>
+    <text font-size="9.1" font-weight="700" fill="var(--ink)" x="43" y="819">•  Rauchfrei verdampfen (kein Tabak) · hohe Stärken (&gt; 15–20 % THC) &amp; täglichen Konsum meiden</text>
+    <text font-size="9.1" font-weight="700" fill="var(--coral)" x="43" y="839">•  Fahrpause: ≥ 6–8 Std. (Inhal.) / ≥ 8–12+ Std. (Edibles) · Medikamente prüfen (CBD + Leber)</text>
+    <text font-size="9.0" font-weight="600" fill="var(--ink-2)" x="43" y="859">•  Verzicht: Jugendalter (Hirnreife), Psychose-Risiko (THC) &amp; Schwangerschaft/Stillzeit (inkl. CBD)</text>
+  </g>
+</svg>

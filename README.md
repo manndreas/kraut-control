@@ -1,4 +1,4 @@
-# <picture><source media="(prefers-color-scheme: dark)" srcset="./docs/images/logo-banner-dark.png"><source media="(prefers-color-scheme: light)" srcset="./docs/images/logo-banner.png"><img alt="KrautControl — Physics-aware growbox control from seedling to jar" src="./docs/images/logo-banner-dark.png"></picture>
+# ![KrautControl — Physics-aware growbox control from seedling to jar](./docs/images/logo-banner.svg)
 
 [![Home Assistant](https://img.shields.io/badge/Home%20Assistant-2026.12.3%2B-18BCF2.svg?logo=homeassistant&logoColor=white)](https://www.home-assistant.io)
 [![HA Marketplace Custom](https://img.shields.io/badge/HA%20Marketplace-Custom-41BDF5.svg)](https://www.home-assistant.io/integrations/marketplace)
@@ -32,11 +32,7 @@ The control loop runs locally inside Home Assistant using deterministic psychrom
 
 ## Architecture and Control Logic
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="./docs/images/how-it-works-dark.svg">
-  <source media="(prefers-color-scheme: light)" srcset="./docs/images/how-it-works-light.svg">
-  <img alt="KrautControl data flow: sensors, outdoor weather, and the Lung-Room arbiter feed the deterministic engine, which outputs actuator targets and dashboard state" src="./docs/images/how-it-works-dark.svg">
-</picture>
+![KrautControl architecture: growbox sensors, shared Lung Room, and outdoor weather feed the deterministic engine and P0–P4 safety stack inside Home Assistant to drive actuators, entities, and the built-in dashboard](./docs/images/how-it-works.svg)
 
 On each evaluation tick, the clock-free deterministic engine fuses sensor readings, resolves active phase targets, and computes actuator states through a fixed 5-tier priority stack where a lower tier cannot override a higher one:
 

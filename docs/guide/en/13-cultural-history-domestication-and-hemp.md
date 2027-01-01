@@ -26,7 +26,7 @@ Long before LED grow lights, climate controllers, or modern strain names existed
 
 ## Origin & Domestication: From Steppe Weed to Cultivated Crop
 
-![Historical timeline from East Asian domestication (~10,000 BCE) through hemp seafaring and prohibition to modern genomics](../../images/guide/ch13-history-domestication-timeline.svg)
+![Historical timeline from East Asian domestication (~10,000 BCE) through hemp seafaring and prohibition to modern genomics](../../images/guide/ch13-history-domestication-timeline-en.svg)
 
 Subfossil pollen records and archaeobotanical finds place the botanical center of origin in the open steppes and highlands of Central and East Asia — particularly around the northeastern Tibetan Plateau (McPartland et al., 2019). As a hardy pioneer plant, it thrived naturally on nutrient-rich disturbed soils near early human settlements.
 

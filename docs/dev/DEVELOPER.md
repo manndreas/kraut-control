@@ -84,12 +84,12 @@ The root [Makefile](../../Makefile) wraps the full CI mirror and standalone
 helper scripts (run `make help` for the complete list):
 
 ```bash
-make sync               # auto-format first (format), then regenerate derived artifacts (ws-types, export-schema, i18n-sync, svg-gen, frontend-build)
+make sync               # auto-format first (format), then regenerate derived artifacts (ws-types, export-schema, i18n-sync, frontend-build)
 make check              # parallel local CI mirror (lint/hygiene/mypy/export-schema-check/i18n-check/simulate || js-check/docs-lint, then test)
 make check-ai           # compact low-noise make check (QUIET=1) for AI agents
 make check-changed      # run only checks affected by branch and working-tree changes (CHECK_CHANGED_ARGS optional)
 make check-full         # make check plus real-Chromium Vitest Browser Mode tests
-make pre-push           # fast 2-3s sanity gate (lint, hygiene, export-schema, i18n, ws-types, SVGs, Biome, bundle)
+make pre-push           # fast 2-3s sanity gate (lint, hygiene, export-schema, i18n, ws-types, Biome, bundle)
 make install-hooks      # install managed .git/hooks/pre-push running make pre-push (FORCE=1 replaces a custom hook)
 make ship               # validate, push, open PR, and arm GitHub auto-merge (tools/ship_pr.py; SHIP_ARGS optional)
 make deploy-check       # read-only dry run comparing local files against HA (tools/deploy_ha.py; DEPLOY_ARGS optional)
@@ -101,16 +101,13 @@ make format             # auto-format Python (Ruff) and TypeScript/JS (Biome) fi
 make mypy               # run strict mypy type checking across custom_components, tests, and tools
 make test               # run pytest in parallel with >= 99.5% statement and branch coverage gate
 make frontend-build     # compile frontend/src/ (TypeScript + Lit) into code-split ESM chunks via esbuild
-make js-check           # verify ws-types-check, svg-check, Biome, tsc --noEmit, build:check, parallel node --check, and Vitest V8 coverage
+make js-check           # verify ws-types-check, Biome, tsc --noEmit, build:check, parallel node --check, and Vitest V8 coverage
 make docs-lint          # run pinned local markdownlint-cli2 on all tracked Markdown files
 make test-browser       # run real-Chromium Vitest Browser Mode Lit component tests
 make ws-types           # regenerate frontend/src/generated/ws_types.ts from custom_components/kraut_control/frontend/schemas/ (`ws-types-check` to verify)
 make export-schema      # regenerate docs/schemas/grow-report.v1.schema.json from runs/export_schema.py (`export-schema-check` to verify)
 make i18n-sync          # sync translations/en.json & frontend/src/generated/i18n/*.ts from strings.json/locale/*.json and validate parity
 make i18n-check         # verify translations, Hassfest rules, locale parity, and generated/i18n/*.ts without writing
-make svg-gen            # regenerate docs/images/guide/*.svg and README architecture SVGs from frontend/src/cards/field_guide/ (`svg-check` to verify)
-make brand-assets       # regenerate brand SVGs (docs/images/brand/) and banner/HA brand PNGs (BRAND_ASSETS_ARGS optional)
-make brand-assets-check # verify generated brand SVGs and PNGs without writing (standalone; requires rsvg-convert + macOS font metrics)
 make simulate           # run the standalone 24h coupled Growbox + Lung-Room physics simulator (SIMULATE_ARGS optional)
 make screenshots        # regenerate README light/dark screenshots using SCREENSHOT_PYTHON (SCREENSHOT_ARGS optional)
 make screenshots-debug  # capture responsive & graded debug fixture shots into tmp/screenshots-debug/ (never touches docs/; SCREENSHOT_ARGS optional)
@@ -121,14 +118,13 @@ sorting never invalidates the built bundle. Overridable Make variables include
 `VENV` (default `.venv`), `SCREENSHOT_PYTHON` (default
 `.venv-screenshots/bin/python`), `QUIET=1`, `FORCE=1` (for `install-hooks`),
 and the CLI passthroughs `CHECK_CHANGED_ARGS`, `SHIP_ARGS`, `DEPLOY_ARGS`,
-`BRAND_ASSETS_ARGS`, `SIMULATE_ARGS`, and `SCREENSHOT_ARGS`.
+`SIMULATE_ARGS`, and `SCREENSHOT_ARGS`.
 
 - **Frontend Toolchain & CI ([.github/workflows/ci.yml](../../.github/workflows/ci.yml), [.github/workflows/codeql.yml](../../.github/workflows/codeql.yml), `package.json`, `tsconfig.json`, `biome.json`, `vitest.config.ts`, `vitest.browser.config.ts`, `frontend/build.mjs`):**
   Install once with `npm ci`. Key `package.json` scripts include
   `npm run format:check` (Biome), `npm run typecheck` (`tsc --noEmit`),
   `npm run build` / `npm run build:check` (`esbuild` code-splitting and
   byte-for-byte parity), `npm run check:js-syntax` (parallel `node --check`),
-  `npm run svg:gen` / `npm run svg:check` (handbook and README SVGs),
   `npm run lint:md` (`markdownlint-cli2`), `npm run test:cov` (Vitest +
   `happy-dom`), and `npm run test:browser` (real-Chromium Vitest Browser Mode
   via Playwright).
@@ -207,22 +203,15 @@ and the CLI passthroughs `CHECK_CHANGED_ARGS`, `SHIP_ARGS`, `DEPLOY_ARGS`,
   thermodynamics without Home Assistant (`python -m tools.simulate_climate
   --phase late_flower --hours 48`, or
   `make simulate SIMULATE_ARGS="--phase late_flower --hours 48"`).
-- **Handbook & Architecture SVG Generator ([tools/generate_guide_svgs.mjs](../../tools/generate_guide_svgs.mjs)):**
-  Renders 17 static handbook diagrams in [docs/images/guide/](../images/guide)
-  covering chapters `00–15` (including the nutrient-deficiency and diagnostics
-  overview sheets) from `frontend/src/cards/field_guide/` (`svgs.ts`,
-  `fallbacks.ts`, `physics.ts`) as well as the 2 light/dark README architecture
-  diagrams (`docs/images/how-it-works-{light,dark}.svg`). CI verifies sync via
-  `npm run svg:check` / `make svg-check`.
-- **Brand Asset Generator ([tools/generate_brand_assets.py](../../tools/generate_brand_assets.py)):**
-  Renders editable brand SVGs in [docs/images/brand/](../images/brand), Retina
-  frameless banners (`docs/images/logo-banner*.png`), and Home Assistant local
-  brand icons (`custom_components/kraut_control/brand/`) via `make brand-assets`
-  and `make brand-assets-check` (pass flags such as `--scale 2` via
-  `BRAND_ASSETS_ARGS`). `make brand-assets-check` is intentionally standalone
-  (not wired into `make pre-push`, `make check`, or CI) because byte-identical
-  PNG verification requires external `rsvg-convert` (`librsvg`), Pillow, and
-  macOS `Avenir Next` / `Menlo` font metrics.
+- **Brand, Architecture & Bilingual Field Guide SVGs ([docs/images/](../images)):**
+  Maintains curated light/dark-adaptive SVG assets: editable brand sources under
+  `docs/images/brand/` (`logo-icon.svg`, `logo-banner.svg`), Home Assistant local
+  brand PNGs (`custom_components/kraut_control/brand/`), the vectorized README
+  banner (`docs/images/logo-banner.svg`), the adaptive architecture diagram
+  (`docs/images/how-it-works.svg`), and 32 bilingual (`EN`/`DE`) editorial Field
+  Guide diagrams (`docs/images/guide/ch00..ch15-{en,de}.svg`), validated by
+  `frontend/tests/svgs_charts.test.ts`, `test_field_guide.py`, and
+  `test_strings.py`.
 - **Frontend Unit & Browser Tests ([frontend/tests/](../../frontend/tests)):**
   Modular, Biome-checked, `tsc`-typechecked Vitest + `happy-dom` suite with a
   V8 coverage gate (`>= 98%` + `perFile` floors) covering Field Guide physics

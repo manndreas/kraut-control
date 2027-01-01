@@ -58,8 +58,8 @@ _FRONTEND_RE: Final[re.Pattern[str]] = re.compile(
     r"custom_components/kraut_control/locale/|"
     r"tools/_atomic_io\.py$|tools/_codegen\.py$|tools/generate_ws_types\.py$|"
     r"tools/generate_export_schema\.py$|"
-    r"tools/sync_translations\.py$|tools/generate_guide_svgs\.mjs$|"
-    r"docs/schemas/|docs/images/guide/|docs/images/how-it-works-.*\.svg$)"
+    r"tools/sync_translations\.py$|"
+    r"docs/schemas/|docs/images/guide/|docs/images/how-it-works\.svg$|docs/images/logo-banner\.svg$|docs/images/brand/)"
 )
 _BROWSER_RE: Final[re.Pattern[str]] = re.compile(
     r"^(frontend/src/|frontend/tests/browser/|frontend/tests/fixtures/|"

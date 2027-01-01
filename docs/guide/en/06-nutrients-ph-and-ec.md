@@ -64,8 +64,6 @@ Nutrient mobility and rhizosphere availability follow classical plant mineral ph
 
 Knowing whether an element is **mobile** (the plant relocates it from old leaves to new shoots) or **immobile** (locked into existing tissue) immediately narrows down any leaf symptom:
 
-![Schematic nutrient deficiency and salt-stress leaf patterns](../../images/guide/nutrient-deficiencies-overview.svg)
-
 | Nutrient | Group | Mobility | Core Physiological Role | Classic Deficiency Cue |
 | --- | --- | --- | --- | --- |
 | **Nitrogen (`N`)** | Primary Macro | **Mobile** | Chlorophyll, amino acids, proteins, vegetative vigor | Uniform pale yellowing starting on lowest old leaves |
@@ -79,7 +77,7 @@ Knowing whether an element is **mobile** (the plant relocates it from old leaves
 
 ## pH Availability Windows & Root-Zone pH Drift
 
-![Root-zone pH nutrient availability chart comparing Soil and Coco/Hydro corridors](../../images/guide/ch06-ph-nutrient-availability.svg)
+![Root-zone pH nutrient availability chart comparing Soil and Coco/Hydro corridors](../../images/guide/ch06-ph-nutrient-availability-en.svg)
 
 `pH` is logarithmic — a shift of `1.0` equals a **10-fold** change in acidity. Outside the right window, minerals precipitate chemically even when the pot is full of fertilizer.
 

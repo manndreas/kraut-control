@@ -28,7 +28,7 @@ Two jars of flower can post nearly identical lab potency numbers (`THC`/`CBD`) y
 
 ## What Actually Creates Aroma — Far More Than Terpenes
 
-![Aroma compound classes, volatility, vaporization temperature windows, and preservation from late flower to curing](../../images/guide/ch10-terpenes-aroma-volatility.svg)
+![Aroma compound classes, volatility, vaporization temperature windows, and preservation from late flower to curing](../../images/guide/ch10-terpenes-aroma-volatility-en.svg)
 
 Almost all resin and aroma production happens inside the tiny capitate-stalked **glandular trichomes** covering female flower bracts (Livingston et al., 2020). Inside those glands, specialized enzymes called **terpene synthases** assemble dozens of distinct scent molecules from simple plant building blocks (Booth & Bohlmann, 2019). For humans, that blend creates flavor; for the plant, it originally evolved to deter pests, fungi, and heat stress. Large-scale lab surveys show that most cultivars fall broadly into a handful of **major-terpene clusters** — typically myrcene-, caryophyllene/limonene-, or terpinolene-dominant (Smith et al., 2022; see [Ch. 01](./01-genetics-and-botany.md) & [Ch. 14](./14-science-vs-bro-science.md)) — while rarer trace aromatics supply the unmistakable signature details.
 

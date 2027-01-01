@@ -1,0 +1,445 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 560 824" width="560" height="824" role="img" aria-labelledby="svg-title svg-desc">
+  <title id="svg-title">Domestizierung, Zuchtwege &amp; Kulturgeschichte</title>
+  <desc id="svg-desc">Vom gemeinsamen Ursprung in Ostasien zu Nutzhanf und modernen Indoor-Hybriden</desc>
+  <style><![CDATA[
+    :root {
+      --bg: #FAF9F5;
+      --surface: #F2F0E8;
+      --surface-2: #FFFFFF;
+      --ink: #1C231F;
+      --ink-2: #4A554F;
+      --ink-3: #68736D;
+      --rule: #DCD9CE;
+      --grid: #E6E3D9;
+      --green: #2F6F4E;
+      --green-soft: #E3EFE8;
+      --amber: #C48323;
+      --amber-soft: #FAF0DC;
+      --amber-deep: #9A6212;
+      --blue: #2E6B8A;
+      --blue-soft: #E3EFF5;
+      --coral: #C2533E;
+      --coral-soft: #FAE8E4;
+      --purple: #6A5289;
+      --purple-soft: #EFEBF5;
+      --soil: #7A5C43;
+      --soil-soft: #F1EAE3;
+      --vignette: #EAE7DC;
+      --vignette-edge: #D4D0C2;
+      --stem: #2B5E40;
+      --stalk: #4E7A44;
+      --leaf-back: #275D40;
+      --leaf-front: #367B56;
+      --leaf-edge: #1D4931;
+      --leaf-vein: #63AB83;
+      --bud-base: #2D6A48;
+      --bud-mid: #3F8A60;
+      --bud-tip: #5BA375;
+      --bud-edge: #1F4F34;
+      --pistil: #C87A1E;
+      --resin: #F5FAF7;
+      --seed-fill: #C9963B;
+      --seed-edge: #7D5716;
+      --fiber-cord: #B88A4B;
+      --soil-mound: #5A402B;
+      --soil-rim: #3E2B1C;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #151917;
+        --surface: #1D2320;
+        --surface-2: #252D29;
+        --ink: #ECEEEB;
+        --ink-2: #B8C2BC;
+        --ink-3: #8D9993;
+        --rule: #2E3732;
+        --grid: #27302B;
+        --green: #5BB885;
+        --green-soft: #1C3327;
+        --amber: #E5A645;
+        --amber-soft: #332714;
+        --amber-deep: #F0B85C;
+        --blue: #62A8CC;
+        --blue-soft: #182C36;
+        --coral: #E07560;
+        --coral-soft: #361E1A;
+        --purple: #A58CC7;
+        --purple-soft: #261F30;
+        --soil: #B08B6C;
+        --soil-soft: #2B231C;
+        --vignette: #161C19;
+        --vignette-edge: #2C3630;
+        --stem: #36724E;
+        --stalk: #5A8B4E;
+        --leaf-back: #275E40;
+        --leaf-front: #3B865D;
+        --leaf-edge: #153624;
+        --leaf-vein: #60A880;
+        --bud-base: #2E6D4A;
+        --bud-mid: #439165;
+        --bud-tip: #62AC7D;
+        --bud-edge: #183E29;
+        --pistil: #E39638;
+        --resin: #DDF2E4;
+        --seed-fill: #D4A34A;
+        --seed-edge: #6E4C14;
+        --fiber-cord: #C69757;
+        --soil-mound: #543B28;
+        --soil-rim: #2D1E14;
+      }
+    }
+    svg {
+      font-family: system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+      text-rendering: geometricPrecision;
+    }
+    .bg { fill: var(--bg); }
+    .surface { fill: var(--surface); }
+    .surface2 { fill: var(--surface-2); }
+    .ink { fill: var(--ink); }
+    .ink2 { fill: var(--ink-2); }
+    .ink3 { fill: var(--ink-3); }
+    .rule { stroke: var(--rule); stroke-width: 1; fill: none; }
+    .grid { stroke: var(--grid); stroke-width: 1; fill: none; }
+    .tag { font-size: 10.5px; font-weight: 700; letter-spacing: 0.08em; fill: var(--green); text-transform: uppercase; }
+    .title { font-size: 18.5px; font-weight: 700; fill: var(--ink); letter-spacing: -0.015em; }
+    .subtitle { font-size: 11.3px; fill: var(--ink-2); }
+    .sec { font-size: 9.8px; font-weight: 700; letter-spacing: 0.055em; fill: var(--ink-3); text-transform: uppercase; }
+    .num { font-variant-numeric: tabular-nums; }
+    
+    @keyframes flowSplit { to { stroke-dashoffset: -20; } }
+    @keyframes gentleSway13 { 0%, 100% { transform: rotate(-0.7deg); } 50% { transform: rotate(0.7deg); } }
+    @keyframes softPulse13 { 0%, 100% { opacity: 0.78; } 50% { opacity: 1; } }
+    .split-flow { stroke-dasharray: 5 5; animation: flowSplit 2.2s linear infinite; }
+    .hemp-sway { animation: gentleSway13 5.8s ease-in-out infinite; }
+    .resin-sway { animation: gentleSway13 5.2s ease-in-out infinite; }
+    .live-ring { animation: softPulse13 3.2s ease-in-out infinite; }
+    
+    @media (prefers-reduced-motion: reduce) {
+      * { animation: none !important; transition: none !important; }
+    }
+    ]]></style>
+  <rect class="bg" x="0" y="0" width="560" height="824" rx="14"/>
+  <rect x="0.5" y="0.5" width="559" height="823" rx="13.5" fill="none" stroke="var(--rule)" stroke-width="1"/>
+
+  <g id="header">
+    <text class="tag" x="24" y="30">KAPITEL 13 · KULTURGESCHICHTE, DOMESTIZIERUNG &amp; NUTZPFLANZE</text>
+    <text class="title" x="24" y="54">Domestizierung, Zuchtwege &amp; Kulturgeschichte</text>
+    <text class="subtitle" x="24" y="73">Vom gemeinsamen Ursprung in Ostasien zu Nutzhanf und modernen Indoor-Hybriden</text>
+    <line class="rule" x1="24" y1="86" x2="536" y2="86"/>
+  </g>
+  <!-- ZONE 1: SHARED ORIGIN & BOTANICAL DIVERGENCE -->
+  <g id="domestication-divergence">
+    <text class="sec" x="24" y="106">1. EIN GEMEINSAMER URSPRUNG — ZWEI GEGENSÄTZLICHE ZUCHTWEGE</text>
+
+    <rect x="96" y="115" width="368" height="46" rx="9" fill="var(--green-soft)" stroke="var(--green)" stroke-width="1.2"/>
+    <text font-size="11.0" font-weight="800" fill="var(--green)" x="280" y="134" text-anchor="middle">Gemeinsamer Ursprung · vor ~12.000 Jahren (Ostasien)</text>
+    <text font-size="9.7" fill="var(--ink-2)" x="280" y="151" text-anchor="middle">Frühe Mehrzweck-Kulturpflanze für Samen, Bastfasern &amp; Harz</text>
+
+    <path d="M 280 161 L 280 181 L 148 181 L 148 199" fill="none" stroke="var(--rule)" stroke-width="2"/>
+    <path d="M 280 161 L 280 181 L 412 181 L 412 199" fill="none" stroke="var(--rule)" stroke-width="2"/>
+    <path class="split-flow" d="M 280 161 L 280 181 L 148 181 L 148 198" fill="none" stroke="var(--amber)" stroke-width="1.7"/>
+    <path class="split-flow" d="M 280 161 L 280 181 L 412 181 L 412 198" fill="none" stroke="var(--green)" stroke-width="1.7"/>
+    <polygon points="148,202 144,195 152,195" fill="var(--amber)"/>
+    <polygon points="412,202 408,195 416,195" fill="var(--green)"/>
+
+    <rect x="182" y="170" width="196" height="21" rx="10.5" fill="var(--surface-2)" stroke="var(--amber)" stroke-width="1.1"/>
+    <text class="num" font-size="9.4" font-weight="800" fill="var(--amber-deep)" x="280" y="184" text-anchor="middle">Aufspaltung vor ~4.000 Jahren</text>
+
+    <!-- LEFT LINEAGE CARD: FIBER & SEED HEMP (x=24..272) -->
+    <rect x="24" y="203" width="248" height="178" rx="9" fill="var(--surface)" stroke="var(--amber)" stroke-opacity="0.55" stroke-width="1.2"/>
+    <rect x="30" y="212" width="4" height="160" rx="2" fill="var(--amber)"/>
+    <text font-size="11.0" font-weight="800" fill="var(--amber-deep)" x="42" y="223">Faser- &amp; Samenhanf (Nutzhanf)</text>
+    <rect x="42" y="233" width="74" height="136" rx="7" fill="var(--vignette)" stroke="var(--vignette-edge)" stroke-width="1"/>
+    <text class="num" font-size="7.4" font-weight="700" fill="var(--ink-3)" x="48" y="247">2–4 m</text>
+    <line x1="53" y1="252" x2="53" y2="355" stroke="var(--ink-3)" stroke-width="0.9" stroke-dasharray="2 2" opacity="0.6"/>
+    <line x1="50" y1="252" x2="56" y2="252" stroke="var(--ink-3)" stroke-width="0.9" opacity="0.6"/>
+    <g class="hemp-sway" style="transform-origin: 85.0px 357.0px;">
+    <line x1="85.0" y1="333.0" x2="83.5" y2="332.1" stroke="var(--stem)" stroke-width="0.6" stroke-linecap="round"/>
+      <path d="M 83.5 332.1 C 80.7 331.1, 78.1 332.0, 76.0 332.9 C 78.2 333.3, 81.0 333.6, 83.5 332.1 Z" fill="var(--leaf-back)" stroke="var(--leaf-edge)" stroke-width="0.6" stroke-linejoin="round"/>
+      <path d="M 83.5 332.1 C 81.5 328.9, 78.1 327.7, 75.3 327.0 C 77.2 329.1, 79.7 331.6, 83.5 332.1 Z" fill="var(--leaf-back)" stroke="var(--leaf-edge)" stroke-width="0.6" stroke-linejoin="round"/>
+      <path d="M 83.5 332.1 C 83.8 329.1, 82.3 326.8, 81.0 325.0 C 81.1 327.2, 81.4 330.0, 83.5 332.1 Z" fill="var(--leaf-back)" stroke="var(--leaf-edge)" stroke-width="0.6" stroke-linejoin="round"/>
+    <line x1="85.0" y1="333.0" x2="86.5" y2="332.1" stroke="var(--stem)" stroke-width="0.6" stroke-linecap="round"/>
+      <path d="M 86.5 332.1 C 88.6 330.0, 88.9 327.2, 89.0 325.0 C 87.7 326.8, 86.2 329.1, 86.5 332.1 Z" fill="var(--leaf-back)" stroke="var(--leaf-edge)" stroke-width="0.6" stroke-linejoin="round"/>
+      <path d="M 86.5 332.1 C 90.3 331.6, 92.8 329.1, 94.7 327.0 C 91.9 327.7, 88.5 328.9, 86.5 332.1 Z" fill="var(--leaf-back)" stroke="var(--leaf-edge)" stroke-width="0.6" stroke-linejoin="round"/>
+      <path d="M 86.5 332.1 C 89.0 333.6, 91.8 333.3, 94.0 332.9 C 91.9 332.0, 89.3 331.1, 86.5 332.1 Z" fill="var(--leaf-back)" stroke="var(--leaf-edge)" stroke-width="0.6" stroke-linejoin="round"/>
+    <line x1="85.0" y1="297.0" x2="83.4" y2="295.9" stroke="var(--stem)" stroke-width="0.7" stroke-linecap="round"/>
+      <path d="M 83.4 295.9 C 81.0 295.9, 79.3 297.3, 78.0 298.6 C 79.7 298.3, 81.9 297.7, 83.4 295.9 Z" fill="var(--leaf-back)" stroke="var(--leaf-edge)" stroke-width="0.6" stroke-linejoin="round"/>
+      <path d="M 83.4 295.9 C 80.2 294.1, 76.9 294.6, 74.2 295.2 C 76.7 296.2, 80.0 297.1, 83.4 295.9 Z" fill="var(--leaf-back)" stroke="var(--leaf-edge)" stroke-width="0.6" stroke-linejoin="round"/>
+      <path d="M 83.4 295.9 C 81.2 292.2, 77.6 290.6, 74.6 289.7 C 76.5 292.2, 79.2 295.1, 83.4 295.9 Z" fill="var(--leaf-back)" stroke="var(--leaf-edge)" stroke-width="0.6" stroke-linejoin="round"/>
+      <path d="M 83.4 295.9 C 83.4 292.2, 81.4 289.5, 79.6 287.5 C 79.9 290.2, 80.6 293.5, 83.4 295.9 Z" fill="var(--leaf-back)" stroke="var(--leaf-edge)" stroke-width="0.6" stroke-linejoin="round"/>
+      <path d="M 83.4 295.9 C 84.6 293.8, 84.4 291.6, 84.1 289.9 C 83.3 291.5, 82.6 293.6, 83.4 295.9 Z" fill="var(--leaf-back)" stroke="var(--leaf-edge)" stroke-width="0.6" stroke-linejoin="round"/>
+    <line x1="85.0" y1="297.0" x2="86.6" y2="295.9" stroke="var(--stem)" stroke-width="0.7" stroke-linecap="round"/>
+      <path d="M 86.6 295.9 C 87.4 293.6, 86.7 291.5, 85.9 289.9 C 85.6 291.6, 85.4 293.8, 86.6 295.9 Z" fill="var(--leaf-back)" stroke="var(--leaf-edge)" stroke-width="0.6" stroke-linejoin="round"/>
+      <path d="M 86.6 295.9 C 89.4 293.5, 90.1 290.2, 90.4 287.5 C 88.6 289.5, 86.6 292.2, 86.6 295.9 Z" fill="var(--leaf-back)" stroke="var(--leaf-edge)" stroke-width="0.6" stroke-linejoin="round"/>
+      <path d="M 86.6 295.9 C 90.8 295.1, 93.5 292.2, 95.4 289.7 C 92.4 290.6, 88.8 292.2, 86.6 295.9 Z" fill="var(--leaf-back)" stroke="var(--leaf-edge)" stroke-width="0.6" stroke-linejoin="round"/>
+      <path d="M 86.6 295.9 C 90.0 297.1, 93.3 296.2, 95.8 295.2 C 93.1 294.6, 89.8 294.1, 86.6 295.9 Z" fill="var(--leaf-back)" stroke="var(--leaf-edge)" stroke-width="0.6" stroke-linejoin="round"/>
+      <path d="M 86.6 295.9 C 88.1 297.7, 90.3 298.3, 92.0 298.6 C 90.7 297.3, 89.0 295.9, 86.6 295.9 Z" fill="var(--leaf-back)" stroke="var(--leaf-edge)" stroke-width="0.6" stroke-linejoin="round"/>
+    <line x1="85.0" y1="357.0" x2="85.0" y2="251.0" stroke="var(--stalk)" stroke-width="3.2" stroke-linecap="round"/>
+    <line x1="84.3" y1="353.0" x2="84.3" y2="257.0" stroke="var(--fiber-cord)" stroke-width="0.8" opacity="0.55"/>
+    <line x1="85.0" y1="315.0" x2="83.3" y2="313.8" stroke="var(--stem)" stroke-width="0.7" stroke-linecap="round"/>
+      <path d="M 83.3 313.8 C 80.8 313.8, 79.0 315.2, 77.7 316.5 C 79.5 316.3, 81.8 315.7, 83.3 313.8 Z" fill="var(--leaf-front)" stroke="var(--leaf-edge)" stroke-width="0.6" stroke-linejoin="round"/>
+      <path d="M 83.3 313.8 C 80.0 311.9, 76.6 312.3, 73.9 312.9 C 76.4 314.0, 79.8 315.1, 83.3 313.8 Z" fill="var(--leaf-front)" stroke="var(--leaf-edge)" stroke-width="0.6" stroke-linejoin="round"/>
+      <line x1="83.3" y1="313.8" x2="76.3" y2="313.2" stroke="var(--leaf-vein)" stroke-width="0.3" stroke-linecap="round" opacity="0.65"/>
+      <path d="M 83.3 313.8 C 81.2 309.9, 77.4 308.2, 74.3 307.2 C 76.2 309.9, 79.0 312.9, 83.3 313.8 Z" fill="var(--leaf-front)" stroke="var(--leaf-edge)" stroke-width="0.6" stroke-linejoin="round"/>
+      <line x1="83.3" y1="313.8" x2="76.6" y2="308.9" stroke="var(--leaf-vein)" stroke-width="0.3" stroke-linecap="round" opacity="0.65"/>
+      <path d="M 83.3 313.8 C 83.4 310.0, 81.4 307.1, 79.6 305.0 C 79.9 307.8, 80.5 311.3, 83.3 313.8 Z" fill="var(--leaf-front)" stroke="var(--leaf-edge)" stroke-width="0.6" stroke-linejoin="round"/>
+      <line x1="83.3" y1="313.8" x2="80.6" y2="307.3" stroke="var(--leaf-vein)" stroke-width="0.3" stroke-linecap="round" opacity="0.65"/>
+      <path d="M 83.3 313.8 C 84.7 311.7, 84.5 309.4, 84.2 307.6 C 83.4 309.2, 82.6 311.4, 83.3 313.8 Z" fill="var(--leaf-front)" stroke="var(--leaf-edge)" stroke-width="0.6" stroke-linejoin="round"/>
+    <line x1="85.0" y1="315.0" x2="86.7" y2="313.8" stroke="var(--stem)" stroke-width="0.7" stroke-linecap="round"/>
+      <path d="M 86.7 313.8 C 87.4 311.4, 86.6 309.2, 85.8 307.6 C 85.5 309.4, 85.3 311.7, 86.7 313.8 Z" fill="var(--leaf-front)" stroke="var(--leaf-edge)" stroke-width="0.6" stroke-linejoin="round"/>
+      <path d="M 86.7 313.8 C 89.5 311.3, 90.1 307.8, 90.4 305.0 C 88.6 307.1, 86.6 310.0, 86.7 313.8 Z" fill="var(--leaf-front)" stroke="var(--leaf-edge)" stroke-width="0.6" stroke-linejoin="round"/>
+      <line x1="86.7" y1="313.8" x2="89.4" y2="307.3" stroke="var(--leaf-vein)" stroke-width="0.3" stroke-linecap="round" opacity="0.65"/>
+      <path d="M 86.7 313.8 C 91.0 312.9, 93.8 309.9, 95.7 307.2 C 92.6 308.2, 88.8 309.9, 86.7 313.8 Z" fill="var(--leaf-front)" stroke="var(--leaf-edge)" stroke-width="0.6" stroke-linejoin="round"/>
+      <line x1="86.7" y1="313.8" x2="93.4" y2="308.9" stroke="var(--leaf-vein)" stroke-width="0.3" stroke-linecap="round" opacity="0.65"/>
+      <path d="M 86.7 313.8 C 90.2 315.1, 93.6 314.0, 96.1 312.9 C 93.4 312.3, 90.0 311.9, 86.7 313.8 Z" fill="var(--leaf-front)" stroke="var(--leaf-edge)" stroke-width="0.6" stroke-linejoin="round"/>
+      <line x1="86.7" y1="313.8" x2="93.7" y2="313.2" stroke="var(--leaf-vein)" stroke-width="0.3" stroke-linecap="round" opacity="0.65"/>
+      <path d="M 86.7 313.8 C 88.2 315.7, 90.5 316.3, 92.3 316.5 C 91.0 315.2, 89.2 313.8, 86.7 313.8 Z" fill="var(--leaf-front)" stroke="var(--leaf-edge)" stroke-width="0.6" stroke-linejoin="round"/>
+    <line x1="85.0" y1="279.0" x2="83.7" y2="277.9" stroke="var(--stem)" stroke-width="0.6" stroke-linecap="round"/>
+      <path d="M 83.7 277.9 C 81.5 277.8, 79.8 279.0, 78.6 280.0 C 80.2 279.9, 82.2 279.5, 83.7 277.9 Z" fill="var(--leaf-front)" stroke="var(--leaf-edge)" stroke-width="0.6" stroke-linejoin="round"/>
+      <path d="M 83.7 277.9 C 81.0 276.1, 77.9 276.2, 75.4 276.6 C 77.6 277.7, 80.5 278.9, 83.7 277.9 Z" fill="var(--leaf-front)" stroke="var(--leaf-edge)" stroke-width="0.6" stroke-linejoin="round"/>
+      <line x1="83.7" y1="277.9" x2="77.6" y2="277.0" stroke="var(--leaf-vein)" stroke-width="0.3" stroke-linecap="round" opacity="0.65"/>
+      <path d="M 83.7 277.9 C 82.1 274.4, 78.9 272.7, 76.2 271.6 C 77.7 274.0, 79.9 276.9, 83.7 277.9 Z" fill="var(--leaf-front)" stroke="var(--leaf-edge)" stroke-width="0.6" stroke-linejoin="round"/>
+      <line x1="83.7" y1="277.9" x2="78.1" y2="273.2" stroke="var(--leaf-vein)" stroke-width="0.3" stroke-linecap="round" opacity="0.65"/>
+      <path d="M 83.7 277.9 C 84.1 274.6, 82.5 272.0, 81.0 270.0 C 81.0 272.5, 81.4 275.5, 83.7 277.9 Z" fill="var(--leaf-front)" stroke="var(--leaf-edge)" stroke-width="0.6" stroke-linejoin="round"/>
+      <line x1="83.7" y1="277.9" x2="81.7" y2="272.1" stroke="var(--leaf-vein)" stroke-width="0.3" stroke-linecap="round" opacity="0.65"/>
+      <path d="M 83.7 277.9 C 85.1 276.2, 85.1 274.1, 84.9 272.5 C 84.1 273.9, 83.2 275.8, 83.7 277.9 Z" fill="var(--leaf-front)" stroke="var(--leaf-edge)" stroke-width="0.6" stroke-linejoin="round"/>
+    <line x1="85.0" y1="279.0" x2="86.3" y2="277.9" stroke="var(--stem)" stroke-width="0.6" stroke-linecap="round"/>
+      <path d="M 86.3 277.9 C 86.8 275.8, 85.9 273.9, 85.1 272.5 C 84.9 274.1, 84.9 276.2, 86.3 277.9 Z" fill="var(--leaf-front)" stroke="var(--leaf-edge)" stroke-width="0.6" stroke-linejoin="round"/>
+      <path d="M 86.3 277.9 C 88.6 275.5, 89.0 272.5, 89.0 270.0 C 87.5 272.0, 85.9 274.6, 86.3 277.9 Z" fill="var(--leaf-front)" stroke="var(--leaf-edge)" stroke-width="0.6" stroke-linejoin="round"/>
+      <line x1="86.3" y1="277.9" x2="88.3" y2="272.1" stroke="var(--leaf-vein)" stroke-width="0.3" stroke-linecap="round" opacity="0.65"/>
+      <path d="M 86.3 277.9 C 90.1 276.9, 92.3 274.0, 93.8 271.6 C 91.1 272.7, 87.9 274.4, 86.3 277.9 Z" fill="var(--leaf-front)" stroke="var(--leaf-edge)" stroke-width="0.6" stroke-linejoin="round"/>
+      <line x1="86.3" y1="277.9" x2="91.9" y2="273.2" stroke="var(--leaf-vein)" stroke-width="0.3" stroke-linecap="round" opacity="0.65"/>
+      <path d="M 86.3 277.9 C 89.5 278.9, 92.4 277.7, 94.6 276.6 C 92.1 276.2, 89.0 276.1, 86.3 277.9 Z" fill="var(--leaf-front)" stroke="var(--leaf-edge)" stroke-width="0.6" stroke-linejoin="round"/>
+      <line x1="86.3" y1="277.9" x2="92.4" y2="277.0" stroke="var(--leaf-vein)" stroke-width="0.3" stroke-linecap="round" opacity="0.65"/>
+      <path d="M 86.3 277.9 C 87.8 279.5, 89.8 279.9, 91.4 280.0 C 90.2 279.0, 88.5 277.8, 86.3 277.9 Z" fill="var(--leaf-front)" stroke="var(--leaf-edge)" stroke-width="0.6" stroke-linejoin="round"/>
+    <line x1="85.0" y1="263.0" x2="84.3" y2="262.3" stroke="var(--stem)" stroke-width="0.5" stroke-linecap="round"/>
+      <path d="M 84.3 262.3 C 82.3 261.1, 80.2 261.3, 78.5 261.6 C 80.0 262.3, 82.1 263.0, 84.3 262.3 Z" fill="var(--leaf-front)" stroke="var(--leaf-edge)" stroke-width="0.6" stroke-linejoin="round"/>
+      <path d="M 84.3 262.3 C 83.3 259.5, 81.0 258.0, 79.0 257.0 C 80.0 259.0, 81.5 261.3, 84.3 262.3 Z" fill="var(--leaf-front)" stroke="var(--leaf-edge)" stroke-width="0.6" stroke-linejoin="round"/>
+      <line x1="84.3" y1="262.3" x2="80.4" y2="258.4" stroke="var(--leaf-vein)" stroke-width="0.2" stroke-linecap="round" opacity="0.65"/>
+      <path d="M 84.3 262.3 C 85.0 260.1, 84.3 258.0, 83.6 256.5 C 83.3 258.2, 83.1 260.3, 84.3 262.3 Z" fill="var(--leaf-front)" stroke="var(--leaf-edge)" stroke-width="0.6" stroke-linejoin="round"/>
+    <line x1="85.0" y1="263.0" x2="85.7" y2="262.3" stroke="var(--stem)" stroke-width="0.5" stroke-linecap="round"/>
+      <path d="M 85.7 262.3 C 86.9 260.3, 86.7 258.2, 86.4 256.5 C 85.7 258.0, 85.0 260.1, 85.7 262.3 Z" fill="var(--leaf-front)" stroke="var(--leaf-edge)" stroke-width="0.6" stroke-linejoin="round"/>
+      <path d="M 85.7 262.3 C 88.5 261.3, 90.0 259.0, 91.0 257.0 C 89.0 258.0, 86.7 259.5, 85.7 262.3 Z" fill="var(--leaf-front)" stroke="var(--leaf-edge)" stroke-width="0.6" stroke-linejoin="round"/>
+      <line x1="85.7" y1="262.3" x2="89.6" y2="258.4" stroke="var(--leaf-vein)" stroke-width="0.2" stroke-linecap="round" opacity="0.65"/>
+      <path d="M 85.7 262.3 C 87.9 263.0, 90.0 262.3, 91.5 261.6 C 89.8 261.3, 87.7 261.1, 85.7 262.3 Z" fill="var(--leaf-front)" stroke="var(--leaf-edge)" stroke-width="0.6" stroke-linejoin="round"/>
+    <ellipse cx="85.0" cy="249.0" rx="2.5" ry="3.2" fill="var(--seed-fill)" stroke="var(--seed-edge)" stroke-width="0.75"/>
+    <ellipse cx="81.2" cy="254.0" rx="2.3" ry="2.9" fill="var(--seed-fill)" stroke="var(--seed-edge)" stroke-width="0.75"/>
+    <ellipse cx="88.8" cy="254.0" rx="2.3" ry="2.9" fill="var(--seed-fill)" stroke="var(--seed-edge)" stroke-width="0.75"/>
+    <ellipse cx="82.4" cy="259.0" rx="2.2" ry="2.7" fill="var(--seed-fill)" stroke="var(--seed-edge)" stroke-width="0.75"/>
+    <ellipse cx="87.6" cy="259.0" rx="2.2" ry="2.7" fill="var(--seed-fill)" stroke="var(--seed-edge)" stroke-width="0.75"/>
+    <ellipse cx="85.0" cy="256.0" rx="2.4" ry="3.0" fill="var(--seed-fill)" stroke="var(--seed-edge)" stroke-width="0.75"/>
+    </g>
+    <path d="M 52.0 361.0 Q 79.0 352.0, 106.0 361.0 Z" fill="var(--soil-mound)" stroke="var(--soil-rim)" stroke-width="0.9"/>
+    <g transform="translate(123, 248)">
+      <text font-size="9.6" font-weight="700" fill="var(--ink)" x="0" y="0">• Hoher, gerader Stängel</text>
+      <text font-size="9.0" fill="var(--ink-2)" x="8" y="14">lange Bastfasern &amp; Ölsamen</text>
+
+      <text font-size="9.6" font-weight="700" fill="var(--ink)" x="0" y="42">• Kaum THC (≤ 0,2–0,3 %)</text>
+      <text font-size="9.0" fill="var(--ink-2)" x="8" y="56">nicht berauschend</text>
+
+      <text font-size="9.6" font-weight="700" fill="var(--ink)" x="0" y="84">• Seile, Segel &amp; Papier</text>
+      <text font-size="9.0" font-weight="600" fill="var(--amber-deep)" x="8" y="98">heute: Baustoff &amp; Nahrung</text>
+    </g>
+
+    <!-- RIGHT LINEAGE CARD: RESIN & ACTIVE LINES (x=288..536) -->
+    <rect x="288" y="203" width="248" height="178" rx="9" fill="var(--surface)" stroke="var(--green)" stroke-opacity="0.6" stroke-width="1.2"/>
+    <rect x="294" y="212" width="4" height="160" rx="2" fill="var(--green)"/>
+    <text font-size="11.0" font-weight="800" fill="var(--green)" x="306" y="223">Harz- &amp; Wirkstofflinien</text>
+    <rect x="306" y="233" width="74" height="136" rx="7" fill="var(--vignette)" stroke="var(--vignette-edge)" stroke-width="1"/>
+    <text class="num" font-size="7.4" font-weight="700" fill="var(--ink-3)" x="312" y="247">~0,8–1,5 m</text>
+    <g class="resin-sway" style="transform-origin: 343.0px 357.0px;">
+    <line x1="333.0" y1="329.0" x2="330.7" y2="327.9" stroke="var(--stem)" stroke-width="0.8" stroke-linecap="round"/>
+      <path d="M 330.7 327.9 C 327.7 328.1, 326.3 330.1, 325.3 332.0 C 327.3 331.5, 329.7 330.7, 330.7 327.9 Z" fill="var(--leaf-back)" stroke="var(--leaf-edge)" stroke-width="0.6" stroke-linejoin="round"/>
+      <path d="M 330.7 327.9 C 326.7 325.8, 323.2 327.3, 320.5 329.0 C 323.5 330.0, 327.3 330.8, 330.7 327.9 Z" fill="var(--leaf-back)" stroke="var(--leaf-edge)" stroke-width="0.6" stroke-linejoin="round"/>
+      <path d="M 330.7 327.9 C 328.0 323.4, 323.5 322.8, 319.8 322.8 C 322.2 325.7, 325.5 328.7, 330.7 327.9 Z" fill="var(--leaf-back)" stroke="var(--leaf-edge)" stroke-width="0.6" stroke-linejoin="round"/>
+      <path d="M 330.7 327.9 C 330.7 323.5, 327.7 321.1, 325.0 319.5 C 325.4 322.6, 326.5 326.3, 330.7 327.9 Z" fill="var(--leaf-back)" stroke="var(--leaf-edge)" stroke-width="0.6" stroke-linejoin="round"/>
+      <path d="M 330.7 327.9 C 332.2 325.4, 331.3 323.0, 330.3 321.2 C 329.5 323.1, 328.9 325.6, 330.7 327.9 Z" fill="var(--leaf-back)" stroke="var(--leaf-edge)" stroke-width="0.6" stroke-linejoin="round"/>
+    <line x1="353.0" y1="329.0" x2="355.3" y2="327.9" stroke="var(--stem)" stroke-width="0.8" stroke-linecap="round"/>
+      <path d="M 355.3 327.9 C 357.1 325.6, 356.5 323.1, 355.7 321.2 C 354.7 323.0, 353.8 325.4, 355.3 327.9 Z" fill="var(--leaf-back)" stroke="var(--leaf-edge)" stroke-width="0.6" stroke-linejoin="round"/>
+      <path d="M 355.3 327.9 C 359.5 326.3, 360.6 322.6, 361.0 319.5 C 358.3 321.1, 355.3 323.5, 355.3 327.9 Z" fill="var(--leaf-back)" stroke="var(--leaf-edge)" stroke-width="0.6" stroke-linejoin="round"/>
+      <path d="M 355.3 327.9 C 360.5 328.7, 363.8 325.7, 366.2 322.8 C 362.5 322.8, 358.0 323.4, 355.3 327.9 Z" fill="var(--leaf-back)" stroke="var(--leaf-edge)" stroke-width="0.6" stroke-linejoin="round"/>
+      <path d="M 355.3 327.9 C 358.7 330.8, 362.5 330.0, 365.5 329.0 C 362.8 327.3, 359.3 325.8, 355.3 327.9 Z" fill="var(--leaf-back)" stroke="var(--leaf-edge)" stroke-width="0.6" stroke-linejoin="round"/>
+      <path d="M 355.3 327.9 C 356.3 330.7, 358.7 331.5, 360.7 332.0 C 359.7 330.1, 358.3 328.1, 355.3 327.9 Z" fill="var(--leaf-back)" stroke="var(--leaf-edge)" stroke-width="0.6" stroke-linejoin="round"/>
+    <line x1="343.0" y1="315.0" x2="341.4" y2="313.4" stroke="var(--stem)" stroke-width="0.8" stroke-linecap="round"/>
+      <path d="M 341.4 313.4 C 338.8 312.6, 336.9 313.9, 335.4 315.2 C 337.3 315.5, 339.7 315.5, 341.4 313.4 Z" fill="var(--leaf-back)" stroke="var(--leaf-edge)" stroke-width="0.6" stroke-linejoin="round"/>
+      <path d="M 341.4 313.4 C 338.7 310.3, 335.1 310.5, 332.2 311.1 C 334.5 313.0, 337.5 314.9, 341.4 313.4 Z" fill="var(--leaf-back)" stroke="var(--leaf-edge)" stroke-width="0.6" stroke-linejoin="round"/>
+      <path d="M 341.4 313.4 C 340.5 308.6, 336.8 306.7, 333.5 305.5 C 334.7 308.8, 336.6 312.5, 341.4 313.4 Z" fill="var(--leaf-back)" stroke="var(--leaf-edge)" stroke-width="0.6" stroke-linejoin="round"/>
+      <path d="M 341.4 313.4 C 342.9 309.5, 341.0 306.5, 339.1 304.2 C 338.5 307.1, 338.3 310.7, 341.4 313.4 Z" fill="var(--leaf-back)" stroke="var(--leaf-edge)" stroke-width="0.6" stroke-linejoin="round"/>
+      <path d="M 341.4 313.4 C 343.5 311.7, 343.5 309.3, 343.2 307.4 C 341.9 308.9, 340.6 310.8, 341.4 313.4 Z" fill="var(--leaf-back)" stroke="var(--leaf-edge)" stroke-width="0.6" stroke-linejoin="round"/>
+    <line x1="343.0" y1="315.0" x2="344.6" y2="313.4" stroke="var(--stem)" stroke-width="0.8" stroke-linecap="round"/>
+      <path d="M 344.6 313.4 C 345.4 310.8, 344.1 308.9, 342.8 307.4 C 342.5 309.3, 342.5 311.7, 344.6 313.4 Z" fill="var(--leaf-back)" stroke="var(--leaf-edge)" stroke-width="0.6" stroke-linejoin="round"/>
+      <path d="M 344.6 313.4 C 347.7 310.7, 347.5 307.1, 346.9 304.2 C 345.0 306.5, 343.1 309.5, 344.6 313.4 Z" fill="var(--leaf-back)" stroke="var(--leaf-edge)" stroke-width="0.6" stroke-linejoin="round"/>
+      <path d="M 344.6 313.4 C 349.4 312.5, 351.3 308.8, 352.5 305.5 C 349.2 306.7, 345.5 308.6, 344.6 313.4 Z" fill="var(--leaf-back)" stroke="var(--leaf-edge)" stroke-width="0.6" stroke-linejoin="round"/>
+      <path d="M 344.6 313.4 C 348.5 314.9, 351.5 313.0, 353.8 311.1 C 350.9 310.5, 347.3 310.3, 344.6 313.4 Z" fill="var(--leaf-back)" stroke="var(--leaf-edge)" stroke-width="0.6" stroke-linejoin="round"/>
+      <path d="M 344.6 313.4 C 346.3 315.5, 348.7 315.5, 350.6 315.2 C 349.1 313.9, 347.2 312.6, 344.6 313.4 Z" fill="var(--leaf-back)" stroke="var(--leaf-edge)" stroke-width="0.6" stroke-linejoin="round"/>
+    <line x1="343.0" y1="357.0" x2="343.0" y2="303.0" stroke="var(--stem)" stroke-width="3.4" stroke-linecap="round"/>
+    <path d="M 343.0 339.0 C 331.0 333.0, 323.0 323.0, 322.0 311.0" fill="none" stroke="var(--stem)" stroke-width="2.3" stroke-linecap="round"/>
+    <path d="M 343.0 339.0 C 355.0 333.0, 363.0 323.0, 364.0 311.0" fill="none" stroke="var(--stem)" stroke-width="2.3" stroke-linecap="round"/>
+    <line x1="327.0" y1="323.0" x2="325.0" y2="321.8" stroke="var(--stem)" stroke-width="0.8" stroke-linecap="round"/>
+      <path d="M 325.0 321.8 C 322.2 321.6, 320.6 323.4, 319.4 325.0 C 321.4 324.9, 323.8 324.3, 325.0 321.8 Z" fill="var(--leaf-front)" stroke="var(--leaf-edge)" stroke-width="0.6" stroke-linejoin="round"/>
+      <path d="M 325.0 321.8 C 321.5 319.3, 318.0 320.3, 315.2 321.6 C 317.9 323.0, 321.4 324.1, 325.0 321.8 Z" fill="var(--leaf-front)" stroke="var(--leaf-edge)" stroke-width="0.6" stroke-linejoin="round"/>
+      <line x1="325.0" y1="321.8" x2="317.7" y2="321.6" stroke="var(--leaf-vein)" stroke-width="0.3" stroke-linecap="round" opacity="0.65"/>
+      <path d="M 325.0 321.8 C 323.0 317.1, 318.8 316.0, 315.2 315.6 C 317.1 318.6, 320.0 322.0, 325.0 321.8 Z" fill="var(--leaf-front)" stroke="var(--leaf-edge)" stroke-width="0.6" stroke-linejoin="round"/>
+      <line x1="325.0" y1="321.8" x2="317.8" y2="317.2" stroke="var(--leaf-vein)" stroke-width="0.3" stroke-linecap="round" opacity="0.65"/>
+      <path d="M 325.0 321.8 C 325.6 317.5, 323.0 314.9, 320.6 313.0 C 320.6 316.0, 321.3 319.7, 325.0 321.8 Z" fill="var(--leaf-front)" stroke="var(--leaf-edge)" stroke-width="0.6" stroke-linejoin="round"/>
+      <line x1="325.0" y1="321.8" x2="321.7" y2="315.3" stroke="var(--leaf-vein)" stroke-width="0.3" stroke-linecap="round" opacity="0.65"/>
+      <path d="M 325.0 321.8 C 326.8 319.5, 326.2 317.2, 325.5 315.3 C 324.5 317.0, 323.6 319.3, 325.0 321.8 Z" fill="var(--leaf-front)" stroke="var(--leaf-edge)" stroke-width="0.6" stroke-linejoin="round"/>
+    <line x1="359.0" y1="323.0" x2="361.0" y2="321.8" stroke="var(--stem)" stroke-width="0.8" stroke-linecap="round"/>
+      <path d="M 361.0 321.8 C 362.4 319.3, 361.5 317.0, 360.5 315.3 C 359.8 317.2, 359.2 319.5, 361.0 321.8 Z" fill="var(--leaf-front)" stroke="var(--leaf-edge)" stroke-width="0.6" stroke-linejoin="round"/>
+      <path d="M 361.0 321.8 C 364.7 319.7, 365.4 316.0, 365.4 313.0 C 363.0 314.9, 360.4 317.5, 361.0 321.8 Z" fill="var(--leaf-front)" stroke="var(--leaf-edge)" stroke-width="0.6" stroke-linejoin="round"/>
+      <line x1="361.0" y1="321.8" x2="364.3" y2="315.3" stroke="var(--leaf-vein)" stroke-width="0.3" stroke-linecap="round" opacity="0.65"/>
+      <path d="M 361.0 321.8 C 366.0 322.0, 368.9 318.6, 370.8 315.6 C 367.2 316.0, 363.0 317.1, 361.0 321.8 Z" fill="var(--leaf-front)" stroke="var(--leaf-edge)" stroke-width="0.6" stroke-linejoin="round"/>
+      <line x1="361.0" y1="321.8" x2="368.2" y2="317.2" stroke="var(--leaf-vein)" stroke-width="0.3" stroke-linecap="round" opacity="0.65"/>
+      <path d="M 361.0 321.8 C 364.6 324.1, 368.1 323.0, 370.8 321.6 C 368.0 320.3, 364.5 319.3, 361.0 321.8 Z" fill="var(--leaf-front)" stroke="var(--leaf-edge)" stroke-width="0.6" stroke-linejoin="round"/>
+      <line x1="361.0" y1="321.8" x2="368.3" y2="321.6" stroke="var(--leaf-vein)" stroke-width="0.3" stroke-linecap="round" opacity="0.65"/>
+      <path d="M 361.0 321.8 C 362.2 324.3, 364.6 324.9, 366.6 325.0 C 365.4 323.4, 363.8 321.6, 361.0 321.8 Z" fill="var(--leaf-front)" stroke="var(--leaf-edge)" stroke-width="0.6" stroke-linejoin="round"/>
+    <line x1="343.0" y1="333.0" x2="342.3" y2="331.5" stroke="var(--stem)" stroke-width="0.7" stroke-linecap="round"/>
+      <path d="M 342.3 331.5 C 340.7 328.7, 338.0 328.2, 335.6 328.1 C 337.1 330.0, 339.1 331.9, 342.3 331.5 Z" fill="var(--leaf-front)" stroke="var(--leaf-edge)" stroke-width="0.6" stroke-linejoin="round"/>
+      <path d="M 342.3 331.5 C 343.0 327.4, 340.5 324.7, 338.3 322.8 C 338.2 325.8, 338.7 329.4, 342.3 331.5 Z" fill="var(--leaf-front)" stroke="var(--leaf-edge)" stroke-width="0.6" stroke-linejoin="round"/>
+      <line x1="342.3" y1="331.5" x2="339.3" y2="325.1" stroke="var(--leaf-vein)" stroke-width="0.3" stroke-linecap="round" opacity="0.65"/>
+      <path d="M 342.3 331.5 C 344.7 329.3, 344.5 326.5, 344.0 324.2 C 342.6 326.0, 341.1 328.5, 342.3 331.5 Z" fill="var(--leaf-front)" stroke="var(--leaf-edge)" stroke-width="0.6" stroke-linejoin="round"/>
+    <line x1="343.0" y1="333.0" x2="343.7" y2="331.5" stroke="var(--stem)" stroke-width="0.7" stroke-linecap="round"/>
+      <path d="M 343.7 331.5 C 344.9 328.5, 343.4 326.0, 342.0 324.2 C 341.5 326.5, 341.3 329.3, 343.7 331.5 Z" fill="var(--leaf-front)" stroke="var(--leaf-edge)" stroke-width="0.6" stroke-linejoin="round"/>
+      <path d="M 343.7 331.5 C 347.3 329.4, 347.8 325.8, 347.7 322.8 C 345.5 324.7, 343.0 327.4, 343.7 331.5 Z" fill="var(--leaf-front)" stroke="var(--leaf-edge)" stroke-width="0.6" stroke-linejoin="round"/>
+      <line x1="343.7" y1="331.5" x2="346.7" y2="325.1" stroke="var(--leaf-vein)" stroke-width="0.3" stroke-linecap="round" opacity="0.65"/>
+      <path d="M 343.7 331.5 C 346.9 331.9, 348.9 330.0, 350.4 328.1 C 348.0 328.2, 345.3 328.7, 343.7 331.5 Z" fill="var(--leaf-front)" stroke="var(--leaf-edge)" stroke-width="0.6" stroke-linejoin="round"/>
+    <path d="M 322.0 311.0 Q 317.5 306.7, 314.8 308.5 Q 318.2 311.8, 322.0 311.0 Z" fill="var(--leaf-back)" stroke="var(--leaf-edge)" stroke-width="0.55"/>
+      <path d="M 322.0 311.0 Q 326.5 306.7, 329.2 308.5 Q 325.8 311.8, 322.0 311.0 Z" fill="var(--leaf-back)" stroke="var(--leaf-edge)" stroke-width="0.55"/>
+      <ellipse cx="322.0" cy="308.6" rx="5.8" ry="3.7" fill="var(--bud-base)" stroke="var(--bud-edge)" stroke-width="0.5"/>
+      <ellipse cx="319.0" cy="305.6" rx="3.8" ry="3.1" fill="var(--bud-base)" stroke="var(--bud-edge)" stroke-width="0.5"/>
+      <ellipse cx="325.0" cy="305.6" rx="3.8" ry="3.1" fill="var(--bud-base)" stroke="var(--bud-edge)" stroke-width="0.5"/>
+      <ellipse cx="322.0" cy="303.8" rx="5.0" ry="3.7" fill="var(--bud-mid)" stroke="var(--bud-edge)" stroke-width="0.5"/>
+      <ellipse cx="319.5" cy="300.8" rx="3.3" ry="2.8" fill="var(--bud-mid)" stroke="var(--bud-edge)" stroke-width="0.5"/>
+      <ellipse cx="324.5" cy="300.8" rx="3.3" ry="2.8" fill="var(--bud-mid)" stroke="var(--bud-edge)" stroke-width="0.5"/>
+      <ellipse cx="322.0" cy="298.5" rx="4.0" ry="3.3" fill="var(--bud-tip)" stroke="var(--bud-edge)" stroke-width="0.5"/>
+      <ellipse cx="322.0" cy="295.1" rx="2.7" ry="2.7" fill="var(--bud-tip)" stroke="var(--bud-edge)" stroke-width="0.5"/>
+      <path d="M 317.9 305.0 Q 316.8 303.2, 315.7 303.1" fill="none" stroke="var(--pistil)" stroke-width="0.7" stroke-linecap="round"/>
+      <path d="M 326.1 305.0 Q 327.2 303.2, 328.3 303.1" fill="none" stroke="var(--pistil)" stroke-width="0.7" stroke-linecap="round"/>
+      <path d="M 319.1 300.2 Q 318.0 298.1, 316.8 297.9" fill="none" stroke="var(--pistil)" stroke-width="0.7" stroke-linecap="round"/>
+      <path d="M 324.9 300.2 Q 326.0 298.1, 327.2 297.9" fill="none" stroke="var(--pistil)" stroke-width="0.7" stroke-linecap="round"/>
+      <path d="M 321.5 294.9 Q 321.0 292.8, 320.6 292.4" fill="none" stroke="var(--pistil)" stroke-width="0.7" stroke-linecap="round"/>
+      <path d="M 322.6 294.9 Q 323.1 292.8, 323.6 292.4" fill="none" stroke="var(--pistil)" stroke-width="0.7" stroke-linecap="round"/>
+      <circle cx="320.5" cy="304.1" r="0.6" fill="var(--resin)" opacity="0.78"/>
+      <circle cx="323.5" cy="301.0" r="0.6" fill="var(--resin)" opacity="0.78"/>
+      <circle cx="321.4" cy="297.6" r="0.6" fill="var(--resin)" opacity="0.78"/>
+    <path d="M 364.0 311.0 Q 359.5 306.7, 356.8 308.5 Q 360.2 311.8, 364.0 311.0 Z" fill="var(--leaf-back)" stroke="var(--leaf-edge)" stroke-width="0.55"/>
+      <path d="M 364.0 311.0 Q 368.5 306.7, 371.2 308.5 Q 367.8 311.8, 364.0 311.0 Z" fill="var(--leaf-back)" stroke="var(--leaf-edge)" stroke-width="0.55"/>
+      <ellipse cx="364.0" cy="308.6" rx="5.8" ry="3.7" fill="var(--bud-base)" stroke="var(--bud-edge)" stroke-width="0.5"/>
+      <ellipse cx="361.0" cy="305.6" rx="3.8" ry="3.1" fill="var(--bud-base)" stroke="var(--bud-edge)" stroke-width="0.5"/>
+      <ellipse cx="367.0" cy="305.6" rx="3.8" ry="3.1" fill="var(--bud-base)" stroke="var(--bud-edge)" stroke-width="0.5"/>
+      <ellipse cx="364.0" cy="303.8" rx="5.0" ry="3.7" fill="var(--bud-mid)" stroke="var(--bud-edge)" stroke-width="0.5"/>
+      <ellipse cx="361.5" cy="300.8" rx="3.3" ry="2.8" fill="var(--bud-mid)" stroke="var(--bud-edge)" stroke-width="0.5"/>
+      <ellipse cx="366.5" cy="300.8" rx="3.3" ry="2.8" fill="var(--bud-mid)" stroke="var(--bud-edge)" stroke-width="0.5"/>
+      <ellipse cx="364.0" cy="298.5" rx="4.0" ry="3.3" fill="var(--bud-tip)" stroke="var(--bud-edge)" stroke-width="0.5"/>
+      <ellipse cx="364.0" cy="295.1" rx="2.7" ry="2.7" fill="var(--bud-tip)" stroke="var(--bud-edge)" stroke-width="0.5"/>
+      <path d="M 359.9 305.0 Q 358.8 303.2, 357.7 303.1" fill="none" stroke="var(--pistil)" stroke-width="0.7" stroke-linecap="round"/>
+      <path d="M 368.1 305.0 Q 369.2 303.2, 370.3 303.1" fill="none" stroke="var(--pistil)" stroke-width="0.7" stroke-linecap="round"/>
+      <path d="M 361.1 300.2 Q 360.0 298.1, 358.8 297.9" fill="none" stroke="var(--pistil)" stroke-width="0.7" stroke-linecap="round"/>
+      <path d="M 366.9 300.2 Q 368.0 298.1, 369.2 297.9" fill="none" stroke="var(--pistil)" stroke-width="0.7" stroke-linecap="round"/>
+      <path d="M 363.5 294.9 Q 363.0 292.8, 362.6 292.4" fill="none" stroke="var(--pistil)" stroke-width="0.7" stroke-linecap="round"/>
+      <path d="M 364.6 294.9 Q 365.1 292.8, 365.6 292.4" fill="none" stroke="var(--pistil)" stroke-width="0.7" stroke-linecap="round"/>
+      <circle cx="362.5" cy="304.1" r="0.6" fill="var(--resin)" opacity="0.78"/>
+      <circle cx="365.5" cy="301.0" r="0.6" fill="var(--resin)" opacity="0.78"/>
+      <circle cx="363.4" cy="297.6" r="0.6" fill="var(--resin)" opacity="0.78"/>
+    <path d="M 343.0 302.0 Q 337.5 296.8, 334.1 298.9 Q 338.4 302.9, 343.0 302.0 Z" fill="var(--leaf-back)" stroke="var(--leaf-edge)" stroke-width="0.55"/>
+      <path d="M 343.0 302.0 Q 348.5 296.8, 351.9 298.9 Q 347.6 302.9, 343.0 302.0 Z" fill="var(--leaf-back)" stroke="var(--leaf-edge)" stroke-width="0.55"/>
+      <ellipse cx="343.0" cy="299.1" rx="7.1" ry="4.5" fill="var(--bud-base)" stroke="var(--bud-edge)" stroke-width="0.7"/>
+      <ellipse cx="339.3" cy="295.4" rx="4.6" ry="3.8" fill="var(--bud-base)" stroke="var(--bud-edge)" stroke-width="0.7"/>
+      <ellipse cx="346.7" cy="295.4" rx="4.6" ry="3.8" fill="var(--bud-base)" stroke="var(--bud-edge)" stroke-width="0.7"/>
+      <ellipse cx="343.0" cy="293.1" rx="6.2" ry="4.5" fill="var(--bud-mid)" stroke="var(--bud-edge)" stroke-width="0.7"/>
+      <ellipse cx="339.9" cy="289.5" rx="4.0" ry="3.5" fill="var(--bud-mid)" stroke="var(--bud-edge)" stroke-width="0.7"/>
+      <ellipse cx="346.1" cy="289.5" rx="4.0" ry="3.5" fill="var(--bud-mid)" stroke="var(--bud-edge)" stroke-width="0.7"/>
+      <ellipse cx="343.0" cy="286.8" rx="4.9" ry="4.0" fill="var(--bud-tip)" stroke="var(--bud-edge)" stroke-width="0.7"/>
+      <ellipse cx="343.0" cy="282.6" rx="3.3" ry="3.3" fill="var(--bud-tip)" stroke="var(--bud-edge)" stroke-width="0.7"/>
+      <path d="M 338.0 294.7 Q 336.6 292.5, 335.3 292.4" fill="none" stroke="var(--pistil)" stroke-width="0.8" stroke-linecap="round"/>
+      <path d="M 348.0 294.7 Q 349.4 292.5, 350.7 292.4" fill="none" stroke="var(--pistil)" stroke-width="0.8" stroke-linecap="round"/>
+      <path d="M 339.5 288.8 Q 338.1 286.3, 336.7 286.0" fill="none" stroke="var(--pistil)" stroke-width="0.8" stroke-linecap="round"/>
+      <path d="M 346.5 288.8 Q 347.9 286.3, 349.3 286.0" fill="none" stroke="var(--pistil)" stroke-width="0.8" stroke-linecap="round"/>
+      <path d="M 342.4 282.4 Q 341.8 279.7, 341.2 279.3" fill="none" stroke="var(--pistil)" stroke-width="0.8" stroke-linecap="round"/>
+      <path d="M 343.8 282.4 Q 344.4 279.7, 345.0 279.3" fill="none" stroke="var(--pistil)" stroke-width="0.8" stroke-linecap="round"/>
+      <circle cx="341.2" cy="293.5" r="0.7" fill="var(--resin)" opacity="0.78"/>
+      <circle cx="344.8" cy="289.8" r="0.7" fill="var(--resin)" opacity="0.78"/>
+      <circle cx="342.2" cy="285.7" r="0.7" fill="var(--resin)" opacity="0.78"/>
+    </g>
+    <path d="M 316.0 361.0 Q 343.0 352.0, 370.0 361.0 Z" fill="var(--soil-mound)" stroke="var(--soil-rim)" stroke-width="0.9"/>
+    <g transform="translate(387, 248)">
+      <text font-size="9.6" font-weight="700" fill="var(--ink)" x="0" y="0">• Kompakt &amp; verzweigt</text>
+      <text font-size="9.0" fill="var(--ink-2)" x="8" y="14">dichte, harzige Blüten</text>
+
+      <text font-size="9.6" font-weight="700" fill="var(--ink)" x="0" y="42">• Dichte Harzdrüsen</text>
+      <text font-size="9.0" fill="var(--ink-2)" x="8" y="56">Trichome, Wirkstoffe, Aroma</text>
+
+      <text font-size="9.6" font-weight="700" fill="var(--ink)" x="0" y="84">• Rituale &amp; Tinkturen</text>
+      <text font-size="9.0" font-weight="600" fill="var(--green)" x="8" y="98">heute: Indoor-Hybriden</text>
+    </g>
+  </g>
+
+  <!-- ZONE 2: 5-STATION ILLUSTRATED TIMELINE -->
+  <g id="history-timeline">
+    <line class="rule" x1="24" y1="396" x2="536" y2="396"/>
+    <text class="sec" x="24" y="414">2. ZEITSTRAHL DER WICHTIGSTEN STATIONEN</text>
+    <line x1="132" y1="445" x2="132" y2="661" stroke="var(--rule)" stroke-width="2.2"/>
+    
+    <rect x="24" y="433" width="92" height="24" rx="12" fill="var(--green-soft)" stroke="var(--green)" stroke-width="1"/>
+    <text class="num" font-size="9.0" font-weight="800" fill="var(--green)" x="70" y="448.2" text-anchor="middle">ab 8000 v. Chr.</text>
+    <circle cx="132" cy="445" r="10.5" fill="var(--surface-2)" stroke="var(--green)" stroke-width="1.5"/>
+    <path d="M 132 440.5 C 135.2 443, 135.5 447.5, 132 449.5 C 128.5 447.5, 128.8 443, 132 440.5 Z M 132 442 L 132 448.5" fill="none" stroke="var(--green)" stroke-width="1.3" stroke-linecap="round"/>
+    <rect x="150" y="422" width="386" height="46" rx="8" fill="var(--surface)" stroke="var(--rule)"/>
+    <rect x="155" y="429" width="3.5" height="32" rx="1.75" fill="var(--green)"/>
+    <text font-size="10.8" font-weight="800" fill="var(--ink)" x="167" y="440.5">Frühe Samen, Schnüre &amp; erste Webstoffe</text>
+    <text font-size="9.4" fill="var(--ink-2)" x="167" y="458">Funde in Japan &amp; China zeigen Nutzung für Nahrung, Seile und Stoffe</text>
+    <rect x="24" y="487" width="92" height="24" rx="12" fill="var(--soil-soft)" stroke="var(--soil)" stroke-width="1"/>
+    <text class="num" font-size="9.0" font-weight="800" fill="var(--soil)" x="70" y="502.2" text-anchor="middle">~500–100 v. Chr.</text>
+    <circle cx="132" cy="499" r="10.5" fill="var(--surface-2)" stroke="var(--soil)" stroke-width="1.5"/>
+    <path d="M 127.5 500.5 L 136.5 500.5 L 135 503.5 L 129 503.5 Z M 132 494.2 C 134.2 496.5, 133.5 498.5, 132 499.5 C 130.5 498.5, 129.8 496.5, 132 494.2 Z" fill="none" stroke="var(--soil)" stroke-width="1.25" stroke-linejoin="round"/>
+    <rect x="150" y="476" width="386" height="46" rx="8" fill="var(--surface)" stroke="var(--rule)"/>
+    <rect x="155" y="483" width="3.5" height="32" rx="1.75" fill="var(--soil)"/>
+    <text font-size="10.8" font-weight="800" fill="var(--ink)" x="167" y="494.5">Rituelle Inhalation &amp; ältestes Hanfpapier</text>
+    <text font-size="9.4" fill="var(--ink-2)" x="167" y="512">Harz-Spuren in Räucherschalen (Pamir) · frühes Papier aus Hanf (China)</text>
+    <rect x="24" y="541" width="92" height="24" rx="12" fill="var(--blue-soft)" stroke="var(--blue)" stroke-width="1"/>
+    <text class="num" font-size="9.0" font-weight="800" fill="var(--blue)" x="70" y="556.2" text-anchor="middle">16.–19. Jh.</text>
+    <circle cx="132" cy="553" r="10.5" fill="var(--surface-2)" stroke="var(--blue)" stroke-width="1.5"/>
+    <path d="M 127.5 555.5 L 136.5 555.5 L 135 557.8 L 129 557.8 Z M 131.5 555.5 L 131.5 548.2 L 136 553.8 L 131.5 553.8" fill="none" stroke="var(--blue)" stroke-width="1.25" stroke-linejoin="round"/>
+    <rect x="150" y="530" width="386" height="46" rx="8" fill="var(--surface)" stroke="var(--rule)"/>
+    <rect x="155" y="537" width="3.5" height="32" rx="1.75" fill="var(--blue)"/>
+    <text font-size="10.8" font-weight="800" fill="var(--ink)" x="167" y="548.5">Rückgrat der Seefahrt &amp; Apotheken-Tinkturen</text>
+    <text font-size="9.4" fill="var(--ink-2)" x="167" y="566">Schiffstaue &amp; Segeltuch · ab 1839 Extrakte in westlichen Arzneibüchern</text>
+    <rect x="24" y="595" width="92" height="24" rx="12" fill="var(--coral-soft)" stroke="var(--coral)" stroke-width="1"/>
+    <text class="num" font-size="9.0" font-weight="800" fill="var(--coral)" x="70" y="610.2" text-anchor="middle">1925–1961</text>
+    <circle cx="132" cy="607" r="10.5" fill="var(--surface-2)" stroke="var(--coral)" stroke-width="1.5"/>
+    <circle cx="132" cy="607" r="4.3" fill="none" stroke="var(--coral)" stroke-width="1.35"/><line x1="129" y1="604" x2="135" y2="610" stroke="var(--coral)" stroke-width="1.35"/>
+    <rect x="150" y="584" width="386" height="46" rx="8" fill="var(--surface)" stroke="var(--rule)"/>
+    <rect x="155" y="591" width="3.5" height="32" rx="1.75" fill="var(--coral)"/>
+    <text font-size="10.8" font-weight="800" fill="var(--ink)" x="167" y="602.5">Weltweite Verbote bremsen Forschung &amp; Anbau</text>
+    <text font-size="9.4" fill="var(--ink-2)" x="167" y="620">Abkommen verdrängen Medizin-Extrakte; Kunstfasern ersetzen Nutzhanf</text>
+    <rect x="24" y="649" width="92" height="24" rx="12" fill="var(--purple-soft)" stroke="var(--purple)" stroke-width="1"/>
+    <text class="num" font-size="9.0" font-weight="800" fill="var(--purple)" x="70" y="664.2" text-anchor="middle">1964 → Heute</text>
+    <circle class="live-ring" cx="132" cy="661" r="10.5" fill="var(--surface-2)" stroke="var(--purple)" stroke-width="1.5"/>
+    <polygon points="132,656.5 135.9,658.8 135.9,663.2 132,665.5 128.1,663.2 128.1,658.8" fill="none" stroke="var(--purple)" stroke-width="1.3"/><circle cx="132" cy="661" r="1.3" fill="var(--purple)"/>
+    <rect x="150" y="638" width="386" height="46" rx="8" fill="var(--surface)" stroke="var(--rule)"/>
+    <rect x="155" y="645" width="3.5" height="32" rx="1.75" fill="var(--purple)"/>
+    <text font-size="10.8" font-weight="800" fill="var(--ink)" x="167" y="656.5">Moderne Forschung, Indoor-Zucht &amp; Hanf-Comeback</text>
+    <text font-size="9.4" fill="var(--ink-2)" x="167" y="674">1964 THC entschlüsselt · 1990er Körper-ECS entdeckt · globale Hybriden</text>
+  </g>
+
+  <!-- ZONE 3: TWO GROWER TAKEAWAY CARDS -->
+  <g id="grower-takeaways">
+    <line class="rule" x1="24" y1="698" x2="536" y2="698"/>
+    <text class="sec" x="24" y="716">3. WAS DIE GESCHICHTE FÜR HEUTIGE GROWER BEDEUTET</text>
+
+    <rect x="24" y="726" width="248" height="74" rx="9" fill="var(--purple-soft)" stroke="var(--purple)" stroke-opacity="0.5" stroke-width="1.1"/>
+    <rect x="30" y="734" width="4" height="58" rx="2" fill="var(--purple)"/>
+    <text font-size="10.5" font-weight="800" fill="var(--purple)" x="42" y="744">Hybriden statt „Indica / Sativa“</text>
+    <text font-size="9.3" fill="var(--ink)" x="42" y="760">Fast alle modernen Sorten sind globale</text>
+    <text font-size="9.3" fill="var(--ink)" x="42" y="774">Kreuzungen — über die Wirkung entscheidet</text>
+    <text font-size="9.3" font-weight="600" fill="var(--ink-2)" x="42" y="788">das Wirkstoff- &amp; Terpenprofil (Chemotyp).</text>
+
+    <rect x="288" y="726" width="248" height="74" rx="9" fill="var(--green-soft)" stroke="var(--green)" stroke-opacity="0.5" stroke-width="1.1"/>
+    <rect x="294" y="734" width="4" height="58" rx="2" fill="var(--green)"/>
+    <text font-size="10.5" font-weight="800" fill="var(--green)" x="306" y="744">Steppen-Erbe erklärt Zelt-Klima</text>
+    <text font-size="9.3" fill="var(--ink)" x="306" y="760">Offene, sonnige Herkunft → liebt starkes</text>
+    <text font-size="9.3" fill="var(--ink)" x="306" y="774">Licht, trockene Spätblüte (Schimmelschutz</text>
+    <text font-size="9.3" font-weight="600" fill="var(--ink-2)" x="306" y="788">bei dichten Blüten) &amp; 12/12-Herbstnächte.</text>
+  </g>
+</svg>

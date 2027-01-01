@@ -56,7 +56,7 @@ In untrained kraut, the actively growing terminal shoot suppresses lower axillar
 
 ## Comparing Training Techniques
 
-![Visual overview of LST, Topping, SCROG, and Lollipopping canopy training](../../images/guide/ch07-canopy-training-methods.svg)
+![Visual overview of LST, Topping, SCROG, and Lollipopping canopy training](../../images/guide/ch07-canopy-training-methods-en.svg)
 
 | Technique | Stress Level | Best Timing | How It Works | Best For |
 | --- | --- | --- | --- | --- |

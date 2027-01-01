@@ -1,0 +1,373 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 560 781" width="560" height="781" role="img" aria-labelledby="svg-title svg-desc">
+  <title id="svg-title">Erntereife, 60/60-Trocknung &amp; Curing im Glas</title>
+  <desc id="svg-desc">Vom Lupen-Check am Blütenkelch über langsames Trocknen bis zur Glas-Reifung</desc>
+  <style><![CDATA[
+    :root {
+      --bg: #FAF9F5;
+      --surface: #F2F0E8;
+      --surface-2: #FFFFFF;
+      --ink: #1C231F;
+      --ink-2: #4A554F;
+      --ink-3: #68736D;
+      --rule: #DCD9CE;
+      --grid: #E6E3D9;
+      --green: #2F6F4E;
+      --green-soft: #E3EFE8;
+      --amber: #C48323;
+      --amber-soft: #FAF0DC;
+      --amber-deep: #9A6212;
+      --blue: #2E6B8A;
+      --blue-soft: #E3EFF5;
+      --coral: #C2533E;
+      --coral-soft: #FAE8E4;
+      --purple: #6A5289;
+      --purple-soft: #EFEBF5;
+      --lens-bg: #E9EFEA;
+      --lens-ring: #9AA8A0;
+      --calyx-base: #265C3E;
+      --calyx-top: #377B55;
+      --calyx-edge: #1A442D;
+      --pistil: #C87A1E;
+      --clear-fill: #FFFFFF;
+      --clear-tint: #CBE2F0;
+      --clear-edge: #467A96;
+      --milky-fill: #F7FAF8;
+      --milky-shade: #CFDCD4;
+      --milky-stalk: #E5ECE7;
+      --milky-edge: #596E62;
+      --amb-fill: #DA8A22;
+      --amb-core: #B86B0E;
+      --amb-stalk: #E8C794;
+      --amb-edge: #7D4606;
+      --bud-base: #2D6A48;
+      --bud-mid: #3F8A60;
+      --bud-edge: #1F4F34;
+      --stem: #5D6B4D;
+      --jar-glass: #EBF3F7;
+      --jar-edge: #6D8796;
+      --jar-lid: #545E59;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #151917;
+        --surface: #1D2320;
+        --surface-2: #252D29;
+        --ink: #ECEEEB;
+        --ink-2: #B8C2BC;
+        --ink-3: #8D9993;
+        --rule: #2E3732;
+        --grid: #27302B;
+        --green: #5BB885;
+        --green-soft: #1C3327;
+        --amber: #E5A645;
+        --amber-soft: #332714;
+        --amber-deep: #F0B85C;
+        --blue: #62A8CC;
+        --blue-soft: #182C36;
+        --coral: #E07560;
+        --coral-soft: #361E1A;
+        --purple: #A58CC7;
+        --purple-soft: #261F30;
+        --lens-bg: #16211B;
+        --lens-ring: #52665B;
+        --calyx-base: #214F35;
+        --calyx-top: #316F4C;
+        --calyx-edge: #133321;
+        --pistil: #E39638;
+        --clear-fill: #9AD0EE;
+        --clear-tint: #5899BD;
+        --clear-edge: #7CC0E3;
+        --milky-fill: #EAEFEA;
+        --milky-shade: #B8C6BD;
+        --milky-stalk: #CBD6CF;
+        --milky-edge: #7D9185;
+        --amb-fill: #E0922B;
+        --amb-core: #B96B0F;
+        --amb-stalk: #C89B5C;
+        --amb-edge: #7A4508;
+        --bud-base: #2E6D4A;
+        --bud-mid: #439165;
+        --bud-edge: #183E29;
+        --stem: #768562;
+        --jar-glass: #1E2D35;
+        --jar-edge: #628294;
+        --jar-lid: #6A7871;
+      }
+    }
+    svg {
+      font-family: system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+      text-rendering: geometricPrecision;
+    }
+    .bg { fill: var(--bg); }
+    .surface { fill: var(--surface); }
+    .surface2 { fill: var(--surface-2); }
+    .ink { fill: var(--ink); }
+    .ink2 { fill: var(--ink-2); }
+    .ink3 { fill: var(--ink-3); }
+    .rule { stroke: var(--rule); stroke-width: 1; fill: none; }
+    .grid { stroke: var(--grid); stroke-width: 1; fill: none; }
+    .tag { font-size: 10.5px; font-weight: 700; letter-spacing: 0.08em; fill: var(--green); text-transform: uppercase; }
+    .title { font-size: 18.5px; font-weight: 700; fill: var(--ink); letter-spacing: -0.015em; }
+    .subtitle { font-size: 11.3px; fill: var(--ink-2); }
+    .sec { font-size: 9.8px; font-weight: 700; letter-spacing: 0.055em; fill: var(--ink-3); text-transform: uppercase; }
+    .num { font-variant-numeric: tabular-nums; }
+    
+    @keyframes eqPulse { 0%, 100% { opacity: 0.85; } 50% { opacity: 1; } }
+    .eq-dot { animation: eqPulse 3s ease-in-out infinite; }
+    
+    @media (prefers-reduced-motion: reduce) {
+      * { animation: none !important; transition: none !important; }
+    }
+    ]]></style>
+  <rect class="bg" x="0" y="0" width="560" height="781" rx="14"/>
+  <rect x="0.5" y="0.5" width="559" height="780" rx="13.5" fill="none" stroke="var(--rule)" stroke-width="1"/>
+
+  <g id="header">
+    <text class="tag" x="24" y="30">KAPITEL 09 · ERNTE, TROCKNUNG &amp; CURING</text>
+    <text class="title" x="24" y="54">Erntereife, 60/60-Trocknung &amp; Curing im Glas</text>
+    <text class="subtitle" x="24" y="73">Vom Lupen-Check am Blütenkelch über langsames Trocknen bis zur Glas-Reifung</text>
+    <line class="rule" x1="24" y1="86" x2="536" y2="86"/>
+  </g>
+  <!-- ZONE 1: 3 TRICHOME LOUPE CARDS -->
+  <g id="trichomes">
+    <text class="sec" x="24" y="106">1. ERNTEREIFE PRÜFEN (30×–60× LUPE AN DEN BLÜTENKELCHEN)</text>
+
+    <!-- Card 1: Clear -->
+    <rect x="24" y="116" width="162" height="162" rx="9" fill="var(--surface)" stroke="var(--rule)"/>
+    <rect x="47" y="125" width="116" height="20" rx="10" fill="var(--blue-soft)" stroke="var(--blue)" stroke-width="1"/>
+    <text font-size="9.8" font-weight="700" fill="var(--blue)" x="105" y="138.5" text-anchor="middle">Klar / Glasig</text>
+    
+      <defs>
+        <clipPath id="loupeClip1">
+          <circle cx="105.0" cy="194.0" r="40.0"/>
+        </clipPath>
+      </defs>
+      <circle cx="105.0" cy="194.0" r="40.0" fill="var(--lens-bg)"/>
+      <g clip-path="url(#loupeClip1)">
+        <path d="M 73.0 218.0 Q 81.0 202.0, 71.0 190.0" fill="none" stroke="#DCE8DF" stroke-width="1.5" stroke-linecap="round" opacity="0.55"/>
+        <ellipse cx="95.0" cy="234.0" rx="46" ry="18" fill="var(--calyx-base)" stroke="var(--calyx-edge)" stroke-width="1"/>
+        <ellipse cx="111.0" cy="236.0" rx="44" ry="16.5" fill="var(--calyx-top)" stroke="var(--calyx-edge)" stroke-width="1"/>
+        <path d="M 82.9 222.0 Q 82.2 210.5, 81.9 204.5 L 85.2 204.5 Q 85.9 210.5, 89.1 222.0 Z" fill="var(--clear-tint)" fill-opacity="0.24" stroke="var(--clear-edge)" stroke-width="1.2" stroke-linejoin="round"/>
+        <ellipse cx="86.0" cy="222.0" rx="3.4" ry="1.4" fill="var(--calyx-top)" stroke="var(--calyx-edge)" stroke-width="0.8"/>
+        <circle cx="83.0" cy="199.0" r="7.6" fill="var(--clear-fill)" fill-opacity="0.20" stroke="var(--clear-edge)" stroke-width="1.5"/>
+        <path d="M 79.2 202.0 A 5.5 5.5 0 0 0 87.1 201.5" fill="none" stroke="var(--clear-tint)" stroke-width="1.2" stroke-linecap="round" opacity="0.65"/>
+        <path d="M 78.6 198.0 A 5.0 5.0 0 0 1 82.4 194.4" fill="none" stroke="#FFFFFF" stroke-width="1.7" stroke-linecap="round" opacity="0.92"/>
+        <circle cx="79.0" cy="199.9" r="1.0" fill="#FFFFFF" opacity="0.78"/>
+        <path d="M 119.3 222.0 Q 122.7 209.0, 123.5 202.6 L 127.4 202.6 Q 127.2 209.0, 126.7 222.0 Z" fill="var(--clear-tint)" fill-opacity="0.24" stroke="var(--clear-edge)" stroke-width="1.2" stroke-linejoin="round"/>
+        <ellipse cx="123.0" cy="222.0" rx="4.0" ry="1.6" fill="var(--calyx-top)" stroke="var(--calyx-edge)" stroke-width="0.8"/>
+        <circle cx="126.0" cy="196.0" r="9.2" fill="var(--clear-fill)" fill-opacity="0.20" stroke="var(--clear-edge)" stroke-width="1.5"/>
+        <path d="M 121.4 199.6 A 6.6 6.6 0 0 0 131.0 199.0" fill="none" stroke="var(--clear-tint)" stroke-width="1.2" stroke-linecap="round" opacity="0.65"/>
+        <path d="M 120.7 194.8 A 6.1 6.1 0 0 1 125.3 190.4" fill="none" stroke="#FFFFFF" stroke-width="1.7" stroke-linecap="round" opacity="0.92"/>
+        <circle cx="121.2" cy="197.1" r="1.0" fill="#FFFFFF" opacity="0.78"/>
+        <path d="M 99.4 221.0 Q 100.6 203.0, 100.8 193.8 L 105.6 193.8 Q 106.1 203.0, 108.6 221.0 Z" fill="var(--clear-tint)" fill-opacity="0.24" stroke="var(--clear-edge)" stroke-width="1.2" stroke-linejoin="round"/>
+        <ellipse cx="104.0" cy="221.0" rx="5.0" ry="2.0" fill="var(--calyx-top)" stroke="var(--calyx-edge)" stroke-width="0.8"/>
+        <circle cx="103.0" cy="185.0" r="12.2" fill="var(--clear-fill)" fill-opacity="0.20" stroke="var(--clear-edge)" stroke-width="1.5"/>
+        <path d="M 96.9 189.8 A 8.8 8.8 0 0 0 109.6 189.0" fill="none" stroke="var(--clear-tint)" stroke-width="1.2" stroke-linecap="round" opacity="0.65"/>
+        <path d="M 95.9 183.4 A 8.1 8.1 0 0 1 102.0 177.6" fill="none" stroke="#FFFFFF" stroke-width="1.7" stroke-linecap="round" opacity="0.92"/>
+        <circle cx="96.7" cy="186.5" r="1.2" fill="#FFFFFF" opacity="0.78"/>
+      </g>
+      <!-- Optical loupe ring + 4 subtle reticle ticks -->
+      <circle cx="105.0" cy="194.0" r="40.0" fill="none" stroke="var(--lens-ring)" stroke-width="1.8"/>
+      <line x1="105.0" y1="154.0" x2="105.0" y2="157.5" stroke="var(--lens-ring)" stroke-width="1.3"/>
+      <line x1="145.0" y1="194.0" x2="141.5" y2="194.0" stroke="var(--lens-ring)" stroke-width="1.3"/>
+      <line x1="65.0" y1="194.0" x2="68.5" y2="194.0" stroke="var(--lens-ring)" stroke-width="1.3"/>
+    
+    <text font-size="11.2" font-weight="800" fill="var(--ink)" x="105" y="252" text-anchor="middle">Zu früh (unreif)</text>
+    <text font-size="9.4" fill="var(--ink-2)" x="105" y="267" text-anchor="middle">Wenig Harz &amp; flaches Aroma</text>
+
+    <!-- Card 2: Cloudy -->
+    <rect x="199" y="116" width="162" height="162" rx="9" fill="var(--surface)" stroke="var(--rule)"/>
+    <rect x="222" y="125" width="116" height="20" rx="10" fill="var(--green-soft)" stroke="var(--green)" stroke-width="1"/>
+    <text font-size="9.8" font-weight="700" fill="var(--green)" x="280" y="138.5" text-anchor="middle">Milchig / Trüb</text>
+    
+      <defs>
+        <clipPath id="loupeClip2">
+          <circle cx="280.0" cy="194.0" r="40.0"/>
+        </clipPath>
+      </defs>
+      <circle cx="280.0" cy="194.0" r="40.0" fill="var(--lens-bg)"/>
+      <g clip-path="url(#loupeClip2)">
+        <path d="M 310.0 219.0 Q 314.0 206.0, 307.0 198.0" fill="none" stroke="var(--pistil)" stroke-width="1.4" stroke-linecap="round" opacity="0.65"/>
+        <ellipse cx="270.0" cy="234.0" rx="46" ry="18" fill="var(--calyx-base)" stroke="var(--calyx-edge)" stroke-width="1"/>
+        <ellipse cx="286.0" cy="236.0" rx="44" ry="16.5" fill="var(--calyx-top)" stroke="var(--calyx-edge)" stroke-width="1"/>
+        <path d="M 257.9 222.0 Q 257.2 210.5, 256.9 204.5 L 260.2 204.5 Q 260.9 210.5, 264.1 222.0 Z" fill="var(--milky-stalk)" stroke="var(--milky-edge)" stroke-width="1.2" stroke-linejoin="round"/>
+        <ellipse cx="261.0" cy="222.0" rx="3.4" ry="1.4" fill="var(--calyx-top)" stroke="var(--calyx-edge)" stroke-width="0.8"/>
+        <circle cx="258.0" cy="199.0" r="7.6" fill="var(--milky-fill)" stroke="var(--milky-edge)" stroke-width="1.5"/>
+        <circle cx="259.1" cy="200.2" r="5.5" fill="var(--milky-shade)" opacity="0.65"/>
+        <circle cx="257.1" cy="197.9" r="4.4" fill="var(--milky-fill)" opacity="0.9"/>
+        <ellipse cx="255.6" cy="196.4" rx="2.0" ry="1.2" transform="rotate(-32 255.6 196.4)" fill="#FFFFFF" opacity="0.92"/>
+        <path d="M 294.3 222.0 Q 297.7 209.0, 298.5 202.6 L 302.4 202.6 Q 302.2 209.0, 301.7 222.0 Z" fill="var(--milky-stalk)" stroke="var(--milky-edge)" stroke-width="1.2" stroke-linejoin="round"/>
+        <ellipse cx="298.0" cy="222.0" rx="4.0" ry="1.6" fill="var(--calyx-top)" stroke="var(--calyx-edge)" stroke-width="0.8"/>
+        <circle cx="301.0" cy="196.0" r="9.2" fill="var(--milky-fill)" stroke="var(--milky-edge)" stroke-width="1.5"/>
+        <circle cx="302.3" cy="197.5" r="6.6" fill="var(--milky-shade)" opacity="0.65"/>
+        <circle cx="299.9" cy="194.7" r="5.3" fill="var(--milky-fill)" opacity="0.9"/>
+        <ellipse cx="298.1" cy="192.9" rx="2.4" ry="1.5" transform="rotate(-32 298.1 192.9)" fill="#FFFFFF" opacity="0.92"/>
+        <path d="M 274.4 221.0 Q 275.6 203.0, 275.8 193.8 L 280.6 193.8 Q 281.1 203.0, 283.6 221.0 Z" fill="var(--milky-stalk)" stroke="var(--milky-edge)" stroke-width="1.2" stroke-linejoin="round"/>
+        <ellipse cx="279.0" cy="221.0" rx="5.0" ry="2.0" fill="var(--calyx-top)" stroke="var(--calyx-edge)" stroke-width="0.8"/>
+        <circle cx="278.0" cy="185.0" r="12.2" fill="var(--milky-fill)" stroke="var(--milky-edge)" stroke-width="1.5"/>
+        <circle cx="279.7" cy="187.0" r="8.8" fill="var(--milky-shade)" opacity="0.65"/>
+        <circle cx="276.5" cy="183.3" r="7.1" fill="var(--milky-fill)" opacity="0.9"/>
+        <ellipse cx="274.1" cy="180.9" rx="3.2" ry="2.0" transform="rotate(-32 274.1 180.9)" fill="#FFFFFF" opacity="0.92"/>
+      </g>
+      <!-- Optical loupe ring + 4 subtle reticle ticks -->
+      <circle cx="280.0" cy="194.0" r="40.0" fill="none" stroke="var(--lens-ring)" stroke-width="1.8"/>
+      <line x1="280.0" y1="154.0" x2="280.0" y2="157.5" stroke="var(--lens-ring)" stroke-width="1.3"/>
+      <line x1="320.0" y1="194.0" x2="316.5" y2="194.0" stroke="var(--lens-ring)" stroke-width="1.3"/>
+      <line x1="240.0" y1="194.0" x2="243.5" y2="194.0" stroke="var(--lens-ring)" stroke-width="1.3"/>
+    
+    <text font-size="11.2" font-weight="800" fill="var(--ink)" x="280" y="252" text-anchor="middle">Peak-Wirkstoffe</text>
+    <text font-size="9.4" fill="var(--ink-2)" x="280" y="267" text-anchor="middle">Frisches, klares Profil</text>
+
+    <!-- Card 3: Milky + 10-30% Amber -->
+    <rect x="374" y="116" width="162" height="162" rx="9" fill="var(--surface)" stroke="var(--amber)" stroke-width="1.5"/>
+    <rect x="383" y="125" width="144" height="20" rx="10" fill="var(--amber-soft)" stroke="var(--amber)" stroke-width="1"/>
+    <text class="num" font-size="9.5" font-weight="800" fill="var(--amber-deep)" x="455" y="138.5" text-anchor="middle">Milchig + 10–30 % Bernst.</text>
+    
+      <defs>
+        <clipPath id="loupeClip3">
+          <circle cx="455.0" cy="194.0" r="40.0"/>
+        </clipPath>
+      </defs>
+      <circle cx="455.0" cy="194.0" r="40.0" fill="var(--lens-bg)"/>
+      <g clip-path="url(#loupeClip3)">
+        <path d="M 425.0 219.0 Q 420.0 207.0, 428.0 201.0" fill="none" stroke="var(--pistil)" stroke-width="1.5" stroke-linecap="round" opacity="0.78"/>
+        <ellipse cx="445.0" cy="234.0" rx="46" ry="18" fill="var(--calyx-base)" stroke="var(--calyx-edge)" stroke-width="1"/>
+        <ellipse cx="461.0" cy="236.0" rx="44" ry="16.5" fill="var(--calyx-top)" stroke="var(--calyx-edge)" stroke-width="1"/>
+        <path d="M 432.9 222.0 Q 432.2 210.5, 431.9 204.5 L 435.2 204.5 Q 435.9 210.5, 439.1 222.0 Z" fill="var(--milky-stalk)" stroke="var(--milky-edge)" stroke-width="1.2" stroke-linejoin="round"/>
+        <ellipse cx="436.0" cy="222.0" rx="3.4" ry="1.4" fill="var(--calyx-top)" stroke="var(--calyx-edge)" stroke-width="0.8"/>
+        <circle cx="433.0" cy="199.0" r="7.6" fill="var(--milky-fill)" stroke="var(--milky-edge)" stroke-width="1.5"/>
+        <circle cx="434.1" cy="200.2" r="5.5" fill="var(--milky-shade)" opacity="0.65"/>
+        <circle cx="432.1" cy="197.9" r="4.4" fill="var(--milky-fill)" opacity="0.9"/>
+        <ellipse cx="430.6" cy="196.4" rx="2.0" ry="1.2" transform="rotate(-32 430.6 196.4)" fill="#FFFFFF" opacity="0.92"/>
+        <path d="M 469.3 222.0 Q 472.7 209.0, 473.5 202.6 L 477.4 202.6 Q 477.2 209.0, 476.7 222.0 Z" fill="var(--amb-stalk)" stroke="var(--amb-edge)" stroke-width="1.2" stroke-linejoin="round"/>
+        <ellipse cx="473.0" cy="222.0" rx="4.0" ry="1.6" fill="var(--calyx-top)" stroke="var(--calyx-edge)" stroke-width="0.8"/>
+        <circle cx="476.0" cy="196.0" r="9.2" fill="var(--amb-fill)" stroke="var(--amb-edge)" stroke-width="1.5"/>
+        <circle cx="477.3" cy="197.5" r="6.3" fill="var(--amb-core)" opacity="0.55"/>
+        <ellipse cx="473.1" cy="192.9" rx="2.3" ry="1.4" transform="rotate(-32 473.1 192.9)" fill="#FFF6E0" opacity="0.86"/>
+        <path d="M 449.4 221.0 Q 450.6 203.0, 450.8 193.8 L 455.6 193.8 Q 456.1 203.0, 458.6 221.0 Z" fill="var(--milky-stalk)" stroke="var(--milky-edge)" stroke-width="1.2" stroke-linejoin="round"/>
+        <ellipse cx="454.0" cy="221.0" rx="5.0" ry="2.0" fill="var(--calyx-top)" stroke="var(--calyx-edge)" stroke-width="0.8"/>
+        <circle cx="453.0" cy="185.0" r="12.2" fill="var(--milky-fill)" stroke="var(--milky-edge)" stroke-width="1.5"/>
+        <circle cx="454.7" cy="187.0" r="8.8" fill="var(--milky-shade)" opacity="0.65"/>
+        <circle cx="451.5" cy="183.3" r="7.1" fill="var(--milky-fill)" opacity="0.9"/>
+        <ellipse cx="449.1" cy="180.9" rx="3.2" ry="2.0" transform="rotate(-32 449.1 180.9)" fill="#FFFFFF" opacity="0.92"/>
+      </g>
+      <!-- Optical loupe ring + 4 subtle reticle ticks -->
+      <circle cx="455.0" cy="194.0" r="40.0" fill="none" stroke="var(--lens-ring)" stroke-width="1.8"/>
+      <line x1="455.0" y1="154.0" x2="455.0" y2="157.5" stroke="var(--lens-ring)" stroke-width="1.3"/>
+      <line x1="495.0" y1="194.0" x2="491.5" y2="194.0" stroke="var(--lens-ring)" stroke-width="1.3"/>
+      <line x1="415.0" y1="194.0" x2="418.5" y2="194.0" stroke="var(--lens-ring)" stroke-width="1.3"/>
+    
+    <text font-size="11.2" font-weight="800" fill="var(--ink)" x="455" y="252" text-anchor="middle">Ideales Erntefenster</text>
+    <text font-size="9.3" fill="var(--ink-2)" x="455" y="267" text-anchor="middle">Rund &amp; voll (&gt; 40 % überreif)</text>
+
+    <!-- Calyx & Supporting Harvest Clues Box -->
+    <rect x="24" y="288" width="512" height="46" rx="9" fill="var(--amber-soft)" stroke="var(--amber)" stroke-opacity="0.5"/>
+    <rect x="30" y="295" width="4" height="32" rx="2" fill="var(--amber)"/>
+    <text font-size="9.8" font-weight="800" fill="var(--amber-deep)" x="44" y="306.5">Immer an Blütenkelchen prüfen — nie an Zuckerblättern (reifen 1–2 Wochen früher)!</text>
+    <text font-size="9.5" fill="var(--ink-2)" x="44" y="324">Begleitzeichen: 70–90 % dunkle, eingerollte Blütenfäden · sinkender Wasserbedarf</text>
+  </g>
+
+  <!-- ZONE 2: CHRONOLOGICAL POST-HARVEST WORKFLOW (STEP 1 DRYING -> STEP 2 CURING) -->
+  <g id="drying-curing-workflow">
+    <line class="rule" x1="24" y1="348" x2="536" y2="348"/>
+    <text class="sec" x="24" y="367">2. VOM SCHNITT INS GLAS: LANGSAME TROCKNUNG → KONTROLLIERTES CURING</text>
+
+    <!-- Left Card: Step 1 Drying (60/60) (x=24..268, w=244) -->
+    <rect x="24" y="377" width="244" height="164" rx="9" fill="var(--surface)" stroke="var(--blue)" stroke-opacity="0.48"/>
+    <rect x="30" y="386" width="4" height="146" rx="2" fill="var(--blue)"/>
+    <!-- Upside-Down Hanging Branch Icon tucked cleanly in top-right (x=246, y=387..420) -->
+    <g transform="translate(247, 388)">
+      <line x1="-13" y1="0" x2="9" y2="0" stroke="var(--ink-3)" stroke-width="1.4" stroke-linecap="round"/>
+      <line x1="-2" y1="0" x2="-2" y2="23" stroke="var(--stem)" stroke-width="1.8" stroke-linecap="round"/>
+      <path d="M -2 7 L -8.5 13 M -2 10 L 5.5 16" stroke="var(--stem)" stroke-width="1.3" stroke-linecap="round"/>
+      <ellipse cx="-8.5" cy="15.5" rx="3.5" ry="5.0" fill="var(--bud-base)" stroke="var(--bud-edge)" stroke-width="0.8"/>
+      <ellipse cx="5.5" cy="18.5" rx="3.5" ry="5.0" fill="var(--bud-base)" stroke="var(--bud-edge)" stroke-width="0.8"/>
+      <ellipse cx="-2" cy="24" rx="4.5" ry="6.6" fill="var(--bud-mid)" stroke="var(--bud-edge)" stroke-width="0.9"/>
+    </g>
+    <text font-size="9.6" font-weight="800" letter-spacing="0.04em" fill="var(--blue)" x="42" y="396">SCHRITT 1 · TROCKNUNG (60/60)</text>
+    <text class="num" font-size="14" font-weight="800" fill="var(--ink)" x="42" y="416">18–20 °C · 55–60 % rF</text>
+    <text font-size="9.2" font-weight="600" fill="var(--ink-3)" x="42" y="431">10–14 Tage im Zelt (max. 62 %)</text>
+    <line class="rule" x1="42" y1="440" x2="254" y2="440"/>
+    <text font-size="9.6" fill="var(--ink)" x="42" y="458">•  Komplett dunkel · Umluft sanft (≤ 25 %)</text>
+    <text font-size="9.6" fill="var(--ink)" x="42" y="478">•  Trocken-Trimm schützt feine Terpene</text>
+    <text font-size="9.6" font-weight="700" fill="var(--green)" x="42" y="498">•  Einglasen: dünne Stängel knacken</text>
+    <text font-size="9.6" font-weight="700" fill="var(--coral)" x="42" y="518">•  Zu schnell (&lt; 5 Tage) → Heu-Geruch</text>
+
+    <!-- Flow Arrow between Step 1 & Step 2 -->
+    <line x1="272" y1="459" x2="283" y2="459" stroke="var(--ink-3)" stroke-width="1.6"/>
+    <polygon points="288,459 281,455 281,463" fill="var(--ink-3)"/>
+
+    <!-- Right Card: Step 2 Curing & Storage (x=292..536, w=244) -->
+    <rect x="292" y="377" width="244" height="164" rx="9" fill="var(--surface)" stroke="var(--purple)" stroke-opacity="0.48"/>
+    <rect x="298" y="386" width="4" height="146" rx="2" fill="var(--purple)"/>
+    <!-- Curing Glass Jar + Whole Buds + Hygrometer Icon cleanly in top-right (x=513, y=387..419) -->
+    <g transform="translate(513, 387)">
+      <rect x="-8.5" y="0" width="17" height="4.2" rx="1.5" fill="var(--jar-lid)"/>
+      <rect x="-11" y="4.8" width="22" height="26.5" rx="4" fill="var(--jar-glass)" stroke="var(--jar-edge)" stroke-width="1.3"/>
+      <circle cx="-4.2" cy="24.8" r="3.8" fill="var(--bud-base)" stroke="var(--bud-edge)" stroke-width="0.7"/>
+      <circle cx="3.8" cy="25.2" r="4.0" fill="var(--bud-mid)" stroke="var(--bud-edge)" stroke-width="0.7"/>
+      <circle cx="-0.5" cy="19.5" r="3.8" fill="var(--bud-mid)" stroke="var(--bud-edge)" stroke-width="0.7"/>
+      <rect x="-6" y="9.2" width="12" height="6.5" rx="1.5" fill="var(--surface-2)" stroke="var(--green)" stroke-width="0.8"/>
+      <circle cx="0" cy="12.4" r="1.3" fill="var(--green)"/>
+    </g>
+    <text font-size="9.6" font-weight="800" letter-spacing="0.04em" fill="var(--purple)" x="310" y="396">SCHRITT 2 · CURING &amp; LAGERUNG</text>
+    <text class="num" font-size="14" font-weight="800" fill="var(--ink)" x="310" y="416">58–62 % rF · 17–21 °C</text>
+    <text font-size="9.2" font-weight="600" fill="var(--ink-3)" x="310" y="431">2–8 Wochen (Lagerung: 15–20 °C)</text>
+    <line class="rule" x1="310" y1="440" x2="522" y2="440"/>
+    <text font-size="9.6" fill="var(--ink)" x="310" y="458">•  Gläser 70–75 % füllen + Hygrometer</text>
+    <text font-size="9.6" fill="var(--ink)" x="310" y="478">•  12–24 Std. auf Ausgleich warten</text>
+    <text font-size="9.6" fill="var(--ink-2)" x="310" y="498">•  Feuchtepacks erst ab ~58–64 % rF</text>
+    <text font-size="9.6" font-weight="700" fill="var(--green)" x="310" y="518">•  Ganze Blüten kühl &amp; dunkel lagern</text>
+  </g>
+
+  <!-- ZONE 3: JAR HYGROMETER ACTION GUIDE & WATER ACTIVITY (aw) -->
+  <g id="aw-scale">
+    <line class="rule" x1="24" y1="555" x2="536" y2="555"/>
+    <text class="sec" x="24" y="574">3. HYGROMETER-WEGWEISER IM GLAS &amp; WASSERAKTIVITÄT (aw)</text>
+
+    <!-- Z1: <55% -->
+    <rect x="24" y="585" width="118" height="72" rx="8" fill="var(--amber-soft)" stroke="var(--amber)" stroke-opacity="0.48"/>
+    <text class="num" font-size="11.5" font-weight="800" fill="var(--amber)" x="83" y="604" text-anchor="middle">&lt; 55 % rF</text>
+    <text class="num" font-size="9.6" font-weight="600" fill="var(--ink-3)" x="83" y="619" text-anchor="middle">aw &lt; 0,55</text>
+    <text font-size="9.8" font-weight="700" fill="var(--ink)" x="83" y="635" text-anchor="middle">Zu trocken</text>
+    <text font-size="9.3" fill="var(--ink-2)" x="83" y="649" text-anchor="middle">Nicht mehr lüften</text>
+
+    <!-- Z2: 58-62% Sweet Spot -->
+    <rect x="148" y="583" width="148" height="76" rx="8" fill="var(--green-soft)" stroke="var(--green)" stroke-width="1.6"/>
+    <text class="num" font-size="12.5" font-weight="800" fill="var(--green)" x="222" y="603" text-anchor="middle">58–62 % rF</text>
+    <text class="num" font-size="9.8" font-weight="700" fill="var(--ink)" x="222" y="619" text-anchor="middle">aw 0,58–0,62</text>
+    <text font-size="10.2" font-weight="800" fill="var(--green)" x="222" y="635" text-anchor="middle">Ideale Zone ✓</text>
+    <text font-size="9.4" font-weight="600" fill="var(--ink-2)" x="222" y="649" text-anchor="middle">Reifung &amp; Lagerung</text>
+
+    <!-- Z3: 64-68% Burp -->
+    <rect x="302" y="585" width="118" height="72" rx="8" fill="var(--blue-soft)" stroke="var(--blue)" stroke-opacity="0.52"/>
+    <text class="num" font-size="11.5" font-weight="800" fill="var(--blue)" x="361" y="604" text-anchor="middle">64–68 % rF</text>
+    <text class="num" font-size="9.6" font-weight="600" fill="var(--ink-3)" x="361" y="619" text-anchor="middle">aw 0,64–0,68</text>
+    <text font-size="9.8" font-weight="700" fill="var(--ink)" x="361" y="635" text-anchor="middle">Noch feucht</text>
+    <text font-size="9.3" font-weight="600" fill="var(--blue)" x="361" y="649" text-anchor="middle">10–15 Min. lüften</text>
+
+    <!-- Z4: >68% Mold -->
+    <rect x="426" y="585" width="110" height="72" rx="8" fill="var(--coral-soft)" stroke="var(--coral)" stroke-width="1.2"/>
+    <text class="num" font-size="11.5" font-weight="800" fill="var(--coral)" x="481" y="604" text-anchor="middle">&gt; 68 % rF</text>
+    <text class="num" font-size="9.6" font-weight="600" fill="var(--ink-3)" x="481" y="619" text-anchor="middle">aw &gt; 0,68</text>
+    <text font-size="9.8" font-weight="800" fill="var(--coral)" x="481" y="635" text-anchor="middle">Schimmelgefahr!</text>
+    <text font-size="9.3" font-weight="600" fill="var(--ink-2)" x="481" y="649" text-anchor="middle">2–6 Std. ausbreiten</text>
+
+    <!-- Color-coded Segmented Gauge Bar -->
+    <rect x="24" y="667" width="118" height="6" rx="3" fill="var(--amber)" opacity="0.45"/>
+    <rect x="148" y="667" width="148" height="6" rx="3" fill="var(--green)"/>
+    <rect x="302" y="667" width="118" height="6" rx="3" fill="var(--blue)" opacity="0.48"/>
+    <rect x="426" y="667" width="110" height="6" rx="3" fill="var(--coral)" opacity="0.58"/>
+    <circle class="eq-dot" cx="222" cy="670" r="5.5" fill="var(--green)" stroke="var(--bg)" stroke-width="1.8"/>
+    <text class="num" font-size="9.8" font-weight="600" fill="var(--ink-2)" x="280" y="689" text-anchor="middle">Im geschlossenen Glas (nach 12–24 Std.): aw = Glas-rF ÷ 100 · unter aw 0,60 wächst kein Schimmel</text>
+  </g>
+
+  <!-- ZONE 4: PRACTICAL MISTAKE PREVENTION & SCIENCE SUMMARY -->
+  <g id="footer-09">
+    <rect x="24" y="703" width="512" height="54" rx="9" fill="var(--surface)" stroke="var(--rule)"/>
+    <rect x="30" y="711" width="4" height="38" rx="2" fill="var(--green)"/>
+    <text font-size="9.8" font-weight="700" fill="var(--ink)" x="44" y="724">•  Kein Heiz-Entfeuchter direkt ins Trockenzelt (Abwärme &gt; 23 °C — Raum entfeuchten)</text>
+    <text font-size="9.7" fill="var(--ink-2)" x="44" y="743">•  Schimmel folgt aw (freies Wasser ≠ Gewichts-%) · CBN entsteht durch Licht &amp; Wärme</text>
+  </g>
+</svg>

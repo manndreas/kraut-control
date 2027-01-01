@@ -192,7 +192,7 @@ Implementiert in [`engine/fusion.py`](../../../custom_components/kraut_control/e
 
 ## PI-Abluftregler, Hysterese, Umluft & deterministische Prioritäten
 
-![Deterministisches P0-P4-Prioritätenschema und Taupunktschutz mit Pre-Dark-Purge](../../images/guide/ch15-priority-stack-and-dewpoint.svg)
+![Deterministisches P0-P4-Prioritätenschema und Taupunktschutz mit Pre-Dark-Purge](../../images/guide/ch15-priority-stack-and-dewpoint-de.svg)
 
 Implementiert in [`engine/exhaust_and_air.py`](../../../custom_components/kraut_control/engine/exhaust_and_air.py) (orchestriert von [`engine/climate_plan.py`](../../../custom_components/kraut_control/engine/climate_plan.py)), [`engine/appliances.py`](../../../custom_components/kraut_control/engine/appliances.py), [`engine/cycle_guards.py`](../../../custom_components/kraut_control/engine/cycle_guards.py) und [`engine/arbiter.py`](../../../custom_components/kraut_control/engine/arbiter.py).
 

@@ -24,7 +24,7 @@ Indoor growing has a rich DIY tradition where advice traveled by word of mouth f
 
 ## Evidence-Based Reality Check
 
-![Horticultural evidence hierarchy and myth-check overview](../../images/guide/ch14-evidence-hierarchy.svg)
+![Horticultural evidence hierarchy and myth-check overview](../../images/guide/ch14-evidence-hierarchy-en.svg)
 
 | Popular Claim (“Bro-Science”) | Verdict | Evidence Level | Why People Believed It & What Science Shows |
 | --- | --- | --- | --- |

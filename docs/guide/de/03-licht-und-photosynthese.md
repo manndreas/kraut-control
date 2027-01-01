@@ -39,7 +39,7 @@ Produktnamen wie „1.000 W Equivalent“ lassen sich getrost ignorieren – en
 
 ## PAR, PPFD & Daily Light Integral (DLI)
 
-![PPFD-Verteilung am Blätterdach, Lampenabstand und DLI-Kurven für 18 Std. vs. 12 Std.](../../images/guide/ch03-ppfd-dli-distance.svg)
+![PPFD-Verteilung am Blätterdach, Lampenabstand und DLI-Kurven für 18 Std. vs. 12 Std.](../../images/guide/ch03-ppfd-dli-distance-de.svg)
 
 - **PAR (Photosynthetisch aktive Strahlung, `400–700 nm`):** Der Wellenlängenbereich, den Chlorophyll und Carotinoide für die Photosynthese nutzen – historisch abgeleitet aus den Quantenausbeute- und Wirkungsspektren von Kulturpflanzen (McCree, 1972). Lumen messen dagegen die für das menschliche Auge sichtbare Helligkeit (mit Spitze bei `555 nm` Grün), nicht die pflanzenwirksamen Photonen.
 - **PPFD (`µmol/m²/s`):** Die momentane Photonenmenge pro Quadratmeter und Sekunde auf dem Blätterdach – vergleichbar mit der Regenstärke in `mm/Stunde`.

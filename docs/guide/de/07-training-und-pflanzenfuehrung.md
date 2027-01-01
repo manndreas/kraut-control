@@ -56,7 +56,7 @@ Bei untrainiertem Kraut hemmt die aktiv wachsende Hauptspitze den Austrieb tiefe
 
 ## Trainingsmethoden im Vergleich
 
-![Grafische Übersicht zu LST, Topping, SCROG und Lollipopping](../../images/guide/ch07-canopy-training-methods.svg)
+![Grafische Übersicht zu LST, Topping, SCROG und Lollipopping](../../images/guide/ch07-canopy-training-methods-de.svg)
 
 | Methode | Stresslevel | Bester Zeitpunkt | Wirkung | Ideal für |
 | --- | --- | --- | --- | --- |

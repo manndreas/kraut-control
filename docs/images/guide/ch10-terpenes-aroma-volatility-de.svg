@@ -1,0 +1,318 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 560 954" width="560" height="954" role="img" aria-labelledby="svg-title svg-desc">
+  <title id="svg-title">Aromastoffe, Flüchtigkeit &amp; Verdampfung</title>
+  <desc id="svg-desc">Warum leichte Kopfnoten zuerst verfliegen und wie Klima &amp; Temperatur das Aroma schützen</desc>
+  <style><![CDATA[
+    :root {
+      --bg: #FAF9F5;
+      --surface: #F2F0E8;
+      --surface-2: #FFFFFF;
+      --pill-bg: #FFFFFF;
+      --track: #E2DFD3;
+      --ink: #1C231F;
+      --ink-2: #4A554F;
+      --ink-3: #68736D;
+      --rule: #DCD9CE;
+      --grid: #E6E3D9;
+      --green: #2F6F4E;
+      --green-soft: #E3EFE8;
+      --teal: #24706B;
+      --teal-soft: #DFEFEF;
+      --amber: #C48323;
+      --amber-soft: #FAF0DC;
+      --amber-deep: #9A6212;
+      --blue: #2E6B8A;
+      --blue-soft: #E3EFF5;
+      --coral: #C2533E;
+      --coral-soft: #FAE8E4;
+      --purple: #6A5289;
+      --purple-soft: #EFEBF5;
+      --gland-card: #F3F1E8;
+      --calyx-fill: #2E6B49;
+      --calyx-shade: #215136;
+      --calyx-edge: #1A442D;
+      --antho-dot: #7D4E96;
+      --stalk-fill: #D8E6DC;
+      --stalk-edge: #3B7A57;
+      --resin-outer: #DFA13B;
+      --resin-inner: #F3C76B;
+      --resin-edge: #9A6212;
+      --resin-glint: #FFFDF7;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #151917;
+        --surface: #1D2320;
+        --surface-2: #252D29;
+        --pill-bg: #262F2B;
+        --track: #2D3732;
+        --ink: #ECEEEB;
+        --ink-2: #B8C2BC;
+        --ink-3: #8D9993;
+        --rule: #2E3732;
+        --grid: #27302B;
+        --green: #5BB885;
+        --green-soft: #1C3327;
+        --teal: #5AC2BA;
+        --teal-soft: #16302F;
+        --amber: #E5A645;
+        --amber-soft: #332714;
+        --amber-deep: #F0B85C;
+        --blue: #62A8CC;
+        --blue-soft: #182C36;
+        --coral: #E07560;
+        --coral-soft: #361E1A;
+        --purple: #A58CC7;
+        --purple-soft: #261F30;
+        --gland-card: #1A211E;
+        --calyx-fill: #31724E;
+        --calyx-shade: #235539;
+        --calyx-edge: #133321;
+        --antho-dot: #A374C9;
+        --stalk-fill: #365845;
+        --stalk-edge: #4E8E6B;
+        --resin-outer: #C98A29;
+        --resin-inner: #E4AC4F;
+        --resin-edge: #754B0E;
+        --resin-glint: #FFF6E0;
+      }
+    }
+    svg {
+      font-family: system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+      text-rendering: geometricPrecision;
+    }
+    .bg { fill: var(--bg); }
+    .surface { fill: var(--surface); }
+    .surface2 { fill: var(--surface-2); }
+    .ink { fill: var(--ink); }
+    .ink2 { fill: var(--ink-2); }
+    .ink3 { fill: var(--ink-3); }
+    .rule { stroke: var(--rule); stroke-width: 1; fill: none; }
+    .grid { stroke: var(--grid); stroke-width: 1; fill: none; }
+    .tag { font-size: 10.5px; font-weight: 700; letter-spacing: 0.08em; fill: var(--green); text-transform: uppercase; }
+    .title { font-size: 18.5px; font-weight: 700; fill: var(--ink); letter-spacing: -0.015em; }
+    .subtitle { font-size: 11.3px; fill: var(--ink-2); }
+    .sec { font-size: 9.8px; font-weight: 700; letter-spacing: 0.055em; fill: var(--ink-3); text-transform: uppercase; }
+    .num { font-variant-numeric: tabular-nums; }
+    
+    @keyframes floatUp10 {
+      0%, 100% { transform: translateY(0px); opacity: 0.94; }
+      50% { transform: translateY(-3.5px); opacity: 0.58; }
+    }
+    @keyframes flowStep10 { to { stroke-dashoffset: -12; } }
+    .vol-rise { animation: floatUp10 3.6s ease-in-out infinite; }
+    .pipe-arr { stroke-dasharray: 3 3; animation: flowStep10 1.8s linear infinite; }
+    
+    @media (prefers-reduced-motion: reduce) {
+      * { animation: none !important; transition: none !important; }
+    }
+    ]]></style>
+  <rect class="bg" x="0" y="0" width="560" height="954" rx="14"/>
+  <rect x="0.5" y="0.5" width="559" height="953" rx="13.5" fill="none" stroke="var(--rule)" stroke-width="1"/>
+
+  <g id="header">
+    <text class="tag" x="24" y="30">KAPITEL 10 · TERPENE, AROMA &amp; GENUSSWISSENSCHAFT</text>
+    <text class="title" x="24" y="54">Aromastoffe, Flüchtigkeit &amp; Verdampfung</text>
+    <text class="subtitle" x="24" y="73">Warum leichte Kopfnoten zuerst verfliegen und wie Klima &amp; Temperatur das Aroma schützen</text>
+    <line class="rule" x1="24" y1="86" x2="536" y2="86"/>
+  </g>
+  <!-- ZONE 1: TRICHOME RESIN GLAND ILLUSTRATION + 3 COMPOUND GROUP CARDS -->
+  <g id="aroma-groups">
+    <text class="sec" x="24" y="106">1. WORAUF AROMA BERUHT — KOPFNOTEN, BASISNOTEN &amp; FARBSTOFFE</text>
+
+    <!-- Left Visual Card: Botanical Resin Gland (x=24..164, y=114..238) -->
+    <rect x="24" y="114" width="140" height="124" rx="9" fill="var(--gland-card)" stroke="var(--rule)"/>
+
+    <!-- Volatile top-note molecules floating upward from resin head -->
+    <text font-size="8.6" font-weight="700" fill="var(--amber-deep)" x="90" y="125" text-anchor="middle">Kopfnoten ↑</text>
+    <g class="vol-rise">
+      <circle cx="68" cy="136" r="3.2" fill="var(--coral)"/>
+      <circle cx="90" cy="131" r="3.5" fill="var(--amber)"/>
+      <circle cx="112" cy="137" r="3.0" fill="var(--green)"/>
+      <path d="M 68 147 L 68 142 M 90 143 L 90 137 M 112 147 L 112 142" stroke="var(--amber)" stroke-width="1.2" stroke-linecap="round" opacity="0.75"/>
+    </g>
+
+    <!-- Calyx green leaf bract base + non-volatile purple anthocyanin pigment dots -->
+    <path d="M 40 215 Q 66 205, 90 207 Q 114 205, 140 215 L 140 221 Q 90 211, 40 221 Z" fill="var(--calyx-fill)" stroke="var(--calyx-edge)" stroke-width="0.95"/>
+    <path d="M 40 218 Q 90 209, 140 218 L 140 221 Q 90 212, 40 221 Z" fill="var(--calyx-shade)" opacity="0.5"/>
+    <circle cx="58" cy="214.5" r="2.3" fill="var(--antho-dot)"/>
+    <circle cx="122" cy="214.5" r="2.3" fill="var(--antho-dot)"/>
+
+    <!-- Trichome stalk -->
+    <path d="M 80 209 C 82 197, 84 187, 84.5 178 L 95.5 178 C 96 187, 98 197, 100 209 Z" fill="var(--stalk-fill)" stroke="var(--stalk-edge)" stroke-width="1.3" stroke-linejoin="round"/>
+
+    <!-- Golden-amber resin gland head with heavy base-note dots anchored inside -->
+    <circle cx="90" cy="164" r="17.5" fill="var(--resin-outer)" stroke="var(--resin-edge)" stroke-width="1.6"/>
+    <circle cx="88" cy="162" r="12" fill="var(--resin-inner)" opacity="0.75"/>
+    <circle cx="83" cy="156" r="3.4" fill="var(--resin-glint)" opacity="0.84"/>
+    <circle cx="84" cy="172" r="2.7" fill="var(--purple)" stroke="var(--resin-edge)" stroke-width="0.6"/>
+    <circle cx="93" cy="174" r="2.5" fill="var(--purple)" stroke="var(--resin-edge)" stroke-width="0.6"/>
+    <circle cx="99" cy="169" r="2.4" fill="var(--purple)" stroke="var(--resin-edge)" stroke-width="0.6"/>
+    <line x1="104" y1="172" x2="117" y2="172" stroke="var(--purple)" stroke-width="1" stroke-dasharray="2 1.5"/>
+    <text font-size="8.4" font-weight="700" fill="var(--purple)" x="134" y="175" text-anchor="middle">Basis</text>
+
+    <text font-size="8.6" font-weight="700" fill="var(--ink-2)" x="94" y="232.5" text-anchor="middle">Harzdrüse (Trichom)</text>
+
+    <!-- Right Stack: 3 Plain-Language Compound Group Cards -->
+    <rect x="174" y="114" width="362" height="38" rx="7.5" fill="var(--surface)" stroke="var(--coral)" stroke-opacity="0.45"/>
+    <rect x="180" y="120" width="3.5" height="26" rx="1.75" fill="var(--coral)"/>
+    <text font-size="10.0" font-weight="800" fill="var(--coral)" x="191" y="129.5">Schwefelstoffe (VSCs) &amp; Ester — Charakter-Spuren</text>
+    <text font-size="9.1" fill="var(--ink-2)" x="191" y="144">Prägen schon in Spuren „Skunk/Gas“ &amp; Frucht · extrem flüchtig</text>
+
+    <rect x="174" y="157" width="362" height="38" rx="7.5" fill="var(--surface)" stroke="var(--amber)" stroke-opacity="0.45"/>
+    <rect x="180" y="163" width="3.5" height="26" rx="1.75" fill="var(--amber)"/>
+    <text font-size="10.0" font-weight="800" fill="var(--amber-deep)" x="191" y="172.5">Monoterpene — leichte Kopfnoten (verfliegen zuerst)</text>
+    <text font-size="9.1" fill="var(--ink-2)" x="191" y="187">Kiefer, Zitrus, Mango · empfindlich bei Hitze &amp; schneller Trocknung</text>
+
+    <rect x="174" y="200" width="362" height="38" rx="7.5" fill="var(--surface)" stroke="var(--purple)" stroke-opacity="0.45"/>
+    <rect x="180" y="206" width="3.5" height="26" rx="1.75" fill="var(--purple)"/>
+    <text font-size="10.0" font-weight="800" fill="var(--purple)" x="191" y="215.5">Sesquiterpene — schwere Basisnoten (+ Blütenfarbe)</text>
+    <text font-size="9.1" fill="var(--ink-2)" x="191" y="230">Pfeffer, Holz &amp; Hopfen bleiben stabil · Lila (Anthocyane) ist geruchlos</text>
+  </g>
+
+  <!-- ZONE 2: 8 KEY AROMA COMPOUNDS & HEAT-LOSS RISK -->
+  <g id="aroma-table">
+    <line class="rule" x1="24" y1="251" x2="536" y2="251"/>
+    <text class="sec" x="24" y="269">2. DIE 8 SCHLÜSSEL-AROMASTOFFE &amp; IHR VERLUSTRISIKO BEI WÄRME</text>
+
+    <text font-size="9.2" font-weight="700" fill="var(--ink-3)" x="33" y="283">Aromastoff</text>
+    <text font-size="9.2" font-weight="700" fill="var(--ink-3)" x="192" y="283" text-anchor="middle">Stoffgruppe</text>
+    <text font-size="9.2" font-weight="700" fill="var(--ink-3)" x="244" y="283">Verlustrisiko</text>
+    <text font-size="9.2" font-weight="700" fill="var(--ink-3)" x="346" y="283">Typische Duftnote</text>
+    <text font-size="9.2" font-weight="700" fill="var(--ink-3)" x="526" y="283" text-anchor="end">Siedepunkt</text>
+
+    
+    <rect x="24" y="288.0" width="512" height="26.5" rx="5.5" fill="var(--surface)"/>
+    <text font-size="10.2" font-weight="700" fill="var(--ink)" x="33" y="305.2">Prenylthiol (3MBT)</text>
+    <rect x="150" y="292.2" width="84" height="18" rx="9" fill="var(--coral-soft)" stroke="var(--coral)" stroke-opacity="0.55"/>
+    <text font-size="8.6" font-weight="700" fill="var(--coral)" x="192" y="304.2" text-anchor="middle">Schwefel (VSC)</text>
+    <rect x="244" y="297.2" width="92" height="8" rx="4" fill="var(--track)"/>
+    <rect x="244" y="297.2" width="88" height="8" rx="4" fill="var(--coral)"/>
+    <text font-size="9.7" font-weight="500" fill="var(--ink-2)" x="346" y="305.2">Skunk, Gas, Diesel</text>
+    <text class="num" font-size="10.0" font-weight="700" fill="var(--ink)" x="526" y="305.2" text-anchor="end">~126 °C</text>
+    <rect x="24" y="317.5" width="512" height="26.5" rx="5.5" fill="var(--bg)"/>
+    <text font-size="10.2" font-weight="700" fill="var(--ink)" x="33" y="334.7">α-Pinen</text>
+    <rect x="150" y="321.7" width="84" height="18" rx="9" fill="var(--amber-soft)" stroke="var(--amber)" stroke-opacity="0.55"/>
+    <text font-size="8.6" font-weight="700" fill="var(--amber)" x="192" y="333.7" text-anchor="middle">Monoterpen</text>
+    <rect x="244" y="326.7" width="92" height="8" rx="4" fill="var(--track)"/>
+    <rect x="244" y="326.7" width="78" height="8" rx="4" fill="var(--amber)"/>
+    <text font-size="9.7" font-weight="500" fill="var(--ink-2)" x="346" y="334.7">Kiefer, Nadelwald, Harz</text>
+    <text class="num" font-size="10.0" font-weight="700" fill="var(--ink)" x="526" y="334.7" text-anchor="end">~155 °C</text>
+    <rect x="24" y="347.0" width="512" height="26.5" rx="5.5" fill="var(--surface)"/>
+    <text font-size="10.2" font-weight="700" fill="var(--ink)" x="33" y="364.2">β-Myrcen</text>
+    <rect x="150" y="351.2" width="84" height="18" rx="9" fill="var(--amber-soft)" stroke="var(--amber)" stroke-opacity="0.55"/>
+    <text font-size="8.6" font-weight="700" fill="var(--amber)" x="192" y="363.2" text-anchor="middle">Monoterpen</text>
+    <rect x="244" y="356.2" width="92" height="8" rx="4" fill="var(--track)"/>
+    <rect x="244" y="356.2" width="73" height="8" rx="4" fill="var(--amber)"/>
+    <text font-size="9.7" font-weight="500" fill="var(--ink-2)" x="346" y="364.2">Erdig, Mango, Kräuter</text>
+    <text class="num" font-size="10.0" font-weight="700" fill="var(--ink)" x="526" y="364.2" text-anchor="end">~167 °C</text>
+    <rect x="24" y="376.5" width="512" height="26.5" rx="5.5" fill="var(--bg)"/>
+    <text font-size="10.2" font-weight="700" fill="var(--ink)" x="33" y="393.7">D-Limonen</text>
+    <rect x="150" y="380.7" width="84" height="18" rx="9" fill="var(--green-soft)" stroke="var(--green)" stroke-opacity="0.55"/>
+    <text font-size="8.6" font-weight="700" fill="var(--green)" x="192" y="392.7" text-anchor="middle">Monoterpen</text>
+    <rect x="244" y="385.7" width="92" height="8" rx="4" fill="var(--track)"/>
+    <rect x="244" y="385.7" width="66" height="8" rx="4" fill="var(--green)"/>
+    <text font-size="9.7" font-weight="500" fill="var(--ink-2)" x="346" y="393.7">Zitrone, Orangenschale</text>
+    <text class="num" font-size="10.0" font-weight="700" fill="var(--ink)" x="526" y="393.7" text-anchor="end">~176 °C</text>
+    <rect x="24" y="406.0" width="512" height="26.5" rx="5.5" fill="var(--surface)"/>
+    <text font-size="10.2" font-weight="700" fill="var(--ink)" x="33" y="423.2">Terpinolen</text>
+    <rect x="150" y="410.2" width="84" height="18" rx="9" fill="var(--teal-soft)" stroke="var(--teal)" stroke-opacity="0.55"/>
+    <text font-size="8.6" font-weight="700" fill="var(--teal)" x="192" y="422.2" text-anchor="middle">Monoterpen</text>
+    <rect x="244" y="415.2" width="92" height="8" rx="4" fill="var(--track)"/>
+    <rect x="244" y="415.2" width="60" height="8" rx="4" fill="var(--teal)"/>
+    <text font-size="9.7" font-weight="500" fill="var(--ink-2)" x="346" y="423.2">Frisch, fruchtig, Haze</text>
+    <text class="num" font-size="10.0" font-weight="700" fill="var(--ink)" x="526" y="423.2" text-anchor="end">~185 °C</text>
+    <rect x="24" y="435.5" width="512" height="26.5" rx="5.5" fill="var(--bg)"/>
+    <text font-size="10.2" font-weight="700" fill="var(--ink)" x="33" y="452.7">Linalool</text>
+    <rect x="150" y="439.7" width="84" height="18" rx="9" fill="var(--blue-soft)" stroke="var(--blue)" stroke-opacity="0.55"/>
+    <text font-size="8.6" font-weight="700" fill="var(--blue)" x="192" y="451.7" text-anchor="middle">Monoterpen</text>
+    <rect x="244" y="444.7" width="92" height="8" rx="4" fill="var(--track)"/>
+    <rect x="244" y="444.7" width="50" height="8" rx="4" fill="var(--blue)"/>
+    <text font-size="9.7" font-weight="500" fill="var(--ink-2)" x="346" y="452.7">Lavendel, blumig-mild</text>
+    <text class="num" font-size="10.0" font-weight="700" fill="var(--ink)" x="526" y="452.7" text-anchor="end">~198 °C</text>
+    <rect x="24" y="465.0" width="512" height="26.5" rx="5.5" fill="var(--surface)"/>
+    <text font-size="10.2" font-weight="700" fill="var(--ink)" x="33" y="482.2">β-Caryophyllen</text>
+    <rect x="150" y="469.2" width="84" height="18" rx="9" fill="var(--purple-soft)" stroke="var(--purple)" stroke-opacity="0.55"/>
+    <text font-size="8.6" font-weight="700" fill="var(--purple)" x="192" y="481.2" text-anchor="middle">Sesquiterpen</text>
+    <rect x="244" y="474.2" width="92" height="8" rx="4" fill="var(--track)"/>
+    <rect x="244" y="474.2" width="26" height="8" rx="4" fill="var(--purple)"/>
+    <text font-size="9.7" font-weight="500" fill="var(--ink-2)" x="346" y="482.2">Schwarzer Pfeffer, Nelke</text>
+    <text class="num" font-size="10.0" font-weight="700" fill="var(--ink)" x="526" y="482.2" text-anchor="end">~263 °C</text>
+    <rect x="24" y="494.5" width="512" height="26.5" rx="5.5" fill="var(--bg)"/>
+    <text font-size="10.2" font-weight="700" fill="var(--ink)" x="33" y="511.7">α-Humulen</text>
+    <rect x="150" y="498.7" width="84" height="18" rx="9" fill="var(--purple-soft)" stroke="var(--purple)" stroke-opacity="0.55"/>
+    <text font-size="8.6" font-weight="700" fill="var(--purple)" x="192" y="510.7" text-anchor="middle">Sesquiterpen</text>
+    <rect x="244" y="503.7" width="92" height="8" rx="4" fill="var(--track)"/>
+    <rect x="244" y="503.7" width="20" height="8" rx="4" fill="var(--purple)"/>
+    <text font-size="9.7" font-weight="500" fill="var(--ink-2)" x="346" y="511.7">Holzig, trockener Hopfen</text>
+    <text class="num" font-size="10.0" font-weight="700" fill="var(--ink)" x="526" y="511.7" text-anchor="end">~276 °C</text>
+    <text font-size="9.1" fill="var(--ink-3)" x="24" y="538">Siedepunkte bei normalem Luftdruck — keine Vakuumwerte (wie 119 °C bei Caryophyllen oder 157 °C bei THC).</text>
+  </g>
+
+  <!-- ZONE 3: VAPORIZATION WINDOWS VS COMBUSTION -->
+  <g id="vapor-windows">
+    <line class="rule" x1="24" y1="551" x2="536" y2="551"/>
+    <text class="sec" x="24" y="569">3. TEMPERATURZONEN BEIM VERDAMPFEN VS. VERBRENNEN</text>
+    
+    <rect x="24" y="582" width="512" height="35" rx="8" fill="var(--blue-soft)" stroke="var(--blue)" stroke-opacity="0.55" stroke-width="1"/>
+    <rect x="33" y="588.5" width="84" height="22" rx="11" fill="var(--pill-bg)" stroke="var(--blue)" stroke-width="1.1"/>
+    <text class="num" font-size="10.2" font-weight="800" fill="var(--blue)" x="75" y="603" text-anchor="middle">160–175 °C</text>
+    <text font-size="10.7" font-weight="800" fill="var(--ink)" x="128" y="597">Frische Kopfnoten</text>
+    <text font-size="9.4" fill="var(--ink-2)" x="128" y="610.8">Monoterpene &amp; Schwefelstoffe lösen sich zuerst · feiner Duft, wenig THC</text>
+    <rect x="24" y="622" width="512" height="35" rx="8" fill="var(--green-soft)" stroke="var(--green)" stroke-opacity="0.55" stroke-width="1.5"/>
+    <rect x="33" y="628.5" width="84" height="22" rx="11" fill="var(--pill-bg)" stroke="var(--green)" stroke-width="1.1"/>
+    <text class="num" font-size="10.2" font-weight="800" fill="var(--green)" x="75" y="643" text-anchor="middle">180–195 °C</text>
+    <text font-size="10.7" font-weight="800" fill="var(--ink)" x="128" y="637">Allround-Optimum ★</text>
+    <text font-size="9.4" fill="var(--ink-2)" x="128" y="650.8">Schnelle Aktivierung (THCA → THC, CBDA → CBD) bei vollem Aroma &amp; Milde</text>
+    <rect x="24" y="662" width="512" height="35" rx="8" fill="var(--amber-soft)" stroke="var(--amber)" stroke-opacity="0.55" stroke-width="1"/>
+    <rect x="33" y="668.5" width="84" height="22" rx="11" fill="var(--pill-bg)" stroke="var(--amber)" stroke-width="1.1"/>
+    <text class="num" font-size="10.2" font-weight="800" fill="var(--amber)" x="75" y="683" text-anchor="middle">200–215 °C</text>
+    <text font-size="10.7" font-weight="800" fill="var(--ink)" x="128" y="677">Kräftig &amp; Basisnoten</text>
+    <text font-size="9.4" fill="var(--ink-2)" x="128" y="690.8">Hohe Wirkstoff-Ausbeute + schwere Sesquiterpene · dichter Dampf, Röstnoten</text>
+    <rect x="24" y="702" width="512" height="35" rx="8" fill="var(--coral-soft)" stroke="var(--coral)" stroke-opacity="0.55" stroke-width="1"/>
+    <rect x="33" y="708.5" width="84" height="22" rx="11" fill="var(--pill-bg)" stroke="var(--coral)" stroke-width="1.1"/>
+    <text class="num" font-size="10.2" font-weight="800" fill="var(--coral)" x="75" y="723" text-anchor="middle">&gt; 230 °C</text>
+    <text font-size="10.7" font-weight="800" fill="var(--ink)" x="128" y="717">Verkohlung &amp; Rauch (&gt; 600 °C)</text>
+    <text font-size="9.4" fill="var(--ink-2)" x="128" y="730.8">Pflanzengewebe verkohlt / verbrennt · feine Aromen zerfallen in Reizstoffe</text>
+    <text font-size="9.2" font-weight="600" fill="var(--ink-2)" x="24" y="754">Dampfdruck-Prinzip: Verdampfung klappt weit unter dem Siedepunkt — genau wie Wäsche bei 20 °C trocknet.</text>
+  </g>
+
+  <!-- ZONE 4: 3-STAGE AROMA PRESERVATION PIPELINE + REALITY CHECK -->
+  <g id="preservation-pipeline">
+    <line class="rule" x1="24" y1="768" x2="536" y2="768"/>
+    <text class="sec" x="24" y="786">4. AROMA SCHÜTZEN VON DER SPÄTBLÜTE BIS INS LAGERGLAS</text>
+
+    <!-- Card 1: Late Flower -->
+    <rect x="24" y="796" width="158" height="72" rx="8" fill="var(--surface)" stroke="var(--blue)" stroke-opacity="0.45"/>
+    <text font-size="10.3" font-weight="800" fill="var(--blue)" x="103" y="813" text-anchor="middle">1. Kühle Spätblüte</text>
+    <text class="num" font-size="9.1" font-weight="700" fill="var(--ink)" x="103" y="830" text-anchor="middle">22–24 °C Tag · 18–20 °C Nacht</text>
+    <text class="num" font-size="8.9" fill="var(--ink-2)" x="103" y="844" text-anchor="middle">Licht sanft (35–45 DLI)</text>
+    <text font-size="8.0" font-weight="600" fill="var(--blue)" x="103" y="858" text-anchor="middle">Bremst Ausgasen am Kelch</text>
+
+    <line class="pipe-arr" x1="185" y1="832" x2="196" y2="832" stroke="var(--ink-3)" stroke-width="1.6"/>
+    <polygon points="200,832 194,828.5 194,835.5" fill="var(--ink-3)"/>
+
+    <!-- Card 2: 60/60 Drying -->
+    <rect x="201" y="796" width="158" height="72" rx="8" fill="var(--surface)" stroke="var(--green)" stroke-opacity="0.5"/>
+    <text font-size="10.3" font-weight="800" fill="var(--green)" x="280" y="813" text-anchor="middle">2. 60/60-Trocknung</text>
+    <text class="num" font-size="9.1" font-weight="700" fill="var(--ink)" x="280" y="830" text-anchor="middle">18–20 °C · 55–60 % rF</text>
+    <text class="num" font-size="8.9" fill="var(--ink-2)" x="280" y="844" text-anchor="middle">10–14 d · dunkel · Trocken-Trimm</text>
+    <text font-size="8.0" font-weight="700" fill="var(--coral)" x="280" y="858" text-anchor="middle">&lt; 5 d / zu warm = Heu-Geruch</text>
+
+    <line class="pipe-arr" x1="362" y1="832" x2="373" y2="832" stroke="var(--ink-3)" stroke-width="1.6"/>
+    <polygon points="377,832 371,828.5 371,835.5" fill="var(--ink-3)"/>
+
+    <!-- Card 3: Curing & Storage -->
+    <rect x="378" y="796" width="158" height="72" rx="8" fill="var(--surface)" stroke="var(--purple)" stroke-opacity="0.45"/>
+    <text font-size="10.3" font-weight="800" fill="var(--purple)" x="457" y="813" text-anchor="middle">3. Curing &amp; Lagerung</text>
+    <text class="num" font-size="9.1" font-weight="700" fill="var(--ink)" x="457" y="830" text-anchor="middle">58–62 % rF · kühl (15–20 °C)</text>
+    <text font-size="8.9" fill="var(--ink-2)" x="457" y="844" text-anchor="middle">Ganze Blüten · dunkel &amp; luftdicht</text>
+    <text font-size="8.0" font-weight="700" fill="var(--coral)" x="457" y="858" text-anchor="middle">&gt; 68 % rF = Ammoniak / Schimmel</text>
+
+    <!-- Reality-Check Strip (Booster & Entourage) -->
+    <rect x="24" y="880" width="512" height="50" rx="9" fill="var(--surface)" stroke="var(--rule)"/>
+    <rect x="30" y="888" width="4" height="34" rx="2" fill="var(--purple)"/>
+    <text font-size="9.4" font-weight="700" fill="var(--ink)" x="42" y="901">•  Praxis-Fakt: Kühle Spätblüte &amp; 60/60-Trocknung zählen — „Terpen-Booster“ liefern kein Aroma.</text>
+    <text font-size="9.3" fill="var(--ink-2)" x="42" y="918">•  Entourage-Effekt: Einzelne Synergien belegt (z. B. Limonen + THC), aber keine starre Wirkung.</text>
+  </g>
+</svg>

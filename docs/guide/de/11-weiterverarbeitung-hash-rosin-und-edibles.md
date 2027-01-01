@@ -29,7 +29,7 @@ Nach einer guten Ernte bleibt fast immer mehr übrig als nur die großen Hauptbl
 
 ## Ausgangsmaterial & strikte Sicherheitsgrenze
 
-![Trichomkopf-Größen, lösungsmittelfreie Verfahren (Dry Sift, Bubble Hash, Rosin) und Zeitverlauf nach Anwendungsform](../../images/guide/ch11-solventless-processing-edibles.svg)
+![Trichomkopf-Größen, lösungsmittelfreie Verfahren (Dry Sift, Bubble Hash, Rosin) und Zeitverlauf nach Anwendungsform](../../images/guide/ch11-solventless-processing-edibles-de.svg)
 
 Eine alte Verarbeitungsregel stimmt physikalisch immer: **„Fire in, fire out“** – keine Methode macht aus verschimmelten, übertrockneten oder stark mit Spritzmitteln belasteten Blüten ein gutes Konzentrat. Verschimmeltes Material darf *niemals* weiterverarbeitet werden, da Pilzsporen und Mykotoxine durch Siebe, Pressen und Backöfen hindurch bestehen bleiben können.
 

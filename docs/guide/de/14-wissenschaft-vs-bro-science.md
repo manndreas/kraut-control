@@ -24,7 +24,7 @@ Die Indoor-Grow-Szene hat eine lange DIY-Tradition, in der Wissen jahrzehntelang
 
 ## Faktencheck beliebter Mythen
 
-![Wissenschaftliche Evidenz-Pyramide und Faktencheck gängiger Grow-Mythen](../../images/guide/ch14-evidence-hierarchy.svg)
+![Wissenschaftliche Evidenz-Pyramide und Faktencheck gängiger Grow-Mythen](../../images/guide/ch14-evidence-hierarchy-de.svg)
 
 | Beliebte Behauptung („Bro-Science“) | Urteil | Evidenzstufe | Warum sie entstand & was die Wissenschaft zeigt |
 | --- | --- | --- | --- |

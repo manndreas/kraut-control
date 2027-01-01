@@ -39,7 +39,7 @@ Ein konkretes Rechenbeispiel macht den Unterschied sofort greifbar (Alduchov & E
 
 ## Was ist Blatt-VPD und warum ist er entscheidend
 
-![Blatt-VPD-Karte und gekoppelter 3-Zonen-Luftaustausch (g/m³)](../../images/guide/ch04-vpd-coupled-climate.svg)
+![Blatt-VPD-Karte und gekoppelter 3-Zonen-Luftaustausch (g/m³)](../../images/guide/ch04-vpd-coupled-climate-de.svg)
 
 Ein steigender VPD erhöht den Verdunstungssog an den Spaltöffnungen (Stomata), bis diese sich zum Schutz vor Wasserstress schließen (Grossiord et al., 2020).
 

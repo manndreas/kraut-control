@@ -39,7 +39,7 @@ One worked example makes the coupling immediately clear (Alduchov & Eskridge, 19
 
 ## What Is Leaf VPD and Why Does It Matter
 
-![Leaf VPD map and coupled three-zone g/m³ air exchange diagram](../../images/guide/ch04-vpd-coupled-climate.svg)
+![Leaf VPD map and coupled three-zone g/m³ air exchange diagram](../../images/guide/ch04-vpd-coupled-climate-en.svg)
 
 Rising VPD increases evaporative demand at the stomata until they close to guard against hydraulic stress (Grossiord et al., 2020).
 

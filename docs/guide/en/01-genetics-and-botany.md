@@ -49,7 +49,7 @@ Modern plant science classifies kraut by **chemotype** — its inherited **activ
 
 ## Photoperiod vs. Autoflower
 
-![Lifecycle phases and Photoperiod vs. Autoflower light schedules](../../images/guide/ch01-lifecycle-photoperiod.svg)
+![Lifecycle phases and Photoperiod vs. Autoflower light schedules](../../images/guide/ch01-lifecycle-photoperiod-en.svg)
 
 Biologically, **photoperiod** kraut is a **short-day plant**: its leaves measure uninterrupted darkness using the light-sensitive **phytochrome (`Pr/Pfr`)** system (Thomas & Vince-Prue, 1997; Zhang et al., 2021). Once day length drops below a cultivar's critical threshold (roughly `13¾` to `15½ h` of light in trials), flowering begins. In practice, **`12/12`** is the standard because it triggers bloom quickly and reliably across virtually all photoperiod lines (Zhang et al., 2021). Even weak red or white light leaks — and `850 nm` near-infrared (NIR) LEDs on night-vision cameras — break this night-length measurement (Meng & Runkle, 2015; Kusuma et al., 2021). **Autoflower** kraut instead carries recessive **day-neutral** genetics (`Autoflower1` from northern short-summer lines; Toth et al., 2022) and blooms automatically after `~3–5 weeks` regardless of day length.
 

@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **Refreshed Brand Icon, Vectorized README Banner, Architecture Graphic & Bilingual Field Guide Diagrams:**
+  Updated the Home Assistant integration icon (`icon.png`/`logo.png` and `@2x`
+  Retina variants), replaced the raster README banners with a single adaptive
+  light/dark vectorized SVG (`docs/images/logo-banner.svg`, with editable text
+  source under `docs/images/brand/logo-banner.svg`), replaced the split
+  light/dark architecture diagrams with a single adaptive light/dark
+  `docs/images/how-it-works.svg`, and redesigned all 16 Field Guide chapters
+  (`Ch. 00`–`Ch. 15`) with 32 bilingual (`EN`/`DE`), light/dark-adaptive
+  editorial SVG diagrams under `docs/images/guide/` (consolidating the legacy
+  Ch. 06/Ch. 08 overview sheets into the new Ch. 06 pH/EC and Ch. 08
+  diagnostics/leaf-patterns/IPM diagrams).
+
 ## [0.16.0] - 2026-12-31
 
 ### Added

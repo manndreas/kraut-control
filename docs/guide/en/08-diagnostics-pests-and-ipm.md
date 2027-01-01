@@ -75,7 +75,7 @@ This same flow is also available as an **interactive 2-click triage tool** insid
 
 Linking leaf patterns to mobile vs. immobile elements follows established plant nutrition principles and controlled disorder studies in kraut (Marschner, 2012; Cockson et al., 2019); see [06 — Nutrients, pH & EC](./06-nutrients-ph-and-ec.md) for the complete macro- and micronutrient chart (`P, K, S, Fe, B, Mn, Zn`) and substrate pH/EC windows.
 
-![Schematic overview of common indoor stress, pest, and mold patterns](../../images/guide/diagnostics-patterns-overview.svg)
+![4-step diagnostic checkup, nutrient & stress leaf patterns, plant posture, and IPM pyramid with biological pest controls](../../images/guide/ch08-diagnostics-pests-and-ipm-en.svg)
 
 | Visual Cue | Most Likely Cause | First Check | Corrective Step |
 | --- | --- | --- | --- |

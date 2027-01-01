@@ -75,7 +75,7 @@ Die **Kationenaustauschkapazität (KAK / CEC)** beschreibt, wie gut ein Substrat
 
 ## Dryback & Crop-Steering-Grundlagen
 
-![48-Stunden-Dryback-Kurven und Pulse-and-Soak-Vergleich für Erde, Living Soil und Kokos](../../images/guide/ch05-substrate-dryback-curves.svg)
+![48-Stunden-Dryback-Kurven und Pulse-and-Soak-Vergleich für Erde, Living Soil und Kokos](../../images/guide/ch05-substrate-dryback-curves-de.svg)
 
 Ein kontrollierter Dryback verbessert in erdlosen Substraten die Wurzeldurchlüftung und steuert die Wasser- und Salzverfügbarkeit (Raviv et al., 2019). Was zeigen kontrollierte Studien an Kraut? In einem Versuch mit kontrolliertem Trockenstress in Blütewoche `7` (bis `−1,5 MPa` Pflanzenwasserpotenzial) stiegen die Konzentrationen der Hauptwirkstoffe (`THCA +12 %`, `CBDA +13 %`) ohne Ertragsverlust, wobei das Blütentrockengewicht tendenziell leicht höher lag (`p = 0,06`; Caplan et al., 2019). Neuere Untersuchungen zeigen jedoch klare Grenzen: Moderater Dryback spart Wasser und hält Blüten- und Wirkstoffertrag stabil, während starker Trockenstress bis zum deutlichen Welken die Photosynthese drosselt, die Pflanzenleistung mindert und keinen agronomischen Vorteil bringt (Massuela et al., 2026). Gute Praxis sind daher **moderate, wiederholbare Drybacks** statt extremen Austrocknens – zumal die Reaktion je nach Sorte variiert.
 
