@@ -1,0 +1,516 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 560 932" width="560" height="932" role="img" aria-labelledby="svg-title svg-desc">
+  <title id="svg-title">4-Schritt-Diagnose, Blattmuster &amp; Schädlinge</title>
+  <desc id="svg-desc">Ursachen ruhig nach Blattort &amp; Haltung eingrenzen und biologisch behandeln</desc>
+  <style><![CDATA[
+    :root {
+      --bg: #FAF9F5;
+      --surface: #F2F0E8;
+      --surface-2: #FFFFFF;
+      --ink: #1C231F;
+      --ink-2: #4A554F;
+      --ink-3: #68736D;
+      --rule: #DCD9CE;
+      --grid: #E6E3D9;
+      --green: #2F6F4E;
+      --green-soft: #E3EFE8;
+      --teal: #24706B;
+      --teal-soft: #DFEFEF;
+      --amber: #C48323;
+      --amber-soft: #FAF0DC;
+      --amber-deep: #9A6212;
+      --blue: #2E6B8A;
+      --blue-soft: #E3EFF5;
+      --coral: #C2533E;
+      --coral-soft: #FAE8E4;
+      --purple: #6A5289;
+      --purple-soft: #EFEBF5;
+      --stage-well: #EAE7DC;
+      --leaf-healthy: #357A54;
+      --leaf-healthy-dark: #255B3E;
+      --leaf-edge: #1D4931;
+      --vein-healthy: #62AA81;
+      --vein-dark: #1E5236;
+      --chlorosis-n: #E6C45C;
+      --chlorosis-n-edge: #B58922;
+      --chlorosis-mg: #E8CB58;
+      --chlorosis-fe: #F2E27E;
+      --chlorosis-fe-edge: #C49E2C;
+      --necrosis-rust: #B8472F;
+      --necrosis-halo: #E6B85C;
+      --bleach-tip: #F6F0CC;
+      --bleach-mid: #E5C963;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #151917;
+        --surface: #1D2320;
+        --surface-2: #252D29;
+        --ink: #ECEEEB;
+        --ink-2: #B8C2BC;
+        --ink-3: #8D9993;
+        --rule: #2E3732;
+        --grid: #27302B;
+        --green: #5BB885;
+        --green-soft: #1C3327;
+        --teal: #5AC2BA;
+        --teal-soft: #16302F;
+        --amber: #E5A645;
+        --amber-soft: #332714;
+        --amber-deep: #F0B85C;
+        --blue: #62A8CC;
+        --blue-soft: #182C36;
+        --coral: #E07560;
+        --coral-soft: #361E1A;
+        --purple: #A58CC7;
+        --purple-soft: #261F30;
+        --stage-well: #161B19;
+        --leaf-healthy: #388058;
+        --leaf-healthy-dark: #265C3E;
+        --leaf-edge: #153624;
+        --vein-healthy: #5DA57D;
+        --vein-dark: #1B4F33;
+        --chlorosis-n: #DFBD56;
+        --chlorosis-n-edge: #9E761B;
+        --chlorosis-mg: #E2C452;
+        --chlorosis-fe: #EFE07C;
+        --chlorosis-fe-edge: #A88622;
+        --necrosis-rust: #CC543A;
+        --necrosis-halo: #E0B254;
+        --bleach-tip: #F3ECC4;
+        --bleach-mid: #DFC25C;
+      }
+    }
+    svg {
+      font-family: system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+      text-rendering: geometricPrecision;
+    }
+    .bg { fill: var(--bg); }
+    .surface { fill: var(--surface); }
+    .surface2 { fill: var(--surface-2); }
+    .ink { fill: var(--ink); }
+    .ink2 { fill: var(--ink-2); }
+    .ink3 { fill: var(--ink-3); }
+    .rule { stroke: var(--rule); stroke-width: 1; fill: none; }
+    .grid { stroke: var(--grid); stroke-width: 1; fill: none; }
+    .tag { font-size: 10.5px; font-weight: 700; letter-spacing: 0.08em; fill: var(--green); text-transform: uppercase; }
+    .title { font-size: 18.5px; font-weight: 700; fill: var(--ink); letter-spacing: -0.015em; }
+    .subtitle { font-size: 11.3px; fill: var(--ink-2); }
+    .sec { font-size: 9.8px; font-weight: 700; letter-spacing: 0.055em; fill: var(--ink-3); text-transform: uppercase; }
+    .num { font-variant-numeric: tabular-nums; }
+    
+    @keyframes baseGlow08 { 0%, 100% { stroke-opacity: 0.7; } 50% { stroke-opacity: 1; } }
+    .ipm-base { animation: baseGlow08 3.6s ease-in-out infinite; }
+    
+    @media (prefers-reduced-motion: reduce) {
+      * { animation: none !important; transition: none !important; }
+    }
+    ]]></style>
+  <rect class="bg" x="0" y="0" width="560" height="932" rx="14"/>
+  <rect x="0.5" y="0.5" width="559" height="931" rx="13.5" fill="none" stroke="var(--rule)" stroke-width="1"/>
+
+  <g id="header">
+    <text class="tag" x="24" y="30">KAPITEL 08 · DIAGNOSE, SCHÄDLINGE &amp; PFLANZENSCHUTZ (IPM)</text>
+    <text class="title" x="24" y="54">4-Schritt-Diagnose, Blattmuster &amp; Schädlinge</text>
+    <text class="subtitle" x="24" y="73">Ursachen ruhig nach Blattort &amp; Haltung eingrenzen und biologisch behandeln</text>
+    <line class="rule" x1="24" y1="86" x2="536" y2="86"/>
+  </g>
+  <!-- ZONE 1: 4-STEP DIAGNOSTIC CHECKUP -->
+  <g id="triage-steps">
+    <text class="sec" x="24" y="105">1. RUHIGE 4-SCHRITT-DIAGNOSE — ERST PRÜFEN, DANN HANDELN</text>
+    
+    <rect x="24.0" y="114" width="120" height="56" rx="8" fill="var(--surface)" stroke="var(--rule)"/>
+    <circle cx="39.5" cy="131" r="8.8" fill="var(--surface-2)" stroke="var(--green)" stroke-width="1.2"/>
+    <text class="num" font-size="10.0" font-weight="800" fill="var(--green)" x="39.5" y="134.5" text-anchor="middle">1</text>
+    <text font-size="10.1" font-weight="800" fill="var(--ink)" x="52.5" y="134.5">Lupe 30–60×</text>
+    <text font-size="9.2" font-weight="600" fill="var(--ink-2)" x="34.0" y="156">Blattunterseite &amp; Bud</text><path d="M 147.0 138 L 151.5 142 L 147.0 146" fill="none" stroke="var(--green)" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+    <rect x="154.7" y="114" width="120" height="56" rx="8" fill="var(--surface)" stroke="var(--rule)"/>
+    <circle cx="170.2" cy="131" r="8.8" fill="var(--surface-2)" stroke="var(--green)" stroke-width="1.2"/>
+    <text class="num" font-size="10.0" font-weight="800" fill="var(--green)" x="170.2" y="134.5" text-anchor="middle">2</text>
+    <text font-size="10.1" font-weight="800" fill="var(--ink)" x="183.2" y="134.5">Klima (72 h)</text>
+    <text font-size="9.2" font-weight="600" fill="var(--ink-2)" x="164.7" y="156">VPD · Temp · Licht</text><path d="M 277.7 138 L 282.2 142 L 277.7 146" fill="none" stroke="var(--green)" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+    <rect x="285.3" y="114" width="120" height="56" rx="8" fill="var(--surface)" stroke="var(--rule)"/>
+    <circle cx="300.8" cy="131" r="8.8" fill="var(--surface-2)" stroke="var(--green)" stroke-width="1.2"/>
+    <text class="num" font-size="10.0" font-weight="800" fill="var(--green)" x="300.8" y="134.5" text-anchor="middle">3</text>
+    <text font-size="10.1" font-weight="800" fill="var(--ink)" x="313.8" y="134.5">Wurzelzone</text>
+    <text font-size="9.2" font-weight="600" fill="var(--ink-2)" x="295.3" y="156">Gewicht · pH · Drain</text><path d="M 408.3 138 L 412.8 142 L 408.3 146" fill="none" stroke="var(--green)" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+    <rect x="416.0" y="114" width="120" height="56" rx="8" fill="var(--green-soft)" stroke="var(--green)" stroke-opacity="0.55"/>
+    <circle cx="431.5" cy="131" r="8.8" fill="var(--surface-2)" stroke="var(--green)" stroke-width="1.2"/>
+    <text class="num" font-size="10.0" font-weight="800" fill="var(--green)" x="431.5" y="134.5" text-anchor="middle">4</text>
+    <text font-size="10.1" font-weight="800" fill="var(--ink)" x="444.5" y="134.5">1 Änderung</text>
+    <text font-size="9.2" font-weight="600" fill="var(--ink-2)" x="426.0" y="156">3–5 d → Neuaustrieb</text>
+  </g>
+
+  <!-- ZONE 2: 2x3 LEAF PATTERNS + WHOLE-PLANT POSTURE STRIP -->
+  <g id="leaf-patterns">
+    <line class="rule" x1="24" y1="184" x2="536" y2="184"/>
+    <text class="sec" x="24" y="202">2. BLATTMUSTER &amp; HALTUNG — WO STARTET DAS SYMPTOM?</text>
+
+    <text font-size="9.9" font-weight="800" letter-spacing="0.05em" fill="var(--green)" x="24" y="221">UNTEN / ALTE BLÄTTER (BEWEGLICHE NÄHRSTOFFE: N · P · K · Mg)</text>
+    
+    <rect x="24" y="229" width="162" height="126" rx="9" fill="var(--surface)" stroke="var(--rule)"/>
+    <rect x="36" y="234" width="138" height="3" rx="1.5" fill="var(--green)" opacity="0.85"/>
+    <rect x="36" y="242" width="138" height="68" rx="6" fill="var(--stage-well)"/>
+      <line x1="105.0" y1="304.0" x2="105.0" y2="295.0" stroke="var(--chlorosis-n-edge)" stroke-width="2.2" stroke-linecap="round"/>
+      <path d="M 105.0 295.0 C 99.7 287.6, 91.6 286.4, 85.0 286.1 C 89.7 290.8, 95.9 296.0, 105.0 295.0 Z" fill="var(--chlorosis-n)" stroke="var(--chlorosis-n-edge)" stroke-width="0.95"/>
+      <line x1="105.0" y1="295.0" x2="87.4" y2="287.2" stroke="var(--chlorosis-n-edge)" stroke-width="0.9" stroke-linecap="round" opacity="0.65"/>
+      <line x1="98.2" y1="292.0" x2="94.9" y2="293.4" stroke="var(--chlorosis-n-edge)" stroke-width="0.68" stroke-linecap="round" opacity="0.65"/>
+      <line x1="98.2" y1="292.0" x2="97.1" y2="288.6" stroke="var(--chlorosis-n-edge)" stroke-width="0.68" stroke-linecap="round" opacity="0.65"/>
+      <line x1="93.8" y1="290.0" x2="90.7" y2="291.1" stroke="var(--chlorosis-n-edge)" stroke-width="0.68" stroke-linecap="round" opacity="0.65"/>
+      <line x1="93.8" y1="290.0" x2="92.5" y2="287.0" stroke="var(--chlorosis-n-edge)" stroke-width="0.68" stroke-linecap="round" opacity="0.65"/>
+      <line x1="90.2" y1="288.4" x2="87.5" y2="288.7" stroke="var(--chlorosis-n-edge)" stroke-width="0.68" stroke-linecap="round" opacity="0.65"/>
+      <line x1="90.2" y1="288.4" x2="88.6" y2="286.2" stroke="var(--chlorosis-n-edge)" stroke-width="0.68" stroke-linecap="round" opacity="0.65"/>
+      <path d="M 105.0 295.0 C 104.4 281.4, 95.2 273.3, 87.2 267.5 C 89.1 277.2, 92.8 288.9, 105.0 295.0 Z" fill="var(--chlorosis-n)" stroke="var(--chlorosis-n-edge)" stroke-width="0.95"/>
+      <line x1="105.0" y1="295.0" x2="89.3" y2="270.8" stroke="var(--chlorosis-n-edge)" stroke-width="0.9" stroke-linecap="round" opacity="0.65"/>
+      <line x1="98.9" y1="285.7" x2="93.6" y2="284.8" stroke="var(--chlorosis-n-edge)" stroke-width="0.68" stroke-linecap="round" opacity="0.65"/>
+      <line x1="98.9" y1="285.7" x2="100.3" y2="280.5" stroke="var(--chlorosis-n-edge)" stroke-width="0.68" stroke-linecap="round" opacity="0.65"/>
+      <line x1="95.0" y1="279.6" x2="90.3" y2="278.4" stroke="var(--chlorosis-n-edge)" stroke-width="0.68" stroke-linecap="round" opacity="0.65"/>
+      <line x1="95.0" y1="279.6" x2="95.8" y2="274.8" stroke="var(--chlorosis-n-edge)" stroke-width="0.68" stroke-linecap="round" opacity="0.65"/>
+      <line x1="91.8" y1="274.7" x2="88.1" y2="272.8" stroke="var(--chlorosis-n-edge)" stroke-width="0.68" stroke-linecap="round" opacity="0.65"/>
+      <line x1="91.8" y1="274.7" x2="91.6" y2="270.5" stroke="var(--chlorosis-n-edge)" stroke-width="0.68" stroke-linecap="round" opacity="0.65"/>
+      <path d="M 105.0 295.0 C 113.2 281.0, 109.3 266.9, 105.0 256.0 C 100.7 266.9, 96.8 281.0, 105.0 295.0 Z" fill="var(--chlorosis-n)" stroke="var(--chlorosis-n-edge)" stroke-width="0.95"/>
+      <line x1="105.0" y1="295.0" x2="105.0" y2="260.7" stroke="var(--chlorosis-n-edge)" stroke-width="0.9" stroke-linecap="round" opacity="0.65"/>
+      <line x1="105.0" y1="281.7" x2="100.2" y2="277.4" stroke="var(--chlorosis-n-edge)" stroke-width="0.68" stroke-linecap="round" opacity="0.65"/>
+      <line x1="105.0" y1="281.7" x2="109.8" y2="277.4" stroke="var(--chlorosis-n-edge)" stroke-width="0.68" stroke-linecap="round" opacity="0.65"/>
+      <line x1="105.0" y1="273.2" x2="101.1" y2="268.9" stroke="var(--chlorosis-n-edge)" stroke-width="0.68" stroke-linecap="round" opacity="0.65"/>
+      <line x1="105.0" y1="273.2" x2="108.9" y2="268.9" stroke="var(--chlorosis-n-edge)" stroke-width="0.68" stroke-linecap="round" opacity="0.65"/>
+      <line x1="105.0" y1="266.1" x2="102.5" y2="261.8" stroke="var(--chlorosis-n-edge)" stroke-width="0.68" stroke-linecap="round" opacity="0.65"/>
+      <line x1="105.0" y1="266.1" x2="107.5" y2="261.8" stroke="var(--chlorosis-n-edge)" stroke-width="0.68" stroke-linecap="round" opacity="0.65"/>
+      <path d="M 105.0 295.0 C 117.2 288.9, 120.9 277.2, 122.8 267.5 C 114.8 273.3, 105.6 281.4, 105.0 295.0 Z" fill="var(--chlorosis-n)" stroke="var(--chlorosis-n-edge)" stroke-width="0.95"/>
+      <line x1="105.0" y1="295.0" x2="120.7" y2="270.8" stroke="var(--chlorosis-n-edge)" stroke-width="0.9" stroke-linecap="round" opacity="0.65"/>
+      <line x1="111.1" y1="285.7" x2="109.7" y2="280.5" stroke="var(--chlorosis-n-edge)" stroke-width="0.68" stroke-linecap="round" opacity="0.65"/>
+      <line x1="111.1" y1="285.7" x2="116.4" y2="284.8" stroke="var(--chlorosis-n-edge)" stroke-width="0.68" stroke-linecap="round" opacity="0.65"/>
+      <line x1="115.0" y1="279.6" x2="114.2" y2="274.8" stroke="var(--chlorosis-n-edge)" stroke-width="0.68" stroke-linecap="round" opacity="0.65"/>
+      <line x1="115.0" y1="279.6" x2="119.7" y2="278.4" stroke="var(--chlorosis-n-edge)" stroke-width="0.68" stroke-linecap="round" opacity="0.65"/>
+      <line x1="118.2" y1="274.7" x2="118.4" y2="270.5" stroke="var(--chlorosis-n-edge)" stroke-width="0.68" stroke-linecap="round" opacity="0.65"/>
+      <line x1="118.2" y1="274.7" x2="121.9" y2="272.8" stroke="var(--chlorosis-n-edge)" stroke-width="0.68" stroke-linecap="round" opacity="0.65"/>
+      <path d="M 105.0 295.0 C 114.1 296.0, 120.3 290.8, 125.0 286.1 C 118.4 286.4, 110.3 287.6, 105.0 295.0 Z" fill="var(--chlorosis-n)" stroke="var(--chlorosis-n-edge)" stroke-width="0.95"/>
+      <line x1="105.0" y1="295.0" x2="122.6" y2="287.2" stroke="var(--chlorosis-n-edge)" stroke-width="0.9" stroke-linecap="round" opacity="0.65"/>
+      <line x1="111.8" y1="292.0" x2="112.9" y2="288.6" stroke="var(--chlorosis-n-edge)" stroke-width="0.68" stroke-linecap="round" opacity="0.65"/>
+      <line x1="111.8" y1="292.0" x2="115.1" y2="293.4" stroke="var(--chlorosis-n-edge)" stroke-width="0.68" stroke-linecap="round" opacity="0.65"/>
+      <line x1="116.2" y1="290.0" x2="117.5" y2="287.0" stroke="var(--chlorosis-n-edge)" stroke-width="0.68" stroke-linecap="round" opacity="0.65"/>
+      <line x1="116.2" y1="290.0" x2="119.3" y2="291.1" stroke="var(--chlorosis-n-edge)" stroke-width="0.68" stroke-linecap="round" opacity="0.65"/>
+      <line x1="119.8" y1="288.4" x2="121.4" y2="286.2" stroke="var(--chlorosis-n-edge)" stroke-width="0.68" stroke-linecap="round" opacity="0.65"/>
+      <line x1="119.8" y1="288.4" x2="122.5" y2="288.7" stroke="var(--chlorosis-n-edge)" stroke-width="0.68" stroke-linecap="round" opacity="0.65"/>
+    <text font-size="10.6" font-weight="800" fill="var(--ink)" x="105" y="327" text-anchor="middle">Stickstoff-Mangel (N)</text>
+    <text font-size="9.2" fill="var(--ink-2)" x="105" y="343" text-anchor="middle">Gleichmäßig gelb von unten</text>
+    
+    <rect x="199" y="229" width="162" height="126" rx="9" fill="var(--surface)" stroke="var(--rule)"/>
+    <rect x="211" y="234" width="138" height="3" rx="1.5" fill="var(--green)" opacity="0.85"/>
+    <rect x="211" y="242" width="138" height="68" rx="6" fill="var(--stage-well)"/>
+      <line x1="280.0" y1="304.0" x2="280.0" y2="295.0" stroke="var(--leaf-healthy-dark)" stroke-width="2.2" stroke-linecap="round"/>
+      <path d="M 280.0 295.0 C 274.7 287.6, 266.6 286.4, 260.0 286.1 C 264.7 290.8, 270.9 296.0, 280.0 295.0 Z" fill="var(--chlorosis-mg)" stroke="var(--leaf-healthy-dark)" stroke-width="1.05"/>
+      <path d="M 280.0 295.0 C 274.3 290.8, 267.7 288.7, 262.4 287.2 C 267.0 290.1, 273.1 293.5, 280.0 295.0 Z" fill="var(--leaf-healthy)" opacity="0.65"/>
+      <line x1="280.0" y1="295.0" x2="262.4" y2="287.2" stroke="var(--vein-dark)" stroke-width="1.4" stroke-linecap="round" opacity="0.95"/>
+      <line x1="273.2" y1="292.0" x2="269.9" y2="293.4" stroke="var(--vein-dark)" stroke-width="1.04" stroke-linecap="round" opacity="0.95"/>
+      <line x1="273.2" y1="292.0" x2="272.1" y2="288.6" stroke="var(--vein-dark)" stroke-width="1.04" stroke-linecap="round" opacity="0.95"/>
+      <line x1="268.8" y1="290.0" x2="265.7" y2="291.1" stroke="var(--vein-dark)" stroke-width="1.04" stroke-linecap="round" opacity="0.95"/>
+      <line x1="268.8" y1="290.0" x2="267.5" y2="287.0" stroke="var(--vein-dark)" stroke-width="1.04" stroke-linecap="round" opacity="0.95"/>
+      <line x1="265.2" y1="288.4" x2="262.5" y2="288.7" stroke="var(--vein-dark)" stroke-width="1.04" stroke-linecap="round" opacity="0.95"/>
+      <line x1="265.2" y1="288.4" x2="263.6" y2="286.2" stroke="var(--vein-dark)" stroke-width="1.04" stroke-linecap="round" opacity="0.95"/>
+      <path d="M 280.0 295.0 C 279.4 281.4, 270.2 273.3, 262.2 267.5 C 264.1 277.2, 267.8 288.9, 280.0 295.0 Z" fill="var(--chlorosis-mg)" stroke="var(--leaf-healthy-dark)" stroke-width="1.05"/>
+      <path d="M 280.0 295.0 C 276.2 285.1, 269.7 277.0, 264.3 270.8 C 267.7 278.2, 272.5 287.5, 280.0 295.0 Z" fill="var(--leaf-healthy)" opacity="0.65"/>
+      <line x1="280.0" y1="295.0" x2="264.3" y2="270.8" stroke="var(--vein-dark)" stroke-width="1.4" stroke-linecap="round" opacity="0.95"/>
+      <line x1="273.9" y1="285.7" x2="268.6" y2="284.8" stroke="var(--vein-dark)" stroke-width="1.04" stroke-linecap="round" opacity="0.95"/>
+      <line x1="273.9" y1="285.7" x2="275.3" y2="280.5" stroke="var(--vein-dark)" stroke-width="1.04" stroke-linecap="round" opacity="0.95"/>
+      <line x1="270.0" y1="279.6" x2="265.3" y2="278.4" stroke="var(--vein-dark)" stroke-width="1.04" stroke-linecap="round" opacity="0.95"/>
+      <line x1="270.0" y1="279.6" x2="270.8" y2="274.8" stroke="var(--vein-dark)" stroke-width="1.04" stroke-linecap="round" opacity="0.95"/>
+      <line x1="266.8" y1="274.7" x2="263.1" y2="272.8" stroke="var(--vein-dark)" stroke-width="1.04" stroke-linecap="round" opacity="0.95"/>
+      <line x1="266.8" y1="274.7" x2="266.6" y2="270.5" stroke="var(--vein-dark)" stroke-width="1.04" stroke-linecap="round" opacity="0.95"/>
+      <path d="M 280.0 295.0 C 288.2 281.0, 284.3 266.9, 280.0 256.0 C 275.7 266.9, 271.8 281.0, 280.0 295.0 Z" fill="var(--chlorosis-mg)" stroke="var(--leaf-healthy-dark)" stroke-width="1.05"/>
+      <path d="M 280.0 295.0 C 282.6 282.6, 281.4 270.3, 280.0 260.7 C 278.6 270.3, 277.4 282.6, 280.0 295.0 Z" fill="var(--leaf-healthy)" opacity="0.65"/>
+      <line x1="280.0" y1="295.0" x2="280.0" y2="260.7" stroke="var(--vein-dark)" stroke-width="1.4" stroke-linecap="round" opacity="0.95"/>
+      <line x1="280.0" y1="281.7" x2="275.2" y2="277.4" stroke="var(--vein-dark)" stroke-width="1.04" stroke-linecap="round" opacity="0.95"/>
+      <line x1="280.0" y1="281.7" x2="284.8" y2="277.4" stroke="var(--vein-dark)" stroke-width="1.04" stroke-linecap="round" opacity="0.95"/>
+      <line x1="280.0" y1="273.2" x2="276.1" y2="268.9" stroke="var(--vein-dark)" stroke-width="1.04" stroke-linecap="round" opacity="0.95"/>
+      <line x1="280.0" y1="273.2" x2="283.9" y2="268.9" stroke="var(--vein-dark)" stroke-width="1.04" stroke-linecap="round" opacity="0.95"/>
+      <line x1="280.0" y1="266.1" x2="277.5" y2="261.8" stroke="var(--vein-dark)" stroke-width="1.04" stroke-linecap="round" opacity="0.95"/>
+      <line x1="280.0" y1="266.1" x2="282.5" y2="261.8" stroke="var(--vein-dark)" stroke-width="1.04" stroke-linecap="round" opacity="0.95"/>
+      <path d="M 280.0 295.0 C 292.2 288.9, 295.9 277.2, 297.8 267.5 C 289.8 273.3, 280.6 281.4, 280.0 295.0 Z" fill="var(--chlorosis-mg)" stroke="var(--leaf-healthy-dark)" stroke-width="1.05"/>
+      <path d="M 280.0 295.0 C 287.5 287.5, 292.3 278.2, 295.7 270.8 C 290.3 277.0, 283.8 285.1, 280.0 295.0 Z" fill="var(--leaf-healthy)" opacity="0.65"/>
+      <line x1="280.0" y1="295.0" x2="295.7" y2="270.8" stroke="var(--vein-dark)" stroke-width="1.4" stroke-linecap="round" opacity="0.95"/>
+      <line x1="286.1" y1="285.7" x2="284.7" y2="280.5" stroke="var(--vein-dark)" stroke-width="1.04" stroke-linecap="round" opacity="0.95"/>
+      <line x1="286.1" y1="285.7" x2="291.4" y2="284.8" stroke="var(--vein-dark)" stroke-width="1.04" stroke-linecap="round" opacity="0.95"/>
+      <line x1="290.0" y1="279.6" x2="289.2" y2="274.8" stroke="var(--vein-dark)" stroke-width="1.04" stroke-linecap="round" opacity="0.95"/>
+      <line x1="290.0" y1="279.6" x2="294.7" y2="278.4" stroke="var(--vein-dark)" stroke-width="1.04" stroke-linecap="round" opacity="0.95"/>
+      <line x1="293.2" y1="274.7" x2="293.4" y2="270.5" stroke="var(--vein-dark)" stroke-width="1.04" stroke-linecap="round" opacity="0.95"/>
+      <line x1="293.2" y1="274.7" x2="296.9" y2="272.8" stroke="var(--vein-dark)" stroke-width="1.04" stroke-linecap="round" opacity="0.95"/>
+      <path d="M 280.0 295.0 C 289.1 296.0, 295.3 290.8, 300.0 286.1 C 293.4 286.4, 285.3 287.6, 280.0 295.0 Z" fill="var(--chlorosis-mg)" stroke="var(--leaf-healthy-dark)" stroke-width="1.05"/>
+      <path d="M 280.0 295.0 C 286.9 293.5, 293.0 290.1, 297.6 287.2 C 292.3 288.7, 285.7 290.8, 280.0 295.0 Z" fill="var(--leaf-healthy)" opacity="0.65"/>
+      <line x1="280.0" y1="295.0" x2="297.6" y2="287.2" stroke="var(--vein-dark)" stroke-width="1.4" stroke-linecap="round" opacity="0.95"/>
+      <line x1="286.8" y1="292.0" x2="287.9" y2="288.6" stroke="var(--vein-dark)" stroke-width="1.04" stroke-linecap="round" opacity="0.95"/>
+      <line x1="286.8" y1="292.0" x2="290.1" y2="293.4" stroke="var(--vein-dark)" stroke-width="1.04" stroke-linecap="round" opacity="0.95"/>
+      <line x1="291.2" y1="290.0" x2="292.5" y2="287.0" stroke="var(--vein-dark)" stroke-width="1.04" stroke-linecap="round" opacity="0.95"/>
+      <line x1="291.2" y1="290.0" x2="294.3" y2="291.1" stroke="var(--vein-dark)" stroke-width="1.04" stroke-linecap="round" opacity="0.95"/>
+      <line x1="294.8" y1="288.4" x2="296.4" y2="286.2" stroke="var(--vein-dark)" stroke-width="1.04" stroke-linecap="round" opacity="0.95"/>
+      <line x1="294.8" y1="288.4" x2="297.5" y2="288.7" stroke="var(--vein-dark)" stroke-width="1.04" stroke-linecap="round" opacity="0.95"/>
+    <text font-size="10.6" font-weight="800" fill="var(--ink)" x="280" y="327" text-anchor="middle">Magnesium-Mangel (Mg)</text>
+    <text font-size="9.2" fill="var(--ink-2)" x="280" y="343" text-anchor="middle">Gelb zwischen grünen Adern</text>
+    
+    <rect x="374" y="229" width="162" height="126" rx="9" fill="var(--surface)" stroke="var(--rule)"/>
+    <rect x="386" y="234" width="138" height="3" rx="1.5" fill="var(--green)" opacity="0.85"/>
+    <rect x="386" y="242" width="138" height="68" rx="6" fill="var(--stage-well)"/>
+      <line x1="455.0" y1="304.0" x2="455.0" y2="295.0" stroke="var(--leaf-healthy-dark)" stroke-width="2.2" stroke-linecap="round"/>
+      <path d="M 455.0 295.0 C 449.7 287.6, 441.6 286.4, 435.0 286.1 C 439.7 290.8, 445.9 296.0, 455.0 295.0 Z" fill="var(--necrosis-rust)" stroke="var(--necrosis-rust)" stroke-width="1.0"/>
+      <path d="M 455.0 295.0 C 450.1 289.0, 443.1 287.7, 437.4 287.2 C 441.6 291.0, 447.3 295.4, 455.0 295.0 Z" fill="var(--necrosis-halo)"/>
+      <path d="M 455.0 295.0 C 450.4 289.9, 444.1 288.6, 439.0 287.9 C 442.9 291.2, 448.1 295.0, 455.0 295.0 Z" fill="var(--leaf-healthy)"/>
+      <line x1="455.0" y1="295.0" x2="441.0" y2="288.7" stroke="var(--vein-healthy)" stroke-width="0.9" stroke-linecap="round" opacity="0.75"/>
+      <line x1="449.6" y1="292.6" x2="447.2" y2="293.3" stroke="var(--vein-healthy)" stroke-width="0.68" stroke-linecap="round" opacity="0.75"/>
+      <line x1="449.6" y1="292.6" x2="448.5" y2="290.3" stroke="var(--vein-healthy)" stroke-width="0.68" stroke-linecap="round" opacity="0.75"/>
+      <line x1="446.1" y1="291.0" x2="443.8" y2="291.4" stroke="var(--vein-healthy)" stroke-width="0.68" stroke-linecap="round" opacity="0.75"/>
+      <line x1="446.1" y1="291.0" x2="444.8" y2="289.0" stroke="var(--vein-healthy)" stroke-width="0.68" stroke-linecap="round" opacity="0.75"/>
+      <line x1="443.2" y1="289.7" x2="441.1" y2="289.7" stroke="var(--vein-healthy)" stroke-width="0.68" stroke-linecap="round" opacity="0.75"/>
+      <line x1="443.2" y1="289.7" x2="441.8" y2="288.2" stroke="var(--vein-healthy)" stroke-width="0.68" stroke-linecap="round" opacity="0.75"/>
+      <path d="M 455.0 295.0 C 454.4 281.4, 445.2 273.3, 437.2 267.5 C 439.1 277.2, 442.8 288.9, 455.0 295.0 Z" fill="var(--necrosis-rust)" stroke="var(--necrosis-rust)" stroke-width="1.0"/>
+      <path d="M 455.0 295.0 C 453.7 283.4, 446.0 276.1, 439.3 270.8 C 441.4 279.1, 445.0 289.1, 455.0 295.0 Z" fill="var(--necrosis-halo)"/>
+      <path d="M 455.0 295.0 C 453.3 284.8, 446.5 278.0, 440.7 273.0 C 442.9 280.3, 446.4 289.3, 455.0 295.0 Z" fill="var(--leaf-healthy)"/>
+      <line x1="455.0" y1="295.0" x2="442.4" y2="275.7" stroke="var(--vein-healthy)" stroke-width="0.9" stroke-linecap="round" opacity="0.75"/>
+      <line x1="450.1" y1="287.5" x2="446.6" y2="286.4" stroke="var(--vein-healthy)" stroke-width="0.68" stroke-linecap="round" opacity="0.75"/>
+      <line x1="450.1" y1="287.5" x2="450.6" y2="283.8" stroke="var(--vein-healthy)" stroke-width="0.68" stroke-linecap="round" opacity="0.75"/>
+      <line x1="447.0" y1="282.7" x2="443.8" y2="281.4" stroke="var(--vein-healthy)" stroke-width="0.68" stroke-linecap="round" opacity="0.75"/>
+      <line x1="447.0" y1="282.7" x2="447.1" y2="279.2" stroke="var(--vein-healthy)" stroke-width="0.68" stroke-linecap="round" opacity="0.75"/>
+      <line x1="444.4" y1="278.7" x2="441.8" y2="277.0" stroke="var(--vein-healthy)" stroke-width="0.68" stroke-linecap="round" opacity="0.75"/>
+      <line x1="444.4" y1="278.7" x2="443.9" y2="275.6" stroke="var(--vein-healthy)" stroke-width="0.68" stroke-linecap="round" opacity="0.75"/>
+      <path d="M 455.0 295.0 C 463.2 281.0, 459.3 266.9, 455.0 256.0 C 450.7 266.9, 446.8 281.0, 455.0 295.0 Z" fill="var(--necrosis-rust)" stroke="var(--necrosis-rust)" stroke-width="1.0"/>
+      <path d="M 455.0 295.0 C 461.2 282.6, 458.2 270.3, 455.0 260.7 C 451.8 270.3, 448.8 282.6, 455.0 295.0 Z" fill="var(--necrosis-halo)"/>
+      <path d="M 455.0 295.0 C 459.9 283.8, 457.6 272.5, 455.0 263.8 C 452.4 272.5, 450.1 283.8, 455.0 295.0 Z" fill="var(--leaf-healthy)"/>
+      <line x1="455.0" y1="295.0" x2="455.0" y2="267.5" stroke="var(--vein-healthy)" stroke-width="0.9" stroke-linecap="round" opacity="0.75"/>
+      <line x1="455.0" y1="284.4" x2="452.1" y2="281.0" stroke="var(--vein-healthy)" stroke-width="0.68" stroke-linecap="round" opacity="0.75"/>
+      <line x1="455.0" y1="284.4" x2="457.9" y2="281.0" stroke="var(--vein-healthy)" stroke-width="0.68" stroke-linecap="round" opacity="0.75"/>
+      <line x1="455.0" y1="277.5" x2="452.6" y2="274.1" stroke="var(--vein-healthy)" stroke-width="0.68" stroke-linecap="round" opacity="0.75"/>
+      <line x1="455.0" y1="277.5" x2="457.4" y2="274.1" stroke="var(--vein-healthy)" stroke-width="0.68" stroke-linecap="round" opacity="0.75"/>
+      <line x1="455.0" y1="271.9" x2="453.5" y2="268.5" stroke="var(--vein-healthy)" stroke-width="0.68" stroke-linecap="round" opacity="0.75"/>
+      <line x1="455.0" y1="271.9" x2="456.5" y2="268.5" stroke="var(--vein-healthy)" stroke-width="0.68" stroke-linecap="round" opacity="0.75"/>
+      <path d="M 455.0 295.0 C 467.2 288.9, 470.9 277.2, 472.8 267.5 C 464.8 273.3, 455.6 281.4, 455.0 295.0 Z" fill="var(--necrosis-rust)" stroke="var(--necrosis-rust)" stroke-width="1.0"/>
+      <path d="M 455.0 295.0 C 465.0 289.1, 468.6 279.1, 470.7 270.8 C 464.0 276.1, 456.3 283.4, 455.0 295.0 Z" fill="var(--necrosis-halo)"/>
+      <path d="M 455.0 295.0 C 463.6 289.3, 467.1 280.3, 469.3 273.0 C 463.5 278.0, 456.7 284.8, 455.0 295.0 Z" fill="var(--leaf-healthy)"/>
+      <line x1="455.0" y1="295.0" x2="467.6" y2="275.7" stroke="var(--vein-healthy)" stroke-width="0.9" stroke-linecap="round" opacity="0.75"/>
+      <line x1="459.9" y1="287.5" x2="459.4" y2="283.8" stroke="var(--vein-healthy)" stroke-width="0.68" stroke-linecap="round" opacity="0.75"/>
+      <line x1="459.9" y1="287.5" x2="463.4" y2="286.4" stroke="var(--vein-healthy)" stroke-width="0.68" stroke-linecap="round" opacity="0.75"/>
+      <line x1="463.0" y1="282.7" x2="462.9" y2="279.2" stroke="var(--vein-healthy)" stroke-width="0.68" stroke-linecap="round" opacity="0.75"/>
+      <line x1="463.0" y1="282.7" x2="466.2" y2="281.4" stroke="var(--vein-healthy)" stroke-width="0.68" stroke-linecap="round" opacity="0.75"/>
+      <line x1="465.6" y1="278.7" x2="466.1" y2="275.6" stroke="var(--vein-healthy)" stroke-width="0.68" stroke-linecap="round" opacity="0.75"/>
+      <line x1="465.6" y1="278.7" x2="468.2" y2="277.0" stroke="var(--vein-healthy)" stroke-width="0.68" stroke-linecap="round" opacity="0.75"/>
+      <path d="M 455.0 295.0 C 464.1 296.0, 470.3 290.8, 475.0 286.1 C 468.4 286.4, 460.3 287.6, 455.0 295.0 Z" fill="var(--necrosis-rust)" stroke="var(--necrosis-rust)" stroke-width="1.0"/>
+      <path d="M 455.0 295.0 C 462.7 295.4, 468.4 291.0, 472.6 287.2 C 466.9 287.7, 459.9 289.0, 455.0 295.0 Z" fill="var(--necrosis-halo)"/>
+      <path d="M 455.0 295.0 C 461.9 295.0, 467.1 291.2, 471.0 287.9 C 465.9 288.6, 459.6 289.9, 455.0 295.0 Z" fill="var(--leaf-healthy)"/>
+      <line x1="455.0" y1="295.0" x2="469.0" y2="288.7" stroke="var(--vein-healthy)" stroke-width="0.9" stroke-linecap="round" opacity="0.75"/>
+      <line x1="460.4" y1="292.6" x2="461.5" y2="290.3" stroke="var(--vein-healthy)" stroke-width="0.68" stroke-linecap="round" opacity="0.75"/>
+      <line x1="460.4" y1="292.6" x2="462.8" y2="293.3" stroke="var(--vein-healthy)" stroke-width="0.68" stroke-linecap="round" opacity="0.75"/>
+      <line x1="463.9" y1="291.0" x2="465.2" y2="289.0" stroke="var(--vein-healthy)" stroke-width="0.68" stroke-linecap="round" opacity="0.75"/>
+      <line x1="463.9" y1="291.0" x2="466.2" y2="291.4" stroke="var(--vein-healthy)" stroke-width="0.68" stroke-linecap="round" opacity="0.75"/>
+      <line x1="466.8" y1="289.7" x2="468.2" y2="288.2" stroke="var(--vein-healthy)" stroke-width="0.68" stroke-linecap="round" opacity="0.75"/>
+      <line x1="466.8" y1="289.7" x2="468.9" y2="289.7" stroke="var(--vein-healthy)" stroke-width="0.68" stroke-linecap="round" opacity="0.75"/>
+    <text font-size="10.6" font-weight="800" fill="var(--ink)" x="455" y="327" text-anchor="middle">Kalium-Mangel / Salz</text>
+    <text font-size="9.2" fill="var(--ink-2)" x="455" y="343" text-anchor="middle">Knusprig braune Blattränder</text>
+
+    <text font-size="9.9" font-weight="800" letter-spacing="0.05em" fill="var(--coral)" x="24" y="375">OBEN / NEUE TRIEBE (FESTE NÄHRSTOFFE &amp; LICHT: Ca · Fe · HITZE)</text>
+    
+    <rect x="24" y="383" width="162" height="126" rx="9" fill="var(--surface)" stroke="var(--rule)"/>
+    <rect x="36" y="388" width="138" height="3" rx="1.5" fill="var(--coral)" opacity="0.85"/>
+    <rect x="36" y="396" width="138" height="68" rx="6" fill="var(--stage-well)"/>
+      <line x1="105.0" y1="458.0" x2="105.0" y2="449.0" stroke="var(--leaf-healthy-dark)" stroke-width="2.2" stroke-linecap="round"/>
+      <path d="M 105.0 449.0 C 99.7 441.6, 91.6 440.4, 85.0 440.1 C 89.7 444.8, 95.9 450.0, 105.0 449.0 Z" fill="var(--leaf-healthy)" stroke="var(--leaf-edge)" stroke-width="0.9"/>
+      <line x1="105.0" y1="449.0" x2="87.4" y2="441.2" stroke="var(--vein-healthy)" stroke-width="0.9" stroke-linecap="round" opacity="0.6"/>
+      <line x1="98.2" y1="446.0" x2="94.9" y2="447.4" stroke="var(--vein-healthy)" stroke-width="0.65" stroke-linecap="round" opacity="0.6"/>
+      <line x1="98.2" y1="446.0" x2="97.1" y2="442.6" stroke="var(--vein-healthy)" stroke-width="0.65" stroke-linecap="round" opacity="0.6"/>
+      <line x1="93.8" y1="444.0" x2="90.7" y2="445.1" stroke="var(--vein-healthy)" stroke-width="0.65" stroke-linecap="round" opacity="0.6"/>
+      <line x1="93.8" y1="444.0" x2="92.5" y2="441.0" stroke="var(--vein-healthy)" stroke-width="0.65" stroke-linecap="round" opacity="0.6"/>
+      <line x1="90.2" y1="442.4" x2="87.5" y2="442.7" stroke="var(--vein-healthy)" stroke-width="0.65" stroke-linecap="round" opacity="0.6"/>
+      <line x1="90.2" y1="442.4" x2="88.6" y2="440.2" stroke="var(--vein-healthy)" stroke-width="0.65" stroke-linecap="round" opacity="0.6"/>
+      <path d="M 105.0 449.0 C 104.4 435.4, 95.2 427.3, 87.2 421.5 C 89.1 431.2, 92.8 442.9, 105.0 449.0 Z" fill="var(--leaf-healthy)" stroke="var(--leaf-edge)" stroke-width="0.9"/>
+      <line x1="105.0" y1="449.0" x2="89.3" y2="424.8" stroke="var(--vein-healthy)" stroke-width="0.9" stroke-linecap="round" opacity="0.6"/>
+      <line x1="98.9" y1="439.7" x2="93.6" y2="438.8" stroke="var(--vein-healthy)" stroke-width="0.65" stroke-linecap="round" opacity="0.6"/>
+      <line x1="98.9" y1="439.7" x2="100.3" y2="434.5" stroke="var(--vein-healthy)" stroke-width="0.65" stroke-linecap="round" opacity="0.6"/>
+      <line x1="95.0" y1="433.6" x2="90.3" y2="432.4" stroke="var(--vein-healthy)" stroke-width="0.65" stroke-linecap="round" opacity="0.6"/>
+      <line x1="95.0" y1="433.6" x2="95.8" y2="428.8" stroke="var(--vein-healthy)" stroke-width="0.65" stroke-linecap="round" opacity="0.6"/>
+      <line x1="91.8" y1="428.7" x2="88.1" y2="426.8" stroke="var(--vein-healthy)" stroke-width="0.65" stroke-linecap="round" opacity="0.6"/>
+      <line x1="91.8" y1="428.7" x2="91.6" y2="424.5" stroke="var(--vein-healthy)" stroke-width="0.65" stroke-linecap="round" opacity="0.6"/>
+      <path d="M 105.0 449.0 C 113.2 435.0, 109.3 420.9, 105.0 410.0 C 100.7 420.9, 96.8 435.0, 105.0 449.0 Z" fill="var(--leaf-healthy)" stroke="var(--leaf-edge)" stroke-width="0.9"/>
+      <line x1="105.0" y1="449.0" x2="105.0" y2="414.7" stroke="var(--vein-healthy)" stroke-width="0.9" stroke-linecap="round" opacity="0.6"/>
+      <line x1="105.0" y1="435.7" x2="100.2" y2="431.4" stroke="var(--vein-healthy)" stroke-width="0.65" stroke-linecap="round" opacity="0.6"/>
+      <line x1="105.0" y1="435.7" x2="109.8" y2="431.4" stroke="var(--vein-healthy)" stroke-width="0.65" stroke-linecap="round" opacity="0.6"/>
+      <line x1="105.0" y1="427.2" x2="101.1" y2="422.9" stroke="var(--vein-healthy)" stroke-width="0.65" stroke-linecap="round" opacity="0.6"/>
+      <line x1="105.0" y1="427.2" x2="108.9" y2="422.9" stroke="var(--vein-healthy)" stroke-width="0.65" stroke-linecap="round" opacity="0.6"/>
+      <line x1="105.0" y1="420.1" x2="102.5" y2="415.8" stroke="var(--vein-healthy)" stroke-width="0.65" stroke-linecap="round" opacity="0.6"/>
+      <line x1="105.0" y1="420.1" x2="107.5" y2="415.8" stroke="var(--vein-healthy)" stroke-width="0.65" stroke-linecap="round" opacity="0.6"/>
+      <path d="M 105.0 449.0 C 117.2 442.9, 120.9 431.2, 122.8 421.5 C 114.8 427.3, 105.6 435.4, 105.0 449.0 Z" fill="var(--leaf-healthy)" stroke="var(--leaf-edge)" stroke-width="0.9"/>
+      <line x1="105.0" y1="449.0" x2="120.7" y2="424.8" stroke="var(--vein-healthy)" stroke-width="0.9" stroke-linecap="round" opacity="0.6"/>
+      <line x1="111.1" y1="439.7" x2="109.7" y2="434.5" stroke="var(--vein-healthy)" stroke-width="0.65" stroke-linecap="round" opacity="0.6"/>
+      <line x1="111.1" y1="439.7" x2="116.4" y2="438.8" stroke="var(--vein-healthy)" stroke-width="0.65" stroke-linecap="round" opacity="0.6"/>
+      <line x1="115.0" y1="433.6" x2="114.2" y2="428.8" stroke="var(--vein-healthy)" stroke-width="0.65" stroke-linecap="round" opacity="0.6"/>
+      <line x1="115.0" y1="433.6" x2="119.7" y2="432.4" stroke="var(--vein-healthy)" stroke-width="0.65" stroke-linecap="round" opacity="0.6"/>
+      <line x1="118.2" y1="428.7" x2="118.4" y2="424.5" stroke="var(--vein-healthy)" stroke-width="0.65" stroke-linecap="round" opacity="0.6"/>
+      <line x1="118.2" y1="428.7" x2="121.9" y2="426.8" stroke="var(--vein-healthy)" stroke-width="0.65" stroke-linecap="round" opacity="0.6"/>
+      <path d="M 105.0 449.0 C 114.1 450.0, 120.3 444.8, 125.0 440.1 C 118.4 440.4, 110.3 441.6, 105.0 449.0 Z" fill="var(--leaf-healthy)" stroke="var(--leaf-edge)" stroke-width="0.9"/>
+      <line x1="105.0" y1="449.0" x2="122.6" y2="441.2" stroke="var(--vein-healthy)" stroke-width="0.9" stroke-linecap="round" opacity="0.6"/>
+      <line x1="111.8" y1="446.0" x2="112.9" y2="442.6" stroke="var(--vein-healthy)" stroke-width="0.65" stroke-linecap="round" opacity="0.6"/>
+      <line x1="111.8" y1="446.0" x2="115.1" y2="447.4" stroke="var(--vein-healthy)" stroke-width="0.65" stroke-linecap="round" opacity="0.6"/>
+      <line x1="116.2" y1="444.0" x2="117.5" y2="441.0" stroke="var(--vein-healthy)" stroke-width="0.65" stroke-linecap="round" opacity="0.6"/>
+      <line x1="116.2" y1="444.0" x2="119.3" y2="445.1" stroke="var(--vein-healthy)" stroke-width="0.65" stroke-linecap="round" opacity="0.6"/>
+      <line x1="119.8" y1="442.4" x2="121.4" y2="440.2" stroke="var(--vein-healthy)" stroke-width="0.65" stroke-linecap="round" opacity="0.6"/>
+      <line x1="119.8" y1="442.4" x2="122.5" y2="442.7" stroke="var(--vein-healthy)" stroke-width="0.65" stroke-linecap="round" opacity="0.6"/>
+      <circle cx="90.0" cy="437.0" r="3.2" fill="var(--necrosis-halo)" opacity="0.85"/>
+      <circle cx="90.0" cy="437.0" r="2.4" fill="var(--necrosis-rust)"/>
+      <circle cx="97.0" cy="428.0" r="3.0" fill="var(--necrosis-halo)" opacity="0.85"/>
+      <circle cx="97.0" cy="428.0" r="2.2" fill="var(--necrosis-rust)"/>
+      <circle cx="105.0" cy="421.0" r="3.3" fill="var(--necrosis-halo)" opacity="0.85"/>
+      <circle cx="105.0" cy="421.0" r="2.5" fill="var(--necrosis-rust)"/>
+      <circle cx="113.0" cy="430.0" r="3.1" fill="var(--necrosis-halo)" opacity="0.85"/>
+      <circle cx="113.0" cy="430.0" r="2.3" fill="var(--necrosis-rust)"/>
+      <circle cx="121.0" cy="438.0" r="2.8" fill="var(--necrosis-halo)" opacity="0.85"/>
+      <circle cx="121.0" cy="438.0" r="2.0" fill="var(--necrosis-rust)"/>
+      <circle cx="102.0" cy="433.0" r="2.8" fill="var(--necrosis-halo)" opacity="0.85"/>
+      <circle cx="102.0" cy="433.0" r="2.0" fill="var(--necrosis-rust)"/>
+      <circle cx="109.0" cy="426.0" r="2.6" fill="var(--necrosis-halo)" opacity="0.85"/>
+      <circle cx="109.0" cy="426.0" r="1.8" fill="var(--necrosis-rust)"/>
+    <text font-size="10.6" font-weight="800" fill="var(--ink)" x="105" y="481" text-anchor="middle">Kalzium-Mangel (Ca)</text>
+    <text font-size="9.2" fill="var(--ink-2)" x="105" y="497" text-anchor="middle">Rostpunkte · VPD &amp; pH prüfen</text>
+    
+    <rect x="199" y="383" width="162" height="126" rx="9" fill="var(--surface)" stroke="var(--rule)"/>
+    <rect x="211" y="388" width="138" height="3" rx="1.5" fill="var(--coral)" opacity="0.85"/>
+    <rect x="211" y="396" width="138" height="68" rx="6" fill="var(--stage-well)"/>
+      <line x1="280.0" y1="458.0" x2="280.0" y2="449.0" stroke="var(--chlorosis-n-edge)" stroke-width="2.2" stroke-linecap="round"/>
+      <path d="M 280.0 449.0 C 274.7 441.6, 266.6 440.4, 260.0 440.1 C 264.7 444.8, 270.9 450.0, 280.0 449.0 Z" fill="var(--chlorosis-fe)" stroke="var(--chlorosis-fe-edge)" stroke-width="0.95"/>
+      <line x1="280.0" y1="449.0" x2="262.4" y2="441.2" stroke="var(--vein-dark)" stroke-width="1.4" stroke-linecap="round" opacity="0.95"/>
+      <line x1="273.2" y1="446.0" x2="269.9" y2="447.4" stroke="var(--vein-dark)" stroke-width="0.97" stroke-linecap="round" opacity="0.95"/>
+      <line x1="273.2" y1="446.0" x2="272.1" y2="442.6" stroke="var(--vein-dark)" stroke-width="0.97" stroke-linecap="round" opacity="0.95"/>
+      <line x1="268.8" y1="444.0" x2="265.7" y2="445.1" stroke="var(--vein-dark)" stroke-width="0.97" stroke-linecap="round" opacity="0.95"/>
+      <line x1="268.8" y1="444.0" x2="267.5" y2="441.0" stroke="var(--vein-dark)" stroke-width="0.97" stroke-linecap="round" opacity="0.95"/>
+      <line x1="265.2" y1="442.4" x2="262.5" y2="442.7" stroke="var(--vein-dark)" stroke-width="0.97" stroke-linecap="round" opacity="0.95"/>
+      <line x1="265.2" y1="442.4" x2="263.6" y2="440.2" stroke="var(--vein-dark)" stroke-width="0.97" stroke-linecap="round" opacity="0.95"/>
+      <path d="M 280.0 449.0 C 279.4 435.4, 270.2 427.3, 262.2 421.5 C 264.1 431.2, 267.8 442.9, 280.0 449.0 Z" fill="var(--chlorosis-fe)" stroke="var(--chlorosis-fe-edge)" stroke-width="0.95"/>
+      <line x1="280.0" y1="449.0" x2="264.3" y2="424.8" stroke="var(--vein-dark)" stroke-width="1.4" stroke-linecap="round" opacity="0.95"/>
+      <line x1="273.9" y1="439.7" x2="268.6" y2="438.8" stroke="var(--vein-dark)" stroke-width="0.97" stroke-linecap="round" opacity="0.95"/>
+      <line x1="273.9" y1="439.7" x2="275.3" y2="434.5" stroke="var(--vein-dark)" stroke-width="0.97" stroke-linecap="round" opacity="0.95"/>
+      <line x1="270.0" y1="433.6" x2="265.3" y2="432.4" stroke="var(--vein-dark)" stroke-width="0.97" stroke-linecap="round" opacity="0.95"/>
+      <line x1="270.0" y1="433.6" x2="270.8" y2="428.8" stroke="var(--vein-dark)" stroke-width="0.97" stroke-linecap="round" opacity="0.95"/>
+      <line x1="266.8" y1="428.7" x2="263.1" y2="426.8" stroke="var(--vein-dark)" stroke-width="0.97" stroke-linecap="round" opacity="0.95"/>
+      <line x1="266.8" y1="428.7" x2="266.6" y2="424.5" stroke="var(--vein-dark)" stroke-width="0.97" stroke-linecap="round" opacity="0.95"/>
+      <path d="M 280.0 449.0 C 288.2 435.0, 284.3 420.9, 280.0 410.0 C 275.7 420.9, 271.8 435.0, 280.0 449.0 Z" fill="var(--chlorosis-fe)" stroke="var(--chlorosis-fe-edge)" stroke-width="0.95"/>
+      <line x1="280.0" y1="449.0" x2="280.0" y2="414.7" stroke="var(--vein-dark)" stroke-width="1.4" stroke-linecap="round" opacity="0.95"/>
+      <line x1="280.0" y1="435.7" x2="275.2" y2="431.4" stroke="var(--vein-dark)" stroke-width="0.97" stroke-linecap="round" opacity="0.95"/>
+      <line x1="280.0" y1="435.7" x2="284.8" y2="431.4" stroke="var(--vein-dark)" stroke-width="0.97" stroke-linecap="round" opacity="0.95"/>
+      <line x1="280.0" y1="427.2" x2="276.1" y2="422.9" stroke="var(--vein-dark)" stroke-width="0.97" stroke-linecap="round" opacity="0.95"/>
+      <line x1="280.0" y1="427.2" x2="283.9" y2="422.9" stroke="var(--vein-dark)" stroke-width="0.97" stroke-linecap="round" opacity="0.95"/>
+      <line x1="280.0" y1="420.1" x2="277.5" y2="415.8" stroke="var(--vein-dark)" stroke-width="0.97" stroke-linecap="round" opacity="0.95"/>
+      <line x1="280.0" y1="420.1" x2="282.5" y2="415.8" stroke="var(--vein-dark)" stroke-width="0.97" stroke-linecap="round" opacity="0.95"/>
+      <path d="M 280.0 449.0 C 292.2 442.9, 295.9 431.2, 297.8 421.5 C 289.8 427.3, 280.6 435.4, 280.0 449.0 Z" fill="var(--chlorosis-fe)" stroke="var(--chlorosis-fe-edge)" stroke-width="0.95"/>
+      <line x1="280.0" y1="449.0" x2="295.7" y2="424.8" stroke="var(--vein-dark)" stroke-width="1.4" stroke-linecap="round" opacity="0.95"/>
+      <line x1="286.1" y1="439.7" x2="284.7" y2="434.5" stroke="var(--vein-dark)" stroke-width="0.97" stroke-linecap="round" opacity="0.95"/>
+      <line x1="286.1" y1="439.7" x2="291.4" y2="438.8" stroke="var(--vein-dark)" stroke-width="0.97" stroke-linecap="round" opacity="0.95"/>
+      <line x1="290.0" y1="433.6" x2="289.2" y2="428.8" stroke="var(--vein-dark)" stroke-width="0.97" stroke-linecap="round" opacity="0.95"/>
+      <line x1="290.0" y1="433.6" x2="294.7" y2="432.4" stroke="var(--vein-dark)" stroke-width="0.97" stroke-linecap="round" opacity="0.95"/>
+      <line x1="293.2" y1="428.7" x2="293.4" y2="424.5" stroke="var(--vein-dark)" stroke-width="0.97" stroke-linecap="round" opacity="0.95"/>
+      <line x1="293.2" y1="428.7" x2="296.9" y2="426.8" stroke="var(--vein-dark)" stroke-width="0.97" stroke-linecap="round" opacity="0.95"/>
+      <path d="M 280.0 449.0 C 289.1 450.0, 295.3 444.8, 300.0 440.1 C 293.4 440.4, 285.3 441.6, 280.0 449.0 Z" fill="var(--chlorosis-fe)" stroke="var(--chlorosis-fe-edge)" stroke-width="0.95"/>
+      <line x1="280.0" y1="449.0" x2="297.6" y2="441.2" stroke="var(--vein-dark)" stroke-width="1.4" stroke-linecap="round" opacity="0.95"/>
+      <line x1="286.8" y1="446.0" x2="287.9" y2="442.6" stroke="var(--vein-dark)" stroke-width="0.97" stroke-linecap="round" opacity="0.95"/>
+      <line x1="286.8" y1="446.0" x2="290.1" y2="447.4" stroke="var(--vein-dark)" stroke-width="0.97" stroke-linecap="round" opacity="0.95"/>
+      <line x1="291.2" y1="444.0" x2="292.5" y2="441.0" stroke="var(--vein-dark)" stroke-width="0.97" stroke-linecap="round" opacity="0.95"/>
+      <line x1="291.2" y1="444.0" x2="294.3" y2="445.1" stroke="var(--vein-dark)" stroke-width="0.97" stroke-linecap="round" opacity="0.95"/>
+      <line x1="294.8" y1="442.4" x2="296.4" y2="440.2" stroke="var(--vein-dark)" stroke-width="0.97" stroke-linecap="round" opacity="0.95"/>
+      <line x1="294.8" y1="442.4" x2="297.5" y2="442.7" stroke="var(--vein-dark)" stroke-width="0.97" stroke-linecap="round" opacity="0.95"/>
+    <text font-size="10.6" font-weight="800" fill="var(--ink)" x="280" y="481" text-anchor="middle">Eisen-Blockade (Fe)</text>
+    <text font-size="9.2" fill="var(--ink-2)" x="280" y="497" text-anchor="middle">Hellgelb · pH meist zu hoch</text>
+    
+    <rect x="374" y="383" width="162" height="126" rx="9" fill="var(--surface)" stroke="var(--rule)"/>
+    <rect x="386" y="388" width="138" height="3" rx="1.5" fill="var(--coral)" opacity="0.85"/>
+    <rect x="386" y="396" width="138" height="68" rx="6" fill="var(--stage-well)"/>
+      <line x1="455.0" y1="458.0" x2="455.0" y2="449.0" stroke="var(--leaf-healthy-dark)" stroke-width="2.2" stroke-linecap="round"/>
+      <path d="M 455.0 449.0 C 449.6 441.9, 441.5 440.6, 435.0 440.1 C 439.7 444.7, 446.1 449.7, 455.0 449.0 Z" fill="var(--leaf-healthy)" stroke="var(--leaf-edge)" stroke-width="0.9"/>
+      <line x1="455.0" y1="449.0" x2="437.8" y2="441.4" stroke="var(--vein-healthy)" stroke-width="0.85" opacity="0.65"/>
+      <path d="M 455.0 449.0 C 453.3 436.0, 444.6 427.6, 437.2 421.5 C 439.7 430.8, 443.8 442.2, 455.0 449.0 Z" fill="var(--leaf-healthy)" stroke="var(--leaf-edge)" stroke-width="0.9"/>
+      <path d="M 447.5 437.5 Q 446.6 429.4, 437.2 421.5 Q 440.5 433.4, 447.5 437.5 Z" fill="var(--bleach-mid)"/>
+      <path d="M 443.8 431.7 Q 442.7 425.7, 437.2 421.5 Q 438.7 428.3, 443.8 431.7 Z" fill="var(--bleach-tip)"/>
+      <path d="M 452.8 437.1 Q 446.6 429.4, 437.2 421.5" fill="none" stroke="var(--bleach-tip)" stroke-width="1.05" opacity="0.85"/>
+      <path d="M 445.0 442.2 Q 440.5 433.4, 437.2 421.5" fill="none" stroke="var(--bleach-tip)" stroke-width="1.05" opacity="0.85"/>
+      <line x1="455.0" y1="449.0" x2="439.7" y2="425.4" stroke="var(--vein-healthy)" stroke-width="0.85" opacity="0.65"/>
+      <path d="M 455.0 449.0 C 461.7 435.0, 458.5 420.9, 455.0 410.0 C 451.5 420.9, 448.3 435.0, 455.0 449.0 Z" fill="var(--leaf-healthy)" stroke="var(--leaf-edge)" stroke-width="0.9"/>
+      <path d="M 455.0 432.6 Q 459.3 424.0, 455.0 410.0 Q 450.7 424.0, 455.0 432.6 Z" fill="var(--bleach-mid)"/>
+      <path d="M 455.0 424.4 Q 457.8 417.8, 455.0 410.0 Q 452.2 417.8, 455.0 424.4 Z" fill="var(--bleach-tip)"/>
+      <path d="M 460.5 435.7 Q 459.3 424.0, 455.0 410.0" fill="none" stroke="var(--bleach-tip)" stroke-width="1.05" opacity="0.85"/>
+      <path d="M 449.5 435.7 Q 450.7 424.0, 455.0 410.0" fill="none" stroke="var(--bleach-tip)" stroke-width="1.05" opacity="0.85"/>
+      <line x1="455.0" y1="449.0" x2="455.0" y2="415.5" stroke="var(--vein-healthy)" stroke-width="0.85" opacity="0.65"/>
+      <path d="M 455.0 449.0 C 466.2 442.2, 470.3 430.8, 472.8 421.5 C 465.4 427.6, 456.7 436.0, 455.0 449.0 Z" fill="var(--leaf-healthy)" stroke="var(--leaf-edge)" stroke-width="0.9"/>
+      <path d="M 462.5 437.5 Q 469.5 433.4, 472.8 421.5 Q 463.4 429.4, 462.5 437.5 Z" fill="var(--bleach-mid)"/>
+      <path d="M 466.2 431.7 Q 471.3 428.3, 472.8 421.5 Q 467.3 425.7, 466.2 431.7 Z" fill="var(--bleach-tip)"/>
+      <path d="M 465.0 442.2 Q 469.5 433.4, 472.8 421.5" fill="none" stroke="var(--bleach-tip)" stroke-width="1.05" opacity="0.85"/>
+      <path d="M 457.2 437.1 Q 463.4 429.4, 472.8 421.5" fill="none" stroke="var(--bleach-tip)" stroke-width="1.05" opacity="0.85"/>
+      <line x1="455.0" y1="449.0" x2="470.3" y2="425.4" stroke="var(--vein-healthy)" stroke-width="0.85" opacity="0.65"/>
+      <path d="M 455.0 449.0 C 463.9 449.7, 470.3 444.7, 475.0 440.1 C 468.5 440.6, 460.4 441.9, 455.0 449.0 Z" fill="var(--leaf-healthy)" stroke="var(--leaf-edge)" stroke-width="0.9"/>
+      <line x1="455.0" y1="449.0" x2="472.2" y2="441.4" stroke="var(--vein-healthy)" stroke-width="0.85" opacity="0.65"/>
+      <path d="M 447 407 L 450 411 M 455 404 L 455 409 M 463 407 L 460 411" stroke="var(--amber)" stroke-width="1.5" stroke-linecap="round"/>
+    <text font-size="10.6" font-weight="800" fill="var(--ink)" x="455" y="481" text-anchor="middle">Licht- / Hitzestress</text>
+    <text font-size="9.2" fill="var(--ink-2)" x="455" y="497" text-anchor="middle">Bleich / Ränder hochgerollt</text>
+
+    <!-- Whole-Plant Posture Strip (3 spacious pills across x=24..536) -->
+    <text font-size="9.8" font-weight="800" letter-spacing="0.05em" fill="var(--blue)" x="24" y="528">GANZE PFLANZE &amp; BLATT-HALTUNG (HÄUFIGSTE VERWECHSLUNGEN)</text>
+
+    <rect x="24" y="536" width="162" height="44" rx="8" fill="var(--blue-soft)" stroke="var(--blue)" stroke-opacity="0.45"/>
+    <text font-size="9.6" font-weight="800" fill="var(--blue)" x="105" y="553" text-anchor="middle">Schlaff + schwerer Topf</text>
+    <text font-size="9.0" fill="var(--ink-2)" x="105" y="569" text-anchor="middle">Zu oft gegossen (O₂-Mangel)</text>
+
+    <rect x="199" y="536" width="162" height="44" rx="8" fill="var(--amber-soft)" stroke="var(--amber)" stroke-opacity="0.48"/>
+    <text font-size="9.6" font-weight="800" fill="var(--amber-deep)" x="280" y="553" text-anchor="middle">Schlaff + leichter Topf</text>
+    <text font-size="9.0" fill="var(--ink-2)" x="280" y="569" text-anchor="middle">Trockenstress (in Etappen)</text>
+
+    <rect x="374" y="536" width="162" height="44" rx="8" fill="var(--purple-soft)" stroke="var(--purple)" stroke-opacity="0.45"/>
+    <text font-size="9.6" font-weight="800" fill="var(--purple)" x="455" y="553" text-anchor="middle">Dunkelgrün + „Krallen“</text>
+    <text font-size="9.0" fill="var(--ink-2)" x="455" y="569" text-anchor="middle">Zu viel Stickstoff (N senken)</text>
+  </g>
+
+  <!-- ZONE 3: IPM PYRAMID + TOP-5 PESTS & PATHOGENS -->
+  <g id="ipm-and-pests">
+    <line class="rule" x1="24" y1="592" x2="536" y2="592"/>
+    <text class="sec" x="24" y="606">3. STUFENPLAN (IPM)</text>
+    <text class="sec" x="222" y="606">SCHÄDLINGE, SCHIMMEL &amp; GEGENMASSNAHMEN</text>
+
+    <!-- 4 Stepped Pyramid Tiers centered at x=115 -->
+    <rect x="48" y="612" width="134" height="51" rx="8" fill="var(--coral-soft)" stroke="var(--coral)" stroke-width="1.2"/>
+    <text font-size="10.4" font-weight="800" fill="var(--coral)" x="115" y="633" text-anchor="middle">4 · Notfall (nur Vegi)</text>
+    <text font-size="9.1" font-weight="600" fill="var(--ink-2)" x="115" y="650" text-anchor="middle">Nie auf Blüten sprühen!</text>
+
+    <rect x="40" y="671" width="150" height="51" rx="8" fill="var(--amber-soft)" stroke="var(--amber)" stroke-width="1.2"/>
+    <text font-size="10.6" font-weight="800" fill="var(--amber-deep)" x="115" y="692" text-anchor="middle">3 · Nützlinge</text>
+    <text font-size="9.1" font-weight="600" fill="var(--ink-2)" x="115" y="709" text-anchor="middle">Raubmilben · Nematoden</text>
+
+    <rect x="32" y="730" width="166" height="51" rx="8" fill="var(--blue-soft)" stroke="var(--blue)" stroke-width="1.2"/>
+    <text font-size="10.6" font-weight="800" fill="var(--blue)" x="115" y="751" text-anchor="middle">2 · Kontrolle</text>
+    <text font-size="9.1" font-weight="600" fill="var(--ink-2)" x="115" y="768" text-anchor="middle">Wöchentlich Lupe &amp; Tafeln</text>
+
+    <rect class="ipm-base" x="24" y="789" width="182" height="53" rx="8" fill="var(--green-soft)" stroke="var(--green)" stroke-width="1.4"/>
+    <text font-size="10.8" font-weight="800" fill="var(--green)" x="115" y="811" text-anchor="middle">1 · Vorbeugung</text>
+    <text font-size="9.3" font-weight="600" fill="var(--ink-2)" x="115" y="828" text-anchor="middle">Sauberkeit · Quarantäne</text>
+
+    
+    <rect x="222" y="612" width="314" height="42" rx="7" fill="var(--surface)" stroke="var(--rule)"/>
+    <rect x="227" y="619" width="3.5" height="28" rx="1.75" fill="var(--blue)"/>
+    <text font-size="10.0" font-weight="800" fill="var(--ink)" x="238" y="629">Trauermücken (Mücken + Larven im Topf)</text>
+    <text font-size="9.1" fill="var(--ink-2)" x="238" y="644.5">Gelbtafeln + Nematoden / Bti gießen (2× alle 7–10 Tage)</text>
+    <rect x="222" y="659" width="314" height="42" rx="7" fill="var(--surface)" stroke="var(--rule)"/>
+    <rect x="227" y="666" width="3.5" height="28" rx="1.75" fill="var(--amber)"/>
+    <text font-size="10.0" font-weight="800" fill="var(--ink)" x="238" y="676">Spinnmilben (helle Punkte &amp; feine Netze)</text>
+    <text font-size="9.1" fill="var(--ink-2)" x="238" y="691.5">Raubmilben nach Luftfeuchte (trocken: N. californicus)</text>
+    <rect x="222" y="706" width="314" height="42" rx="7" fill="var(--surface)" stroke="var(--rule)"/>
+    <rect x="227" y="713" width="3.5" height="28" rx="1.75" fill="var(--teal)"/>
+    <text font-size="10.0" font-weight="800" fill="var(--ink)" x="238" y="723">Thripse (silbrige Flecken + schwarze Punkte)</text>
+    <text font-size="9.1" fill="var(--ink-2)" x="238" y="738.5">Blautafeln + Raubmilben am Laub &amp; Boden-Nützlinge</text>
+    <rect x="222" y="753" width="314" height="42" rx="7" fill="var(--surface)" stroke="var(--rule)"/>
+    <rect x="227" y="760" width="3.5" height="28" rx="1.75" fill="var(--coral)"/>
+    <text font-size="10.0" font-weight="800" fill="var(--ink)" x="238" y="770">Grauschimmel (Budrot) &amp; Echter Mehltau</text>
+    <text font-size="9.1" fill="var(--ink-2)" x="238" y="785.5">Budrot: Lüfter aus, eintüten &amp; raus · Mehltau: Luft &amp; rF</text>
+    <rect x="222" y="800" width="314" height="42" rx="7" fill="var(--surface)" stroke="var(--rule)"/>
+    <rect x="227" y="807" width="3.5" height="28" rx="1.75" fill="var(--purple)"/>
+    <text font-size="10.0" font-weight="800" fill="var(--ink)" x="238" y="817">Hopfenviroid (HLVd — stumpf, wenig Harz)</text>
+    <text font-size="9.1" fill="var(--ink-2)" x="238" y="832.5">Unheilbar · Klingen ≥ 1 Min. in Chlorbleiche (kein Alkohol)</text>
+  </g>
+
+  <!-- ZONE 4: HARD BLOOM SPRAY RULE FOOTER -->
+  <g id="bloom-warning">
+    <rect x="24" y="856" width="512" height="52" rx="9" fill="var(--coral-soft)" stroke="var(--coral)" stroke-width="1.1"/>
+    <rect x="30" y="864" width="4" height="36" rx="2" fill="var(--coral)"/>
+    <text font-size="10.3" font-weight="800" fill="var(--coral)" x="44" y="877">!  Blüte-Regel: Keine Öle (Neem), Seifen, Schwefel oder Sprays auf Blüten!</text>
+    <text font-size="9.6" font-weight="600" fill="var(--ink-2)" x="44" y="895">Vegi: Schwefel &amp; Öle getrennt nutzen (3–4 W. Pause) · neue Klone 10–14 Tage isolieren.</text>
+  </g>
+</svg>

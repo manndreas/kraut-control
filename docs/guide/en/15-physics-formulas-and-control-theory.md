@@ -192,7 +192,7 @@ Implemented in [`engine/fusion.py`](../../../custom_components/kraut_control/eng
 
 ## PI Exhaust Control, Hysteresis, Circulation & Deterministic Priorities
 
-![Deterministic P0-P4 safety priority stack and lights-off dew-point spread control](../../images/guide/ch15-priority-stack-and-dewpoint.svg)
+![Deterministic P0-P4 safety priority stack and lights-off dew-point spread control](../../images/guide/ch15-priority-stack-and-dewpoint-en.svg)
 
 Implemented in [`engine/exhaust_and_air.py`](../../../custom_components/kraut_control/engine/exhaust_and_air.py) (orchestrated by [`engine/climate_plan.py`](../../../custom_components/kraut_control/engine/climate_plan.py)), [`engine/appliances.py`](../../../custom_components/kraut_control/engine/appliances.py), [`engine/cycle_guards.py`](../../../custom_components/kraut_control/engine/cycle_guards.py), and [`engine/arbiter.py`](../../../custom_components/kraut_control/engine/arbiter.py).
 

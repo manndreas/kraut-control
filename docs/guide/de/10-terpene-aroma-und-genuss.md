@@ -28,7 +28,7 @@ Zwei Blüten können im Labor fast identische Wirkstoff-Werte (`THC`/`CBD`) zeig
 
 ## Was Aroma wirklich ausmacht – weit mehr als nur Terpene
 
-![Aromastoff-Klassen, Flüchtigkeit, Verdampfungsfenster und Erhalt von Spätblüte bis Curing](../../images/guide/ch10-terpenes-aroma-volatility.svg)
+![Aromastoff-Klassen, Flüchtigkeit, Verdampfungsfenster und Erhalt von Spätblüte bis Curing](../../images/guide/ch10-terpenes-aroma-volatility-de.svg)
 
 Fast das gesamte Harz- und Aromapotenzial entsteht in den winzigen gestielten **Drüsentrichomen** auf den weiblichen Blütenkelchen (Livingston et al., 2020). Dort arbeiten spezialisierte Enzyme – sogenannte **Terpensynthasen** – daran, aus einfachen pflanzlichen Grundbausteinen Dutzende verschiedene Duftmoleküle zu formen (Booth & Bohlmann, 2019). Für den Menschen ist das ein Genussmerkmal; für die Pflanze dient der Duftcocktail ursprünglich als Schutz vor Fraßfeinden, Pilzen und Hitze. Große Laborauswertungen zeigen, dass die meisten Kultivare grob in wenige **Hauptterpen-Cluster** fallen – meist Myrcen-, Caryophyllen-/Limonen- oder Terpinolen-dominiert (Smith et al., 2022; siehe [Kap. 01](./01-genetik-und-botanik.md) & [Kap. 14](./14-wissenschaft-vs-bro-science.md)). Die unverwechselbare Feinzeichnung liefern dann erst seltenere Spurenduftstoffe.
 

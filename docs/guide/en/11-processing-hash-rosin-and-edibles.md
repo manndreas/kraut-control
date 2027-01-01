@@ -29,7 +29,7 @@ Every solid harvest leaves behind more than just top colas: airy lower buds (“
 
 ## Starting Material & Strict Safety Boundary
 
-![Trichome head sizes, solventless processing (dry sift, bubble hash, rosin), and onset & duration by route](../../images/guide/ch11-solventless-processing-edibles.svg)
+![Trichome head sizes, solventless processing (dry sift, bubble hash, rosin), and onset & duration by route](../../images/guide/ch11-solventless-processing-edibles-en.svg)
 
 One rule of processing never bends: **“fire in, fire out.”** No refinement technique turns moldy, over-dried, or spray-contaminated buds into clean concentrate. Never process moldy material — fungal spores and mycotoxins can survive sifting, pressing, and oven baking.
 

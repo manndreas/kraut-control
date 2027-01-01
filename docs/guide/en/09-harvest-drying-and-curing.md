@@ -38,7 +38,7 @@ Get your drying space, nutrition taper, and tools ready **several days to a week
 
 ## Judging Harvest Readiness (Trichome Science)
 
-![Trichome maturity stages (clear, cloudy, amber) and 60/60 drying and curing window](../../images/guide/ch09-trichomes-and-6060-drying.svg)
+![Trichome maturity stages (clear, cloudy, amber) and 60/60 drying and curing window](../../images/guide/ch09-trichomes-and-6060-drying-en.svg)
 
 Capitate-stalked glandular trichomes shift structurally during flower maturation and accumulate peak concentrations of resin actives and monoterpenes (Livingston et al., 2020). The visual transition from clear to milky/cloudy and eventually amber on flower bracts varies noticeably with plant age and genotype, with late ambering reflecting progressive oxidation of phenolic compounds in senescing gland heads (Punja, Sutton, & Kim, 2023).
 

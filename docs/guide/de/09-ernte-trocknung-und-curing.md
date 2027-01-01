@@ -38,7 +38,7 @@ Trocknungsraum, Düngung und Werkzeug **einige Tage bis anderthalb Wochen vor de
 
 ## Erntereife bestimmen (Trichom-Wissenschaft)
 
-![Trichom-Reifegrade (klar, milchig, bernstein) und 60/60-Trocknungs- sowie Curing-Fenster](../../images/guide/ch09-trichomes-and-6060-drying.svg)
+![Trichom-Reifegrade (klar, milchig, bernstein) und 60/60-Trocknungs- sowie Curing-Fenster](../../images/guide/ch09-trichomes-and-6060-drying-de.svg)
 
 Gestielte Drüsentrichome verändern im Laufe der Blütenreife ihre Morphologie und reichern bis zur Vollreife maximale Gehalte an Harz-Wirkstoffen und Monoterpenen an (Livingston et al., 2020). Die charakteristische Farbabfolge von klar über milchig-trüb bis bernsteinfarben auf den Brakteen hängt dabei deutlich von Alter und Genotyp ab; die späte Bernsteinfärbung spiegelt eine fortschreitende Oxidation phenolischer Verbindungen im alternden Drüsenkopf wider (Punja, Sutton, & Kim, 2023).
 

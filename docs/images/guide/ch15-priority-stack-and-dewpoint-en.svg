@@ -1,0 +1,304 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 560 894" width="560" height="894" role="img" aria-labelledby="svg-title svg-desc">
+  <title id="svg-title">Safety Priorities, Dew Point &amp; Control Loop</title>
+  <desc id="svg-desc">How KrautControl runs locally every 30 s on pure physics — offline with zero AI</desc>
+  <style><![CDATA[
+    :root {
+      --bg: #FAF9F5;
+      --surface: #F2F0E8;
+      --surface-2: #FFFFFF;
+      --ink: #1C231F;
+      --ink-2: #4A554F;
+      --ink-3: #68736D;
+      --rule: #DCD9CE;
+      --grid: #E6E3D9;
+      --green: #2F6F4E;
+      --green-soft: #E3EFE8;
+      --teal: #24706B;
+      --teal-soft: #DFEFEF;
+      --amber: #C48323;
+      --amber-soft: #FAF0DC;
+      --amber-deep: #9A6212;
+      --blue: #2E6B8A;
+      --blue-soft: #E3EFF5;
+      --coral: #C2533E;
+      --coral-soft: #FAE8E4;
+      --purple: #6A5289;
+      --purple-soft: #EFEBF5;
+      --plot-bg: #FFFFFF;
+      --zone-day: #FCF6E8;
+      --zone-purge: #E5F1F7;
+      --zone-night: #F3F0F8;
+      --zone-danger: #FBE5E1;
+      --badge-bg: #FFFFFF;
+      --leaf-fill: #367B56;
+      --leaf-edge: #1D4931;
+      --leaf-vein: #63AB83;
+      --drop-fill: #3C8CB3;
+      --drop-shine: #E8F6FC;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #151917;
+        --surface: #1D2320;
+        --surface-2: #252D29;
+        --ink: #ECEEEB;
+        --ink-2: #B8C2BC;
+        --ink-3: #8D9993;
+        --rule: #2E3732;
+        --grid: #27302B;
+        --green: #5BB885;
+        --green-soft: #1C3327;
+        --teal: #5AC2BA;
+        --teal-soft: #16302F;
+        --amber: #E5A645;
+        --amber-soft: #332714;
+        --amber-deep: #F0B85C;
+        --blue: #62A8CC;
+        --blue-soft: #182C36;
+        --coral: #E07560;
+        --coral-soft: #361E1A;
+        --purple: #A58CC7;
+        --purple-soft: #261F30;
+        --plot-bg: #181E1B;
+        --zone-day: #242017;
+        --zone-purge: #172933;
+        --zone-night: #1F1C27;
+        --zone-danger: #341C19;
+        --badge-bg: #232B27;
+        --leaf-fill: #3B865D;
+        --leaf-edge: #153624;
+        --leaf-vein: #60A880;
+        --drop-fill: #65B4DC;
+        --drop-shine: #D9F0FC;
+      }
+    }
+    svg {
+      font-family: system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+      text-rendering: geometricPrecision;
+    }
+    .bg { fill: var(--bg); }
+    .surface { fill: var(--surface); }
+    .surface2 { fill: var(--surface-2); }
+    .ink { fill: var(--ink); }
+    .ink2 { fill: var(--ink-2); }
+    .ink3 { fill: var(--ink-3); }
+    .rule { stroke: var(--rule); stroke-width: 1; fill: none; }
+    .grid { stroke: var(--grid); stroke-width: 1; fill: none; }
+    .tag { font-size: 10.5px; font-weight: 700; letter-spacing: 0.08em; fill: var(--green); text-transform: uppercase; }
+    .title { font-size: 18.5px; font-weight: 700; fill: var(--ink); letter-spacing: -0.015em; }
+    .subtitle { font-size: 11.3px; fill: var(--ink-2); }
+    .sec { font-size: 9.8px; font-weight: 700; letter-spacing: 0.055em; fill: var(--ink-3); text-transform: uppercase; }
+    .num { font-variant-numeric: tabular-nums; }
+    
+    @keyframes flowLoop15 { to { stroke-dashoffset: -16; } }
+    @keyframes purgeFlow15 { to { stroke-dashoffset: -16; } }
+    .loop-arrow { stroke-dasharray: 4 4; animation: flowLoop15 1.7s linear infinite; }
+    .purge-dash { stroke-dasharray: 5 3; animation: purgeFlow15 1.8s linear infinite; }
+    
+    @media (prefers-reduced-motion: reduce) {
+      * { animation: none !important; transition: none !important; }
+    }
+    ]]></style>
+  <rect class="bg" x="0" y="0" width="560" height="894" rx="14"/>
+  <rect x="0.5" y="0.5" width="559" height="893" rx="13.5" fill="none" stroke="var(--rule)" stroke-width="1"/>
+
+  <g id="header">
+    <text class="tag" x="24" y="30">CHAPTER 15 · PHYSICS, FORMULAS &amp; CONTROL THEORY</text>
+    <text class="title" x="24" y="54">Safety Priorities, Dew Point &amp; Control Loop</text>
+    <text class="subtitle" x="24" y="73">How KrautControl runs locally every 30 s on pure physics — offline with zero AI</text>
+    <line class="rule" x1="24" y1="86" x2="536" y2="86"/>
+  </g>
+  <!-- ZONE 1: 30-SECOND LOCAL CONTROL LOOP -->
+  <g id="control-loop">
+    <text class="sec" x="24" y="106">1. LOCAL 30-SECOND CONTROL LOOP (PURE PHYSICS, NO BLACK BOX)</text>
+
+    <!-- Step 1: Sensors & Filter (x=24..182, w=158) -->
+    <rect x="24" y="115" width="158" height="48" rx="8" fill="var(--surface)" stroke="var(--blue)" stroke-opacity="0.48"/>
+    <rect x="30" y="123" width="3.5" height="32" rx="1.75" fill="var(--blue)"/>
+    <text font-size="10.6" font-weight="800" fill="var(--blue)" x="42" y="135">1. Sensors &amp; Filter</text>
+    <text font-size="9.2" fill="var(--ink-2)" x="42" y="151">Filters out faulty probes</text>
+
+    <line class="loop-arrow" x1="185" y1="139" x2="196" y2="139" stroke="var(--ink-3)" stroke-width="1.8"/>
+    <polygon points="200,139 194,135.5 194,142.5" fill="var(--ink-3)"/>
+
+    <!-- Step 2: Physics Engine (x=201..359, w=158) -->
+    <rect x="201" y="115" width="158" height="48" rx="8" fill="var(--surface)" stroke="var(--teal)" stroke-opacity="0.52"/>
+    <rect x="207" y="123" width="3.5" height="32" rx="1.75" fill="var(--teal)"/>
+    <text font-size="10.6" font-weight="800" fill="var(--teal)" x="219" y="135">2. Physics Engine</text>
+    <text font-size="9.2" fill="var(--ink-2)" x="219" y="151">Leaf VPD · g/m³ · DLI</text>
+
+    <line class="loop-arrow" x1="362" y1="139" x2="373" y2="139" stroke="var(--ink-3)" stroke-width="1.8"/>
+    <polygon points="377,139 371,135.5 371,142.5" fill="var(--ink-3)"/>
+
+    <!-- Step 3: Priorities & Guards (x=378..536, w=158) -->
+    <rect x="378" y="115" width="158" height="48" rx="8" fill="var(--surface)" stroke="var(--green)" stroke-opacity="0.52"/>
+    <rect x="384" y="123" width="3.5" height="32" rx="1.75" fill="var(--green)"/>
+    <text font-size="10.6" font-weight="800" fill="var(--green)" x="396" y="135">3. Priorities &amp; Guards</text>
+    <text font-size="9.2" fill="var(--ink-2)" x="396" y="151">P0–P4 · 3 min cycle guard</text>
+  </g>
+
+  <!-- ZONE 2: P0-P4 PRIORITY STACK WITH OVERRIDE SPINE -->
+  <g id="priority-stack">
+    <line class="rule" x1="24" y1="177" x2="536" y2="177"/>
+    <text class="sec" x="24" y="195">2. SAFETY PRIORITY STACK — HIGHER TIER ALWAYS OVERRIDES LOWER</text>
+
+    <defs>
+      <linearGradient id="prioGrad15" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stop-color="var(--coral)"/>
+        <stop offset="50%" stop-color="var(--blue)"/>
+        <stop offset="100%" stop-color="var(--purple)"/>
+      </linearGradient>
+    </defs>
+    <line x1="35" y1="216" x2="35" y2="418" stroke="url(#prioGrad15)" stroke-width="2.4" stroke-linecap="round"/>
+    <polygon points="35,426 30.5,416 39.5,416" fill="var(--purple)"/>
+    <text font-size="8.6" font-weight="800" letter-spacing="0.08em" fill="var(--ink-3)" x="25" y="320" text-anchor="middle" transform="rotate(-90 25 320)">PRIORITY</text>
+
+    
+    <rect x="48" y="206" width="488" height="40" rx="8" fill="var(--coral-soft)" stroke="var(--coral)" stroke-opacity="0.55" stroke-width="1.1"/>
+    <rect x="57" y="214" width="36" height="24" rx="6" fill="var(--badge-bg)" stroke="var(--coral)" stroke-width="1.2"/>
+    <text class="num" font-size="11.2" font-weight="800" fill="var(--coral)" x="75" y="230" text-anchor="middle">P0</text>
+    <text font-size="10.8" font-weight="800" fill="var(--ink)" x="104" y="223.5">Emergency: Fire, Water &amp; Overheat</text>
+    <text font-size="9.3" fill="var(--ink-2)" x="104" y="238.5">Smoke/heat shutoff · water-leak lock · LED off ≥ 43 °C · pump 60 s timeout</text>
+    <rect x="48" y="252" width="488" height="40" rx="8" fill="var(--amber-soft)" stroke="var(--amber)" stroke-opacity="0.55" stroke-width="1.1"/>
+    <rect x="57" y="260" width="36" height="24" rx="6" fill="var(--badge-bg)" stroke="var(--amber)" stroke-width="1.2"/>
+    <text class="num" font-size="11.2" font-weight="800" fill="var(--amber-deep)" x="75" y="276" text-anchor="middle">P1</text>
+    <text font-size="10.8" font-weight="800" fill="var(--ink)" x="104" y="269.5">Crop, Mold &amp; Dark-Period Protection</text>
+    <text font-size="9.3" fill="var(--ink-2)" x="104" y="284.5">Dew-point margin (≥ 2.5–3.5 °C) · carbon filter &lt; 68 % RH · dim &gt; 31 °C · dark guard</text>
+    <rect x="48" y="298" width="488" height="40" rx="8" fill="var(--blue-soft)" stroke="var(--blue)" stroke-opacity="0.55" stroke-width="1.1"/>
+    <rect x="57" y="306" width="36" height="24" rx="6" fill="var(--badge-bg)" stroke="var(--blue)" stroke-width="1.2"/>
+    <text class="num" font-size="11.2" font-weight="800" fill="var(--blue)" x="75" y="322" text-anchor="middle">P2</text>
+    <text font-size="10.8" font-weight="800" fill="var(--ink)" x="104" y="315.5">Hardware Guard &amp; Pre-Dark Purge</text>
+    <text font-size="9.3" fill="var(--ink-2)" x="104" y="330.5">20 min pre-dark purge · empty-tank &amp; dry-run stop · door/maintenance pause</text>
+    <rect x="48" y="344" width="488" height="40" rx="8" fill="var(--green-soft)" stroke="var(--green)" stroke-opacity="0.55" stroke-width="1.1"/>
+    <rect x="57" y="352" width="36" height="24" rx="6" fill="var(--badge-bg)" stroke="var(--green)" stroke-width="1.2"/>
+    <text class="num" font-size="11.2" font-weight="800" fill="var(--green)" x="75" y="368" text-anchor="middle">P3</text>
+    <text font-size="10.8" font-weight="800" fill="var(--ink)" x="104" y="361.5">Plant Target Climate (Everyday Control)</text>
+    <text font-size="9.3" fill="var(--ink-2)" x="104" y="376.5">Leaf VPD (day −1.5 °C) · temperature &amp; light (DLI) · exhaust &amp; airflow control</text>
+    <rect x="48" y="390" width="488" height="40" rx="8" fill="var(--purple-soft)" stroke="var(--purple)" stroke-opacity="0.55" stroke-width="1.1"/>
+    <rect x="57" y="398" width="36" height="24" rx="6" fill="var(--badge-bg)" stroke="var(--purple)" stroke-width="1.2"/>
+    <text class="num" font-size="11.2" font-weight="800" fill="var(--purple)" x="75" y="414" text-anchor="middle">P4</text>
+    <text font-size="10.8" font-weight="800" fill="var(--ink)" x="104" y="407.5">Comfort, Quiet Hours &amp; Odor Control</text>
+    <text font-size="9.3" fill="var(--ink-2)" x="104" y="422.5">Quiet-hours fan limit · standby monitoring · gentle negative pressure for odor</text>
+  </g>
+
+  <!-- ZONE 3: NIGHT DEW-POINT TRAP & PRE-DARK PURGE -->
+  <g id="dewpoint-plot">
+    <line class="rule" x1="24" y1="444" x2="536" y2="444"/>
+    <text class="sec" x="24" y="462">3. LIGHTS-OFF HUMIDITY SPIKE &amp; AUTOMATIC PRE-DARK PURGE</text>
+
+    <!-- Crisp Plot Base & Dedicated Light/Dark Zone Fills -->
+    <rect x="72" y="486" width="454" height="140" fill="var(--plot-bg)"/>
+    <rect x="72" y="486" width="154" height="140" fill="var(--zone-day)"/>
+    <rect x="226" y="486" width="80" height="140" fill="var(--zone-purge)"/>
+    <rect x="306" y="486" width="220" height="140" fill="var(--zone-night)"/>
+
+    <!-- Danger band >65% RH in Night (y=486..558.7) -->
+    <rect x="306" y="486" width="220" height="72.7" fill="var(--zone-danger)"/>
+    <line x1="306" y1="558.7" x2="526" y2="558.7" stroke="var(--coral)" stroke-width="1" stroke-dasharray="3 3" opacity="0.65"/>
+
+    <!-- Natural botanical leaf + dew droplet paired right next to Condensation header (well above 77.7% curve!) -->
+    <g transform="translate(356, 499)">
+      <path d="M -8 3.5 Q -1 -4.5, 9 -2 Q 3.5 5.5, -8 3.5 Z" fill="var(--leaf-fill)" stroke="var(--leaf-edge)" stroke-width="0.75"/>
+      <line x1="-6" y1="2.2" x2="6.5" y2="-1.2" stroke="var(--leaf-vein)" stroke-width="0.65" stroke-linecap="round"/>
+      <path d="M 13 -4.5 C 13 -4.5, 16.5 -0.2, 16.5 2 A 3.5 3.5 0 1 1 9.5 2 C 9.5 -0.2, 13 -4.5, 13 -4.5 Z" fill="var(--drop-fill)"/>
+      <circle cx="11.8" cy="1.2" r="0.9" fill="var(--drop-shine)" opacity="0.85"/>
+    </g>
+    <text font-size="9.2" font-weight="700" fill="var(--coral)" x="518" y="502" text-anchor="end">Condensation &amp; mold zone</text>
+
+    <!-- Spacious Column Headers ABOVE plot (y=479) -->
+    <text class="num" font-size="9.3" font-weight="700" fill="var(--amber-deep)" x="149" y="479" text-anchor="middle">☀ Day: 25 °C · 55 % RH (12.6 g/m³)</text>
+    <text font-size="9.3" font-weight="800" fill="var(--blue)" x="266" y="479" text-anchor="middle">Pre-Purge</text>
+    <text class="num" font-size="9.3" font-weight="700" fill="var(--purple)" x="416" y="479" text-anchor="middle">☾ Night: 19 °C (Cool-down)</text>
+
+    <!-- Vertical boundary lines -->
+    <line x1="226" y1="486" x2="226" y2="626" stroke="var(--blue)" stroke-width="1.1" stroke-dasharray="3 3" opacity="0.75"/>
+    <line x1="306" y1="486" x2="306" y2="626" stroke="var(--purple)" stroke-width="1.5" stroke-dasharray="4 3"/>
+
+    <!-- Bloom Limit 58% dashed reference -->
+    <line x1="72" y1="577.5" x2="526" y2="577.5" stroke="var(--green)" stroke-width="1.2" stroke-dasharray="3 3" opacity="0.82"/>
+    <text class="num" font-size="9" font-weight="700" fill="var(--green)" x="78" y="572.5">Bloom limit (58 %)</text>
+
+    <!-- Gridlines & Crisp Plot Frame -->
+    <line x1="72" y1="518.3" x2="526" y2="518.3" class="grid"/>
+    <line x1="72" y1="599.1" x2="526" y2="599.1" class="grid"/>
+    <rect x="72" y="486" width="454" height="140" fill="none" stroke="var(--rule)" stroke-width="1"/>
+    <line x1="72" y1="486" x2="72" y2="626" stroke="var(--ink-2)" stroke-width="1.4"/>
+    <line x1="72" y1="626" x2="526" y2="626" stroke="var(--ink-2)" stroke-width="1.4"/>
+
+    <!-- Y Ticks -->
+    <text class="num" font-size="10" fill="var(--ink-3)" x="64" y="521.8" text-anchor="end">80 %</text>
+    <text class="num" font-size="10" fill="var(--ink-3)" x="64" y="562.2" text-anchor="end">65 %</text>
+    <text class="num" font-size="10" fill="var(--ink-3)" x="64" y="602.6" text-anchor="end">50 %</text>
+    <text font-size="10" font-weight="600" fill="var(--ink-2)" x="21" y="556" text-anchor="middle" transform="rotate(-90 21 556)">Relative Humidity (% RH)</text>
+
+    <!-- X-axis time anchors -->
+    <text font-size="9.4" font-weight="600" fill="var(--ink-3)" x="149" y="641" text-anchor="middle">Lights ON</text>
+    <text class="num" font-size="9.4" font-weight="700" fill="var(--blue)" x="226" y="641" text-anchor="middle">−20 min</text>
+    <text font-size="9.4" font-weight="800" fill="var(--purple)" x="306" y="641" text-anchor="middle">Lights OFF</text>
+    <text class="num" font-size="9.4" font-weight="600" fill="var(--ink-3)" x="436" y="641" text-anchor="middle">+45 min (Night)</text>
+
+    <!-- Downward moisture-flush cue arrow cleanly ABOVE curves inside Pre-Purge column (y=510..540, curve is at y=590..610!) -->
+    <path d="M 266 518 L 266 550 M 262 545 L 266 551 L 270 545" fill="none" stroke="var(--blue)" stroke-width="1.5" stroke-linecap="round"/>
+    <text font-size="8.4" font-weight="700" fill="var(--blue)" x="266" y="512" text-anchor="middle">−g/m³</text>
+
+    <!-- Curves + Endpoint Markers -->
+    <path class="purge-dash" d="M 72 585.6 L 306 585.6 C 330 585.6, 346 529.1, 390 524.5 L 520 524.5" fill="none" stroke="var(--coral)" stroke-width="2.5" stroke-linecap="round"/>
+    <path d="M 72 585.6 L 226 585.6 C 248 587.8, 276 607.7, 306 609.8 C 332 607.2, 356 585.1, 394 582.9 L 520 582.9" fill="none" stroke="var(--green)" stroke-width="2.7" stroke-linecap="round"/>
+    <circle cx="520" cy="524.5" r="3.6" fill="var(--coral)"/>
+    <circle cx="520" cy="582.9" r="3.6" fill="var(--green)"/>
+
+    <!-- Collision-free Curve Callout Pills -->
+    <rect x="352" y="534" width="164" height="20" rx="10" fill="var(--surface-2)" stroke="var(--coral)" stroke-width="1"/>
+    <text class="num" font-size="9.3" font-weight="800" fill="var(--coral)" x="434" y="547.5" text-anchor="middle">Without purge → 77.7 % RH!</text>
+
+    <rect x="342" y="594" width="174" height="20" rx="10" fill="var(--surface-2)" stroke="var(--green)" stroke-width="1"/>
+    <text class="num" font-size="9.3" font-weight="800" fill="var(--green)" x="429" y="607.5" text-anchor="middle">With pre-purge → safe ~56 % RH</text>
+  </g>
+
+  <!-- ZONE 4: KEY FORMULAS & SMART HARDWARE GUARDS -->
+  <g id="formulas-control">
+    <line class="rule" x1="24" y1="656" x2="536" y2="656"/>
+    <text class="sec" x="24" y="674">4. KEY FORMULAS &amp; SMART PROTECTIVE MECHANISMS</text>
+
+    <!-- Left Card: Core Formulas (x=24..273, w=249) -->
+    <rect x="24" y="684" width="249" height="186" rx="9" fill="var(--surface)" stroke="var(--rule)"/>
+    <rect x="30" y="692" width="4" height="170" rx="2" fill="var(--blue)"/>
+    <text font-size="9.1" font-weight="800" letter-spacing="0.03em" fill="var(--blue)" x="42" y="703">CORE FORMULAS (PHYSICS &amp; LIGHT)</text>
+
+    <text font-size="9.4" font-weight="700" fill="var(--ink)" x="42" y="721">Saturation Vapor Pressure (Magnus, kPa)</text>
+    <text class="num" font-size="9.0" fill="var(--ink-2)" x="42" y="735">e<tspan dy="2.2" font-size="7.1">s</tspan><tspan dy="-2.2">(T) = 0.61094 × exp(17.625·T / (T + 243.04))</tspan></text>
+
+    <line class="rule" x1="42" y1="743" x2="261" y2="743"/>
+    <text font-size="9.4" font-weight="700" fill="var(--ink)" x="42" y="758">Leaf VPD (kPa · leaf −1.5 °C by day)</text>
+    <text class="num" font-size="9.0" fill="var(--ink-2)" x="42" y="772">VPD = e<tspan dy="2.2" font-size="7.1">s</tspan><tspan dy="-2.2">(T</tspan><tspan dy="2.2" font-size="7.1">leaf</tspan><tspan dy="-2.2">) − e</tspan><tspan dy="2.2" font-size="7.1">s</tspan><tspan dy="-2.2">(T</tspan><tspan dy="2.2" font-size="7.1">air</tspan><tspan dy="-2.2">) × (RH / 100)</tspan></text>
+
+    <line class="rule" x1="42" y1="780" x2="261" y2="780"/>
+    <text font-size="9.4" font-weight="700" fill="var(--ink)" x="42" y="795">Absolute Humidity (actual g/m³ water)</text>
+    <text class="num" font-size="9.0" fill="var(--ink-2)" x="42" y="809">AH = e<tspan dy="2.2" font-size="7.1">a</tspan><tspan dy="-2.2"> × 2166.74 / (T</tspan><tspan dy="2.2" font-size="7.1">air</tspan><tspan dy="-2.2"> + 273.15)</tspan></text>
+
+    <line class="rule" x1="42" y1="817" x2="261" y2="817"/>
+    <text font-size="9.4" font-weight="700" fill="var(--ink)" x="42" y="832">Daily Light Integral (DLI, mol/m²/d)</text>
+    <text class="num" font-size="9.0" fill="var(--ink-2)" x="42" y="846">DLI = PPFD × h × 0.0036  (Lux × 0.0185)</text>
+
+    <!-- Right Card: Smart Hardware & Sensor Guards (x=287..536, w=249) -->
+    <rect x="287" y="684" width="249" height="186" rx="9" fill="var(--surface)" stroke="var(--rule)"/>
+    <rect x="293" y="692" width="4" height="170" rx="2" fill="var(--green)"/>
+    <text font-size="9.1" font-weight="800" letter-spacing="0.03em" fill="var(--green)" x="305" y="703">HARDWARE &amp; SENSOR GUARDS (LOCAL)</text>
+
+    <text font-size="9.4" font-weight="700" fill="var(--ink)" x="305" y="721">Outlier Filter (Median)</text>
+    <text font-size="9.0" fill="var(--ink-2)" x="305" y="735">Ignores faulty probes (&gt; ±4 °C / ±12 % RH)</text>
+
+    <line class="rule" x1="305" y1="743" x2="524" y2="743"/>
+    <text font-size="9.4" font-weight="700" fill="var(--ink)" x="305" y="758">Physical Limit Stop (Anti-Windup)</text>
+    <text font-size="9.0" fill="var(--ink-2)" x="305" y="772">Stops ramping if intake air cannot dry tent</text>
+
+    <line class="rule" x1="305" y1="780" x2="524" y2="780"/>
+    <text font-size="9.4" font-weight="700" fill="var(--ink)" x="305" y="795">3-Minute Cycle &amp; Interlock Guard</text>
+    <text font-size="9.0" fill="var(--ink-2)" x="305" y="809">Saves relays · never heats &amp; cools at once</text>
+
+    <line class="rule" x1="305" y1="817" x2="524" y2="817"/>
+    <text font-size="9.4" font-weight="700" fill="var(--ink)" x="305" y="832">Room Ventilation &amp; Carbon Guard</text>
+    <text font-size="9.0" fill="var(--ink-2)" x="305" y="846">HRV/ERV balance · carbon wear above 60 % RH</text>
+  </g>
+</svg>

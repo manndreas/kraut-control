@@ -67,7 +67,7 @@ Wichtig dabei: Kraut wächst in den ersten drei Blütewochen (dem sogenannten St
 
 ## Den passenden Stellplatz wählen (Lung Room)
 
-![Growbox-Aufbau und gekoppelter Luftstrom-Querschnitt mit Lung Room](../../images/guide/ch00-tent-airflow-setup.svg)
+![Growbox-Aufbau und gekoppelter Luftstrom-Querschnitt mit Lung Room](../../images/guide/ch00-tent-airflow-setup-de.svg)
 
 Der Raum rund um die Growbox – der sogenannte **Lung Room** – stellt die gesamte Zuluft bereit und nimmt in der Regel auch die Wärme und Feuchtigkeit der Abluft wieder auf:
 

@@ -1356,7 +1356,7 @@ describe("kraut-control-camera-card & native <dialog> Media Lightbox", () => {
         states: {
           "camera.cam_top": {
             state: "idle",
-            attributes: { entity_picture: "/docs/images/logo-banner.png" },
+            attributes: { entity_picture: "/docs/images/logo-banner.svg" },
           },
           "camera.cam_side": {
             state: "idle",
@@ -1565,7 +1565,7 @@ describe("kraut-control-camera-card & native <dialog> Media Lightbox", () => {
         states: {
           "camera.cam_5": {
             state: "idle",
-            attributes: { entity_picture: "/docs/images/logo-banner.png" },
+            attributes: { entity_picture: "/docs/images/logo-banner.svg" },
           },
           "sensor.flower_tent_status": { state: "optimal" },
         },
@@ -1679,7 +1679,7 @@ describe("kraut-control-camera-card & native <dialog> Media Lightbox", () => {
         states: {
           "camera.cam_top": {
             state: "idle",
-            attributes: { entity_picture: "/docs/images/logo-banner.png" },
+            attributes: { entity_picture: "/docs/images/logo-banner.svg" },
           },
           "sensor.camera_tent_status": { state: "optimal" },
         },
@@ -1770,7 +1770,7 @@ describe("kraut-control-camera-card & native <dialog> Media Lightbox", () => {
         states: {
           "camera.toast_cam": {
             state: "idle",
-            attributes: { entity_picture: "/docs/images/logo-banner.png" },
+            attributes: { entity_picture: "/docs/images/logo-banner.svg" },
           },
           "sensor.toast_tent_status": { state: "optimal" },
         },

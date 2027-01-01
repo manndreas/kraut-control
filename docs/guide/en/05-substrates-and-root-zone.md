@@ -75,7 +75,7 @@ When a pot stays waterlogged, oxygen diffuses `~10,000×` slower through water t
 
 ## Dryback & Crop Steering Basics
 
-![48-hour substrate VWC dryback and Pulse-and-Soak comparison curves](../../images/guide/ch05-substrate-dryback-curves.svg)
+![48-hour substrate VWC dryback and Pulse-and-Soak comparison curves](../../images/guide/ch05-substrate-dryback-curves-en.svg)
 
 Controlled dryback improves root oxygenation and governs water and salt availability in soilless media (Raviv et al., 2019). What do controlled kraut trials show? In one controlled trial applying late-flower drought stress in week `7` (down to `−1.5 MPa` plant water potential), major active-compound concentrations increased (`THCA +12%`, `CBDA +13%`) with no yield loss and a modest upward trend in inflorescence dry weight (`p = 0.06`; Caplan et al., 2019). Newer research highlights clear limits, however: moderate drybacks save water while maintaining flower and active-compound yields, whereas severe drought down to visible wilting suppresses photosynthesis, impairs plant performance, and delivers no agronomic gain (Massuela et al., 2026). Best practice is therefore **moderate, repeatable drybacks** rather than harsh wilting stress — especially since responses vary by cultivar.
 

@@ -6,6 +6,7 @@ import json
 import math
 import re
 import unicodedata
+import xml.etree.ElementTree as ET
 from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
@@ -204,11 +205,19 @@ def test_field_guide_handbook_files_links_and_profile_sync() -> None:
             re.MULTILINE,
         ), f"Missing SVG renderer for {en_sym['id']}"
 
+    guide_svgs = sorted((_REPO_ROOT / "docs" / "images" / "guide").glob("*.svg"))
+    assert len(guide_svgs) == 32
     assert (
-        _REPO_ROOT / "docs" / "images" / "guide" / "nutrient-deficiencies-overview.svg"
+        _REPO_ROOT / "docs" / "images" / "guide" / "ch06-ph-nutrient-availability-en.svg"
     ).is_file()
     assert (
-        _REPO_ROOT / "docs" / "images" / "guide" / "diagnostics-patterns-overview.svg"
+        _REPO_ROOT / "docs" / "images" / "guide" / "ch06-ph-nutrient-availability-de.svg"
+    ).is_file()
+    assert (
+        _REPO_ROOT / "docs" / "images" / "guide" / "ch08-diagnostics-pests-and-ipm-en.svg"
+    ).is_file()
+    assert (
+        _REPO_ROOT / "docs" / "images" / "guide" / "ch08-diagnostics-pests-and-ipm-de.svg"
     ).is_file()
 
     # Verify EN/DE reference counts, DOI link parity, and inline citations across chapters
@@ -268,9 +277,11 @@ def test_field_guide_handbook_files_links_and_profile_sync() -> None:
                     assert frag in _heading_slugs(resolved), (
                         f"Broken cross-file anchor {target} in {md_file}"
                     )
-    for svg_file in sorted((_REPO_ROOT / "docs" / "images" / "guide").glob("*.svg")):
+    for svg_file in sorted((_REPO_ROOT / "docs" / "images").rglob("*.svg")):
         svg_text = svg_file.read_text(encoding="utf-8")
         assert not disallowed_terms_re.search(svg_text), f"Disallowed term in {svg_file}"
+        svg_root = ET.fromstring(svg_text)
+        assert svg_root.tag == "{http://www.w3.org/2000/svg}svg", f"Invalid SVG root in {svg_file}"
 
     # Verify Chapter 03 PPFD tables match exact ppfd_from_dli() calculations
     flw_dli = PHASE_PROFILES[GrowthPhase.EARLY_FLOWER].target_dli_mol_m2_d

@@ -26,7 +26,7 @@ Lange bevor es LED-Lampen, Growboxen oder Sortennamen gab, begleitete *Ca…is s
 
 ## Ursprung & Domestizierung: Von der Steppe zur Kulturpflanze
 
-![Historischer Zeitstrahl von Domestizierung (~10.000 v. Chr.) über Nutzhanf und Prohibition bis zur modernen Genomik](../../images/guide/ch13-history-domestication-timeline.svg)
+![Historischer Zeitstrahl von Domestizierung (~10.000 v. Chr.) über Nutzhanf und Prohibition bis zur modernen Genomik](../../images/guide/ch13-history-domestication-timeline-de.svg)
 
 Pollenanalysen und archäobotanische Funde verorten den natürlichen evolutionären Ursprung der Gattung in den offenen Steppen- und Hochlandregionen Zentral- und Ostasiens – insbesondere rund um das nordöstliche Tibetische Plateau (McPartland et al., 2019). Als genügsame Pionierpflanze siedelte sie sich gern auf nährstoffreichen Böden nahe früher menschlicher Lagerplätze an.
 

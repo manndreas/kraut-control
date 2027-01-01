@@ -13,7 +13,7 @@ they never disagree:
 | Stage | Maintainer / Agent | `.github/workflows/release.yml` + `tools/release_helpers.py` |
 | --- | --- | --- |
 | Version & changelog | Pick SemVer version, bump `manifest.json`, move `CHANGELOG.md` entries, update compare links, check `hacs.json` | Validates SemVer tag format (`vX.Y.Z` or `vX.Y.Z-<pre>`) and verifies `manifest.json` domain/version and `hacs.json` name parity |
-| Quality & assets | Run `make sync`, `make check-full`, `make brand-assets-check` (if artwork changed), `make screenshots` (if UI, dashboard, or Field Guide changed), optional live HA smoke check (`make deploy`), and annual Field Guide source review | Verifies a completed successful `CI` (`ci.yml`) run on `main` for the exact release commit SHA (polls up to 30 min if in progress, with a 30 s grace window for simultaneous pushes) |
+| Quality & assets | Run `make sync`, `make check-full`, `make screenshots` (if UI, dashboard, or Field Guide changed), optional live HA smoke check (`make deploy`), and annual Field Guide source review | Verifies a completed successful `CI` (`ci.yml`) run on `main` for the exact release commit SHA (polls up to 30 min if in progress, with a 30 s grace window for simultaneous pushes) |
 | Local rehearsal | Run `python3 -m tools.release_helpers dry-run` to inspect parity, ZIP contents, blueprints, and extracted notes | Re-runs the same archive verification and changelog extractor on the verified commit tree via `git archive` |
 | Release PR & tag | Open `chore(release): prepare vX.Y.Z` PR, squash-merge to `main`, confirm `main` CI is green, push tag `vX.Y.Z` (or dispatch `release.yml`) | Guards `workflow_dispatch` refs (`main` or valid `v*` tag) and ensures any existing `refs/tags/vX.Y.Z` (unwrapping annotated tags) resolves to the same commit SHA |
 | Publish & verify | Verify GitHub Release page, ZIP asset, and notes; optionally test live with `make deploy-official` | Builds deterministic `kraut-control-vX.Y.Z.zip` (`custom_components/` + `blueprints/` + root docs), sets `--prerelease` for prerelease tags, extracts `CHANGELOG.md` notes, and creates/updates the GitHub Release |
@@ -77,10 +77,7 @@ they never disagree:
    make check-full
    ```
 
-4. **Brand assets (if artwork changed):** When `tools/generate_brand_assets.py`
-   or brand assets were touched, verify parity with `make brand-assets-check`
-   (or regenerate with `make brand-assets`).
-5. **Screenshots (whenever visible UI, dashboard, or Field Guide changed):**
+4. **Screenshots (whenever visible UI, dashboard, or Field Guide changed):**
    Regenerate all 38 light/dark documentation screenshots whenever dashboard
    views, custom cards, Field Guide tabs, setup/options flow text, or entity
    presentation changed:
@@ -97,7 +94,7 @@ they never disagree:
    under `tmp/screenshots-debug/` without touching tracked docs. *(CI's
    `tools/check_changed.py --github-output` emits a non-blocking hint if UI or
    locale files change without refreshing screenshots.)*
-6. **Snapshots:** Confirm any intentional entity, dashboard, diagnostics, or
+5. **Snapshots:** Confirm any intentional entity, dashboard, diagnostics, or
    export-schema changes already have updated, line-reviewed snapshots under
    `tests/components/kraut_control/snapshots/`.
 
@@ -118,8 +115,9 @@ scientific & content quality pass over the 16-chapter bilingual Field Guide:
 3. **Bilingual & engine parity:** Confirm EN (`docs/guide/en/`) and DE
    (`docs/guide/de/`) stay structurally identical, numbers match
    `custom_components/kraut_control/engine/profiles.py` and
-   `frontend/src/cards/field_guide/fallbacks.ts`, diagrams match
-   `make svg-check`, and terminology passes `test_field_guide.py` and
+   `frontend/src/cards/field_guide/fallbacks.ts`, diagrams under
+   `docs/images/guide/` pass `svgs_charts.test.ts`, and terminology passes
+   `test_field_guide.py` and
    `test_strings.py` (using "kraut" / "active compounds" with masked stems in
    scientific titles and zero German-only ventilation/filter acronyms in
    English catalogs).

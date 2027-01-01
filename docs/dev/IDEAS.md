@@ -8,7 +8,7 @@ and post-`v1.0` subsystems.
 - Durable architectural decisions live in [ADRS.md](./ADRS.md).
 - Implemented and closed ideas (`#1`, `#4`, `#6`, `#9`–`#19`, `#21`–`#35`,
   `#37`–`#40`, `#43`–`#45`, `#47`–`#54`, `#57`, `#59`, `#61`–`#63`, `#66`–`#67`,
-  `#69`–`#70`, `#74`)
+  `#69`–`#70`, `#73`–`#74`)
   live in [archive/IDEAS_ARCHIVE.md](./archive/IDEAS_ARCHIVE.md).
 
 ## How to Use This Backlog
@@ -51,7 +51,6 @@ and post-`v1.0` subsystems.
 | **P3** | **#65** | Docs | User documentation website (e.g. MkDocs Material on GitHub Pages, bilingual, search) built from `docs/` | `M` | `Low` | cross-repo; meltem-ha `#29`; Field Guide stays in the dashboard |
 | **P3** | **#68** | Sensing / Reliability | Battery and signal warnings for bound wireless sensors before they go stale | `S` | `Low` | proposal 2026-12-28; via the sensor's device battery entity |
 | **P3** | **#72** | Maintenance | Persistent maintenance history (carbon filter replacements with hours at change, plus optional tasks such as humidifier/fan cleaning, probe calibration, tent cleaning) with optional reminders | `S`–`M` | `Low` | proposal 2026-12-28; meltem-ha `#34`; today only a logbook activity |
-| **P3** | **#73** | Guide / Visuals | Editorial redesign of Field Guide diagrams (warmer off-white book aesthetic, simpler less-cluttered layouts, hybrid SVG charts vs. curated `.webp`/`.jpg` illustrations) | `M` | `Low` | proposal 2026-12-29; `tools/generate_guide_svgs.mjs` & `docs/images/guide/`; Ch. 00 simplified as interim baseline |
 | **P4** | **#36** | Release / DX | Try-it demo instance (Stage 1 local `make demo` kit; Stage 2 hosted read-only container) | `S` / `M`–`L` | `Low` / `Medium` | Reuses `tools/demo_config` + `capture_screenshots.py` seeding (shared with `TD-36`) |
 | **P4** | **#5 (Stage 3)** | Irrigation | Multi-plant irrigation: shared `master_pump` & sequential zone queue | `L` | `High` | Stages 1–2 shipped; requires dedicated `P0` flood-safety plan |
 | **P4** | **#8 (Stage 2)** | Climate | Active CO₂ enrichment (`CO2_VALVE`) + HRV/ERV throttling & `P0` gas-safety watchdogs | `L` | `High` | Stage 1 shipped; requires dedicated `P0` gas-safety plan |
@@ -499,40 +498,3 @@ and post-`v1.0` subsystems.
     alerts.
 - **Open questions:** Which tasks by default? Reminders as alerts, triggers,
   or both?
-
-### 73. Editorial Redesign of Field Guide Diagrams
-
-- **Priority:** `P3` · **Effort:** `M` · **Risk:** `Low` · **Status:** open (proposal 2026-12-29)
-- **Idea:**
-  - Redesign the 17 Field Guide chapter diagrams under `docs/images/guide/`
-    into a calmer, more readable editorial book style: warm off-white paper
-    background, muted sage/steel-blue/terracotta palette, open typography
-    without nested card boxes, clean architectural dimension lines (`↕`),
-    softer gradient airflow ribbons, and fewer micro-labels so every diagram
-    communicates its core concept in a few seconds.
-  - Evaluate and commit to one asset strategy across the 16 chapters:
-    - **(a) Pure Editorial SVG** (`tools/generate_guide_svgs.mjs`): keeps
-      small diffs, vector sharpness, automatic terminology checks, and
-      single-source-of-truth coupling to `fallbacks.ts` / `physics.ts`.
-    - **(b) Curated Raster Illustrations (`.webp`/`.jpg`)**: delivers true
-      illustrated-book quality (botanical shading, 3D depth, soft lighting)
-      generated from structured layout drafts.
-    - **(c) Hybrid *(recommended)***: curated `.webp`/`.jpg` editorial
-      illustrations for visual/conceptual chapters (Ch. 00, 01, 02, 07, 09,
-      11, 12, 13) paired with matching editorial-styled SVGs for math/data
-      plots (Ch. 03 PPFD/DLI, Ch. 04 VPD heatmap, Ch. 05 dryback, Ch. 06 pH
-      availability, Ch. 10 terpene boiling points, Ch. 14 evidence hierarchy,
-      Ch. 15 priority/dew-point) plus the 2 app-shared symptom posters from
-      `svgs.ts`.
-- **Current state:** `ch00-tent-airflow-setup.svg` received a first
-  decluttering pass (height budget ruler + simplified 4-point key); the
-  remaining 16 diagrams still use the denser boxed-card SVG layout.
-- **Assessment (score `B+`):**
-  - Pros: substantially raises perceived quality and beginner readability of
-    the bilingual Field Guide without touching engine logic.
-  - Cons / risks: raster assets increase repository size (`~150–300 KB` per
-    image in `.webp`), need manual re-generation if targets change, and
-    cannot be regex-checked for disallowed terminology automatically (must be
-    visually reviewed during generation).
-- **Open questions:** Pure SVG vs. Hybrid `.webp` + SVG? Keep `svg-check`
-  strictly for SVG charts while tracking raster assets in a manifest?

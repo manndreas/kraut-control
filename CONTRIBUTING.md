@@ -36,7 +36,7 @@ workflows (individual commands are also summarized in
 
 - **`make sync`:** Auto-format Python and TypeScript (`format`) first, then
   regenerate all derived artifacts (`ws-types`, `export-schema`, `i18n-sync`,
-  `svg-gen`, `frontend-build`) after changing `frontend/src/`,
+  `frontend-build`) after changing `frontend/src/`,
   `custom_components/kraut_control/frontend/schemas/`,
   `custom_components/kraut_control/runs/export_schema.py`,
   `custom_components/kraut_control/strings.json`,
@@ -54,7 +54,7 @@ workflows (individual commands are also summarized in
   Mode tests (`make test-browser`; requires the one-time Playwright Chromium
   install above).
 - **`make pre-push` / `make install-hooks`:** Fast 2–3 s sanity gate (Ruff,
-  hygiene, export schema, i18n, `ws-types`, guide SVGs, Biome, and frontend
+  hygiene, export schema, i18n, `ws-types`, Biome, and frontend
   bundle check). Run `make install-hooks` once to wire it into
   `.git/hooks/pre-push`.
 - **`make ship`:** Validate, push, open a pull request, and arm GitHub
@@ -63,7 +63,7 @@ workflows (individual commands are also summarized in
 Or run individual targets directly:
 
 ```bash
-make lint hygiene mypy export-schema-check i18n-check ws-types-check svg-check
+make lint hygiene mypy export-schema-check i18n-check ws-types-check
 make js-check docs-lint simulate test test-browser
 ```
 

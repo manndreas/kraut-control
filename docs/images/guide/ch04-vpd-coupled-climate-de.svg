@@ -1,0 +1,224 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 560 861" width="560" height="861" role="img" aria-labelledby="svg-title svg-desc">
+  <title id="svg-title">Blatt-VPD, Luftfeuchte (g/m³) &amp; Schimmelschutz</title>
+  <desc id="svg-desc">Wie Temperatur und Feuchte zusammenwirken — tagsüber am Blatt, nachts am Taupunkt</desc>
+  <style><![CDATA[
+    :root {
+      --bg: #FAF9F5;
+      --surface: #F2F0E8;
+      --surface-2: #FFFFFF;
+      --ink: #1C231F;
+      --ink-2: #4A554F;
+      --ink-3: #68736D;
+      --rule: #DCD9CE;
+      --grid: #E6E3D9;
+      --green: #2F6F4E;
+      --green-soft: #E3EFE8;
+      --teal: #24706B;
+      --teal-soft: #DFEFEF;
+      --amber: #C48323;
+      --amber-soft: #FAF0DC;
+      --amber-deep: #9A6212;
+      --blue: #2E6B8A;
+      --blue-soft: #E3EFF5;
+      --coral: #C2533E;
+      --coral-soft: #FAE8E4;
+      --purple: #6A5289;
+      --purple-soft: #EFEBF5;
+      --stage-well: #EAE7DC;
+      --leaf-fill: #367B56;
+      --leaf-shade: #285F41;
+      --leaf-edge: #1D4931;
+      --leaf-vein: #63AB83;
+      --pore-open: #143522;
+      --guard-cell: #57A678;
+      --water-drop: #3688B8;
+      --water-shine: #D9F0FC;
+      --leaf-taco: #5E8644;
+      --taco-edge: #C48323;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #151917;
+        --surface: #1D2320;
+        --surface-2: #252D29;
+        --ink: #ECEEEB;
+        --ink-2: #B8C2BC;
+        --ink-3: #8D9993;
+        --rule: #2E3732;
+        --grid: #27302B;
+        --green: #5BB885;
+        --green-soft: #1C3327;
+        --teal: #5AC2BA;
+        --teal-soft: #16302F;
+        --amber: #E5A645;
+        --amber-soft: #332714;
+        --amber-deep: #F0B85C;
+        --blue: #62A8CC;
+        --blue-soft: #182C36;
+        --coral: #E07560;
+        --coral-soft: #361E1A;
+        --purple: #A58CC7;
+        --purple-soft: #261F30;
+        --stage-well: #161B19;
+        --leaf-fill: #3B865D;
+        --leaf-shade: #275E40;
+        --leaf-edge: #153624;
+        --leaf-vein: #60A880;
+        --pore-open: #0D2316;
+        --guard-cell: #5AA87B;
+        --water-drop: #52AAE0;
+        --water-shine: #C8EAFA;
+        --leaf-taco: #5C8544;
+        --taco-edge: #E5A645;
+      }
+    }
+    svg {
+      font-family: system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+      text-rendering: geometricPrecision;
+    }
+    .bg { fill: var(--bg); }
+    .surface { fill: var(--surface); }
+    .surface2 { fill: var(--surface-2); }
+    .ink { fill: var(--ink); }
+    .ink2 { fill: var(--ink-2); }
+    .ink3 { fill: var(--ink-3); }
+    .rule { stroke: var(--rule); stroke-width: 1; fill: none; }
+    .grid { stroke: var(--grid); stroke-width: 1; fill: none; }
+    .tag { font-size: 10.5px; font-weight: 700; letter-spacing: 0.08em; fill: var(--green); text-transform: uppercase; }
+    .title { font-size: 18.5px; font-weight: 700; fill: var(--ink); letter-spacing: -0.015em; }
+    .subtitle { font-size: 11.3px; fill: var(--ink-2); }
+    .sec { font-size: 9.8px; font-weight: 700; letter-spacing: 0.055em; fill: var(--ink-3); text-transform: uppercase; }
+    .num { font-variant-numeric: tabular-nums; }
+    
+    @keyframes airMove { to { stroke-dashoffset: -18; } }
+    .flow-m { stroke-dasharray: 5 4; animation: airMove 1.8s linear infinite; }
+    
+    @media (prefers-reduced-motion: reduce) {
+      * { animation: none !important; transition: none !important; }
+    }
+    ]]></style>
+  <rect class="bg" x="0" y="0" width="560" height="861" rx="14"/>
+  <rect x="0.5" y="0.5" width="559" height="860" rx="13.5" fill="none" stroke="var(--rule)" stroke-width="1"/>
+
+  <g id="header">
+    <text class="tag" x="24" y="30">KAPITEL 04 · KLIMA, VPD &amp; LUFTFÜHRUNG</text>
+    <text class="title" x="24" y="54">Blatt-VPD, Luftfeuchte (g/m³) &amp; Schimmelschutz</text>
+    <text class="subtitle" x="24" y="73">Wie Temperatur und Feuchte zusammenwirken — tagsüber am Blatt, nachts am Taupunkt</text>
+    <line class="rule" x1="24" y1="86" x2="536" y2="86"/>
+  </g>
+  <!-- ZONE 1: 7x5 DAYTIME LEAF VPD MATRIX + BOTANICAL PHYSIOLOGY STRIP -->
+  <g id="vpd-matrix">
+    <text class="sec" x="24" y="105">1. BLATT-VPD AM TAG (kPa · BLATT UNTER LED ~1,5 °C KÜHLER ALS ZELTLUFT)</text>
+    <text font-size="10.8" font-weight="600" fill="var(--ink-2)" x="22" y="208" text-anchor="middle" transform="rotate(-90 22 208)">Relative Luftfeuchte (% rF)</text>
+    <text class="num" font-size="11.2" font-weight="600" fill="var(--ink-2)" x="71" y="138.5" text-anchor="end">80 %</text><rect x="82" y="118" width="62" height="33" rx="5" fill="var(--blue-soft)" stroke="var(--blue)" stroke-opacity="0.42" stroke-width="0.9"/><text class="num" font-size="11.8" font-weight="700" fill="var(--blue)" x="113.0" y="139" text-anchor="middle">0,23</text><rect x="148" y="118" width="62" height="33" rx="5" fill="var(--blue-soft)" stroke="var(--blue)" stroke-opacity="0.42" stroke-width="0.9"/><text class="num" font-size="11.8" font-weight="700" fill="var(--blue)" x="179.0" y="139" text-anchor="middle">0,26</text><rect x="214" y="118" width="62" height="33" rx="5" fill="var(--blue-soft)" stroke="var(--blue)" stroke-opacity="0.42" stroke-width="0.9"/><text class="num" font-size="11.8" font-weight="700" fill="var(--blue)" x="245.0" y="139" text-anchor="middle">0,30</text><rect x="280" y="118" width="62" height="33" rx="5" fill="var(--blue-soft)" stroke="var(--blue)" stroke-opacity="0.42" stroke-width="0.9"/><text class="num" font-size="11.8" font-weight="700" fill="var(--blue)" x="311.0" y="139" text-anchor="middle">0,34</text><rect x="346" y="118" width="62" height="33" rx="5" fill="var(--blue-soft)" stroke="var(--blue)" stroke-opacity="0.42" stroke-width="0.9"/><text class="num" font-size="11.8" font-weight="700" fill="var(--blue)" x="377.0" y="139" text-anchor="middle">0,38</text><rect x="412" y="118" width="62" height="33" rx="5" fill="var(--teal-soft)" stroke="var(--teal)" stroke-opacity="0.48" stroke-width="0.95"/><text class="num" font-size="11.8" font-weight="700" fill="var(--teal)" x="443.0" y="139" text-anchor="middle">0,44</text><rect x="478" y="118" width="62" height="33" rx="5" fill="var(--teal-soft)" stroke="var(--teal)" stroke-opacity="0.48" stroke-width="0.95"/><text class="num" font-size="11.8" font-weight="700" fill="var(--teal)" x="509.0" y="139" text-anchor="middle">0,50</text><text class="num" font-size="11.2" font-weight="600" fill="var(--ink-2)" x="71" y="175.5" text-anchor="end">70 %</text><rect x="82" y="155" width="62" height="33" rx="5" fill="var(--teal-soft)" stroke="var(--teal)" stroke-opacity="0.48" stroke-width="0.95"/><text class="num" font-size="11.8" font-weight="700" fill="var(--teal)" x="113.0" y="176" text-anchor="middle">0,43</text><rect x="148" y="155" width="62" height="33" rx="5" fill="var(--teal-soft)" stroke="var(--teal)" stroke-opacity="0.48" stroke-width="0.95"/><text class="num" font-size="11.8" font-weight="700" fill="var(--teal)" x="179.0" y="176" text-anchor="middle">0,49</text><rect x="214" y="155" width="62" height="33" rx="5" fill="var(--teal-soft)" stroke="var(--teal)" stroke-opacity="0.48" stroke-width="0.95"/><text class="num" font-size="11.8" font-weight="700" fill="var(--teal)" x="245.0" y="176" text-anchor="middle">0,56</text><rect x="280" y="155" width="62" height="33" rx="5" fill="var(--teal-soft)" stroke="var(--teal)" stroke-opacity="0.48" stroke-width="0.95"/><text class="num" font-size="11.8" font-weight="700" fill="var(--teal)" x="311.0" y="176" text-anchor="middle">0,64</text><rect x="346" y="155" width="62" height="33" rx="5" fill="var(--teal-soft)" stroke="var(--teal)" stroke-opacity="0.48" stroke-width="0.95"/><text class="num" font-size="11.8" font-weight="700" fill="var(--teal)" x="377.0" y="176" text-anchor="middle">0,72</text><rect x="412" y="155" width="62" height="33" rx="5" fill="var(--green-soft)" stroke="var(--green)" stroke-opacity="0.70" stroke-width="1.35"/><text class="num" font-size="11.8" font-weight="700" fill="var(--green)" x="443.0" y="176" text-anchor="middle">0,81</text><rect x="478" y="155" width="62" height="33" rx="5" fill="var(--green-soft)" stroke="var(--green)" stroke-opacity="0.70" stroke-width="1.35"/><text class="num" font-size="11.8" font-weight="700" fill="var(--green)" x="509.0" y="176" text-anchor="middle">0,92</text><text class="num" font-size="11.2" font-weight="600" fill="var(--ink-2)" x="71" y="212.5" text-anchor="end">60 %</text><rect x="82" y="192" width="62" height="33" rx="5" fill="var(--teal-soft)" stroke="var(--teal)" stroke-opacity="0.48" stroke-width="0.95"/><text class="num" font-size="11.8" font-weight="700" fill="var(--teal)" x="113.0" y="213" text-anchor="middle">0,64</text><rect x="148" y="192" width="62" height="33" rx="5" fill="var(--teal-soft)" stroke="var(--teal)" stroke-opacity="0.48" stroke-width="0.95"/><text class="num" font-size="11.8" font-weight="700" fill="var(--teal)" x="179.0" y="213" text-anchor="middle">0,73</text><rect x="214" y="192" width="62" height="33" rx="5" fill="var(--green-soft)" stroke="var(--green)" stroke-opacity="0.70" stroke-width="1.35"/><text class="num" font-size="11.8" font-weight="700" fill="var(--green)" x="245.0" y="213" text-anchor="middle">0,82</text><rect x="280" y="192" width="62" height="33" rx="5" fill="var(--green-soft)" stroke="var(--green)" stroke-opacity="0.70" stroke-width="1.35"/><text class="num" font-size="11.8" font-weight="700" fill="var(--green)" x="311.0" y="213" text-anchor="middle">0,93</text><rect x="346" y="192" width="62" height="33" rx="5" fill="var(--green-soft)" stroke="var(--green)" stroke-opacity="0.70" stroke-width="1.35"/><text class="num" font-size="11.8" font-weight="700" fill="var(--green)" x="377.0" y="213" text-anchor="middle">1,06</text><rect x="412" y="192" width="62" height="33" rx="5" fill="var(--green-soft)" stroke="var(--green)" stroke-opacity="0.70" stroke-width="1.35"/><text class="num" font-size="11.8" font-weight="700" fill="var(--green)" x="443.0" y="213" text-anchor="middle">1,19</text><rect x="478" y="192" width="62" height="33" rx="5" fill="var(--amber-soft)" stroke="var(--amber)" stroke-opacity="0.62" stroke-width="1.25"/><text class="num" font-size="11.8" font-weight="700" fill="var(--amber)" x="509.0" y="213" text-anchor="middle">1,34</text><text class="num" font-size="11.2" font-weight="600" fill="var(--ink-2)" x="71" y="249.5" text-anchor="end">50 %</text><rect x="82" y="229" width="62" height="33" rx="5" fill="var(--green-soft)" stroke="var(--green)" stroke-opacity="0.70" stroke-width="1.35"/><text class="num" font-size="11.8" font-weight="700" fill="var(--green)" x="113.0" y="250" text-anchor="middle">0,84</text><rect x="148" y="229" width="62" height="33" rx="5" fill="var(--green-soft)" stroke="var(--green)" stroke-opacity="0.70" stroke-width="1.35"/><text class="num" font-size="11.8" font-weight="700" fill="var(--green)" x="179.0" y="250" text-anchor="middle">0,96</text><rect x="214" y="229" width="62" height="33" rx="5" fill="var(--green-soft)" stroke="var(--green)" stroke-opacity="0.70" stroke-width="1.35"/><text class="num" font-size="11.8" font-weight="700" fill="var(--green)" x="245.0" y="250" text-anchor="middle">1,09</text><rect x="280" y="229" width="62" height="33" rx="5" fill="var(--amber-soft)" stroke="var(--amber)" stroke-opacity="0.62" stroke-width="1.25"/><text class="num" font-size="11.8" font-weight="700" fill="var(--amber)" x="311.0" y="250" text-anchor="middle">1,23</text><rect x="346" y="229" width="62" height="33" rx="5" fill="var(--amber-soft)" stroke="var(--amber)" stroke-opacity="0.62" stroke-width="1.25"/><text class="num" font-size="11.8" font-weight="700" fill="var(--amber)" x="377.0" y="250" text-anchor="middle">1,39</text><rect x="412" y="229" width="62" height="33" rx="5" fill="var(--amber-soft)" stroke="var(--amber)" stroke-opacity="0.62" stroke-width="1.25"/><text class="num" font-size="11.8" font-weight="700" fill="var(--amber)" x="443.0" y="250" text-anchor="middle">1,57</text><rect x="478" y="229" width="62" height="33" rx="5" fill="var(--coral-soft)" stroke="var(--coral)" stroke-opacity="0.42" stroke-width="0.9"/><text class="num" font-size="11.8" font-weight="700" fill="var(--coral)" x="509.0" y="250" text-anchor="middle">1,77</text><text class="num" font-size="11.2" font-weight="600" fill="var(--ink-2)" x="71" y="286.5" text-anchor="end">40 %</text><rect x="82" y="266" width="62" height="33" rx="5" fill="var(--green-soft)" stroke="var(--green)" stroke-opacity="0.70" stroke-width="1.35"/><text class="num" font-size="11.8" font-weight="700" fill="var(--green)" x="113.0" y="287" text-anchor="middle">1,05</text><rect x="148" y="266" width="62" height="33" rx="5" fill="var(--green-soft)" stroke="var(--green)" stroke-opacity="0.70" stroke-width="1.35"/><text class="num" font-size="11.8" font-weight="700" fill="var(--green)" x="179.0" y="287" text-anchor="middle">1,19</text><rect x="214" y="266" width="62" height="33" rx="5" fill="var(--amber-soft)" stroke="var(--amber)" stroke-opacity="0.62" stroke-width="1.25"/><text class="num" font-size="11.8" font-weight="700" fill="var(--amber)" x="245.0" y="287" text-anchor="middle">1,35</text><rect x="280" y="266" width="62" height="33" rx="5" fill="var(--amber-soft)" stroke="var(--amber)" stroke-opacity="0.62" stroke-width="1.25"/><text class="num" font-size="11.8" font-weight="700" fill="var(--amber)" x="311.0" y="287" text-anchor="middle">1,53</text><rect x="346" y="266" width="62" height="33" rx="5" fill="var(--coral-soft)" stroke="var(--coral)" stroke-opacity="0.42" stroke-width="0.9"/><text class="num" font-size="11.8" font-weight="700" fill="var(--coral)" x="377.0" y="287" text-anchor="middle">1,73</text><rect x="412" y="266" width="62" height="33" rx="5" fill="var(--coral-soft)" stroke="var(--coral)" stroke-opacity="0.42" stroke-width="0.9"/><text class="num" font-size="11.8" font-weight="700" fill="var(--coral)" x="443.0" y="287" text-anchor="middle">1,95</text><rect x="478" y="266" width="62" height="33" rx="5" fill="var(--coral-soft)" stroke="var(--coral)" stroke-opacity="0.42" stroke-width="0.9"/><text class="num" font-size="11.8" font-weight="700" fill="var(--coral)" x="509.0" y="287" text-anchor="middle">2,19</text>
+    <text class="num" font-size="11.2" font-weight="600" fill="var(--ink-2)" x="113.0" y="320" text-anchor="middle">18 °C</text><text class="num" font-size="11.2" font-weight="600" fill="var(--ink-2)" x="179.0" y="320" text-anchor="middle">20 °C</text><text class="num" font-size="11.2" font-weight="600" fill="var(--ink-2)" x="245.0" y="320" text-anchor="middle">22 °C</text><text class="num" font-size="11.2" font-weight="600" fill="var(--ink-2)" x="311.0" y="320" text-anchor="middle">24 °C</text><text class="num" font-size="11.2" font-weight="600" fill="var(--ink-2)" x="377.0" y="320" text-anchor="middle">26 °C</text><text class="num" font-size="11.2" font-weight="600" fill="var(--ink-2)" x="443.0" y="320" text-anchor="middle">28 °C</text><text class="num" font-size="11.2" font-weight="600" fill="var(--ink-2)" x="509.0" y="320" text-anchor="middle">30 °C</text>
+    <text font-size="10.8" font-weight="600" fill="var(--ink-2)" x="311" y="335" text-anchor="middle">Lufttemperatur im Zelt (°C)</text>
+    <rect x="24.0" y="346" width="98" height="22" rx="11" fill="var(--blue-soft)" stroke="var(--blue)" stroke-opacity="0.52"/><text class="num" font-size="9.4" font-weight="700" fill="var(--blue)" x="73.0" y="360.5" text-anchor="middle">&lt; 0,4 Schimmel</text><rect x="127.5" y="346" width="98" height="22" rx="11" fill="var(--teal-soft)" stroke="var(--teal)" stroke-opacity="0.52"/><text class="num" font-size="9.4" font-weight="700" fill="var(--teal)" x="176.5" y="360.5" text-anchor="middle">0,4–0,8 Anzucht</text><rect x="231.0" y="346" width="98" height="22" rx="11" fill="var(--green-soft)" stroke="var(--green)" stroke-opacity="0.52"/><text class="num" font-size="9.4" font-weight="700" fill="var(--green)" x="280.0" y="360.5" text-anchor="middle">0,8–1,2 Vegi</text><rect x="334.5" y="346" width="98" height="22" rx="11" fill="var(--amber-soft)" stroke="var(--amber)" stroke-opacity="0.52"/><text class="num" font-size="9.4" font-weight="700" fill="var(--amber)" x="383.5" y="360.5" text-anchor="middle">1,2–1,6 Blüte</text><rect x="438.0" y="346" width="98" height="22" rx="11" fill="var(--coral-soft)" stroke="var(--coral)" stroke-opacity="0.52"/><text class="num" font-size="9.4" font-weight="700" fill="var(--coral)" x="487.0" y="360.5" text-anchor="middle">&gt; 1,6 Trocken</text>
+
+    <!-- 3 Centered Botanical Stomata Effect Cards (y=378..476, height=98, width=164 each) -->
+    <!-- Card 1: Too Low (cx=106) -->
+    <rect x="24" y="378" width="164" height="98" rx="9" fill="var(--surface)" stroke="var(--blue)" stroke-opacity="0.48"/>
+    
+      <rect x="34" y="385" width="144" height="34" rx="6" fill="var(--stage-well)"/>
+      <path d="M 82 405 Q 100 392, 124 402 Q 102 414, 82 405 Z" fill="var(--leaf-fill)" stroke="var(--leaf-edge)" stroke-width="1.1"/>
+      <line x1="85" y1="404.5" x2="118" y2="402.5" stroke="var(--leaf-vein)" stroke-width="0.9" stroke-linecap="round"/>
+      <!-- Water droplet sitting on leaf surface -->
+      <path d="M 122 392 C 122 392, 128 400, 128 404 A 6 6 0 1 1 116 404 C 116 400, 122 392, 122 392 Z" fill="var(--water-drop)" stroke="var(--leaf-edge)" stroke-width="0.8"/>
+      <circle cx="120.2" cy="402.8" r="1.5" fill="var(--water-shine)" opacity="0.85"/>
+    <text font-size="10.2" font-weight="800" fill="var(--blue)" x="106" y="435" text-anchor="middle">Zu feucht (&lt; 0,4–0,8)</text>
+    <text font-size="9.3" fill="var(--ink)" x="106" y="451" text-anchor="middle">Kaum Verdunstungssog</text>
+    <text font-size="9.1" fill="var(--ink-2)" x="106" y="466" text-anchor="middle">Kalzium-Mangel &amp; Schimmel</text>
+
+    <!-- Card 2: Optimal (cx=280) -->
+    <rect x="198" y="378" width="164" height="98" rx="9" fill="var(--surface)" stroke="var(--green)" stroke-width="1.35"/>
+    
+      <rect x="208" y="385" width="144" height="34" rx="6" fill="var(--stage-well)"/>
+      <!-- Vibrant leaf section + magnified open stomatal guard cells + gas exchange -->
+      <ellipse cx="280" cy="405" rx="22" ry="10.5" fill="var(--leaf-fill)" stroke="var(--leaf-edge)" stroke-width="1.1"/>
+      <path d="M 269 405 Q 280 397, 291 405 Q 280 413, 269 405 Z" fill="var(--guard-cell)" stroke="var(--leaf-edge)" stroke-width="0.9"/>
+      <ellipse cx="280" cy="405" rx="6" ry="2.6" fill="var(--pore-open)"/>
+      <path d="M 275.5 400.5 L 275.5 390.5 M 273 393 L 275.5 390 L 278 393" fill="none" stroke="var(--blue)" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M 284.5 390.5 L 284.5 400.5 M 282 398 L 284.5 401 L 287 398" fill="none" stroke="var(--amber)" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"/>
+    <text font-size="10.2" font-weight="800" fill="var(--green)" x="280" y="435" text-anchor="middle">Zielbereich (0,8–1,6 kPa)</text>
+    <text font-size="9.3" fill="var(--ink)" x="280" y="451" text-anchor="middle">Stomata (Blattporen) offen</text>
+    <text font-size="9.1" fill="var(--ink-2)" x="280" y="466" text-anchor="middle">Starke CO₂- &amp; Nährstoffzufuhr</text>
+
+    <!-- Card 3: Too High (cx=454) -->
+    <rect x="372" y="378" width="164" height="98" rx="9" fill="var(--surface)" stroke="var(--coral)" stroke-opacity="0.48"/>
+    
+      <rect x="382" y="385" width="144" height="34" rx="6" fill="var(--stage-well)"/>
+      <!-- Upward-curling "Taco" leaf cross-section with warm stressed rims + closed pore -->
+      <path d="M 435 395 Q 438 411, 454 411 Q 470 411, 473 395 Q 465 405, 454 405 Q 443 405, 435 395 Z" fill="var(--leaf-taco)" stroke="var(--leaf-edge)" stroke-width="1.1" stroke-linejoin="round"/>
+      <path d="M 435 395 Q 440 402, 444 403.5 M 473 395 Q 468 402, 464 403.5" fill="none" stroke="var(--taco-edge)" stroke-width="1.7" stroke-linecap="round"/>
+      <line x1="448.5" y1="408" x2="459.5" y2="408" stroke="var(--coral)" stroke-width="1.5" stroke-linecap="round"/>
+    <text font-size="10.2" font-weight="800" fill="var(--coral)" x="454" y="435" text-anchor="middle">Zu trocken (&gt; 1,6 kPa)</text>
+    <text font-size="9.3" fill="var(--ink)" x="454" y="451" text-anchor="middle">Poren schließen gegen Stress</text>
+    <text font-size="9.1" fill="var(--ink-2)" x="454" y="466" text-anchor="middle">„Taco“-Blätter &amp; Salzstau</text>
+  </g>
+
+  <!-- ZONE 2: COUPLED ABSOLUTE HUMIDITY (g/m³) & LIGHTS-OFF SPIKE -->
+  <g id="coupled-air">
+    <line class="rule" x1="24" y1="490" x2="536" y2="490"/>
+    <text class="sec" x="24" y="509">2. ABSOLUTE FEUCHTE (g/m³) &amp; FEUCHTE-SPRUNG NACH LICHT-AUS</text>
+
+    <!-- Left Box: Surrounding Room (Intake) -->
+    <rect x="24" y="519" width="196" height="84" rx="9" fill="var(--blue-soft)" stroke="var(--blue)" stroke-opacity="0.48"/>
+    <text font-size="10.8" font-weight="800" fill="var(--blue)" x="36" y="538">Umgebungsraum (Zuluft)</text>
+    <text class="num" font-size="11.8" font-weight="700" fill="var(--ink)" x="36" y="556">20 °C · 60 % rF</text>
+    <text class="num" font-size="16" font-weight="800" fill="var(--blue)" x="36" y="577">10,3 g/m³</text>
+    <text font-size="9.2" fill="var(--ink-2)" x="36" y="593">Wirkt feuchter, trägt weniger Wasser</text>
+
+    <!-- Middle Exchange Bridge -->
+    <line class="flow-m" x1="225" y1="561" x2="327" y2="561" stroke="var(--green)" stroke-width="2.2"/>
+    <polygon points="335,561 325,556 325,566" fill="var(--green)"/>
+    <rect x="234" y="534" width="92" height="20" rx="10" fill="var(--green-soft)" stroke="var(--green)" stroke-opacity="0.55"/>
+    <text class="num" font-size="10.8" font-weight="800" fill="var(--green)" x="280" y="548" text-anchor="middle">−2,3 g/m³</text>
+    <text font-size="9.4" font-weight="700" fill="var(--green)" x="280" y="577" text-anchor="middle">entfeuchtet aktiv</text>
+
+    <!-- Right Box: Grow Tent by Day -->
+    <rect x="340" y="519" width="196" height="84" rx="9" fill="var(--green-soft)" stroke="var(--green)" stroke-opacity="0.55"/>
+    <text font-size="10.8" font-weight="800" fill="var(--green)" x="352" y="538">Growbox am Tag (Licht an)</text>
+    <text class="num" font-size="11.8" font-weight="700" fill="var(--ink)" x="352" y="556">25 °C · 55 % rF</text>
+    <text class="num" font-size="16" font-weight="800" fill="var(--green)" x="352" y="577">12,6 g/m³</text>
+    <text font-size="9.2" fill="var(--ink-2)" x="352" y="593">Blatt-VPD 1,15 kPa (Luft wäre 1,42)</text>
+
+    <!-- Downward transition pill + arrow from Day Tent into Night Spike -->
+    <rect x="372" y="608" width="114" height="18" rx="9" fill="var(--coral-soft)" stroke="var(--coral)" stroke-opacity="0.5"/>
+    <text class="num" font-size="9.1" font-weight="700" fill="var(--coral)" x="429" y="620" text-anchor="middle">Licht aus (−6 °C)</text>
+    <line x1="496" y1="605" x2="496" y2="625" stroke="var(--coral)" stroke-width="1.8"/>
+    <polygon points="496,631 492,623 500,623" fill="var(--coral)"/>
+
+    <!-- Nighttime Humidity Spike Full-Width Alert Card (y=633..699) -->
+    <rect x="24" y="633" width="512" height="66" rx="9" fill="var(--coral-soft)" stroke="var(--coral)" stroke-opacity="0.52"/>
+    <rect x="30" y="641" width="4" height="50" rx="2" fill="var(--coral)"/>
+    <text font-size="10.4" font-weight="800" fill="var(--coral)" x="42" y="656">Nacht-Sprung (Licht aus)</text>
+    <text class="num" font-size="13.6" font-weight="800" fill="var(--coral)" x="42" y="681">19 °C → 77,7 % rF!</text>
+
+    <line x1="192" y1="643" x2="192" y2="689" stroke="var(--coral)" stroke-opacity="0.3" stroke-width="1"/>
+    <text font-size="9.6" font-weight="700" fill="var(--ink)" x="204" y="657">Gleiche 12,6 g/m³ — kühle Luft hält weniger Dampf (Kondensat)</text>
+    <text font-size="9.4" font-weight="600" fill="var(--ink-2)" x="204" y="680">Schutz: 20 Min. vorher ablüften · 2–3 Std. vor Nacht nicht gießen</text>
+  </g>
+
+  <!-- ZONE 3: PRACTICAL RULES — MOLD/FILTER GUARD & AIRFLOW/SENSOR PLACEMENT -->
+  <g id="practical-rules">
+    <line class="rule" x1="24" y1="714" x2="536" y2="714"/>
+    <text class="sec" x="24" y="733">3. PRAXIS-REGELN: NACHTKLIMA, AKTIVKOHLEFILTER &amp; UMLUFT</text>
+
+    <!-- Left Card: Mold & Carbon Filter Guard (x=24..272, y=743..837) -->
+    <rect x="24" y="743" width="248" height="94" rx="9" fill="var(--surface)" stroke="var(--amber)" stroke-opacity="0.48"/>
+    <rect x="30" y="751" width="4" height="78" rx="2" fill="var(--amber)"/>
+    <text font-size="11" font-weight="800" fill="var(--amber-deep)" x="43" y="763">Schimmel- &amp; Filterschutz</text>
+    <text font-size="9.0" fill="var(--ink)" x="42" y="783">•  Nachts (Poren zu): rF-Deckel statt VPD</text>
+    <text font-size="9.0" fill="var(--ink)" x="42" y="802">•  Taupunktabstand: ≥ 3,0 °C (spät ≥ 3,5 °C)</text>
+    <text font-size="9.0" font-weight="600" fill="var(--ink-2)" x="42" y="821">•  Aktivkohlefilter: Abluft &lt; 68 % rF halten</text>
+
+    <!-- Right Card: Air Mixing & Sensor Placement (x=288..536, y=743..837) -->
+    <rect x="288" y="743" width="248" height="94" rx="9" fill="var(--surface)" stroke="var(--blue)" stroke-opacity="0.48"/>
+    <rect x="294" y="751" width="4" height="78" rx="2" fill="var(--blue)"/>
+    <text font-size="11" font-weight="800" fill="var(--blue)" x="307" y="763">Umluft &amp; Sensor-Position</text>
+    <text font-size="9.0" fill="var(--ink)" x="306" y="783">•  Umluft (0,3–0,5 m/s) löst Grenzschicht</text>
+    <text font-size="9.0" fill="var(--ink)" x="306" y="802">•  Blätter sanft wiegen — kein Dauerstrahl</text>
+    <text font-size="9.0" font-weight="600" fill="var(--ink-2)" x="306" y="821">•  Hauptsensor auf Spitzenhöhe &amp; abgeschattet</text>
+  </g>
+</svg>

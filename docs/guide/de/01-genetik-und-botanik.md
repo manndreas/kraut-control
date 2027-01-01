@@ -49,7 +49,7 @@ Die moderne Pflanzenforschung ordnet Kraut nach dem **Chemotyp** ein – also na
 
 ## Photoperiodisch vs. Autoflower
 
-![Lebenszyklus-Phasen und Vergleich der Lichtzyklen Photoperiodisch vs. Autoflower](../../images/guide/ch01-lifecycle-photoperiod.svg)
+![Lebenszyklus-Phasen und Vergleich der Lichtzyklen Photoperiodisch vs. Autoflower](../../images/guide/ch01-lifecycle-photoperiod-de.svg)
 
 Botanisch gesehen ist **photoperiodisches** Kraut eine **Kurztagpflanze**: Seine Blätter messen über den Lichtsensor **Phytochrom (`Pr/Pfr`)** die Dauer der ununterbrochenen Dunkelheit (Thomas & Vince-Prue, 1997; Zhang et al., 2021). Sobald der Tag kürzer wird als die sortentypische Schwelle (in Versuchen etwa `13¾` bis `15½ Std.` Licht), startet die Blüte. In der Praxis hat sich **`12/12`** bewährt, weil es die Blüte bei fast allen Sorten schnell und zuverlässig auslöst (Zhang et al., 2021). Schon schwaches rotes oder weißes Störlicht – und sogar nahes Infrarot (`850 nm`) von Kamera-Nachtsicht-LEDs – stört diese Nachtmessung (Meng & Runkle, 2015; Kusuma et al., 2021). **Autoflower**-Kraut trägt dagegen eine rezessive, **tagneutrale** Blüte-Genetik (`Autoflower1` aus nördlichen Kurzsommer-Linien; Toth et al., 2022) und blüht nach etwa `3–5 Wochen` ganz unabhängig von der Tageslänge.
 

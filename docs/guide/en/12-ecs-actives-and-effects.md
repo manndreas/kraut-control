@@ -29,7 +29,7 @@ Why do humans respond so specifically to plant compounds like `Δ⁹-THC` and `C
 
 ## How the ECS Works
 
-![ECS receptors (CB1/CB2), major active compounds, biphasic THC curve, tolerance, and lower-risk principles](../../images/guide/ch12-ecs-actives-and-onset.svg)
+![ECS receptors (CB1/CB2), major active compounds, biphasic THC curve, tolerance, and lower-risk principles](../../images/guide/ch12-ecs-actives-and-onset-en.svg)
 
 The **`ECS`** *(endo-ca…oid system)* is an evolutionarily ancient regulatory network shared by all vertebrates. It rests on three components (Lu & Mackie, 2016):
 

@@ -27,18 +27,17 @@ endif
 	sync check check-ai check-changed check-full pre-push install-hooks ship \
 	deploy-check deploy deploy-official \
 	lint hygiene format mypy test coverage-tools frontend-build js-check test-browser docs-lint \
-	svg-gen svg-check brand-assets brand-assets-check \
 	ws-types ws-types-check export-schema export-schema-check i18n-sync i18n-check \
 	simulate screenshots screenshots-debug
 
 help:
 	@echo "KrautControl developer targets:"
-	@echo "  make sync                 Auto-format and regenerate all derived artifacts (ws-types, export-schema, i18n, svgs, bundle)"
+	@echo "  make sync                 Auto-format and regenerate all derived artifacts (ws-types, export-schema, i18n, bundle)"
 	@echo "  make check                Run the parallel local CI mirror (lint/hygiene/mypy/schema/i18n/simulate || js-check/docs-lint, then test)"
 	@echo "  make check-ai             Run make check with compact, low-noise output for AI agents (QUIET=1)"
 	@echo "  make check-changed        Run only checks affected by branch and working-tree changes (CHECK_CHANGED_ARGS optional)"
 	@echo "  make check-full           Run make check plus real-Chromium Vitest Browser Mode tests"
-	@echo "  make pre-push             Fast 2-3s sanity gate (lint, hygiene, schema, i18n, ws-types, SVGs, Biome, bundle)"
+	@echo "  make pre-push             Fast 2-3s sanity gate (lint, hygiene, schema, i18n, ws-types, Biome, bundle)"
 	@echo "  make install-hooks        Install managed git pre-push hook running make pre-push (FORCE=1 to replace custom hook)"
 	@echo "  make ship                 Validate, push, open PR, and arm GitHub auto-merge (SHIP_ARGS optional; see tools/ship_pr.py)"
 	@echo "  make deploy-check         Read-only dry run comparing local files against HA (pass extra flags via DEPLOY_ARGS)"
@@ -51,13 +50,9 @@ help:
 	@echo "  make test                 Run pytest in parallel with >= 99.5% branch coverage gate (PYTEST_WORKERS, TEST_ARGS optional)"
 	@echo "  make coverage-tools       Run tooling test suite with separate branch coverage report for tools/ (COVERAGE_TOOLS_ARGS optional)"
 	@echo "  make frontend-build       Compile frontend/src/ (TypeScript + Lit) into code-split ESM chunks"
-	@echo "  make js-check             Verify ws_types, guide SVGs, Biome, tsc, bundle check, JS syntax, and Vitest coverage"
+	@echo "  make js-check             Verify ws_types, Biome, tsc, bundle check, JS syntax, and Vitest coverage"
 	@echo "  make test-browser         Run real-Chromium Vitest Browser Mode Lit component tests"
 	@echo "  make docs-lint            Run pinned local markdownlint-cli2 on all tracked Markdown files"
-	@echo "  make svg-gen              Regenerate docs/images/guide/*.svg and README architecture SVGs"
-	@echo "  make svg-check            Verify generated handbook and README SVGs are in sync without writing"
-	@echo "  make brand-assets         Regenerate brand SVGs (docs/images/brand/) and banner/HA brand PNGs (BRAND_ASSETS_ARGS optional)"
-	@echo "  make brand-assets-check   Verify generated brand SVGs and PNGs are in sync without writing (requires rsvg-convert)"
 	@echo "  make ws-types             Regenerate frontend/src/generated/ws_types.ts from frontend/schemas/"
 	@echo "  make ws-types-check       Verify frontend/src/generated/ws_types.ts is in sync without writing"
 	@echo "  make export-schema        Regenerate docs/schemas/grow-report.v1.schema.json from runs/export_schema.py"
@@ -69,7 +64,7 @@ help:
 	@echo "  make screenshots-debug    Capture responsive & graded debug fixture screenshots into tmp/screenshots-debug/ (SCREENSHOT_ARGS optional)"
 
 # Format before codegen/bundling so Biome import sorting never invalidates the built bundle.
-sync: format ws-types export-schema i18n-sync svg-gen frontend-build
+sync: format ws-types export-schema i18n-sync frontend-build
 
 check:
 	@set -eu; \
@@ -112,7 +107,7 @@ check-changed:
 
 check-full: check test-browser
 
-pre-push: lint hygiene export-schema-check i18n-check ws-types-check svg-check
+pre-push: lint hygiene export-schema-check i18n-check ws-types-check
 	./node_modules/.bin/biome check
 	node frontend/build.mjs --check
 
@@ -187,7 +182,7 @@ coverage-tools:
 frontend-build:
 	node frontend/build.mjs
 
-js-check: ws-types-check svg-check
+js-check: ws-types-check
 	./node_modules/.bin/biome check
 	./node_modules/.bin/tsc --noEmit
 	node frontend/build.mjs --check
@@ -199,20 +194,6 @@ test-browser:
 
 docs-lint:
 	npm run --silent lint:md
-
-svg-gen:
-	node tools/generate_guide_svgs.mjs
-
-svg-check:
-	node tools/generate_guide_svgs.mjs --check
-
-brand-assets:
-	$(PYTHON) tools/generate_brand_assets.py $(BRAND_ASSETS_ARGS)
-
-# Kept standalone (not wired into pre-push/check): requires external rsvg-convert
-# and macOS Avenir Next/Menlo font metrics for byte-identical PNG verification.
-brand-assets-check:
-	$(PYTHON) tools/generate_brand_assets.py --check $(BRAND_ASSETS_ARGS)
 
 ws-types:
 	$(PYTHON) tools/generate_ws_types.py

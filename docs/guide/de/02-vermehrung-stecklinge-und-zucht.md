@@ -30,7 +30,7 @@ Wer einmal eine außergewöhnliche Pflanze im Zelt hatte – perfektes Aroma, ko
 
 ## Stecklinge vs. Samen – wann lohnt sich was?
 
-![Stecklings-Mikroklima, Bewurzelungs-Zeitstrahl und Zucht-Generationen (F1, F2, S1, BX)](../../images/guide/ch02-propagation-clones-breeding.svg)
+![Stecklings-Mikroklima, Bewurzelungs-Zeitstrahl und Zucht-Generationen (F1, F2, S1, BX)](../../images/guide/ch02-propagation-clones-breeding-de.svg)
 
 Während jeder Samen durch sexuelle Rekombination ein eigenes Individuum (einen eigenen **Phänotyp**) hervorbringt, ist ein **Steckling** (Klon) ein abgetrennter Seitentrieb einer photoperiodischen Mutterpflanze. Weil keine Befruchtung stattfindet, besitzt der Steckling eine zu `100 %` identische Genetik.
 

@@ -666,8 +666,8 @@ Verify every new or redesigned card against this checklist before merging:
     `make check-full` passes — covering `lint` (Ruff), `hygiene`, `mypy`,
     `export-schema-check`, `i18n-check`, `simulate`, `js-check`
     (`ws-types-check`, Biome, `tsc --noEmit`, `frontend/build.mjs --check`,
-    `check:js-syntax`, `svg-check`, Vitest + V8 coverage incl.
-    `css_parity.test.ts`), `docs-lint`, `test` (`pytest` `>= 99.5%` branch
+    `check:js-syntax`, Vitest + V8 coverage incl.
+    `css_parity.test.ts` and `svgs_charts.test.ts`), `docs-lint`, `test` (`pytest` `>= 99.5%` branch
     coverage), and `test-browser` (real Chromium).
 
 ---

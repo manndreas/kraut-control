@@ -75,7 +75,7 @@ Derselbe Ablauf steht auch als **interaktiver 2-Klick-Helfer** im Home-Assistant
 
 Die Zuordnung von Blattmustern zu mobilen vs. immobilen Elementen folgt etablierter Pflanzenernährung und direkten Kraut-Mangelstudien (Marschner, 2012; Cockson et al., 2019); die vollständige Übersicht aller Makro- und Mikronährstoffe (`P, K, S, Fe, B, Mn, Zn`) sowie der pH-/EC-Fenster steht in [06 – Nährstoffe, pH & EC](./06-naehrstoffe-ph-und-ec.md).
 
-![Schematische Übersicht typischer Indoor-Stress-, Schädlings- und Schimmelmuster](../../images/guide/diagnostics-patterns-overview.svg)
+![4-Schritte-Diagnose, Nährstoff- und Stress-Blattmuster, Pflanzenhaltung sowie IPM-Pyramide und biologische Schädlingsbekämpfung](../../images/guide/ch08-diagnostics-pests-and-ipm-de.svg)
 
 | Sichtbares Zeichen | Wahrscheinlichste Ursache | Erster Check | Korrektur |
 | --- | --- | --- | --- |

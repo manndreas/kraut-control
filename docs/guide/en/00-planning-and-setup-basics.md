@@ -67,7 +67,7 @@ Keep in mind that kraut typically stretches to **`1.5×–2.5×`** its pre-flip 
 
 ## Choosing the Location (Your Lung Room)
 
-![Growbox architecture and coupled Lung-Room airflow cross-section](../../images/guide/ch00-tent-airflow-setup.svg)
+![Growbox architecture and coupled Lung-Room airflow cross-section](../../images/guide/ch00-tent-airflow-setup-en.svg)
 
 The room surrounding your tent — your **Lung Room** — supplies every liter of intake air and usually receives all heat and moisture your tent exhausts:
 

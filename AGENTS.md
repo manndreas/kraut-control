@@ -29,7 +29,7 @@ Full local check (mirrors `.github/workflows/ci.yml`):
 
 - `make sync`: auto-format Python + TypeScript (`format`) first, then
   regenerate all derived artifacts (`ws-types`, `export-schema`, `i18n-sync`,
-  `svg-gen`, `frontend-build`) in one command (`format` runs before codegen and
+  `frontend-build`) in one command (`format` runs before codegen and
   `frontend-build` so Biome import sorting never invalidates the built bundle)
 - `make check-changed` (or `QUIET=1 make check-changed`; pass extra flags via
   `CHECK_CHANGED_ARGS`, e.g. `CHECK_CHANGED_ARGS="--browser"` or `--base <ref>`):
@@ -38,19 +38,15 @@ Full local check (mirrors `.github/workflows/ci.yml`):
   (`QUIET=1`) ideal for AI agents (`make check` for full output;
   `make check-full` to include real-Chromium browser tests)
 - `make pre-push`: 2–3 s sanity gate (Ruff, hygiene, export-schema, i18n,
-  `ws-types`, SVGs, Biome, bundle); run `make install-hooks` once to wire it
+  `ws-types`, Biome, bundle); run `make install-hooks` once to wire it
   into `.git/hooks/pre-push`
 
 Individual `Makefile` targets (run `make help` for the full list):
 
 ```bash
-make lint hygiene mypy export-schema-check i18n-check ws-types-check svg-check
+make lint hygiene mypy export-schema-check i18n-check ws-types-check
 make js-check docs-lint simulate test test-browser
 ```
-
-Brand assets (`make brand-assets` / `make brand-assets-check`) are intentionally
-standalone (not wired into `sync`, `pre-push`, or `check`) because byte-identical
-PNG verification requires `rsvg-convert` and macOS fonts (`Avenir Next`/`Menlo`).
 
 ## Repository Map
 
@@ -71,7 +67,7 @@ PNG verification requires `rsvg-convert` and macOS fonts (`Avenir Next`/`Menlo`)
 | `docs/` | User docs; `docs/guide/{en,de}/` is the bilingual 16-chapter (`00`–`15`) Kraut Field Guide (+ glossary); `docs/schemas/` holds the generated export JSON Schema; `docs/dev/` holds developer docs, active `plans/`, and `archive/` |
 | `blueprints/automation/kraut_control/` | Importable blueprints (`critical_safety_alerts.yaml`, `daily_grow_digest.yaml`, and opt-in read-only `ai_grow_check.yaml`) |
 | `tests/components/kraut_control/` | pytest suite with Syrupy snapshots (`snapshots/`) and Windows POSIX shims |
-| `tools/` | Climate simulator (`simulate_climate.py`), codegen/sync scripts (`generate_ws_types.py`, `generate_export_schema.py`, `sync_translations.py`, `generate_guide_svgs.mjs`, `generate_brand_assets.py`), dev workflow helpers (`check_changed.py`, `ship_pr.py`), Home Assistant deploy/rollback/official-release CLI (`deploy_ha.py`, backed by `tools/_ha_deploy/`, template in `.env.example`), and screenshot generator (`capture_screenshots.py`, uses `.venv-screenshots`) |
+| `tools/` | Climate simulator (`simulate_climate.py`), codegen/sync scripts (`generate_ws_types.py`, `generate_export_schema.py`, `sync_translations.py`), dev workflow helpers (`check_changed.py`, `ship_pr.py`), Home Assistant deploy/rollback/official-release CLI (`deploy_ha.py`, backed by `tools/_ha_deploy/`, template in `.env.example`), and screenshot generator (`capture_screenshots.py`, uses `.venv-screenshots`) |
 | `.github/workflows/`, `.github/actions/` | SHA-pinned CI, CodeQL, release, visual-baseline, HA beta/dev compat, and link-check workflows plus local composite actions (`run-ha-compat-pytest`, `setup-playwright-chromium`) |
 
 ## Invariants
@@ -124,14 +120,14 @@ When you change… update all of these together:
 | New or changed entity | Capability gating, `strings.json` + translations, `icons.json`, `docs/CONTROLS.md`, dashboard (`custom_components/kraut_control/frontend/dashboard/`) if user-visible |
 | New or changed service action | `services.yaml`, `services/`, strings + translations, `icons.json`, `docs/CONTROLS.md` |
 | Trigger or condition | `automation.py`, `trigger.py` / `condition.py`, `triggers.yaml` / `conditions.yaml`, strings + translations, `icons.json`, `docs/AUTOMATION_EXAMPLES.md`, blueprint if safety-relevant |
-| Phase or substrate profile (`engine/profiles.py`) | Field Guide tables in `docs/guide/{en,de}/`, `FALLBACK_PHASES` / `FALLBACK_SUBSTRATES` in `frontend/src/cards/field_guide/fallbacks.ts` (`test_field_guide.py` checks sync) + `make svg-gen` + `npm run build` (or `make sync`), `docs/PHASES_AND_VPD.md`, `docs/IRRIGATION.md` |
+| Phase or substrate profile (`engine/profiles.py`) | Field Guide tables in `docs/guide/{en,de}/`, `FALLBACK_PHASES` / `FALLBACK_SUBSTRATES` in `frontend/src/cards/field_guide/fallbacks.ts` (`test_field_guide.py` checks sync), matching diagrams in `docs/images/guide/` (`svgs_charts.test.ts` checks target sync) + `npm run build` (or `make sync`), `docs/PHASES_AND_VPD.md`, `docs/IRRIGATION.md` |
 | Control physics or engine architecture (`engine/`) | [docs/dev/ENGINE_OVERVIEW.md](./docs/dev/ENGINE_OVERVIEW.md) diagrams/tables and `tools/simulate_climate.py` (`make simulate`) |
 | Settings Hub catalog (`settings_catalog/`) | `custom_components/kraut_control/frontend/widgets/settings/`, `locale/{en,de}.json` (`make i18n-sync` + `npm run build`), `docs/CONTROLS.md` (*Where is each setting?*) |
 | WebSocket payload schemas (`custom_components/kraut_control/frontend/schemas/`) | `make ws-types` (`frontend/src/generated/ws_types.ts`) + `npm run typecheck` + `npm run build` |
 | Grow report export schema (`runs/export_schema.py`) | `make export-schema` (`docs/schemas/grow-report.v1.schema.json`) and `docs/EXPORT_FORMAT.md` |
 | Persisted runtime state (`persistence/store.py`, `persistence/codec/`) | Bump `STORAGE_MINOR_VERSION` and migrate old data |
 | Config-entry data or options schema | Bump `CONFIG_ENTRY_MINOR_VERSION` and extend `persistence/migration.py` |
-| Field Guide content | Keep EN and DE structurally identical across all 16 chapters (`00`–`15`) and glossary (`en/glossary.md` / `de/glossar.md`); check `custom_components/kraut_control/frontend/field_guide.py` tips, `locale/field_guide/{en,de}.json` triage/glossary/summaries, and run `make svg-gen` + `npm run build` if diagram art (`svgs.ts` / `tools/generate_guide_svgs.mjs`) changes |
+| Field Guide content | Keep EN and DE structurally identical across all 16 chapters (`00`–`15`), bilingual chapter SVGs (`docs/images/guide/ch00..ch15-{en,de}.svg`), and glossary (`en/glossary.md` / `de/glossar.md`); check `custom_components/kraut_control/frontend/field_guide.py` tips, `locale/field_guide/{en,de}.json` triage/glossary/summaries, and run `npm run build` if in-card diagram art (`svgs.ts`) changes |
 | Visible dashboard or config-flow UI | Follow [docs/dev/UI_STYLE_GUIDE.md](./docs/dev/UI_STYLE_GUIDE.md) (HA-native tokens, MDI icons, Light/Dark contrast, `360px` mobile zero-overflow, `more-info`, honest unavailable/skeleton/error states); update snapshots (`pytest --snapshot-update`, then review the diff line by line); regenerate README screenshots per [docs/dev/DEVELOPER.md](./docs/dev/DEVELOPER.md) when the look changes noticeably |
 
 ## Code Comments
@@ -174,9 +170,8 @@ Fence*), not narration:
   `frontend/src/`; CI fails if the built bundle under
   `custom_components/kraut_control/frontend/bundle/`, generated
   `frontend/src/generated/ws_types.ts`, generated
-  `frontend/src/generated/i18n/*.ts`, `translations/en.json`,
-  `docs/schemas/grow-report.v1.schema.json`, or generated SVGs
-  (`docs/images/guide/*.svg`, `docs/images/how-it-works-{light,dark}.svg`)
+  `frontend/src/generated/i18n/*.ts`, `translations/en.json`, or
+  `docs/schemas/grow-report.v1.schema.json`
   drift. Run `npm run test:browser` for real-Chromium Vitest Browser Mode checks
   (also enforced in CI).
 - **Security & repo hygiene:** `make hygiene` (`tools/check_changed.py --hygiene`)

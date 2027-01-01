@@ -1,0 +1,210 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 560 850" width="560" height="850" role="img" aria-labelledby="svg-title svg-desc">
+  <title id="svg-title">pH Windows, EC Targets &amp; Nutrient Lockout</title>
+  <desc id="svg-desc">Why proper root-zone pH and salt strength (EC) matter more than booster bottles</desc>
+  <style><![CDATA[
+    :root {
+      --bg: #FAF9F5;
+      --surface: #F2F0E8;
+      --surface-2: #FFFFFF;
+      --ink: #1C231F;
+      --ink-2: #4A554F;
+      --ink-3: #68736D;
+      --rule: #DCD9CE;
+      --grid: #E6E3D9;
+      --green: #2F6F4E;
+      --green-soft: #E3EFE8;
+      --amber: #C48323;
+      --amber-soft: #FAF0DC;
+      --amber-deep: #9A6212;
+      --blue: #2E6B8A;
+      --blue-soft: #E3EFF5;
+      --coral: #C2533E;
+      --coral-soft: #FAE8E4;
+      --purple: #6A5289;
+      --purple-soft: #EFEBF5;
+      --rib-n: #2E6F4E;
+      --rib-p: #6C528C;
+      --rib-k: #C07F22;
+      --rib-ca: #2E6C8C;
+      --rib-mg: #28736A;
+      --rib-s: #5C7F37;
+      --rib-fe: #C0533E;
+      --rib-mn: #875F43;
+      --rib-b: #34758E;
+      --rib-cuzn: #4E5F75;
+      --rib-mo: #7C5A8E;
+      --win-hydro: #D9ECF7;
+      --win-soil: #DCEFE3;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #151917;
+        --surface: #1D2320;
+        --surface-2: #252D29;
+        --ink: #ECEEEB;
+        --ink-2: #B8C2BC;
+        --ink-3: #8D9993;
+        --rule: #2E3732;
+        --grid: #27302B;
+        --green: #5BB885;
+        --green-soft: #1C3327;
+        --amber: #E5A645;
+        --amber-soft: #332714;
+        --amber-deep: #F0B85C;
+        --blue: #62A8CC;
+        --blue-soft: #182C36;
+        --coral: #E07560;
+        --coral-soft: #361E1A;
+        --purple: #A58CC7;
+        --purple-soft: #261F30;
+        --rib-n: #3D8D65;
+        --rib-p: #8668AB;
+        --rib-k: #D19032;
+        --rib-ca: #4287AB;
+        --rib-mg: #399187;
+        --rib-s: #719947;
+        --rib-fe: #D1644F;
+        --rib-mn: #A17556;
+        --rib-b: #498FAA;
+        --rib-cuzn: #657B96;
+        --rib-mo: #9571A8;
+        --win-hydro: #17303D;
+        --win-soil: #1B3628;
+      }
+    }
+    svg {
+      font-family: system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+      text-rendering: geometricPrecision;
+    }
+    .bg { fill: var(--bg); }
+    .surface { fill: var(--surface); }
+    .surface2 { fill: var(--surface-2); }
+    .ink { fill: var(--ink); }
+    .ink2 { fill: var(--ink-2); }
+    .ink3 { fill: var(--ink-3); }
+    .rule { stroke: var(--rule); stroke-width: 1; fill: none; }
+    .grid { stroke: var(--grid); stroke-width: 1; fill: none; }
+    .tag { font-size: 10.5px; font-weight: 700; letter-spacing: 0.08em; fill: var(--green); text-transform: uppercase; }
+    .title { font-size: 18.5px; font-weight: 700; fill: var(--ink); letter-spacing: -0.015em; }
+    .subtitle { font-size: 11.3px; fill: var(--ink-2); }
+    .sec { font-size: 9.8px; font-weight: 700; letter-spacing: 0.055em; fill: var(--ink-3); text-transform: uppercase; }
+    .num { font-variant-numeric: tabular-nums; }
+    
+    @keyframes winGlow { 0%, 100% { fill-opacity: 0.48; } 50% { fill-opacity: 0.72; } }
+    .ph-win { animation: winGlow 4.5s ease-in-out infinite; }
+    
+    @media (prefers-reduced-motion: reduce) {
+      * { animation: none !important; transition: none !important; }
+    }
+    ]]></style>
+  <rect class="bg" x="0" y="0" width="560" height="850" rx="14"/>
+  <rect x="0.5" y="0.5" width="559" height="849" rx="13.5" fill="none" stroke="var(--rule)" stroke-width="1"/>
+
+  <g id="header">
+    <text class="tag" x="24" y="30">CHAPTER 06 · NUTRIENTS, pH &amp; EC</text>
+    <text class="title" x="24" y="54">pH Windows, EC Targets &amp; Nutrient Lockout</text>
+    <text class="subtitle" x="24" y="73">Why proper root-zone pH and salt strength (EC) matter more than booster bottles</text>
+    <line class="rule" x1="24" y1="86" x2="536" y2="86"/>
+  </g>
+  <!-- ZONE 1: pH AVAILABILITY CHART -->
+  <g id="ph-chart">
+    <text class="sec" x="24" y="106">1. ROOT-ZONE pH &amp; UPTAKE (WIDER BAND = HIGHER AVAILABILITY)</text>
+
+    <!-- Top Corridor Pills + Elbow Connectors -->
+    <rect x="182" y="116" width="150" height="23" rx="11.5" fill="var(--blue-soft)" stroke="var(--blue)" stroke-width="1.2"/>
+    <text class="num" font-size="10.4" font-weight="700" fill="var(--blue)" x="257" y="131.5" text-anchor="middle">Coco / Hydro 5.5–6.2</text>
+    <path d="M 257 139 L 257 146 L 309.0 146 L 309.0 154" fill="none" stroke="var(--blue)" stroke-width="1.2"/>
+
+    <rect x="348" y="116" width="118" height="23" rx="11.5" fill="var(--green-soft)" stroke="var(--green)" stroke-width="1.2"/>
+    <text class="num" font-size="10.4" font-weight="700" fill="var(--green)" x="407" y="131.5" text-anchor="middle">Soil 6.0–6.8</text>
+    <path d="M 407 139 L 407 146 L 364.0 146 L 364.0 154" fill="none" stroke="var(--green)" stroke-width="1.2"/>
+
+    <!-- Shaded Target Corridors -->
+    <rect class="ph-win" x="274.0" y="154" width="70.0" height="280" fill="var(--win-hydro)"/>
+    <rect class="ph-win" x="324.0" y="154" width="80.0" height="280" fill="var(--win-soil)"/>
+
+    <!-- Macro / Micro left group brackets & subtle divider -->
+    <line x1="25" y1="159" x2="25" y2="295" stroke="var(--green)" stroke-width="2.2" stroke-linecap="round" opacity="0.65"/>
+    <text font-size="7.6" font-weight="800" letter-spacing="0.08em" fill="var(--ink-3)" x="21" y="227.0" text-anchor="middle" transform="rotate(-90 21 227.0)">MACRO</text>
+
+    <line x1="34" y1="303.5" x2="524" y2="303.5" stroke="var(--rule)" stroke-width="1" stroke-dasharray="4 3"/>
+
+    <line x1="25" y1="312" x2="25" y2="424" stroke="var(--amber)" stroke-width="2.2" stroke-linecap="round" opacity="0.65"/>
+    <text font-size="7.6" font-weight="800" letter-spacing="0.08em" fill="var(--ink-3)" x="21" y="368.0" text-anchor="middle" transform="rotate(-90 21 368.0)">MICRO</text>
+
+    <line x1="174.0" y1="154" x2="174.0" y2="434" stroke="var(--grid)" stroke-width="1" stroke-dasharray="3 3"/><line x1="174.0" y1="434" x2="174.0" y2="439" stroke="var(--ink-2)" stroke-width="1.2"/><line x1="224.0" y1="154" x2="224.0" y2="434" stroke="var(--grid)" stroke-width="1" stroke-dasharray="3 3"/><line x1="224.0" y1="434" x2="224.0" y2="439" stroke="var(--ink-2)" stroke-width="1.2"/><line x1="274.0" y1="154" x2="274.0" y2="434" stroke="var(--grid)" stroke-width="1" stroke-dasharray="3 3"/><line x1="274.0" y1="434" x2="274.0" y2="439" stroke="var(--ink-2)" stroke-width="1.2"/><line x1="324.0" y1="154" x2="324.0" y2="434" stroke="var(--grid)" stroke-width="1" stroke-dasharray="3 3"/><line x1="324.0" y1="434" x2="324.0" y2="439" stroke="var(--ink-2)" stroke-width="1.2"/><line x1="374.0" y1="154" x2="374.0" y2="434" stroke="var(--grid)" stroke-width="1" stroke-dasharray="3 3"/><line x1="374.0" y1="434" x2="374.0" y2="439" stroke="var(--ink-2)" stroke-width="1.2"/><line x1="424.0" y1="154" x2="424.0" y2="434" stroke="var(--grid)" stroke-width="1" stroke-dasharray="3 3"/><line x1="424.0" y1="434" x2="424.0" y2="439" stroke="var(--ink-2)" stroke-width="1.2"/><line x1="474.0" y1="154" x2="474.0" y2="434" stroke="var(--grid)" stroke-width="1" stroke-dasharray="3 3"/><line x1="474.0" y1="434" x2="474.0" y2="439" stroke="var(--ink-2)" stroke-width="1.2"/><line x1="524.0" y1="154" x2="524.0" y2="434" stroke="var(--grid)" stroke-width="1" stroke-dasharray="3 3"/><line x1="524.0" y1="434" x2="524.0" y2="439" stroke="var(--ink-2)" stroke-width="1.2"/>
+    <rect x="34" y="157.5" width="42" height="19" rx="5" fill="var(--surface)" stroke="var(--rib-n)" stroke-opacity="0.45" stroke-width="1"/><text font-size="9.8" font-weight="800" fill="var(--rib-n)" x="55" y="170.3" text-anchor="middle">N</text><text font-size="10.8" font-weight="600" fill="var(--ink)" x="83" y="170.7">Nitrogen</text><path d="M 174.0 165.7 L 181.0 165.6 L 188.0 165.4 L 195.0 165.1 L 202.0 164.8 L 209.0 164.4 L 216.0 164.2 L 223.0 164.1 L 230.0 164.0 L 237.0 163.7 L 244.0 163.1 L 251.0 162.5 L 258.0 161.9 L 265.0 161.5 L 272.0 161.3 L 279.0 161.2 L 286.0 161.2 L 293.0 161.0 L 300.0 160.9 L 307.0 160.8 L 314.0 160.7 L 321.0 160.6 L 328.0 160.6 L 335.0 160.6 L 342.0 160.6 L 349.0 160.6 L 356.0 160.6 L 363.0 160.6 L 370.0 160.6 L 377.0 160.6 L 384.0 160.6 L 391.0 160.6 L 398.0 160.6 L 405.0 160.6 L 412.0 160.6 L 419.0 160.6 L 426.0 160.6 L 433.0 160.6 L 440.0 160.7 L 447.0 160.8 L 454.0 160.9 L 461.0 160.9 L 468.0 161.0 L 475.0 161.0 L 482.0 161.1 L 489.0 161.2 L 496.0 161.5 L 503.0 161.8 L 510.0 162.0 L 517.0 162.2 L 524.0 162.3 L 524.0 171.7 L 517.0 171.8 L 510.0 172.0 L 503.0 172.2 L 496.0 172.5 L 489.0 172.8 L 482.0 172.9 L 475.0 173.0 L 468.0 173.0 L 461.0 173.1 L 454.0 173.1 L 447.0 173.2 L 440.0 173.3 L 433.0 173.4 L 426.0 173.4 L 419.0 173.4 L 412.0 173.4 L 405.0 173.4 L 398.0 173.4 L 391.0 173.4 L 384.0 173.4 L 377.0 173.4 L 370.0 173.4 L 363.0 173.4 L 356.0 173.4 L 349.0 173.4 L 342.0 173.4 L 335.0 173.4 L 328.0 173.4 L 321.0 173.4 L 314.0 173.3 L 307.0 173.2 L 300.0 173.1 L 293.0 173.0 L 286.0 172.8 L 279.0 172.8 L 272.0 172.7 L 265.0 172.5 L 258.0 172.1 L 251.0 171.5 L 244.0 170.9 L 237.0 170.3 L 230.0 170.0 L 223.0 169.9 L 216.0 169.8 L 209.0 169.6 L 202.0 169.2 L 195.0 168.9 L 188.0 168.6 L 181.0 168.4 L 174.0 168.3 Z" fill="var(--rib-n)" fill-opacity="0.90"/><rect x="34" y="181.5" width="42" height="19" rx="5" fill="var(--surface)" stroke="var(--rib-p)" stroke-opacity="0.45" stroke-width="1"/><text font-size="9.8" font-weight="800" fill="var(--rib-p)" x="55" y="194.3" text-anchor="middle">P</text><text font-size="10.8" font-weight="600" fill="var(--ink)" x="83" y="194.7">Phosphorus</text><path d="M 174.0 190.0 L 181.0 189.9 L 188.0 189.8 L 195.0 189.6 L 202.0 189.4 L 209.0 189.3 L 216.0 189.1 L 223.0 189.1 L 230.0 189.0 L 237.0 188.6 L 244.0 188.1 L 251.0 187.5 L 258.0 186.9 L 265.0 186.5 L 272.0 186.3 L 279.0 186.2 L 286.0 186.1 L 293.0 185.9 L 300.0 185.6 L 307.0 185.3 L 314.0 185.1 L 321.0 185.0 L 328.0 185.0 L 335.0 184.9 L 342.0 184.9 L 349.0 184.8 L 356.0 184.7 L 363.0 184.6 L 370.0 184.6 L 377.0 184.6 L 384.0 184.6 L 391.0 184.7 L 398.0 184.7 L 405.0 184.8 L 412.0 184.8 L 419.0 184.8 L 426.0 184.9 L 433.0 185.0 L 440.0 185.3 L 447.0 185.6 L 454.0 186.0 L 461.0 186.4 L 468.0 186.6 L 475.0 186.7 L 482.0 186.8 L 489.0 187.1 L 496.0 187.5 L 503.0 187.9 L 510.0 188.3 L 517.0 188.6 L 524.0 188.7 L 524.0 193.3 L 517.0 193.4 L 510.0 193.7 L 503.0 194.1 L 496.0 194.5 L 489.0 194.9 L 482.0 195.2 L 475.0 195.3 L 468.0 195.4 L 461.0 195.6 L 454.0 196.0 L 447.0 196.4 L 440.0 196.7 L 433.0 197.0 L 426.0 197.1 L 419.0 197.2 L 412.0 197.2 L 405.0 197.2 L 398.0 197.3 L 391.0 197.3 L 384.0 197.4 L 377.0 197.4 L 370.0 197.4 L 363.0 197.4 L 356.0 197.3 L 349.0 197.2 L 342.0 197.1 L 335.0 197.1 L 328.0 197.0 L 321.0 197.0 L 314.0 196.9 L 307.0 196.7 L 300.0 196.4 L 293.0 196.1 L 286.0 195.9 L 279.0 195.8 L 272.0 195.7 L 265.0 195.5 L 258.0 195.1 L 251.0 194.5 L 244.0 193.9 L 237.0 193.4 L 230.0 193.0 L 223.0 192.9 L 216.0 192.9 L 209.0 192.7 L 202.0 192.6 L 195.0 192.4 L 188.0 192.2 L 181.0 192.1 L 174.0 192.0 Z" fill="var(--rib-p)" fill-opacity="0.90"/><rect x="34" y="205.5" width="42" height="19" rx="5" fill="var(--surface)" stroke="var(--rib-k)" stroke-opacity="0.45" stroke-width="1"/><text font-size="9.8" font-weight="800" fill="var(--rib-k)" x="55" y="218.3" text-anchor="middle">K</text><text font-size="10.8" font-weight="600" fill="var(--ink)" x="83" y="218.7">Potassium</text><path d="M 174.0 213.7 L 181.0 213.6 L 188.0 213.4 L 195.0 213.1 L 202.0 212.8 L 209.0 212.4 L 216.0 212.2 L 223.0 212.1 L 230.0 212.0 L 237.0 211.7 L 244.0 211.2 L 251.0 210.6 L 258.0 210.1 L 265.0 209.7 L 272.0 209.5 L 279.0 209.5 L 286.0 209.4 L 293.0 209.2 L 300.0 209.0 L 307.0 208.8 L 314.0 208.7 L 321.0 208.6 L 328.0 208.6 L 335.0 208.6 L 342.0 208.6 L 349.0 208.6 L 356.0 208.6 L 363.0 208.6 L 370.0 208.6 L 377.0 208.6 L 384.0 208.6 L 391.0 208.6 L 398.0 208.6 L 405.0 208.6 L 412.0 208.6 L 419.0 208.6 L 426.0 208.6 L 433.0 208.6 L 440.0 208.6 L 447.0 208.6 L 454.0 208.6 L 461.0 208.6 L 468.0 208.6 L 475.0 208.6 L 482.0 208.6 L 489.0 208.6 L 496.0 208.6 L 503.0 208.6 L 510.0 208.6 L 517.0 208.6 L 524.0 208.6 L 524.0 221.4 L 517.0 221.4 L 510.0 221.4 L 503.0 221.4 L 496.0 221.4 L 489.0 221.4 L 482.0 221.4 L 475.0 221.4 L 468.0 221.4 L 461.0 221.4 L 454.0 221.4 L 447.0 221.4 L 440.0 221.4 L 433.0 221.4 L 426.0 221.4 L 419.0 221.4 L 412.0 221.4 L 405.0 221.4 L 398.0 221.4 L 391.0 221.4 L 384.0 221.4 L 377.0 221.4 L 370.0 221.4 L 363.0 221.4 L 356.0 221.4 L 349.0 221.4 L 342.0 221.4 L 335.0 221.4 L 328.0 221.4 L 321.0 221.4 L 314.0 221.3 L 307.0 221.2 L 300.0 221.0 L 293.0 220.8 L 286.0 220.6 L 279.0 220.5 L 272.0 220.5 L 265.0 220.3 L 258.0 219.9 L 251.0 219.4 L 244.0 218.8 L 237.0 218.3 L 230.0 218.0 L 223.0 217.9 L 216.0 217.8 L 209.0 217.6 L 202.0 217.2 L 195.0 216.9 L 188.0 216.6 L 181.0 216.4 L 174.0 216.3 Z" fill="var(--rib-k)" fill-opacity="0.90"/><rect x="34" y="229.5" width="42" height="19" rx="5" fill="var(--surface)" stroke="var(--rib-ca)" stroke-opacity="0.45" stroke-width="1"/><text font-size="9.8" font-weight="800" fill="var(--rib-ca)" x="55" y="242.3" text-anchor="middle">Ca</text><text font-size="10.8" font-weight="600" fill="var(--ink)" x="83" y="242.7">Calcium</text><path d="M 174.0 238.2 L 181.0 238.2 L 188.0 238.1 L 195.0 238.0 L 202.0 237.9 L 209.0 237.7 L 216.0 237.6 L 223.0 237.6 L 230.0 237.5 L 237.0 237.3 L 244.0 236.9 L 251.0 236.4 L 258.0 236.0 L 265.0 235.7 L 272.0 235.6 L 279.0 235.5 L 286.0 235.2 L 293.0 234.7 L 300.0 234.1 L 307.0 233.6 L 314.0 233.2 L 321.0 232.9 L 328.0 232.9 L 335.0 232.9 L 342.0 232.8 L 349.0 232.8 L 356.0 232.7 L 363.0 232.6 L 370.0 232.6 L 377.0 232.6 L 384.0 232.6 L 391.0 232.6 L 398.0 232.6 L 405.0 232.6 L 412.0 232.6 L 419.0 232.6 L 426.0 232.6 L 433.0 232.6 L 440.0 232.6 L 447.0 232.6 L 454.0 232.6 L 461.0 232.6 L 468.0 232.6 L 475.0 232.6 L 482.0 232.6 L 489.0 232.7 L 496.0 232.8 L 503.0 232.8 L 510.0 232.9 L 517.0 233.0 L 524.0 233.0 L 524.0 245.0 L 517.0 245.0 L 510.0 245.1 L 503.0 245.2 L 496.0 245.2 L 489.0 245.3 L 482.0 245.4 L 475.0 245.4 L 468.0 245.4 L 461.0 245.4 L 454.0 245.4 L 447.0 245.4 L 440.0 245.4 L 433.0 245.4 L 426.0 245.4 L 419.0 245.4 L 412.0 245.4 L 405.0 245.4 L 398.0 245.4 L 391.0 245.4 L 384.0 245.4 L 377.0 245.4 L 370.0 245.4 L 363.0 245.4 L 356.0 245.3 L 349.0 245.2 L 342.0 245.2 L 335.0 245.1 L 328.0 245.1 L 321.0 245.1 L 314.0 244.8 L 307.0 244.4 L 300.0 243.9 L 293.0 243.3 L 286.0 242.8 L 279.0 242.5 L 272.0 242.4 L 265.0 242.3 L 258.0 242.0 L 251.0 241.6 L 244.0 241.1 L 237.0 240.7 L 230.0 240.5 L 223.0 240.4 L 216.0 240.4 L 209.0 240.3 L 202.0 240.1 L 195.0 240.0 L 188.0 239.9 L 181.0 239.8 L 174.0 239.8 Z" fill="var(--rib-ca)" fill-opacity="0.90"/><rect x="34" y="253.5" width="42" height="19" rx="5" fill="var(--surface)" stroke="var(--rib-mg)" stroke-opacity="0.45" stroke-width="1"/><text font-size="9.8" font-weight="800" fill="var(--rib-mg)" x="55" y="266.3" text-anchor="middle">Mg</text><text font-size="10.8" font-weight="600" fill="var(--ink)" x="83" y="266.7">Magnesium</text><path d="M 174.0 262.1 L 181.0 262.1 L 188.0 262.0 L 195.0 261.8 L 202.0 261.7 L 209.0 261.5 L 216.0 261.4 L 223.0 261.4 L 230.0 261.3 L 237.0 261.1 L 244.0 260.7 L 251.0 260.3 L 258.0 259.9 L 265.0 259.6 L 272.0 259.4 L 279.0 259.4 L 286.0 259.1 L 293.0 258.6 L 300.0 258.1 L 307.0 257.6 L 314.0 257.2 L 321.0 256.9 L 328.0 256.9 L 335.0 256.9 L 342.0 256.8 L 349.0 256.8 L 356.0 256.7 L 363.0 256.6 L 370.0 256.6 L 377.0 256.6 L 384.0 256.6 L 391.0 256.6 L 398.0 256.6 L 405.0 256.6 L 412.0 256.6 L 419.0 256.6 L 426.0 256.6 L 433.0 256.6 L 440.0 256.6 L 447.0 256.6 L 454.0 256.6 L 461.0 256.6 L 468.0 256.6 L 475.0 256.6 L 482.0 256.6 L 489.0 256.7 L 496.0 256.8 L 503.0 256.8 L 510.0 256.9 L 517.0 257.0 L 524.0 257.0 L 524.0 269.0 L 517.0 269.0 L 510.0 269.1 L 503.0 269.2 L 496.0 269.2 L 489.0 269.3 L 482.0 269.4 L 475.0 269.4 L 468.0 269.4 L 461.0 269.4 L 454.0 269.4 L 447.0 269.4 L 440.0 269.4 L 433.0 269.4 L 426.0 269.4 L 419.0 269.4 L 412.0 269.4 L 405.0 269.4 L 398.0 269.4 L 391.0 269.4 L 384.0 269.4 L 377.0 269.4 L 370.0 269.4 L 363.0 269.4 L 356.0 269.3 L 349.0 269.2 L 342.0 269.2 L 335.0 269.1 L 328.0 269.1 L 321.0 269.1 L 314.0 268.8 L 307.0 268.4 L 300.0 267.9 L 293.0 267.4 L 286.0 266.9 L 279.0 266.6 L 272.0 266.6 L 265.0 266.4 L 258.0 266.1 L 251.0 265.7 L 244.0 265.3 L 237.0 264.9 L 230.0 264.7 L 223.0 264.6 L 216.0 264.6 L 209.0 264.5 L 202.0 264.3 L 195.0 264.2 L 188.0 264.0 L 181.0 263.9 L 174.0 263.9 Z" fill="var(--rib-mg)" fill-opacity="0.90"/><rect x="34" y="277.5" width="42" height="19" rx="5" fill="var(--surface)" stroke="var(--rib-s)" stroke-opacity="0.45" stroke-width="1"/><text font-size="9.8" font-weight="800" fill="var(--rib-s)" x="55" y="290.3" text-anchor="middle">S</text><text font-size="10.8" font-weight="600" fill="var(--ink)" x="83" y="290.7">Sulfur</text><path d="M 174.0 285.6 L 181.0 285.5 L 188.0 285.3 L 195.0 285.0 L 202.0 284.6 L 209.0 284.3 L 216.0 284.0 L 223.0 283.9 L 230.0 283.8 L 237.0 283.5 L 244.0 283.0 L 251.0 282.5 L 258.0 282.0 L 265.0 281.6 L 272.0 281.4 L 279.0 281.3 L 286.0 281.3 L 293.0 281.1 L 300.0 281.0 L 307.0 280.8 L 314.0 280.7 L 321.0 280.6 L 328.0 280.6 L 335.0 280.6 L 342.0 280.6 L 349.0 280.6 L 356.0 280.6 L 363.0 280.6 L 370.0 280.6 L 377.0 280.6 L 384.0 280.6 L 391.0 280.6 L 398.0 280.6 L 405.0 280.6 L 412.0 280.6 L 419.0 280.6 L 426.0 280.6 L 433.0 280.6 L 440.0 280.6 L 447.0 280.6 L 454.0 280.6 L 461.0 280.6 L 468.0 280.6 L 475.0 280.6 L 482.0 280.6 L 489.0 280.6 L 496.0 280.6 L 503.0 280.6 L 510.0 280.6 L 517.0 280.6 L 524.0 280.6 L 524.0 293.4 L 517.0 293.4 L 510.0 293.4 L 503.0 293.4 L 496.0 293.4 L 489.0 293.4 L 482.0 293.4 L 475.0 293.4 L 468.0 293.4 L 461.0 293.4 L 454.0 293.4 L 447.0 293.4 L 440.0 293.4 L 433.0 293.4 L 426.0 293.4 L 419.0 293.4 L 412.0 293.4 L 405.0 293.4 L 398.0 293.4 L 391.0 293.4 L 384.0 293.4 L 377.0 293.4 L 370.0 293.4 L 363.0 293.4 L 356.0 293.4 L 349.0 293.4 L 342.0 293.4 L 335.0 293.4 L 328.0 293.4 L 321.0 293.4 L 314.0 293.3 L 307.0 293.2 L 300.0 293.0 L 293.0 292.9 L 286.0 292.7 L 279.0 292.7 L 272.0 292.6 L 265.0 292.4 L 258.0 292.0 L 251.0 291.5 L 244.0 291.0 L 237.0 290.5 L 230.0 290.2 L 223.0 290.1 L 216.0 290.0 L 209.0 289.7 L 202.0 289.4 L 195.0 289.0 L 188.0 288.7 L 181.0 288.5 L 174.0 288.4 Z" fill="var(--rib-s)" fill-opacity="0.90"/><rect x="34" y="310.5" width="42" height="19" rx="5" fill="var(--surface)" stroke="var(--rib-fe)" stroke-opacity="0.45" stroke-width="1"/><text font-size="9.8" font-weight="800" fill="var(--rib-fe)" x="55" y="323.3" text-anchor="middle">Fe</text><text font-size="10.8" font-weight="600" fill="var(--ink)" x="83" y="323.7">Iron</text><path d="M 174.0 313.6 L 181.0 313.6 L 188.0 313.6 L 195.0 313.6 L 202.0 313.6 L 209.0 313.6 L 216.0 313.6 L 223.0 313.6 L 230.0 313.6 L 237.0 313.6 L 244.0 313.6 L 251.0 313.6 L 258.0 313.6 L 265.0 313.6 L 272.0 313.6 L 279.0 313.6 L 286.0 313.7 L 293.0 313.7 L 300.0 313.8 L 307.0 313.9 L 314.0 313.9 L 321.0 314.0 L 328.0 314.0 L 335.0 314.2 L 342.0 314.5 L 349.0 314.9 L 356.0 315.4 L 363.0 315.7 L 370.0 315.9 L 377.0 315.9 L 384.0 316.1 L 391.0 316.5 L 398.0 316.9 L 405.0 317.4 L 412.0 317.8 L 419.0 318.0 L 426.0 318.1 L 433.0 318.1 L 440.0 318.3 L 447.0 318.4 L 454.0 318.6 L 461.0 318.7 L 468.0 318.8 L 475.0 318.8 L 482.0 318.9 L 489.0 318.9 L 496.0 319.0 L 503.0 319.0 L 510.0 319.1 L 517.0 319.1 L 524.0 319.1 L 524.0 320.9 L 517.0 320.9 L 510.0 320.9 L 503.0 321.0 L 496.0 321.0 L 489.0 321.1 L 482.0 321.1 L 475.0 321.2 L 468.0 321.2 L 461.0 321.3 L 454.0 321.4 L 447.0 321.6 L 440.0 321.7 L 433.0 321.9 L 426.0 321.9 L 419.0 322.0 L 412.0 322.2 L 405.0 322.6 L 398.0 323.1 L 391.0 323.5 L 384.0 323.9 L 377.0 324.1 L 370.0 324.1 L 363.0 324.3 L 356.0 324.6 L 349.0 325.1 L 342.0 325.5 L 335.0 325.8 L 328.0 326.0 L 321.0 326.0 L 314.0 326.1 L 307.0 326.1 L 300.0 326.2 L 293.0 326.3 L 286.0 326.3 L 279.0 326.4 L 272.0 326.4 L 265.0 326.4 L 258.0 326.4 L 251.0 326.4 L 244.0 326.4 L 237.0 326.4 L 230.0 326.4 L 223.0 326.4 L 216.0 326.4 L 209.0 326.4 L 202.0 326.4 L 195.0 326.4 L 188.0 326.4 L 181.0 326.4 L 174.0 326.4 Z" fill="var(--rib-fe)" fill-opacity="0.90"/><rect x="34" y="334.5" width="42" height="19" rx="5" fill="var(--surface)" stroke="var(--rib-mn)" stroke-opacity="0.45" stroke-width="1"/><text font-size="9.8" font-weight="800" fill="var(--rib-mn)" x="55" y="347.3" text-anchor="middle">Mn</text><text font-size="10.8" font-weight="600" fill="var(--ink)" x="83" y="347.7">Manganese</text><path d="M 174.0 338.0 L 181.0 338.0 L 188.0 337.9 L 195.0 337.8 L 202.0 337.8 L 209.0 337.7 L 216.0 337.6 L 223.0 337.6 L 230.0 337.6 L 237.0 337.6 L 244.0 337.6 L 251.0 337.6 L 258.0 337.6 L 265.0 337.6 L 272.0 337.6 L 279.0 337.6 L 286.0 337.6 L 293.0 337.6 L 300.0 337.7 L 307.0 337.7 L 314.0 337.7 L 321.0 337.7 L 328.0 337.8 L 335.0 337.9 L 342.0 338.2 L 349.0 338.5 L 356.0 338.8 L 363.0 339.1 L 370.0 339.2 L 377.0 339.3 L 384.0 339.5 L 391.0 339.9 L 398.0 340.4 L 405.0 340.9 L 412.0 341.4 L 419.0 341.6 L 426.0 341.7 L 433.0 341.8 L 440.0 342.0 L 447.0 342.2 L 454.0 342.4 L 461.0 342.7 L 468.0 342.8 L 475.0 342.8 L 482.0 342.9 L 489.0 342.9 L 496.0 343.0 L 503.0 343.0 L 510.0 343.1 L 517.0 343.1 L 524.0 343.1 L 524.0 344.9 L 517.0 344.9 L 510.0 344.9 L 503.0 345.0 L 496.0 345.0 L 489.0 345.1 L 482.0 345.1 L 475.0 345.2 L 468.0 345.2 L 461.0 345.3 L 454.0 345.6 L 447.0 345.8 L 440.0 346.0 L 433.0 346.2 L 426.0 346.3 L 419.0 346.4 L 412.0 346.6 L 405.0 347.1 L 398.0 347.6 L 391.0 348.1 L 384.0 348.5 L 377.0 348.7 L 370.0 348.8 L 363.0 348.9 L 356.0 349.2 L 349.0 349.5 L 342.0 349.8 L 335.0 350.1 L 328.0 350.2 L 321.0 350.3 L 314.0 350.3 L 307.0 350.3 L 300.0 350.3 L 293.0 350.4 L 286.0 350.4 L 279.0 350.4 L 272.0 350.4 L 265.0 350.4 L 258.0 350.4 L 251.0 350.4 L 244.0 350.4 L 237.0 350.4 L 230.0 350.4 L 223.0 350.4 L 216.0 350.4 L 209.0 350.3 L 202.0 350.2 L 195.0 350.2 L 188.0 350.1 L 181.0 350.0 L 174.0 350.0 Z" fill="var(--rib-mn)" fill-opacity="0.90"/><rect x="34" y="358.5" width="42" height="19" rx="5" fill="var(--surface)" stroke="var(--rib-b)" stroke-opacity="0.45" stroke-width="1"/><text font-size="9.8" font-weight="800" fill="var(--rib-b)" x="55" y="371.3" text-anchor="middle">B</text><text font-size="10.8" font-weight="600" fill="var(--ink)" x="83" y="371.7">Boron</text><path d="M 174.0 363.5 L 181.0 363.4 L 188.0 363.2 L 195.0 362.9 L 202.0 362.6 L 209.0 362.2 L 216.0 362.0 L 223.0 361.9 L 230.0 361.9 L 237.0 361.9 L 244.0 361.8 L 251.0 361.7 L 258.0 361.7 L 265.0 361.6 L 272.0 361.6 L 279.0 361.6 L 286.0 361.6 L 293.0 361.6 L 300.0 361.6 L 307.0 361.6 L 314.0 361.6 L 321.0 361.6 L 328.0 361.6 L 335.0 361.7 L 342.0 361.8 L 349.0 362.0 L 356.0 362.1 L 363.0 362.3 L 370.0 362.4 L 377.0 362.4 L 384.0 362.6 L 391.0 362.9 L 398.0 363.3 L 405.0 363.8 L 412.0 364.1 L 419.0 364.4 L 426.0 364.4 L 433.0 364.5 L 440.0 364.7 L 447.0 364.9 L 454.0 365.2 L 461.0 365.4 L 468.0 365.5 L 475.0 365.6 L 482.0 365.6 L 489.0 365.6 L 496.0 365.7 L 503.0 365.7 L 510.0 365.8 L 517.0 365.8 L 524.0 365.8 L 524.0 370.2 L 517.0 370.2 L 510.0 370.2 L 503.0 370.3 L 496.0 370.3 L 489.0 370.4 L 482.0 370.4 L 475.0 370.4 L 468.0 370.5 L 461.0 370.6 L 454.0 370.8 L 447.0 371.1 L 440.0 371.3 L 433.0 371.5 L 426.0 371.6 L 419.0 371.6 L 412.0 371.9 L 405.0 372.2 L 398.0 372.7 L 391.0 373.1 L 384.0 373.4 L 377.0 373.6 L 370.0 373.6 L 363.0 373.7 L 356.0 373.9 L 349.0 374.0 L 342.0 374.2 L 335.0 374.3 L 328.0 374.4 L 321.0 374.4 L 314.0 374.4 L 307.0 374.4 L 300.0 374.4 L 293.0 374.4 L 286.0 374.4 L 279.0 374.4 L 272.0 374.4 L 265.0 374.4 L 258.0 374.3 L 251.0 374.3 L 244.0 374.2 L 237.0 374.1 L 230.0 374.1 L 223.0 374.1 L 216.0 374.0 L 209.0 373.8 L 202.0 373.4 L 195.0 373.1 L 188.0 372.8 L 181.0 372.6 L 174.0 372.5 Z" fill="var(--rib-b)" fill-opacity="0.90"/><rect x="34" y="382.5" width="42" height="19" rx="5" fill="var(--surface)" stroke="var(--rib-cuzn)" stroke-opacity="0.45" stroke-width="1"/><text font-size="8.8" font-weight="800" fill="var(--rib-cuzn)" x="55" y="395.3" text-anchor="middle">Cu/Zn</text><text font-size="10.8" font-weight="600" fill="var(--ink)" x="83" y="395.7">Copper &amp; Zinc</text><path d="M 174.0 387.6 L 181.0 387.6 L 188.0 387.3 L 195.0 387.0 L 202.0 386.6 L 209.0 386.3 L 216.0 386.0 L 223.0 385.9 L 230.0 385.9 L 237.0 385.9 L 244.0 385.8 L 251.0 385.7 L 258.0 385.7 L 265.0 385.6 L 272.0 385.6 L 279.0 385.6 L 286.0 385.6 L 293.0 385.6 L 300.0 385.6 L 307.0 385.6 L 314.0 385.6 L 321.0 385.6 L 328.0 385.6 L 335.0 385.7 L 342.0 385.8 L 349.0 385.9 L 356.0 386.1 L 363.0 386.2 L 370.0 386.2 L 377.0 386.3 L 384.0 386.4 L 391.0 386.8 L 398.0 387.2 L 405.0 387.6 L 412.0 388.0 L 419.0 388.2 L 426.0 388.3 L 433.0 388.4 L 440.0 388.7 L 447.0 389.0 L 454.0 389.4 L 461.0 389.7 L 468.0 389.9 L 475.0 390.0 L 482.0 390.0 L 489.0 390.1 L 496.0 390.3 L 503.0 390.4 L 510.0 390.6 L 517.0 390.7 L 524.0 390.7 L 524.0 393.3 L 517.0 393.3 L 510.0 393.4 L 503.0 393.6 L 496.0 393.7 L 489.0 393.9 L 482.0 394.0 L 475.0 394.0 L 468.0 394.1 L 461.0 394.3 L 454.0 394.6 L 447.0 395.0 L 440.0 395.3 L 433.0 395.6 L 426.0 395.7 L 419.0 395.8 L 412.0 396.0 L 405.0 396.4 L 398.0 396.8 L 391.0 397.2 L 384.0 397.6 L 377.0 397.7 L 370.0 397.8 L 363.0 397.8 L 356.0 397.9 L 349.0 398.1 L 342.0 398.2 L 335.0 398.3 L 328.0 398.4 L 321.0 398.4 L 314.0 398.4 L 307.0 398.4 L 300.0 398.4 L 293.0 398.4 L 286.0 398.4 L 279.0 398.4 L 272.0 398.4 L 265.0 398.4 L 258.0 398.3 L 251.0 398.3 L 244.0 398.2 L 237.0 398.1 L 230.0 398.1 L 223.0 398.1 L 216.0 398.0 L 209.0 397.7 L 202.0 397.4 L 195.0 397.0 L 188.0 396.7 L 181.0 396.4 L 174.0 396.4 Z" fill="var(--rib-cuzn)" fill-opacity="0.90"/><rect x="34" y="406.5" width="42" height="19" rx="5" fill="var(--surface)" stroke="var(--rib-mo)" stroke-opacity="0.45" stroke-width="1"/><text font-size="9.8" font-weight="800" fill="var(--rib-mo)" x="55" y="419.3" text-anchor="middle">Mo</text><text font-size="10.8" font-weight="600" fill="var(--ink)" x="83" y="419.7">Molybdenum</text><path d="M 174.0 415.1 L 181.0 415.1 L 188.0 415.0 L 195.0 415.0 L 202.0 414.9 L 209.0 414.8 L 216.0 414.7 L 223.0 414.7 L 230.0 414.7 L 237.0 414.5 L 244.0 414.3 L 251.0 414.1 L 258.0 413.8 L 265.0 413.7 L 272.0 413.6 L 279.0 413.5 L 286.0 413.2 L 293.0 412.8 L 300.0 412.2 L 307.0 411.7 L 314.0 411.3 L 321.0 411.0 L 328.0 411.0 L 335.0 410.9 L 342.0 410.7 L 349.0 410.5 L 356.0 410.2 L 363.0 410.0 L 370.0 409.9 L 377.0 409.9 L 384.0 409.9 L 391.0 409.8 L 398.0 409.8 L 405.0 409.7 L 412.0 409.6 L 419.0 409.6 L 426.0 409.6 L 433.0 409.6 L 440.0 409.6 L 447.0 409.6 L 454.0 409.6 L 461.0 409.6 L 468.0 409.6 L 475.0 409.6 L 482.0 409.6 L 489.0 409.6 L 496.0 409.6 L 503.0 409.6 L 510.0 409.6 L 517.0 409.6 L 524.0 409.6 L 524.0 422.4 L 517.0 422.4 L 510.0 422.4 L 503.0 422.4 L 496.0 422.4 L 489.0 422.4 L 482.0 422.4 L 475.0 422.4 L 468.0 422.4 L 461.0 422.4 L 454.0 422.4 L 447.0 422.4 L 440.0 422.4 L 433.0 422.4 L 426.0 422.4 L 419.0 422.4 L 412.0 422.4 L 405.0 422.3 L 398.0 422.2 L 391.0 422.2 L 384.0 422.1 L 377.0 422.1 L 370.0 422.1 L 363.0 422.0 L 356.0 421.8 L 349.0 421.5 L 342.0 421.3 L 335.0 421.1 L 328.0 421.0 L 321.0 421.0 L 314.0 420.7 L 307.0 420.3 L 300.0 419.8 L 293.0 419.2 L 286.0 418.8 L 279.0 418.5 L 272.0 418.4 L 265.0 418.3 L 258.0 418.2 L 251.0 417.9 L 244.0 417.7 L 237.0 417.5 L 230.0 417.3 L 223.0 417.3 L 216.0 417.3 L 209.0 417.2 L 202.0 417.1 L 195.0 417.0 L 188.0 417.0 L 181.0 416.9 L 174.0 416.9 Z" fill="var(--rib-mo)" fill-opacity="0.90"/>
+
+    <!-- Crisp Corridor Boundary Lines ON TOP of ribbons -->
+    <line x1="274.0" y1="154" x2="274.0" y2="434" stroke="var(--blue)" stroke-width="1.2" stroke-dasharray="3 2" opacity="0.85"/>
+    <line x1="344.0" y1="154" x2="344.0" y2="434" stroke="var(--blue)" stroke-width="1.2" stroke-dasharray="3 2" opacity="0.85"/>
+    <line x1="324.0" y1="154" x2="324.0" y2="434" stroke="var(--green)" stroke-width="1.2" stroke-dasharray="3 2" opacity="0.85"/>
+    <line x1="404.0" y1="154" x2="404.0" y2="434" stroke="var(--green)" stroke-width="1.2" stroke-dasharray="3 2" opacity="0.85"/>
+
+    <!-- Bottom pH Axis & Drift Takeaway -->
+    <line x1="174" y1="434" x2="524" y2="434" stroke="var(--ink-2)" stroke-width="1.4"/>
+    <text font-size="11" font-weight="700" fill="var(--ink-2)" x="150" y="452" text-anchor="end">pH</text>
+    <text class="num" font-size="10.5" font-weight="600" fill="var(--ink-2)" x="174.0" y="452" text-anchor="middle">4.5</text><text class="num" font-size="10.5" font-weight="600" fill="var(--ink-2)" x="224.0" y="452" text-anchor="middle">5.0</text><text class="num" font-size="10.5" font-weight="600" fill="var(--ink-2)" x="274.0" y="452" text-anchor="middle">5.5</text><text class="num" font-size="10.5" font-weight="600" fill="var(--ink-2)" x="324.0" y="452" text-anchor="middle">6.0</text><text class="num" font-size="10.5" font-weight="600" fill="var(--ink-2)" x="374.0" y="452" text-anchor="middle">6.5</text><text class="num" font-size="10.5" font-weight="600" fill="var(--ink-2)" x="424.0" y="452" text-anchor="middle">7.0</text><text class="num" font-size="10.5" font-weight="600" fill="var(--ink-2)" x="474.0" y="452" text-anchor="middle">7.5</text><text class="num" font-size="10.5" font-weight="600" fill="var(--ink-2)" x="524.0" y="452" text-anchor="middle">8.0</text>
+    <text font-size="9.8" font-weight="600" fill="var(--ink-3)" x="280" y="470" text-anchor="middle">Gentle drift inside your window is ideal (e.g. 5.7–6.1 Coco · 6.2–6.6 Soil)</text>
+  </g>
+
+  <!-- ZONE 2: FEED EC TARGETS + SYMPTOM LOCATION & pH DRIFT (y=486..680, h=194) -->
+  <g id="ec-and-mobility">
+    <!-- Left Card: Feed EC Targets -->
+    <rect x="24" y="486" width="248" height="194" rx="9" fill="var(--surface)" stroke="var(--rule)"/>
+    <text class="sec" x="38" y="506">2. FEED EC TARGETS (mS/cm)</text>
+    <text font-size="9.8" font-weight="700" fill="var(--blue)" x="192" y="524" text-anchor="end">Coco/Hydro</text>
+    <text font-size="9.8" font-weight="700" fill="var(--green)" x="258" y="524" text-anchor="end">Mineral Soil</text>
+    <line class="rule" x1="38" y1="530" x2="258" y2="530"/>
+    <text font-size="10.5" font-weight="600" fill="var(--ink)" x="38" y="546">Seedling / Clone</text><text class="num" font-size="10.8" font-weight="700" fill="var(--blue)" x="192" y="546" text-anchor="end">0.4–0.8</text><text class="num" font-size="10.8" font-weight="700" fill="var(--green)" x="258" y="546" text-anchor="end">0.3–0.6</text><text font-size="10.5" font-weight="600" fill="var(--ink)" x="38" y="566">Veg Growth</text><text class="num" font-size="10.8" font-weight="700" fill="var(--blue)" x="192" y="566" text-anchor="end">1.0–1.8</text><text class="num" font-size="10.8" font-weight="700" fill="var(--green)" x="258" y="566" text-anchor="end">0.8–1.5</text><text font-size="10.5" font-weight="600" fill="var(--ink)" x="38" y="586">Stretch &amp; Bloom</text><text class="num" font-size="10.8" font-weight="700" fill="var(--blue)" x="192" y="586" text-anchor="end">1.6–2.4</text><text class="num" font-size="10.8" font-weight="700" fill="var(--green)" x="258" y="586" text-anchor="end">1.2–2.0</text><text font-size="10.5" font-weight="600" fill="var(--ink)" x="38" y="606">Late Bloom (7–10 d)</text><text class="num" font-size="10.8" font-weight="700" fill="var(--blue)" x="192" y="606" text-anchor="end">1.0–1.5</text><text class="num" font-size="10.8" font-weight="700" fill="var(--green)" x="258" y="606" text-anchor="end">0.6–1.2</text>
+    <line class="rule" x1="38" y1="617" x2="258" y2="617"/>
+    <text font-size="9.5" font-weight="600" fill="var(--ink-2)" x="38" y="633">• Autoflower: feed ~10–25 % lower EC</text>
+    <text font-size="9.5" font-weight="600" fill="var(--ink-2)" x="38" y="649">• Living Soil / organics: water only</text>
+    <text font-size="9.6" font-weight="700" fill="var(--coral)" x="38" y="666">• Runoff &gt; +0.5 above feed = buildup</text>
+
+    <!-- Right Card: Symptom Location & Root-Zone pH Drift -->
+    <rect x="288" y="486" width="248" height="194" rx="9" fill="var(--surface)" stroke="var(--rule)"/>
+    <text class="sec" x="302" y="506">3. SYMPTOM LOCATION &amp; pH DRIFT</text>
+
+    <!-- Mobile sub-box -->
+    <rect x="302" y="516" width="220" height="40" rx="7" fill="var(--green-soft)" stroke="var(--green)" stroke-opacity="0.5"/>
+    <text font-size="10.2" font-weight="800" fill="var(--green)" x="312" y="532">Lower · older leaves</text>
+    <text font-size="9.2" font-weight="700" fill="var(--green)" x="512" y="532" text-anchor="end">mobile</text>
+    <text font-size="10.8" font-weight="700" fill="var(--ink)" x="312" y="549">N · P · K · Mg</text>
+
+    <!-- Immobile sub-box -->
+    <rect x="302" y="562" width="220" height="40" rx="7" fill="var(--amber-soft)" stroke="var(--amber)" stroke-opacity="0.55"/>
+    <text font-size="10.2" font-weight="800" fill="var(--amber-deep)" x="312" y="578">Upper · new shoots</text>
+    <text font-size="9.2" font-weight="700" fill="var(--amber-deep)" x="512" y="578" text-anchor="end">immobile</text>
+    <text font-size="10.6" font-weight="700" fill="var(--ink)" x="312" y="595">Ca · Fe · S · B · Mn · Zn</text>
+
+    <line class="rule" x1="302" y1="612" x2="522" y2="612"/>
+    <text font-size="10.1" font-weight="700" fill="var(--blue)" x="302" y="630">Nitrate (NO₃⁻) → root pH rises ↑</text>
+    <text font-size="10.1" font-weight="700" fill="var(--coral)" x="302" y="648">Ammonium (NH₄⁺) → root pH drops ↓</text>
+    <text font-size="9.4" font-weight="600" fill="var(--ink-3)" x="302" y="666">5–15 % NH₄⁺ helps stabilize tank pH</text>
+  </g>
+
+  <!-- ZONE 3: EXCESS LOCKOUT, MIXING ORDER & METER CARE (y=694..826, h=132) -->
+  <g id="lockout-mixing-care">
+    <rect x="24" y="694" width="512" height="132" rx="9" fill="var(--surface)" stroke="var(--rule)"/>
+    <rect x="30" y="703" width="4" height="114" rx="2" fill="var(--amber)"/>
+    <text class="sec" x="44" y="715">4. EXCESS LOCKOUT, MIXING ORDER &amp; METER CARE</text>
+
+    <rect x="44" y="724" width="152" height="38" rx="7" fill="var(--coral-soft)" stroke="var(--coral)" stroke-opacity="0.48"/>
+    <text font-size="9.8" font-weight="800" fill="var(--coral)" x="120" y="739.5" text-anchor="middle">Excess K (PK boosters)</text>
+    <text font-size="9.4" font-weight="600" fill="var(--ink-2)" x="120" y="754.5" text-anchor="middle">→ locks out Mg &amp; Ca</text>
+
+    <rect x="207" y="724" width="152" height="38" rx="7" fill="var(--coral-soft)" stroke="var(--coral)" stroke-opacity="0.48"/>
+    <text font-size="9.8" font-weight="800" fill="var(--coral)" x="283" y="739.5" text-anchor="middle">Excess P (Phosphorus)</text>
+    <text font-size="9.4" font-weight="600" fill="var(--ink-2)" x="283" y="754.5" text-anchor="middle">→ locks out Zn, Fe &amp; Ca</text>
+
+    <rect x="370" y="724" width="152" height="38" rx="7" fill="var(--coral-soft)" stroke="var(--coral)" stroke-opacity="0.48"/>
+    <text font-size="9.8" font-weight="800" fill="var(--coral)" x="446" y="739.5" text-anchor="middle">Excess Ca (Calcium)</text>
+    <text font-size="9.4" font-weight="600" fill="var(--ink-2)" x="446" y="754.5" text-anchor="middle">→ competes Mg &amp; K (~3:1)</text>
+
+    <line class="rule" x1="44" y1="772" x2="522" y2="772"/>
+    <text font-size="10.0" font-weight="700" fill="var(--ink)" x="44" y="791">•  Mixing order (never neat!): Water → (Silica) → Cal-Mag → A → B → EC → pH last</text>
+    <text font-size="9.8" font-weight="600" fill="var(--ink-2)" x="44" y="811">•  Soft / RO water: +Cal-Mag to 0.3–0.4 EC · always store pH probe wet in KCl solution</text>
+  </g>
+</svg>

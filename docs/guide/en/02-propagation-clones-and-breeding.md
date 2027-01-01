@@ -30,7 +30,7 @@ Once you grow a standout plant — unforgettable aroma, compact structure, stron
 
 ## Clones vs. Seeds — When Each Makes Sense
 
-![Clone microclimate, rooting timeline, and breeding generations (F1, F2, S1, BX)](../../images/guide/ch02-propagation-clones-breeding.svg)
+![Clone microclimate, rooting timeline, and breeding generations (F1, F2, S1, BX)](../../images/guide/ch02-propagation-clones-breeding-en.svg)
 
 While every seed creates a distinct individual (a unique **phenotype**) through sexual recombination, a **cutting** (clone) is a rooted branch taken from a photoperiod mother plant. Because no fertilization occurs, every clone shares `100%` identical genetics with the mother.
 
