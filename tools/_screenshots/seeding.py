@@ -10,6 +10,7 @@ import math
 import os
 import re
 import shutil
+import socket
 import sqlite3
 import stat
 import subprocess
@@ -53,6 +54,7 @@ __all__ = (
     "DEMO_FIXED_NOW_UTC",
     "DEMO_TIMEZONE",
     "FAST_RELOAD_AFTER_UPDATE_DELAY",
+    "HA_PORT",
     "REPO_ROOT",
     "_MAX_ERROR_SNIPPET_CHARS",
     "_MAX_HTTP_RESPONSE_BYTES",
@@ -126,12 +128,14 @@ __all__ = (
     "_wait_for_store_file",
     "_wait_for_store_file_sync",
     "_ws_url_for",
+    "find_available_port",
     "staged_demo_config_dir",
 )
 
 DEMO_CONFIG_DIR: Path = REPO_ROOT / "tools" / "demo_config"
 DEMO_AI_TASK_FIXTURE_DIR: Path = DEMO_CONFIG_DIR / "fixtures" / "demo_ai_task"
-BASE_URL: str = "http://127.0.0.1:18123"
+HA_PORT: Final = 18123
+BASE_URL: str = f"http://127.0.0.1:{HA_PORT}"
 CLIENT_ID: str = f"{BASE_URL}/"
 
 # Fixed daytime anchor inside Flower Tent 1's 06:00-18:00 window (10:00 CET = 09:00 UTC)
@@ -160,6 +164,23 @@ _ENTRY_ID_RE: Final[re.Pattern[str]] = re.compile(r"^[A-Za-z0-9._-]+$")
 _LOOPBACK_SERVER_HOST_RE: Final[re.Pattern[str]] = re.compile(
     r"(?m)^\s*server_host\s*:\s*['\"]?(?:127\.0\.0\.1|::1|localhost)['\"]?\s*(?:#.*)?$"
 )
+_SERVER_PORT_RE: Final[re.Pattern[str]] = re.compile(r"(?m)^(\s*server_port\s*:\s*)\d+(.*)$")
+
+
+def find_available_port(host: str, preferred: int, *, max_probes: int = 50) -> int:
+    """Return ``preferred`` if free on ``host``, otherwise the next available TCP port."""
+    if preferred <= 0 or preferred > 65535:
+        raise ValueError(f"Preferred port must be in 1..65535, got {preferred}")
+    upper = min(65535, preferred + max(1, max_probes) - 1)
+    for port in range(preferred, upper + 1):
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+            try:
+                sock.bind((host, port))
+            except OSError:
+                continue
+            return port
+    raise OSError(f"No free TCP port found on {host} in range {preferred}..{upper}")
+
 
 type _JsonObject = dict[str, object]
 type _JsonPayload = Mapping[str, object]
@@ -535,6 +556,7 @@ def _stage_demo_config_dir(
     *,
     source_dir: Path | None = None,
     ai_fixture_dir: Path | None = None,
+    ha_port: int | None = None,
 ) -> Path:
     """Populate an isolated temporary HA config dir from tracked ``tools/demo_config/`` assets.
 
@@ -559,6 +581,10 @@ def _stage_demo_config_dir(
         raise ValueError(
             f"Demo configuration {cfg_src} must explicitly bind http.server_host to loopback"
         )
+    if ha_port is not None:
+        cfg_text, replaced = _SERVER_PORT_RE.subn(rf"\g<1>{ha_port}\g<2>", cfg_text, count=1)
+        if replaced == 0:
+            raise ValueError(f"Demo configuration {cfg_src} must declare http.server_port")
     write_text_atomic(staging_dir / "configuration.yaml", cfg_text)
 
     for img_path in sorted(src_dir.glob("hops_tent*.jpg")):
@@ -578,6 +604,7 @@ def staged_demo_config_dir(
     *,
     source_dir: Path | None = None,
     ai_fixture_dir: Path | None = None,
+    ha_port: int | None = None,
 ) -> Iterator[Path]:
     """Create and clean up an isolated temporary Home Assistant config directory."""
     with tempfile.TemporaryDirectory(prefix="kraut-demo-config-") as tmp_dir_str:
@@ -585,13 +612,14 @@ def staged_demo_config_dir(
             Path(tmp_dir_str),
             source_dir=source_dir,
             ai_fixture_dir=ai_fixture_dir,
+            ha_port=ha_port,
         )
 
 
-def _prepare_demo_dir(target_dir: Path | None = None) -> Path:
+def _prepare_demo_dir(target_dir: Path | None = None, *, ha_port: int | None = None) -> Path:
     """Prepare either an isolated staging directory or the legacy demo config directory."""
     if target_dir is not None:
-        return _stage_demo_config_dir(target_dir)
+        return _stage_demo_config_dir(target_dir, ha_port=ha_port)
     _ensure_existing_directory(DEMO_CONFIG_DIR)
     _ensure_existing_directory(DEMO_AI_TASK_FIXTURE_DIR)
     _cleanup_demo_dir(DEMO_CONFIG_DIR)

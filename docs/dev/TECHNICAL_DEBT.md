@@ -12,7 +12,7 @@ verified UX defects (`UX-xx`), and control-logic gaps (`CG-xx`).
 ## How to Use This Register
 
 - **ID namespaces (strictly monotonic — never reuse retired IDs):**
-  - `TD-xx` — Architecture, contracts, tooling, CI, and developer docs *(next free: `TD-58`)*
+  - `TD-xx` — Architecture, contracts, tooling, CI, and developer docs *(next free: `TD-59`)*
   - `UX-xx` — Verified user-facing UI/UX defects *(next free: `UX-33`)*
   - `CG-xx` — Control-engine, sensor-fusion, irrigation, and arbitration gaps *(next free: `CG-30`)*
 - **Workflow:**
@@ -56,6 +56,7 @@ verified UX defects (`UX-xx`), and control-logic gaps (`CG-xx`).
 | [`TD-40`](#td-40--home-assistant-20271-review-deprecations-and-frontend-changes--code-ready-items-done-in-pr-118-live-20271-verification-pending) | Home Assistant `2027.1` review (deprecations and frontend changes — code-ready items done in PR `#118`, live `2027.1` verification pending) | S (remaining verification) | Low–Medium (frontend internals are not public API) |
 | [`TD-44`](#td-44--slow-cold-start-initialization-on-a-medium-sized-installation-optionsflow-reload-path-fixed-in-pr-127-cold-start-timings-still-open) | Slow cold-start initialization on a medium-sized installation (OptionsFlow reload path fixed in PR `#127`; cold-start timings still open) | S–M | Low |
 | [`TD-45`](#td-45--pending-review-task-persona-walkthroughs-of-a-complete-home-grow-beginner-intermediate-advanced-expert) | Pending review task: persona walkthroughs of a complete home grow (beginner, intermediate, advanced, expert) | M | Low |
+| [`TD-58`](#td-58--align-dashboard-typography-scale-11-with-home-assistant-font-size-tokens) | Align dashboard typography scale 1:1 with Home Assistant `--ha-font-size-*` tokens | S | Low (visual regression baselines & docs screenshots refresh needed) |
 
 ---
 
@@ -88,6 +89,13 @@ Non-structural OptionsFlow updates now use `_setup_snapshot` live-option diffing
 - **Evidence:** `docs/guide/`, `docs/SETUP.md`, `docs/PHASES_AND_VPD.md`, `docs/dev/IDEAS.md`, this file
 
 User request (2026-12-27): mentally play through a whole home grow, from start to finish, for each of the four personas, and think about where the product could support each persona better in different scenarios. **Not performed yet; recorded only as a planned action, no findings.** Existing material that such a review can build on (not analyzed now): the Field Guide handbook and glossary (`docs/guide/{de,en}`), `docs/SETUP.md`, `docs/PHASES_AND_VPD.md`, `docs/IRRIGATION.md`, `docs/DRYING_AND_CURING.md`, `docs/HARDWARE_RECIPES.md`, the setup wizard and Settings Hub, the setup advisor ("My setup" recommendations), the AI check, the operating modes (autopilot / manual / advisor / standby), and the persona-related backlog items in `IDEAS.md` (for example open `#42` operating presets, alongside already-shipped/archived improvements such as `#40` settings wiring overview and `UX-19`, `UX-25`, `UX-29`, `CG-28`). Expected scope of the review (as a frame, to be decided by the user): the lifecycle stages from planning and hardware choice, setup and first start, germination/seedling, vegetative, flowering, harvest, drying, curing, to run archive and the next run; for each stage per persona: needed information, decisions, risks, and where the UI/automation helps or gets in the way; outcome as a prioritized list of findings (new items in `IDEAS.md` / this file). Related: the dashboard-level equivalent for meltem-ha is `TODO-31` there. **Assessment (score `B`).** Open: precise persona definitions (experience, equipment level, expectations of automation), which scenarios (tent size, soil vs. hydro, autoflower vs. photoperiod, with/without sensors and actuators, problems such as pests, heat waves, power loss), and in which form results are kept.
+
+### TD-58 — Align dashboard typography scale 1:1 with Home Assistant font-size tokens
+
+- **Effort:** S · **Risk:** Low (visual regression baselines & docs screenshots refresh needed)
+- **Evidence:** `frontend/src/styles/tokens_core.ts` (L35–42), `frontend/src/styles/{primitives,layout,chrome,chips}.ts`, `frontend/src/cards/*/*.ts`, `frontend/src/components/*.ts`, `docs/dev/UI_STYLE_GUIDE.md`
+
+`tokens_core.ts` currently defines `--kc-font-xs` (`12px`), `--kc-font-s` (`12.5px`), `--kc-font-m` (`14px`), `--kc-font-l` (`16px`), and `--kc-card-title-size` (`16px`), with most body copy, controls, buttons, and descriptions sitting one full step below Home Assistant's native typography scale (`--ha-font-size-s: 12px`, `--ha-font-size-m: 14px`, `--ha-font-size-l: 16px`, `--ha-font-size-xl: 20px`, `--ha-font-size-2xl: 24px`). Mirror the 1:1 HA typography migration done in `meltem-ha`: remove `--kc-font-xs` (HA `xs = 10px` is below the `>= 12px` readability floor), map `--kc-font-s`..`--kc-font-2xl` 1:1 to `--ha-font-size-s`..`--ha-font-size-2xl` (`--kc-card-title-size: calc(var(--ha-font-size-l, 1rem) + 2px)` = `18px`), shift existing token consumers up by one step so body text, buttons, segmented controls, selects, form labels, and hints sit at `--kc-font-m` (`14px`) while chips/badges/chart axes stay at `--kc-font-s` (`12px`), verify dropdown menu widths (`width: max-content` with safe `max-width`) and sidebar widths so longer German labels do not wrap or truncate, and do a before/after screenshot review plus Linux visual baseline refresh.
 
 ## Open UX Defects (`UX`)
 

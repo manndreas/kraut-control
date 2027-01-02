@@ -1179,8 +1179,10 @@ async def _capture_theme_parallel(
     responsive_dir: Path | None = None,
     breakpoints: tuple[tuple[str, int], ...] | None = None,
     responsive_views: tuple[fixtures.ResponsiveViewSpec, ...] | None = None,
+    base_url: str | None = None,
 ) -> list[imaging.OverflowCheckResult]:
     """Run selected desktop view groups and optional responsive sweep for one theme."""
+    effective_base_url = seeding.BASE_URL if base_url is None else base_url
     group_tasks = (
         _select_group_tasks(
             selected,
@@ -1210,6 +1212,7 @@ async def _capture_theme_parallel(
                     selected=selected,
                     submit_png=submit_png,
                     out_dir=out_dir,
+                    base_url=effective_base_url,
                 )
                 while True:
                     try:
@@ -1242,6 +1245,7 @@ async def _capture_theme_parallel(
                 selected=set(),
                 submit_png=submit_png,
                 out_dir=out_dir,
+                base_url=effective_base_url,
             )
             overflow_results = await _capture_responsive_views(
                 worker,
@@ -1271,6 +1275,7 @@ async def _capture_all_async(
     breakpoints: tuple[tuple[str, int], ...] | None = None,
     responsive_views: tuple[fixtures.ResponsiveViewSpec, ...] | None = None,
     fail_on_overflow: bool = False,
+    base_url: str | None = None,
 ) -> tuple[float, float]:
     """Capture selected themes in parallel while pipelining lossless WebP encoding."""
     effective_out_dir = OUTPUT_DIR if (out_dir is None and responsive_dir is None) else out_dir
@@ -1313,6 +1318,7 @@ async def _capture_all_async(
                     responsive_dir=responsive_dir,
                     breakpoints=breakpoints,
                     responsive_views=responsive_views,
+                    base_url=base_url,
                 )
                 for mode, ctx in contexts.items()
             )
@@ -1429,13 +1435,15 @@ async def _run_demo_session(
     breakpoints: tuple[tuple[str, int], ...] | None = None,
     responsive_views: tuple[fixtures.ResponsiveViewSpec, ...] | None = None,
     fail_on_overflow: bool = False,
+    base_url: str | None = None,
 ) -> None:
     active_preset = preset if preset is not None else fixtures.get_fixture_preset("default")
+    effective_base_url = seeding.BASE_URL if base_url is None else base_url
 
     timeout = aiohttp.ClientTimeout(total=30)
     connector = aiohttp.TCPConnector(limit=16)
     async with aiohttp.ClientSession(timeout=timeout, connector=connector) as session:
-        client = seeding._DemoClient(session=session)
+        client = seeding._DemoClient(session=session, base_url=effective_base_url)
         try:
             print(f"Starting local Home Assistant demo instance (fixture={active_preset.name})...")
             await seeding._wait_for_ha(client, timeout_s=90.0, check_process=check_process)
@@ -1523,6 +1531,7 @@ async def _run_demo_session(
                             breakpoints=breakpoints,
                             responsive_views=responsive_views,
                             fail_on_overflow=fail_on_overflow,
+                            base_url=client.base_url,
                         )
                         succeeded = True
                     finally:
@@ -1795,10 +1804,17 @@ def _run_single_fixture_process(
     fail_on_overflow: bool,
 ) -> None:
     """Boot an isolated temp-staged HA instance for ``preset`` and execute the capture session."""
+    ha_port = seeding.find_available_port("127.0.0.1", seeding.HA_PORT)
+    if ha_port != seeding.HA_PORT:
+        print(
+            f"Port {seeding.HA_PORT} is already in use; "
+            f"using port {ha_port} for demo Home Assistant."
+        )
+    base_url = f"http://127.0.0.1:{ha_port}"
     t_total_start = time.monotonic()
     with tempfile.TemporaryDirectory(prefix=f"kraut-demo-{preset.name}-") as tmp_dir_str:
         demo_dir = Path(tmp_dir_str)
-        seeding._prepare_demo_dir(demo_dir)
+        seeding._prepare_demo_dir(demo_dir, ha_port=ha_port)
         env = os.environ.copy()
         env["PYTHONUNBUFFERED"] = "1"
         env["TZ"] = seeding.DEMO_TIMEZONE
@@ -1839,6 +1855,7 @@ def _run_single_fixture_process(
                     breakpoints=breakpoints,
                     responsive_views=responsive_views,
                     fail_on_overflow=fail_on_overflow,
+                    base_url=base_url,
                 )
             )
         except BaseException:
