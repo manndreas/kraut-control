@@ -2494,13 +2494,15 @@ def test_main_cli_dispatch_subprocess_lifecycle_and_error_cleanup(
     staged_dirs: list[Path] = []
     session_calls = 0
 
-    def _record_prepare(target_dir: Path | None = None) -> Path:
+    def _record_prepare(target_dir: Path | None = None, *, ha_port: int | None = None) -> Path:
         assert target_dir is not None
         assert target_dir != ss_seeding.DEMO_CONFIG_DIR
+        assert ha_port == ss_seeding.HA_PORT
         staged_dirs.append(target_dir)
         return target_dir
 
     monkeypatch.setattr(ss_seeding, "_prepare_demo_dir", _record_prepare)
+    monkeypatch.setattr(ss_seeding, "find_available_port", lambda _h, port: port)
 
     popen_kwargs: list[dict[str, object]] = []
     fake_proc = _FakeProcess()
@@ -2771,19 +2773,22 @@ async def test_edge_branches_atomic_cleanup_sqlite_store_capture_and_main(
     # 15. main() failure during _open_log_file_safely still removes temp staging dir cleanly.
     staged_fail_dirs: list[Path] = []
 
-    def _record_fail_prepare(target_dir: Path | None = None) -> Path:
+    def _record_fail_prepare(target_dir: Path | None = None, *, ha_port: int | None = None) -> Path:
         assert target_dir is not None
+        assert ha_port == ss_seeding.HA_PORT + 1
         staged_fail_dirs.append(target_dir)
         return target_dir
 
-    monkeypatch.setattr(ss_seeding, "_prepare_demo_dir", _record_fail_prepare)
-    monkeypatch.setattr(
-        ss_seeding,
-        "_open_log_file_safely",
-        lambda _p: (_ for _ in ()).throw(OSError("open blocked")),
-    )
-    with pytest.raises(OSError, match="open blocked"):
-        cs.main([])
+    with monkeypatch.context() as mp:
+        mp.setattr(ss_seeding, "_prepare_demo_dir", _record_fail_prepare)
+        mp.setattr(ss_seeding, "find_available_port", lambda _h, port: port + 1)
+        mp.setattr(
+            ss_seeding,
+            "_open_log_file_safely",
+            lambda _p: (_ for _ in ()).throw(OSError("open blocked")),
+        )
+        with pytest.raises(OSError, match="open blocked"):
+            cs.main([])
     assert len(staged_fail_dirs) == 1
     assert not staged_fail_dirs[0].exists()
 
@@ -2792,6 +2797,36 @@ async def test_edge_branches_atomic_cleanup_sqlite_store_capture_and_main(
     with pytest.raises(SystemExit) as main_exc:
         runpy.run_path(str(cs.REPO_ROOT / "tools" / "capture_screenshots.py"), run_name="__main__")
     assert main_exc.value.code == 2
+
+    # 17. find_available_port skips busy ports and _stage_demo_config_dir rewrites server_port.
+    busy_ports = {18123, 18124}
+
+    class _FakeSocket:
+        def __enter__(self) -> _FakeSocket:
+            return self
+
+        def __exit__(self, *_exc: object) -> None:
+            return None
+
+        def bind(self, addr: tuple[str, int]) -> None:
+            if addr[1] in busy_ports:
+                raise OSError("Address already in use")
+
+    monkeypatch.setattr("tools._screenshots.seeding.socket.socket", lambda *_a: _FakeSocket())
+    assert ss_seeding.find_available_port("127.0.0.1", 18123) == 18125
+    with pytest.raises(OSError, match="No free TCP port"):
+        ss_seeding.find_available_port("127.0.0.1", 18123, max_probes=2)
+    with pytest.raises(ValueError, match="1\\.\\.65535"):
+        ss_seeding.find_available_port("127.0.0.1", 0)
+
+    port_stage = tmp_path / "port_stage"
+    port_stage.mkdir()
+    ss_seeding._stage_demo_config_dir(
+        port_stage,
+        source_dir=cs.REPO_ROOT / "tools" / "demo_config",
+        ha_port=18125,
+    )
+    assert "server_port: 18125" in (port_stage / "configuration.yaml").read_text(encoding="utf-8")
 
 
 # ---------------------------------------------------------------------------
